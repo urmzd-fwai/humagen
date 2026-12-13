@@ -75,6 +75,13 @@ func (p *Platform) sessionAlertDeliveries(who auth.Principal, at time.Time) (map
 // notificationPolicy rechecks canonical state and access immediately before
 // dispatch. Transport reads never resolve or suppress canonical attention.
 func (p *Platform) notificationPolicy(who auth.Principal, m inbox.Message, at time.Time, attention map[string]alerts.Alert) (string, bool) {
+	return p.notificationPolicyWith(p.Seer(who), who, m, at, attention)
+}
+
+// notificationPolicyWith is notificationPolicy asking seer what the reader
+// may read. One poll asks about many messages of the same threads and runs,
+// and a snapshot seer (Seer.Snapshot) reads each of those once for the poll.
+func (p *Platform) notificationPolicyWith(seer *Seer, who auth.Principal, m inbox.Message, at time.Time, attention map[string]alerts.Alert) (string, bool) {
 	a, canonical := attention[m.ID]
 	if !canonical && m.Source.Alert != "" {
 		var err error
@@ -87,9 +94,9 @@ func (p *Platform) notificationPolicy(who auth.Principal, m inbox.Message, at ti
 			return "", false
 		}
 		a = current.View(at)
-		return string(a.Priority), a.State == alerts.OpenState && who.Can(auth.AlertsRead) && sessionAlertFor(a, who) && p.Seer(who).Alert(a)
+		return string(a.Priority), a.State == alerts.OpenState && who.Can(auth.AlertsRead) && sessionAlertFor(a, who) && seer.Alert(a)
 	}
-	return string(m.Kind), who.Can(reads(m.Kind)) && p.Seer(who).Message(m) && m.Unread && !m.Hidden && m.State == inbox.Open
+	return string(m.Kind), who.Can(reads(m.Kind)) && seer.Message(m) && m.Unread && !m.Hidden && m.State == inbox.Open
 }
 
 // sessionRanks is how far the seer's reader's open alerts raise each session

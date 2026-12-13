@@ -2,6 +2,7 @@ package notifications
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -135,4 +136,60 @@ func TestFailedNotificationWriteDoesNotClaimDelivery(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("retry: %+v %v", rows, err)
 	}
+}
+
+// Tracked names the cursor Cursor reads and every message a later Reconcile
+// looks up again: a delivery not yet acknowledged and a digest still
+// pending, never one suppressed or acknowledged.
+func TestTrackedIsWhatReconcileLooksUpAgain(t *testing.T) {
+	statetest.Each(t, func(t *testing.T, open func(*testing.T) state.Store) {
+		s, err := Open(open(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)
+		policy := prefs.DefaultPersonal()
+		policy.Notifications = map[string]prefs.Delivery{"mention": prefs.Immediate, "result": prefs.Digest, "alert": prefs.Off}
+		current := map[string]Candidate{}
+		for _, c := range []Candidate{{Message: "mention", Kind: "mention", Stamp: now}, {Message: "result", Kind: "result", Stamp: now}, {Message: "off", Kind: "alert", Stamp: now}} {
+			current[c.Message] = c
+		}
+		var looked []string
+		lookup := func(id string) (Candidate, bool) {
+			looked = append(looked, id)
+			c, ok := current[id]
+			return c, ok
+		}
+		candidates := []Candidate{current["mention"], current["result"], current["off"]}
+		rows, err := s.Reconcile("acme", "ada", "cursor-1", candidates, policy, now, now.Add(-24*time.Hour), lookup)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("first reconcile: %+v %v", rows, err)
+		}
+		check := func(want ...string) {
+			t.Helper()
+			cursor, tracked, err := s.Tracked("acme", "ada")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if read, err := s.Cursor("acme", "ada"); err != nil || cursor != read || cursor != "cursor-1" {
+				t.Fatalf("tracked cursor %q, Cursor %q %v", cursor, read, err)
+			}
+			if !slices.Equal(tracked, want) {
+				t.Fatalf("tracked %v, want %v", tracked, want)
+			}
+			looked = nil
+			if _, err := s.Reconcile("acme", "ada", "cursor-1", nil, policy, now.Add(time.Minute), now.Add(-24*time.Hour), lookup); err != nil {
+				t.Fatal(err)
+			}
+			slices.Sort(looked)
+			if looked = slices.Compact(looked); !slices.Equal(looked, want) {
+				t.Fatalf("reconcile looked up %v, tracked %v", looked, want)
+			}
+		}
+		check("mention", "result")
+		if err := s.Ack("acme", "ada", rows[0].ID, func(string) bool { return true }); err != nil {
+			t.Fatal(err)
+		}
+		check("result")
+	})
 }

@@ -941,6 +941,76 @@ func (s *Store) GetAs(tenantName, id string, r Reader) (Message, error) {
 	return view(m, k, time.Time{}), nil
 }
 
+// GetManyAs is GetAs for several messages at once: by id, each message that
+// exists for the reader, as GetAs returns it. A message not addressed to them
+// is left out, as GetAs does not find it. It reads the records of all of them
+// together, in a few statements however many there are, in place of the
+// three reads GetAs makes for each. about, when set, is told what the
+// messages read are about before the reader's ProjectOf is asked of any of
+// them, as Query.About is; it decides nothing.
+func (s *Store) GetManyAs(tenantName string, ids []string, r Reader, about func([]Source)) (map[string]Message, error) {
+	x := newTx(s.st, tenantName)
+	read := make(map[string]*Message, len(ids))
+	// A chunk's pointers are read in one statement, and its messages with
+	// the reader's marks on them in one more. A chunk holds at most
+	// state.MaxList keys, as one statement reads, and about is told of one
+	// chunk at a time.
+	for chunk := range slices.Chunk(ids, state.MaxList/2) {
+		pointers := make([]string, 0, len(chunk))
+		for _, id := range chunk {
+			if _, ok := num(id); ok {
+				pointers = append(pointers, ptrKey(id))
+			}
+		}
+		if err := x.prime(pointers); err != nil {
+			return nil, fmt.Errorf("inbox: read: %w", err)
+		}
+		records := make([]string, 0, 2*len(pointers))
+		for _, id := range chunk {
+			if _, ok := num(id); !ok {
+				continue
+			}
+			var p pointer
+			ok, err := x.get(ptrKey(id), &p)
+			if err != nil {
+				return nil, fmt.Errorf("inbox: read: %w", err)
+			}
+			if ok {
+				records = append(records, allKey(p.At, id), markKey(id, r.Subject))
+			}
+		}
+		if err := x.prime(records); err != nil {
+			return nil, fmt.Errorf("inbox: read: %w", err)
+		}
+		sources := make([]Source, 0, len(chunk))
+		for _, id := range chunk {
+			m, err := x.message(id)
+			if err != nil {
+				return nil, fmt.Errorf("inbox: read: %w", err)
+			}
+			if m != nil && read[id] == nil {
+				read[id] = m
+				sources = append(sources, m.Source)
+			}
+		}
+		if about != nil && len(sources) > 0 {
+			about(sources)
+		}
+	}
+	out := make(map[string]Message, len(read))
+	for id, m := range read {
+		if !m.For(r) {
+			continue
+		}
+		k, err := x.markOf(id, r.Subject)
+		if err != nil {
+			return nil, fmt.Errorf("inbox: read: %w", err)
+		}
+		out[id] = view(m, k, time.Time{})
+	}
+	return out, nil
+}
+
 // Read marks a message read or unread for one person.
 func (s *Store) Read(tenantName, id, by string, read bool, at time.Time) (Message, error) {
 	what := MarkUnread

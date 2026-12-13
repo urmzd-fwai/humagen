@@ -183,6 +183,27 @@ func (s *Store) Cursor(tenant, subject string) (string, error) {
 	return r.Cursor, nil
 }
 
+// Tracked is a person's backfill cursor, as Cursor returns it, and the
+// messages of their rows that Reconcile checks again with its lookup: every
+// row neither suppressed nor acknowledged. A caller reads those messages
+// together before it reconciles, in place of a read a message from its
+// lookup. It reads every one of the person's records, as Reconcile does:
+// one statement for each state.MaxList of them.
+func (s *Store) Tracked(tenant, subject string) (string, []string, error) {
+	read, err := s.read(tenant, subject)
+	if err != nil {
+		return "", nil, err
+	}
+	messages := make([]string, 0, len(read.rows))
+	for id, r := range read.rows {
+		if !r.Suppressed && !r.Acknowledged {
+			messages = append(messages, id)
+		}
+	}
+	slices.Sort(messages)
+	return read.cursor, messages, nil
+}
+
 // write applies ops to one tenant, marking it in the directory first. A
 // conditional op whose record moved returns state.ErrConflict.
 func (s *Store) write(tenant string, ops []state.Op) error {

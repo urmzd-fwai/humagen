@@ -37,7 +37,16 @@ func (p *Platform) notificationsFor(who auth.Principal, deliveries *notification
 		return nil, ErrForbidden
 	}
 	tree := p.Projects.Tree(who.Tenant)
+	// One snapshot answers every access question of this poll: the inbox
+	// reads tell it the threads and runs of what they read before it is
+	// asked (inbox.Query.About), so it reads each of them once, together, in
+	// place of several reads a message each time a message is checked.
+	// It holds for the whole poll (about 90 ms), the trade InboxPage makes.
+	seer := p.Seer(who).Snapshot()
 	reader := p.inboxReader(tree, who)
+	// The reader places a message by the snapshot, as the poll's pages do
+	// (inboxQueryWith).
+	reader.ProjectOf = seer.inboxProject
 	now := p.now()
 	attention, err := p.sessionAlertDeliveries(who, now)
 	if err != nil {
@@ -45,9 +54,15 @@ func (p *Platform) notificationsFor(who auth.Principal, deliveries *notification
 	}
 	cut := now.Add(-p.inboxRetention(who.Tenant))
 	cache := map[string]inbox.Message{}
+	// absent holds the messages a batched read found do not exist for the
+	// reader, as GetAs would not find them.
+	absent := map[string]bool{}
 	lookup := func(id string) (notifications.Candidate, bool) {
 		m, ok := cache[id]
 		if !ok {
+			if absent[id] {
+				return notifications.Candidate{}, false
+			}
 			var err error
 			m, err = p.Inbox.GetAs(who.Tenant, id, reader)
 			if err != nil {
@@ -59,7 +74,7 @@ func (p *Platform) notificationsFor(who auth.Principal, deliveries *notification
 			m.State, m.Hidden = inbox.Open, false
 			cache[id] = m
 		}
-		kind, visible := p.notificationPolicy(who, m, now, attention)
+		kind, visible := p.notificationPolicyWith(seer, who, m, now, attention)
 		if !visible {
 			return notifications.Candidate{}, false
 		}
@@ -80,7 +95,7 @@ func (p *Platform) notificationsFor(who auth.Principal, deliveries *notification
 	}
 	candidates := []notifications.Candidate{}
 	seen := map[string]bool{}
-	cursor, err := deliveries.Cursor(who.Tenant, who.Subject)
+	cursor, tracked, err := deliveries.Tracked(who.Tenant, who.Subject)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +114,7 @@ func (p *Platform) notificationsFor(who auth.Principal, deliveries *notification
 		if page > 0 && before == "" {
 			break
 		}
-		query := p.inboxQuery(tree, who, inbox.Query{Limit: 100, Before: before})
+		query := p.inboxQueryWith(seer, tree, who, inbox.Query{Limit: 100, Before: before})
 		rows, next, err := p.Inbox.Page(who.Tenant, query)
 		if err != nil {
 			return nil, err
@@ -120,6 +135,28 @@ func (p *Platform) notificationsFor(who auth.Principal, deliveries *notification
 			break
 		}
 	}
+	// Reconcile checks again every message it tracks for the reader. Those
+	// the pages did not hold are read together here, and the threads and
+	// runs they are about with them, in place of a read a message from
+	// lookup. A read that fails holds nothing, and lookup then reads each as
+	// it is asked, as before.
+	var missing []string
+	for _, id := range tracked {
+		if _, held := cache[id]; !held {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) > 0 {
+		if found, err := p.Inbox.GetManyAs(who.Tenant, missing, reader, seer.readSources); err == nil {
+			for _, id := range missing {
+				if m, ok := found[id]; ok {
+					cache[id] = m
+				} else {
+					absent[id] = true
+				}
+			}
+		}
+	}
 	own, err := p.Prefs.Get(who.Tenant, who.Subject)
 	if err != nil {
 		return nil, err
@@ -136,10 +173,11 @@ func (p *Platform) notificationsFor(who auth.Principal, deliveries *notification
 				continue
 			}
 			m := cache[id]
-			place := p.CurrentPlace(who.Tenant, Place{Project: m.Source.Project, Thread: m.Source.Thread})
+			// CurrentPlace and RunPlace, from the poll's snapshot.
+			place := seer.current(Place{Project: m.Source.Project, Thread: m.Source.Thread})
 			if m.Source.Run != "" && attention[id].Session == "" {
-				if run, err := p.Runs.Get(who.Tenant, m.Source.Run); err == nil {
-					place = p.RunPlace(who.Tenant, run)
+				if run, err := seer.run(m.Source.Run); err == nil {
+					place = seer.current(placeOfRun(run))
 				}
 			}
 			n.Items = append(n.Items, NotificationItem{Inbox: id, Kind: m.Kind, Subject: m.Subject, Project: place.Project, Thread: place.Thread, At: m.At})
