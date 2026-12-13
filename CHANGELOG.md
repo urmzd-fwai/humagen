@@ -1,5 +1,20 @@
 # Changelog
 
+<!-- sr:release 0.291.1 -->
+## 0.291.1 (2026-12-13)
+
+### Bug Fixes
+
+- **agents**: migrate stored legacy policy hashes (#850) ([316b4f7](https://github.com/urmzd/humagen/commit/316b4f7c052f1ad4dce36b629e0e90aea446c9ac))
+
+### Performance
+
+- **notifications**: batch inbox and access checks per poll (#851) ([6f67bc1](https://github.com/urmzd/humagen/commit/6f67bc1b4abb3f1842de6b358d4f6c3941bba1c1))
+- **console**: refresh notifications on inbox events (#849) ([95af6cd](https://github.com/urmzd/humagen/commit/95af6cd8aa9226cb566855db46ff6ad051f5d3a0))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.291.0...v0.291.1)
+
+
 <!-- sr:release 0.291.0 -->
 ## 0.291.0 (2026-12-13)
 
