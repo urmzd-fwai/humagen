@@ -17,17 +17,15 @@ import { stubFetch } from "./dom.ts";
 import { MailboxView } from "./InboxPage.tsx";
 import type { PlatformMessage, Transport } from "./mail.ts";
 import { NotificationsPage, useNotifications } from "./Notifications.tsx";
+import { notificationNews } from "./notificationDelivery.ts";
 import { PersonalPreferences } from "./PersonalPreferences.tsx";
 import { href, type Route, useRoute } from "./route.ts";
 import { Sidebar } from "./Sidebar.tsx";
 
 let net: ReturnType<typeof stubFetch> | undefined;
-let restoreInterval: (() => void) | undefined;
 afterEach(() => {
   if (!net) return;
   cleanup();
-  restoreInterval?.();
-  restoreInterval = undefined;
   net.restore();
   net = undefined;
 });
@@ -247,19 +245,7 @@ test("changing reader ignores an earlier reader's late notification response", a
   );
 });
 
-test("a stale polling response cannot restore a dismissed notification", async () => {
-  const originalInterval = globalThis.setInterval;
-  let poll = () => {};
-  globalThis.setInterval = ((handler: () => void, delay: number) => {
-    if (delay === 5000) {
-      poll = handler;
-      return originalInterval(() => {}, delay);
-    }
-    return originalInterval(handler, delay);
-  }) as typeof setInterval;
-  restoreInterval = () => {
-    globalThis.setInterval = originalInterval;
-  };
+test("a stale refresh response cannot restore a dismissed notification", async () => {
   let read = 0;
   let answer: (value: { notifications: NativeNotification[] }) => void = () => {};
   net = stubFetch({
@@ -271,10 +257,12 @@ test("a stale polling response cannot restore a dismissed notification", async (
           }),
     "POST /api/me/notifications/ntf-one/ack": () => ({}),
   });
-  const { result } = renderHook(() => useNotifications(true, "ada"));
+  const news = notificationNews();
+  const { result } = renderHook(() => useNotifications(true, "ada", news));
   await waitFor(() => assert.equal(result.current.rows.length, 1));
-  await act(async () => poll());
-  assert.equal(read, 2);
+  // The inbox changed, so the deliveries are read again.
+  await act(async () => news.tell("inbox"));
+  await waitFor(() => assert.equal(read, 2));
   await act(async () => result.current.dismiss(delivered.id));
   assert.deepEqual(result.current.rows, []);
   await act(async () => answer({ notifications: [delivered] }));
