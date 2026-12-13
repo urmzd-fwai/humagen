@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.291.0 -->
+## 0.291.0 (2026-12-13)
+
+### Features
+
+- **delivery**: keep Slack DMs live and post finished answers in shared threads (#855) ([c20182c](https://github.com/urmzd/humagen/commit/c20182c8a0c03e381a246651d287f10d044d00e5))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.290.0...v0.291.0)
+
+
 <!-- sr:release 0.290.0 -->
 ## 0.290.0 (2026-12-12)
 

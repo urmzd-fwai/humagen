@@ -1,6 +1,6 @@
 {
   "name": "humagen-slack",
-  "version": "0.290.0",
+  "version": "0.291.0",
   "type": "module",
   "description": "Socket Mode Slack app: Humagen runs rendered with shared components, streamed natively, with a stop button and an inbox.",
   "license": "Apache-2.0",
