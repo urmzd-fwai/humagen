@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.293.2 -->
+## 0.293.2 (2026-12-13)
+
+### Bug Fixes
+
+- **sessions**: bound research results and align session filters (#858) ([7dd79e2](https://github.com/urmzd/humagen/commit/7dd79e2708eb17b83b982e1eec53813dc1445d81))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.293.1...v0.293.2)
+
+
 <!-- sr:release 0.293.0 -->
 ## 0.293.0 (2026-12-13)
 
