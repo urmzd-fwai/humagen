@@ -19,6 +19,9 @@ import (
 // session in the console, linked by an arrow at the end (WithSessionLink);
 // empty links nothing.
 func RenderComment(v transport.View, session string) string {
+	if v.Status == "failed" {
+		return linkWithin(renderFailure(v.Error), session, MaxRenderedChars)
+	}
 	if isReview(v) {
 		return linkWithin(RenderReview(v), session, MaxRenderedChars)
 	}

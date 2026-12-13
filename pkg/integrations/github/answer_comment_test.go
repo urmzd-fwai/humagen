@@ -58,14 +58,14 @@ func TestAFailedRunSaysWhyWithoutItsTrace(t *testing.T) {
 	for _, e := range []event.Envelope{
 		runEvent(1, event.TypeAccepted, ""),
 		runEvent(2, event.TypeToolCall, `{"id":"t1","name":"get_context"}`),
-		runEvent(3, event.TypeFailed, `{"error":"provider timeout"}`),
+		runEvent(3, event.TypeFailed, `{"error":"provider timeout: private diagnostic"}`),
 	} {
 		if err := c.Deliver(context.Background(), target, e); err != nil {
 			t.Fatal(err)
 		}
 	}
 	body := fake.Comments()[0].Body
-	if !strings.Contains(body, "provider timeout") || strings.Contains(body, "get_context") {
+	if !strings.Contains(body, "timed out") || strings.Contains(body, "private diagnostic") || strings.Contains(body, "get_context") {
 		t.Fatalf("a failed comment:\n%s", body)
 	}
 }
