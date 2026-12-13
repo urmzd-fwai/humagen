@@ -391,29 +391,29 @@ func threadProblem(w http.ResponseWriter, err error) bool {
 	case errors.Is(err, platform.ErrSurfaceThreadBeforeSessions):
 		failCode(w, http.StatusConflict, codeThreadBeforeSessions, detail(err, threads.ErrExists))
 	case errors.Is(err, threads.ErrExists):
-		fail(w, http.StatusConflict, "already exists")
+		failCode(w, http.StatusConflict, "already_exists", "already exists")
 	case errors.Is(err, threads.ErrFull):
-		fail(w, http.StatusConflict, "this thread is full; start a new thread")
+		failCode(w, http.StatusConflict, "thread_full", "this thread is full; start a new thread")
 	case errors.Is(err, threads.ErrVersion):
-		fail(w, http.StatusConflict, detail(err, threads.ErrVersion)+"; reload and try again")
+		failCode(w, http.StatusConflict, codeVersionConflict, detail(err, threads.ErrVersion)+"; reload and try again")
 	case errors.Is(err, threads.ErrInvalid):
-		fail(w, http.StatusBadRequest, detail(err, threads.ErrInvalid))
+		failCode(w, http.StatusBadRequest, "thread_invalid", detail(err, threads.ErrInvalid))
 	case errors.Is(err, threads.ErrCursor), errors.Is(err, platform.ErrTurnCursor):
-		fail(w, http.StatusBadRequest, "before is not a cursor this server issued")
+		failCode(w, http.StatusBadRequest, "cursor_invalid", "before is not a cursor this server issued")
 	case errors.Is(err, platform.ErrThreadAuthor):
-		fail(w, http.StatusForbidden, detail(err, platform.ErrThreadAuthor))
+		failCode(w, http.StatusForbidden, "posted_by_person", detail(err, platform.ErrThreadAuthor))
 	case errors.Is(err, platform.ErrAnswered):
-		fail(w, http.StatusConflict, detail(err, platform.ErrAnswered))
+		failCode(w, http.StatusConflict, "already_answered", detail(err, platform.ErrAnswered))
 	case errors.Is(err, platform.ErrStaysInProject), errors.Is(err, platform.ErrStaysInChannel):
-		fail(w, http.StatusConflict, strings.TrimPrefix(err.Error(), "platform: "))
+		failCode(w, http.StatusConflict, "conversation_stays", strings.TrimPrefix(err.Error(), "platform: "))
 	case errors.Is(err, platform.ErrNotListening):
-		fail(w, http.StatusConflict, strings.TrimPrefix(err.Error(), "platform: "))
+		failCode(w, http.StatusConflict, "not_listening", strings.TrimPrefix(err.Error(), "platform: "))
 	case errors.Is(err, platform.ErrAnnouncementGone):
-		fail(w, http.StatusGone, strings.TrimPrefix(err.Error(), "platform: "))
+		failCode(w, http.StatusGone, "announcement_gone", strings.TrimPrefix(err.Error(), "platform: "))
 	case errors.Is(err, threads.ErrLimit):
-		fail(w, http.StatusTooManyRequests, detail(err, threads.ErrLimit))
+		failCode(w, http.StatusTooManyRequests, "thread_limit", detail(err, threads.ErrLimit))
 	case errors.Is(err, platform.ErrPostRate):
-		fail(w, http.StatusTooManyRequests, detail(err, platform.ErrPostRate))
+		failCode(w, http.StatusTooManyRequests, "post_rate_limit", detail(err, platform.ErrPostRate))
 	default:
 		return false
 	}

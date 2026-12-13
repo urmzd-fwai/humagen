@@ -61,10 +61,21 @@ func guardedStage(t *testing.T, f *fakes) (*platform.Platform, *guardtest.Models
 	done := make(chan error, 1)
 	go func() { done <- p.Run(ctx) }()
 	t.Cleanup(func() {
+		// A session's turn and its title run in the background, send through
+		// http.DefaultTransport and log to this test. Let the turns end, then
+		// wait for titles, before guardtest.Start's earlier cleanup puts that
+		// transport back and closes the fake API.
+		p.Drain()
+		idle, stop := context.WithTimeout(context.Background(), 10*time.Second)
+		defer stop()
+		if err := p.WaitIdle(idle); err != nil {
+			t.Errorf("runs still in flight at the end of the test: %v", err)
+		}
 		cancel()
 		if err := <-done; err != nil {
 			t.Errorf("platform stopped with %v", err)
 		}
+		p.WaitTitles()
 	})
 	if err := p.EnsureBuiltins(ctx, tenant); err != nil {
 		t.Fatal(err)

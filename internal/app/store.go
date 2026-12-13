@@ -276,7 +276,7 @@ func (c storeOptions) request(ctx context.Context, token, method, path string) (
 				hint = "; pass --force to retire agents changed in the workspace too"
 			}
 		}
-		return nil, fmt.Errorf("%s %s: HTTP %d: %s%s", method, path, resp.StatusCode, strings.Join(strings.Fields(string(data)), " "), hint)
+		return nil, fmt.Errorf("%s %s: HTTP %d: %s%s", method, path, resp.StatusCode, strings.Join(strings.Fields(problemText(string(data))), " "), hint)
 	}
 	if !json.Valid(data) {
 		return nil, errors.New("store API returned invalid JSON; check that --server or HUMAGEN_URL is a Humagen server")

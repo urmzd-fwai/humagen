@@ -1,12 +1,38 @@
 # This file instructs Redocly's linter to ignore the rules contained for specific parts of your API.
 # See https://redocly.com/docs/cli/ for more information.
+# Each entry says why the API breaks the rule there. Add one only with a reason.
 openapi.yaml:
+  # The health probe and sign-out have no failure a caller causes.
   operation-4xx-response:
     - '#/paths/~1healthz/get/responses'
-    - '#/paths/~1auth~1login/get/responses'
     - '#/paths/~1auth~1logout/post/responses'
+  # These routes answer with a redirect, never a 2xx.
   operation-2xx-response:
     - '#/paths/~1auth~1login/get/responses'
     - '#/paths/~1auth~1callback/get/responses'
     - '#/paths/~1go~1session~1{token}/get/responses'
     - '#/paths/~1go~1alert~1{token}/get/responses'
+  rule/path-kebab-case:
+    # The file name A2A agent discovery requires (RFC 8615 well-known URI).
+    - '#/paths/~1.well-known~1agent-card.json'
+    # A stylesheet the console loads by its file name.
+    - '#/paths/~1api~1branding~1style.css'
+  rule/no-verb-under-api:
+    # Renamed in the versioning PR.
+    - '#/paths/~1api~1join'
+    # Renamed in the versioning PR.
+    - '#/paths/~1api~1find-help'
+  rule/path-depth:
+    # A repository's skill is addressed by client, owner, repo and name.
+    - '#/paths/~1api~1clients~1{id}~1repositories~1{owner}~1{repo}~1context~1skills~1{name}~1import'
+    # An attachment's bytes, under its message, under its session.
+    - '#/paths/~1api~1sessions~1{id}~1messages~1{mid}~1attachments~1{n}~1content'
+  rule/problem-json-media:
+    # The readiness probe's 503 is its report, read by the load balancer,
+    # not an error a client acts on.
+    - '#/paths/~1readyz/get/responses/503/content'
+    - '#/paths/~1readyz/get/responses/503/content/application~1json'
+  rule/problem-json-body:
+    # The MCP SDK refuses a body that is not JSON before the handler runs;
+    # MCP clients read JSON-RPC errors, not problem details.
+    - '#/paths/~1api~1mcp/post/responses/415/content'

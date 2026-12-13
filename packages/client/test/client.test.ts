@@ -174,8 +174,16 @@ test("workspace file path queries remain separate from the request URL", async (
   assert.equal(new URL(last().url, base).searchParams.get("path"), filePath);
 });
 
-test("a failure carries its status and the API's error body", async () => {
-  serve((_req, res) => json(res, 404, { error: "not found" }));
+test("a failure carries its status and the API's problem details", async () => {
+  const problem = {
+    type: "https://docs.withhumagen.com/api/problems/#not_found",
+    title: "Not Found",
+    status: 404,
+    detail: "not found",
+    code: "not_found",
+    error: "not found",
+  };
+  serve((_req, res) => json(res, 404, problem));
   const client = createClient({ baseUrl: base });
 
   const error = await client.getRun("nope").then(
@@ -184,14 +192,27 @@ test("a failure carries its status and the API's error body", async () => {
   );
   assert.ok(error instanceof ApiError);
   assert.equal(error.statusCode, 404);
-  assert.deepEqual(error.body, { error: "not found" });
+  assert.deepEqual(error.body, problem);
   const failure = failureOf(error);
-  assert.deepEqual(failure, { status: 404, message: "not found", body: { error: "not found" }, refusal: undefined });
+  assert.deepEqual(failure, { status: 404, message: "not found", code: "not_found", body: problem, refusal: undefined });
   assert.equal(failureOf(new Error("offline")), undefined);
+});
+
+test("a failure from a server older than problem details is read by its error", async () => {
+  serve((_req, res) => json(res, 404, { error: "not found" }));
+  const client = createClient({ baseUrl: base });
+
+  const failure = failureOf(await client.getRun("nope").catch((e: unknown) => e));
+  assert.deepEqual(failure, { status: 404, message: "not found", code: undefined, body: { error: "not found" }, refusal: undefined });
 });
 
 test("a limit's refusal is typed, and is not retried", async () => {
   const refusal = {
+    type: "https://docs.withhumagen.com/api/problems/#policy_limit",
+    title: "Too Many Requests",
+    status: 429,
+    detail: "the project has used its 1 runs for the day",
+    code: "policy_limit",
     error: "the project has used its 1 runs for the day",
     limit: "runs",
     remaining: 0,
@@ -203,6 +224,7 @@ test("a limit's refusal is typed, and is not retried", async () => {
 
   const failure = failureOf(await client.createRun({ text: "go" }).catch((e: unknown) => e));
   assert.equal(failure?.status, 429);
+  assert.equal(failure?.code, "policy_limit");
   assert.equal(failure?.refusal?.limit, "runs");
   assert.equal(failure?.refusal?.policy?.scope.name, "Launch");
   assert.equal(failure?.refusal?.resets_at, "2026-01-02T00:00:00Z");
@@ -373,7 +395,7 @@ test("a stream is cancelled by its signal, and a refused stream throws with the 
     for await (const _ of client.events()) assert.fail("a refused stream yielded");
   })().catch((e: unknown) => e);
   assert.ok(error instanceof SSEError);
-  assert.deepEqual(failureOf(error), { status: 403, message: "you need runs:read", body: { error: "you need runs:read" }, refusal: undefined });
+  assert.deepEqual(failureOf(error), { status: 403, message: "you need runs:read", code: undefined, body: { error: "you need runs:read" }, refusal: undefined });
   assert.equal(seen.length, 1, "the client retried a refused stream");
 });
 

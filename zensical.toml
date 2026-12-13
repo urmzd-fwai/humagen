@@ -63,6 +63,7 @@ nav = [
   ] },
   { "API" = [
     { "Use the API" = "api/index.md" },
+    { "Problem types" = "api/problems.md" },
     { "API reference" = "api/reference/" },
     { "Events" = "api/events.md" },
     { "Conversations" = "api/conversations.md" },

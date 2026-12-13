@@ -190,7 +190,7 @@ type createAPIError struct {
 }
 
 func (e *createAPIError) Error() string {
-	return fmt.Sprintf("%s %s: HTTP %d: %s", e.method, e.path, e.status, e.body)
+	return fmt.Sprintf("%s %s: HTTP %d: %s", e.method, e.path, e.status, problemText(e.body))
 }
 
 // secretRefHint uses only names supplied by the caller. The server intentionally

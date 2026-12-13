@@ -58,9 +58,9 @@ func TestAConversationThreadRefusesASessionPostWithACode(t *testing.T) {
 			t.Fatalf("%s: the reply landed in %v, not the conversation %s", channel, id, first.raw)
 		}
 	}
-	// Any other conflict of the route carries no code.
+	// Any other conflict of the route carries its own code.
 	nowhere := `{"text":"anyone?","listen":true,"act_as":{"client":"one","user":"U01ANA"},"surface":{"client":"one","channel":"C01OTHER","ts":"1700000000.000900","message":"1700000000.000950","app_user":"UAPP"}}`
-	if got := c.call(app, "POST", "/api/sessions", "/api/sessions", nowhere, http.StatusConflict); got.field("code") != nil {
-		t.Fatalf("a reply where nobody listens reads %s, want no code", got.raw)
+	if got := c.call(app, "POST", "/api/sessions", "/api/sessions", nowhere, http.StatusConflict); got.field("code") != "not_listening" {
+		t.Fatalf("a reply where nobody listens reads %s, want code not_listening", got.raw)
 	}
 }

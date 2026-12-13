@@ -305,33 +305,31 @@ func denied(w http.ResponseWriter, err error) bool {
 	// the limit and, for a room's rate, when a place is next free.
 	var room *rooms.Refused
 	if errors.As(err, &room) {
-		body := map[string]any{"error": room.Error(), "limit": room.Limit, "remaining": 0}
+		ext := map[string]any{"limit": room.Limit, "remaining": 0}
 		if room.Limit == rooms.LimitRoomRate {
-			body["resets_at"] = time.Now().Add(room.RetryAfter).UTC()
+			ext["resets_at"] = time.Now().Add(room.RetryAfter).UTC()
 			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(room.RetryAfter.Round(time.Second).Seconds()))))
 		}
-		ok(w, http.StatusTooManyRequests, body)
+		writeProblem(w, http.StatusTooManyRequests, codeRoomLimit, room.Error(), ext)
 		return true
 	}
 	var d *platform.Denied
 	if !errors.As(err, &d) {
 		return false
 	}
-	status := http.StatusTooManyRequests
+	status, code := http.StatusTooManyRequests, codePolicyLimit
 	if d.Decision.Limit == policy.LimitSpend || d.Decision.Limit == policy.LimitLease {
-		status = http.StatusPaymentRequired
+		status, code = http.StatusPaymentRequired, codeSpendLimit
 	}
-	body := map[string]any{
-		"error": d.Decision.Reason, "limit": d.Decision.Limit, "remaining": d.Decision.Remaining,
-	}
+	ext := map[string]any{"limit": d.Decision.Limit, "remaining": d.Decision.Remaining}
 	if p := d.Decision.Policy; p != nil {
-		body["policy"] = map[string]any{"scope": p.Scope, "version": p.Version, "period": p.Period}
+		ext["policy"] = map[string]any{"scope": p.Scope, "version": p.Version, "period": p.Period}
 		switch d.Decision.Limit {
 		case policy.LimitRuns, policy.LimitSpend, policy.LimitTokens:
 			// When the count starts again.
-			body["resets_at"] = policy.PeriodEnd(p.Period, time.Now())
+			ext["resets_at"] = policy.PeriodEnd(p.Period, time.Now())
 		}
 	}
-	ok(w, status, body)
+	writeProblem(w, status, code, d.Decision.Reason, ext)
 	return true
 }

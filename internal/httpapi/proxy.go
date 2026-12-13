@@ -182,7 +182,7 @@ var machineRoutes = []string{
 func (a *Authn) machineServer(routes *http.ServeMux, api http.Handler) http.Handler {
 	return MachineListener(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, pattern := routes.Handler(r); !slices.Contains(machineRoutes, pattern) {
-			http.NotFound(w, r)
+			failCode(w, http.StatusNotFound, codeNoSuchRoute, "no such route")
 			return
 		}
 		if who, err := a.Authenticate(r); err != nil || who.Kind != auth.Machine {

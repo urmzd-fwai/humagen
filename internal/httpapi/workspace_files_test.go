@@ -63,7 +63,7 @@ func exerciseWorkspaceFileContract(t *testing.T, c *contract, actor, other strin
 	if refused := c.call(actor, "GET", content, base+"/content?path=chart.png", "", http.StatusBadRequest); refused.str("code") != "file_not_text" {
 		t.Fatalf("a file that is not text was refused without its code: %s", refused.raw)
 	}
-	if missing := c.call(actor, "GET", content, base+"/content?path=binary-data.md", "", http.StatusBadRequest); missing.str("code") != "" || !strings.Contains(missing.str("error"), "binary-data.md") {
+	if missing := c.call(actor, "GET", content, base+"/content?path=binary-data.md", "", http.StatusBadRequest); missing.str("code") == codeFileNotText || !strings.Contains(missing.str("detail"), "binary-data.md") {
 		t.Fatalf("a missing file named like the refusal: %s", missing.raw)
 	}
 	if file := c.call(actor, "GET", raw, base+"/raw?path=chart.png", "", http.StatusOK); string(file.raw) != png || file.header.Get("Content-Type") != "application/octet-stream" || file.header.Get("X-Content-Type-Options") != "nosniff" {

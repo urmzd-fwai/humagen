@@ -2307,9 +2307,10 @@ PKCE) and sets a short-lived `humagen_login` cookie. Under
 development auth it redirects straight to `/`. Under Tailscale or
 IAP sign-in a caller the proxy did not vouch for is refused: a
 browser on a server that serves the console goes to `/?signin=tailnet`
-or `/?signin=iap`, never back to `return_to`, and the console says why,
-and anything else is answered 401 in plain text. A browser navigates
-here; a script has no use for it.
+or `/?signin=iap`, never back to `return_to`, and the console says
+why. Anything else is answered 401 with code `sign_in_tailnet` or
+`sign_in_iap`: in plain text to a browser, as problem details
+otherwise. A browser navigates here; a script has no use for it.
  */
   async startLogin(returnTo?: string, options?: RequestOptions): Promise<void> {
     let path = "/auth/login";
@@ -2342,8 +2343,9 @@ cookie lasts 24 hours. When the sign-in does not finish, a browser
 (a GET that accepts text/html) on a server that serves the console
 goes to `/?signin=` and the reason: `elsewhere`, `expired`,
 `refused`, `unverified` or `unavailable`, which the console shows on
-its sign-in card. Anything else gets the reason in plain text, not
-JSON.
+its sign-in card. Anything else gets the reason with code `sign_in_`
+and the reason, such as `sign_in_expired`: in plain text to a browser,
+as problem details otherwise.
  */
   async finishLogin(state?: string, code?: string, error?: string, options?: RequestOptions): Promise<void> {
     let path = "/auth/callback";
@@ -8878,7 +8880,7 @@ pinned revision (`import.document_digest`).
     });
   }
 
-  /** What `humagenctl import sessions` sends. Besides this route's knowledge:import, the caller must hold knowledge:write, since the text is written too: 403 otherwise, whose `error` is `you need knowledge:write`, as a refusal of knowledge:import is `you need knowledge:import`. The document and the session's structure are one write, and the structure is kept as the caller's assertion: the server keeps who sent it and when, and cannot verify that the session came from the tool it names. It is trusted only for this revision of the document. A structure that is not of the conversation the `uri` names (the tool, a colon and the id), thin or past a bound is refused with the document (400). The structures of one source's documents are at most 8 MiB together: past that the write is refused (400, `limit reached`). */
+  /** What `humagenctl import sessions` sends. Besides this route's knowledge:import, the caller must hold knowledge:write, since the text is written too: 403 otherwise, whose `code` is `permission_required` and `detail` is `you need knowledge:write`, as a refusal of knowledge:import says `you need knowledge:import`. The document and the session's structure are one write, and the structure is kept as the caller's assertion: the server keeps who sent it and when, and cannot verify that the session came from the tool it names. It is trusted only for this revision of the document. A structure that is not of the conversation the `uri` names (the tool, a colon and the id), thin or past a bound is refused with the document (400). The structures of one source's documents are at most 8 MiB together: past that the write is refused (400, `limit reached`). */
   async importKnowledgeDocument(name: string, body: ImportKnowledgeDocumentBody, options?: RequestOptions): Promise<KnowledgeDocument> {
     let path = "/api/knowledge/{name}/imports";
     path = path.replace("{name}", encodeURIComponent(String(name)));

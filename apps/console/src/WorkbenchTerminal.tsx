@@ -16,7 +16,7 @@ import type {
   ConversationSandboxes,
   SandboxCommandResult,
 } from "../../../packages/client/src/generated/types.ts";
-import { ApiError } from "./api.ts";
+import { apiError } from "./api.ts";
 import { agentShown } from "./branding.ts";
 import { took } from "./format.ts";
 import { SkeletonRows } from "./ui.tsx";
@@ -59,8 +59,7 @@ async function ask<T>(method: string, path: string, body?: unknown): Promise<T> 
       : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   });
   const value = await response.json().catch(() => ({}));
-  if (!response.ok)
-    throw new ApiError(response.status, value.error || `Request failed (${response.status})`);
+  if (!response.ok) throw apiError(response.status, value);
   return value as T;
 }
 

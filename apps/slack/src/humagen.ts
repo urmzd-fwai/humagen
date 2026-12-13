@@ -231,7 +231,7 @@ export class HumagenError extends Error {
     message: string,
     /** Set when a limit refused the run (429 or 402). */
     readonly refusal?: Refusal,
-    /** Which failure it is, where humagen says (`ErrorBody.code`): the words may change, this does not. */
+    /** Which failure it is (`Problem.code`): the words may change, this does not. */
     readonly code?: string,
   ) {
     super(message);
@@ -578,6 +578,7 @@ export function httpHumagen(cfg: {
     const res = await send(method, path, { json, headers });
     if (res.status === 204) return undefined as T;
     const data = (await res.json().catch(() => ({}))) as {
+      detail?: string;
       error?: string;
       code?: string;
     } & Refusal;
@@ -585,7 +586,8 @@ export function httpHumagen(cfg: {
       const refused = res.status === 429 || res.status === 402;
       throw new HumagenError(
         res.status,
-        data.error ?? `Request failed (${res.status})`,
+        // A server older than problem details sends only error.
+        data.detail ?? data.error ?? `Request failed (${res.status})`,
         refused
           ? {
               limit: data.limit,

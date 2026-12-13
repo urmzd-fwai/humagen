@@ -258,16 +258,16 @@ func (s *Server) agentMark(w http.ResponseWriter, r *http.Request) {
 	tenant, file := r.PathValue("tenant"), r.PathValue("file")
 	token, isPNG := strings.CutSuffix(file, ".png")
 	if !isPNG || !agentlooks.ValidToken(token) {
-		http.NotFound(w, r)
+		notFound(w)
 		return
 	}
 	if current, err := s.P.AgentLooks.IsMark(tenant, token); err != nil || !current {
-		http.NotFound(w, r)
+		notFound(w)
 		return
 	}
 	body, _, err := s.P.Blobs.Get(r.Context(), tenant, agentlooks.MarkKey(token))
 	if err != nil {
-		http.NotFound(w, r)
+		notFound(w)
 		return
 	}
 	defer body.Close()

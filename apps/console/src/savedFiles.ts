@@ -4,7 +4,7 @@ import type {
   MemoryFiles,
   SavedFileCopyInput,
 } from "../../../packages/client/src/generated/types.ts";
-import { ApiError, api, call, type MemoryTreeRef } from "./api.ts";
+import { ApiError, api, apiError, call, type MemoryTreeRef } from "./api.ts";
 
 export type SavedSource = SavedFileCopyInput["source"];
 
@@ -31,7 +31,7 @@ export const savedFiles = {
       body: file,
     });
     const data = await res.json();
-    if (!res.ok) throw new ApiError(res.status, data.error ?? "Upload failed");
+    if (!res.ok) throw apiError(res.status, data, "Upload failed");
     return data;
   },
   async copy(at: Pick<SavedFileCopyInput, "scope" | "project">, file: string, source: SavedSource) {

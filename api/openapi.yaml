@@ -24,13 +24,16 @@ info:
       `authenticated` means any signed-in caller. `public` means no credential.
     - A request body is JSON, at most 1 MiB, and must not carry a field the
       route does not know: an unknown field answers 400.
-    - An error is `{"error": "..."}` with the status saying what kind. A run a
-      limit refused answers 429 or 402 with a larger body, see `Refusal`.
+    - An error is RFC 9457 problem details, sent as
+      `application/problem+json`: `type`, `title`, `status`, `detail` and a
+      stable `code`, see `Problem`. `error` repeats `detail` for older
+      clients. A run a limit refused answers 429 or 402 with a larger body,
+      see `Refusal`.
       The MCP and A2A endpoints use their JSON-RPC envelopes for protocol
       errors after authentication.
     - A state-changing request that a browser sends from another origin is
-      refused with a plain-text 403 before it reaches a handler. Bearer
-      callers are not browsers and are unaffected.
+      refused with a 403, code `cross_origin_refused`, before it reaches a
+      handler. Bearer callers are not browsers and are unaffected.
 
     ## Not part of this contract
 
@@ -1110,8 +1113,8 @@ paths:
         "502":
           description: The browser could not be reached, or it refused the action. The message says which.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
   /api/sessions/{id}/messages:
     post:
       operationId: "postSessionMessage"
@@ -2095,6 +2098,9 @@ paths:
               schema: {type: string, format: binary}
         "404":
           description: No current picture at that address.
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
 
   /.well-known/agent-card.json:
     get:
@@ -2244,9 +2250,10 @@ paths:
         development auth it redirects straight to `/`. Under Tailscale or
         IAP sign-in a caller the proxy did not vouch for is refused: a
         browser on a server that serves the console goes to `/?signin=tailnet`
-        or `/?signin=iap`, never back to `return_to`, and the console says why,
-        and anything else is answered 401 in plain text. A browser navigates
-        here; a script has no use for it.
+        or `/?signin=iap`, never back to `return_to`, and the console says
+        why. Anything else is answered 401 with code `sign_in_tailnet` or
+        `sign_in_iap`: in plain text to a browser, as problem details
+        otherwise. A browser navigates here; a script has no use for it.
       x-permission: public
       security: []
       parameters:
@@ -2262,13 +2269,17 @@ paths:
         "401":
           description: Under Tailscale or IAP sign-in, a caller the proxy did not vouch for.
           content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
             text/plain:
-              schema: {type: string}
+              schema: {type: string, description: "To a browser, which asked for a page: its Accept names text/html."}
         "503":
           description: The sign-in could not be recorded, as when the database cannot be reached.
           content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
             text/plain:
-              schema: {type: string}
+              schema: {type: string, description: "To a browser, which asked for a page: its Accept names text/html."}
   /auth/callback:
     get:
       operationId: finishLogin
@@ -2284,8 +2295,9 @@ paths:
         (a GET that accepts text/html) on a server that serves the console
         goes to `/?signin=` and the reason: `elsewhere`, `expired`,
         `refused`, `unverified` or `unavailable`, which the console shows on
-        its sign-in card. Anything else gets the reason in plain text, not
-        JSON.
+        its sign-in card. Anything else gets the reason with code `sign_in_`
+        and the reason, such as `sign_in_expired`: in plain text to a browser,
+        as problem details otherwise.
       x-permission: public
       security: []
       parameters:
@@ -2300,18 +2312,24 @@ paths:
         "400":
           description: The sign-in was not started from this browser, or expired.
           content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
             text/plain:
-              schema: {type: string}
+              schema: {type: string, description: "To a browser, which asked for a page: its Accept names text/html."}
         "403":
           description: The identity provider refused, or the sign-in could not be verified.
           content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
             text/plain:
-              schema: {type: string}
+              schema: {type: string, description: "To a browser, which asked for a page: its Accept names text/html."}
         "503":
           description: The sign-in could not be recorded, as when the database cannot be reached.
           content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
             text/plain:
-              schema: {type: string}
+              schema: {type: string, description: "To a browser, which asked for a page: its Accept names text/html."}
   /auth/logout:
     post:
       operationId: logout
@@ -2329,8 +2347,10 @@ paths:
         "503":
           description: This browser is signed out, but the session could not be removed.
           content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
             text/plain:
-              schema: {type: string}
+              schema: {type: string, description: "To a browser, which asked for a page: its Accept names text/html."}
 
   /api/me:
     get:
@@ -2410,8 +2430,8 @@ paths:
         "415":
           description: The request is not application/json.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
 
   /api/mcp:
     post:
@@ -4767,8 +4787,8 @@ paths:
         "502":
           description: The connected system could not be listed.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
   /api/join:
     get:
       operationId: previewJoin
@@ -5078,8 +5098,8 @@ paths:
         "502":
           description: GitHub did not give the file as text.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
   /api/runs/{id}:
     get:
       operationId: getRun
@@ -5321,14 +5341,14 @@ paths:
         "422":
           description: The answer has no words to say.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
         "500": {$ref: "#/components/responses/ServerError"}
         "503":
           description: The voice provider failed or did not answer in time.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
   /api/runs/{id}/retry:
     post:
       operationId: retryRun
@@ -5439,8 +5459,8 @@ paths:
             `stopping`, so it starts nothing more, and it ends as its own
             events say.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
   /api/runs/{id}/questions/{question}/answer:
     post:
       operationId: answerQuestion
@@ -5802,13 +5822,13 @@ paths:
         "409":
           description: A message sent with `listen` where nobody is listening, a place with no thread or a thread that did not begin with a message addressed to the app. Nothing is kept.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
         "410":
           description: The surface's thread is under an announcement that was withdrawn, or under a draft, in the project its Slack channel is bound to, so a reply there starts nothing.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/ServerError"}
@@ -10170,7 +10190,7 @@ paths:
       operationId: importKnowledgeDocument
       tags: [knowledge]
       summary: Add an imported session's document with its structure
-      description: "What `humagenctl import sessions` sends. Besides this route's knowledge:import, the caller must hold knowledge:write, since the text is written too: 403 otherwise, whose `error` is `you need knowledge:write`, as a refusal of knowledge:import is `you need knowledge:import`. The document and the session's structure are one write, and the structure is kept as the caller's assertion: the server keeps who sent it and when, and cannot verify that the session came from the tool it names. It is trusted only for this revision of the document. A structure that is not of the conversation the `uri` names (the tool, a colon and the id), thin or past a bound is refused with the document (400). The structures of one source's documents are at most 8 MiB together: past that the write is refused (400, `limit reached`)."
+      description: "What `humagenctl import sessions` sends. Besides this route's knowledge:import, the caller must hold knowledge:write, since the text is written too: 403 otherwise, whose `code` is `permission_required` and `detail` is `you need knowledge:write`, as a refusal of knowledge:import says `you need knowledge:import`. The document and the session's structure are one write, and the structure is kept as the caller's assertion: the server keeps who sent it and when, and cannot verify that the session came from the tool it names. It is trusted only for this revision of the document. A structure that is not of the conversation the `uri` names (the tool, a colon and the id), thin or past a bound is refused with the document (400). The structures of one source's documents are at most 8 MiB together: past that the write is refused (400, `limit reached`)."
       x-permission: knowledge:import
       parameters:
         - {$ref: "#/components/parameters/SourceName"}
@@ -11849,18 +11869,18 @@ paths:
         "413":
           description: The recording is over `max_bytes`, or longer than the speech kind takes.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
         "422":
           description: No words were heard in the recording.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
         "503":
           description: The speech provider failed or did not answer in time.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
         "500": {$ref: "#/components/responses/ServerError"}
   /api/sessions/{id}/messages/{mid}/attachments/{n}:
     get:
@@ -11980,19 +12000,19 @@ paths:
         "413":
           description: The recording is over `max_bytes`.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
         "422":
           description: No words were heard.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
         "500": {$ref: "#/components/responses/ServerError"}
         "503":
           description: The voice provider failed or did not answer in time.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
   /api/sessions/{id}/voice/speech:
     post:
       operationId: speakInSession
@@ -12032,8 +12052,8 @@ paths:
         "503":
           description: The voice provider failed or did not answer in time.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
   /api/sessions/{id}/voice/live:
     get:
       operationId: liveVoice
@@ -12081,13 +12101,13 @@ paths:
         "429":
           description: The workspace has as many live conversations open as it may.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
         "503":
           description: The realtime voice provider did not answer.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
   /api/voice/provider:
     get:
       operationId: getVoiceProvider
@@ -12172,8 +12192,8 @@ paths:
         "502":
           description: The voice provider refused or did not answer.
           content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorBody"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
   /api/people/{handle}/photo:
     get:
       operationId: getPersonPhoto
@@ -12625,9 +12645,9 @@ paths:
         '409':
           description: Version conflict, paused agent or invalid transition.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                "$ref": "#/components/schemas/ErrorBody"
+                "$ref": "#/components/schemas/Problem"
       requestBody:
         required: true
         content:
@@ -12692,9 +12712,9 @@ paths:
         '409':
           description: Version conflict, paused agent or invalid transition.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                "$ref": "#/components/schemas/ErrorBody"
+                "$ref": "#/components/schemas/Problem"
       parameters:
       - name: name
         in: path
@@ -12753,9 +12773,9 @@ paths:
         '409':
           description: Version conflict, paused agent or invalid transition.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                "$ref": "#/components/schemas/ErrorBody"
+                "$ref": "#/components/schemas/Problem"
       requestBody:
         required: true
         content:
@@ -12818,9 +12838,9 @@ paths:
         '409':
           description: Version conflict, paused agent or invalid transition.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                "$ref": "#/components/schemas/ErrorBody"
+                "$ref": "#/components/schemas/Problem"
       parameters:
       - name: name
         in: path
@@ -12889,9 +12909,9 @@ paths:
         '409':
           description: Version conflict, paused agent or invalid transition.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                "$ref": "#/components/schemas/ErrorBody"
+                "$ref": "#/components/schemas/Problem"
       parameters:
       - name: name
         in: path
@@ -12946,9 +12966,9 @@ paths:
         '409':
           description: Version conflict, paused agent or invalid transition.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                "$ref": "#/components/schemas/ErrorBody"
+                "$ref": "#/components/schemas/Problem"
       requestBody:
         required: true
         content:
@@ -13019,9 +13039,9 @@ paths:
         '409':
           description: Version conflict, paused agent or invalid transition.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                "$ref": "#/components/schemas/ErrorBody"
+                "$ref": "#/components/schemas/Problem"
       requestBody:
         required: true
         content:
@@ -13084,9 +13104,9 @@ paths:
         '409':
           description: Version conflict, paused agent or invalid transition.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                "$ref": "#/components/schemas/ErrorBody"
+                "$ref": "#/components/schemas/Problem"
       parameters:
       - name: id
         in: path
@@ -13124,19 +13144,19 @@ paths:
         '409':
           description: Version conflict, paused agent or invalid transition.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                "$ref": "#/components/schemas/ErrorBody"
+                "$ref": "#/components/schemas/Problem"
         '402':
           description: A run admission limit refused the assignment.
           content:
-            application/json:
+            application/problem+json:
               schema:
                 "$ref": "#/components/schemas/Refusal"
         '429':
           description: A run admission limit refused the assignment.
           content:
-            application/json:
+            application/problem+json:
               schema:
                 "$ref": "#/components/schemas/Refusal"
       parameters:
@@ -13916,48 +13936,48 @@ components:
     Unavailable:
       description: The connection service is not configured or temporarily unavailable.
       content:
-        application/json:
-          schema: {$ref: "#/components/schemas/ErrorBody"}
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
     ServerError:
       description: An error on the server's side. It is logged and reported without detail.
       content:
-        application/json:
-          schema: {$ref: "#/components/schemas/ErrorBody"}
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
     TooLarge:
       description: The request body is over 1 MiB.
       content:
-        application/json:
-          schema: {$ref: "#/components/schemas/ErrorBody"}
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
     BadRequest:
       description: The request is not valid. The message says why.
       content:
-        application/json:
-          schema: {$ref: "#/components/schemas/ErrorBody"}
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
     Unauthorized:
       description: No credential, or one that does not verify.
       content:
-        application/json:
-          schema: {$ref: "#/components/schemas/ErrorBody"}
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
     Forbidden:
       description: The caller lacks the permission, or a rule refuses the action. The message names what is needed.
       content:
-        application/json:
-          schema: {$ref: "#/components/schemas/ErrorBody"}
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
     NotFound:
       description: No such object in the caller's workspace. Another workspace's object answers the same.
       content:
-        application/json:
-          schema: {$ref: "#/components/schemas/ErrorBody"}
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
     Conflict:
       description: The object already exists, was changed by someone else, is busy, or is managed by the server.
       content:
-        application/json:
-          schema: {$ref: "#/components/schemas/ErrorBody"}
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
     TooMany:
       description: A cap on how many may exist, or on how fast they may be made, was reached.
       content:
-        application/json:
-          schema: {$ref: "#/components/schemas/ErrorBody"}
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
     Refused:
       description: |
         A limit refused the run. 429 for a count limit (runs in the period,
@@ -13972,7 +13992,7 @@ components:
         `rooms`), not a policy's: they answer 429 with no `policy`, and
         `room_rate` sends `Retry-After` and `resets_at`.
       content:
-        application/json:
+        application/problem+json:
           schema: {$ref: "#/components/schemas/Refusal"}
   schemas:
     ReviewedPull:
@@ -14995,40 +15015,73 @@ components:
       - edges
       - truncated
       additionalProperties: false
-    ErrorBody:
-      description: What every failure answers with.
+    Problem:
+      description: |
+        What every failure answers with: RFC 9457 problem details, sent as
+        `application/problem+json`. Act on `code`, not on the words of
+        `detail`. A code names one kind of failure, always with the same
+        status, and does not change once published.
       type: object
-      required: [error]
+      required: [type, title, status, detail, code, error]
       properties:
-        error:
+        type:
+          description: A URI that names the kind of failure. It is the entry for the code on the problem types page, `https://docs.withhumagen.com/api/problems/#` and the code, which says what the code means.
+          type: string
+          format: uri
+        title:
+          description: The status's own words, such as `Not Found`.
+          type: string
+        status:
+          description: The HTTP status, repeated.
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
           description: What went wrong, in words a person can be shown.
           type: string
         code:
-          description: Which failure it is, for a program to act on, where the status alone does not say. `thread_before_sessions` is the conflict of `POST /api/sessions` for a chat surface's thread that started as a conversation, which the chat service posts to `POST /api/threads` instead. `file_not_text` is the refusal of `/api/threads/{id}/files/content` to read or save as text a file whose bytes are not text; its bytes are at `/api/threads/{id}/files/raw`. A failure without one is told by its status.
+          description: |
+            Which failure it is, in snake_case, for a program to act on. A
+            failure with no kind of its own has the code of its status, such
+            as `invalid_request` (400), `not_found` (404) or `conflict` (409).
+            Others name the kind: `version_conflict` is a change to something
+            that changed since it was read, `thread_before_sessions` is the
+            conflict of `POST /api/sessions` for a chat surface's thread that
+            started as a conversation, which the chat service posts to
+            `POST /api/threads` instead, and `file_not_text` is the refusal of
+            `/api/threads/{id}/files/content` to read or save as text a file
+            whose bytes are not text; its bytes are at
+            `/api/threads/{id}/files/raw`.
           type: string
+          pattern: "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+        error:
+          description: The same as `detail`, kept for clients written before problem details.
+          type: string
+          deprecated: true
     Refusal:
-      description: Why a limit refused a run.
-      type: object
-      required: [error, limit, remaining]
-      properties:
-        error: {type: string}
-        limit: {$ref: "#/components/schemas/RefusalLimit"}
-        remaining:
-          description: What was left of the limit when the run was refused.
-          type: integer
-          format: int64
-        policy:
-          description: The policy that refused, when one did.
-          type: object
-          required: [scope, version, period]
+      description: Why a limit refused a run. Its code is `policy_limit` (429), `spend_limit` (402) or `room_limit` (429).
+      allOf:
+        - {$ref: "#/components/schemas/Problem"}
+        - type: object
+          required: [limit, remaining]
           properties:
-            scope: {$ref: "#/components/schemas/PolicyScope"}
-            version: {type: integer}
-            period: {$ref: "#/components/schemas/PolicyPeriod"}
-        resets_at:
-          description: When the count starts again. Present for the `runs`, `spend` and `tokens` limits, which count over a period, and for `room_rate`, when a place is next free.
-          type: string
-          format: date-time
+            limit: {$ref: "#/components/schemas/RefusalLimit"}
+            remaining:
+              description: What was left of the limit when the run was refused.
+              type: integer
+              format: int64
+            policy:
+              description: The policy that refused, when one did.
+              type: object
+              required: [scope, version, period]
+              properties:
+                scope: {$ref: "#/components/schemas/PolicyScope"}
+                version: {type: integer}
+                period: {$ref: "#/components/schemas/PolicyPeriod"}
+            resets_at:
+              description: When the count starts again. Present for the `runs`, `spend` and `tokens` limits, which count over a period, and for `room_rate`, when a place is next free.
+              type: string
+              format: date-time
 
     Permission:
       type: string

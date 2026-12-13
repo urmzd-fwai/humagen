@@ -10,8 +10,8 @@ import {
 } from "./generated/client.js";
 import { SSEError, type SSEOptions } from "./generated/sse.js";
 import type {
-  ErrorBody,
   InboxNotice,
+  Problem,
   Refusal,
   RoomPage,
   Run,
@@ -145,10 +145,12 @@ export type StreamItem =
 export interface ApiFailure {
   /** The HTTP status, or 0 when there was no response to read one from. */
   status: number;
-  /** The server's own message when it sent one. */
+  /** The server's own message when it sent one: the problem's `detail`. */
   message: string;
-  /** The response body: `{error}`, or a `Refusal` when a limit refused a run. */
-  body: ErrorBody | Refusal | undefined;
+  /** Which failure it is, when the server named it: the problem's `code`. */
+  code?: string;
+  /** The response body: a `Problem`, or a `Refusal` when a limit refused a run. */
+  body: Problem | Refusal | undefined;
   /** Set when a limit refused the run (429 or 402). */
   refusal?: Refusal;
 }
@@ -157,9 +159,15 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
 }
 
+/** The words of an error body: its `detail`, or the `error` of a server older than problem details. */
+function problemDetail(body: Record<string, unknown>): string | undefined {
+  if (typeof body.detail === "string") return body.detail;
+  return typeof body.error === "string" ? body.error : undefined;
+}
+
 /** Whether an error body is a limit's refusal, with the limit and policy that refused. */
 export function isRefusal(body: unknown): body is Refusal {
-  return isRecord(body) && typeof body.error === "string" && typeof body.limit === "string" && typeof body.remaining === "number";
+  return isRecord(body) && problemDetail(body) !== undefined && typeof body.limit === "string" && typeof body.remaining === "number";
 }
 
 /**
@@ -168,10 +176,12 @@ export function isRefusal(body: unknown): body is Refusal {
  */
 export function failureOf(error: unknown): ApiFailure | undefined {
   if (!(error instanceof ApiError) && !(error instanceof SSEError)) return undefined;
-  const body = isRecord(error.body) && typeof error.body.error === "string" ? (error.body as unknown as ErrorBody | Refusal) : undefined;
+  const said = isRecord(error.body) ? problemDetail(error.body) : undefined;
+  const body = said === undefined ? undefined : (error.body as unknown as Problem | Refusal);
   return {
     status: error.statusCode ?? 0,
-    message: body?.error ?? error.message,
+    message: said ?? error.message,
+    code: typeof body?.code === "string" ? body.code : undefined,
     body,
     refusal: isRefusal(body) ? body : undefined,
   };

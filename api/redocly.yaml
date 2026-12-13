@@ -1,6 +1,88 @@
 # Lint rules for openapi.yaml. Run `make spec-lint` from the repository root.
-# The few places the API truthfully breaks a rule are listed, with the rule,
-# in .redocly.lint-ignore.yaml: the sign-in routes answer with a redirect and
-# have no 2xx, and sign-in, sign-out and the health probe have no 4xx.
+# The few places the API truthfully breaks a rule are listed, with the rule
+# and the reason, in .redocly.lint-ignore.yaml: the sign-in routes answer with
+# a redirect and have no 2xx, and sign-in, sign-out and the health probe have
+# no 4xx.
 extends:
   - recommended
+
+rules:
+  # Every client names an operation by its operationId; recommended only warns.
+  operation-operationId: error
+
+  # The reference groups operations by tag, so an untagged one is hidden.
+  rule/operation-tag:
+    subject:
+      type: Operation
+      property: tags
+    assertions:
+      defined: true
+      nonEmpty: true
+    message: Every operation has a tag.
+    severity: error
+
+  # One spelling for every path: lowercase words joined by hyphens.
+  rule/path-kebab-case:
+    subject:
+      type: Paths
+    assertions:
+      pattern: '/^(\/([a-z0-9]+(-[a-z0-9]+)*|\{[A-Za-z0-9_]+\}))+$/'
+    message: Path segments are lowercase kebab-case; only path parameters differ.
+    severity: error
+
+  # A path names a resource; the method is the verb.
+  rule/no-verb-under-api:
+    subject:
+      type: Paths
+    assertions:
+      notPattern: '/^\/api\/(get|list|create|update|delete|remove|add|set|find|search|fetch|join|leave|send|start|stop|run|do|make|submit|check|validate|sync|login|logout)(-[a-z0-9-]+)?(\/|$)/'
+    message: The segment under /api/ is a noun; the HTTP method says what to do.
+    severity: error
+
+  # A deep path is hard to read and usually hides a resource of its own.
+  rule/path-depth:
+    subject:
+      type: Paths
+    assertions:
+      notPattern: '/^(\/[^\/]+){8,}$/'
+    message: The path is deeper than 7 segments.
+    severity: warn
+
+  # An error with no body gives a client nothing to act on.
+  rule/problem-json-body:
+    subject:
+      type: Response
+      # Every 4xx and 5xx status, the 4XX and 5XX ranges, and default.
+      matchParentKeys: &error-statuses '/^([45][0-9][0-9]|[45]XX|default)$/'
+      property: content
+    assertions:
+      defined: true
+    message: A 4xx or 5xx response has a problem details body.
+    severity: error
+
+  # Clients read one error shape: RFC 9457 problem details.
+  rule/problem-json-media:
+    subject:
+      type: MediaTypesMap
+    where:
+      - subject:
+          type: Response
+          matchParentKeys: *error-statuses
+        assertions:
+          defined: true
+    assertions:
+      required: [application/problem+json]
+      disallowed: [application/json]
+    message: A 4xx or 5xx response is application/problem+json.
+    severity: error
+
+  # The problem body is the Problem schema, or one built on it.
+  rule/problem-json-schema:
+    subject:
+      type: MediaType
+      filterInParentKeys: [application/problem+json]
+      property: schema
+    assertions:
+      ref: '/^#\/components\/schemas\/(Problem|Refusal)$/'
+    message: An application/problem+json body is the Problem schema.
+    severity: error

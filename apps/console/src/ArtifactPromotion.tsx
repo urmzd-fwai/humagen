@@ -1,6 +1,7 @@
 import { defaultCopy } from "@humagen/components";
 import { NativeSelect, NativeSelectOption } from "@humagen/renderweb/ui/native-select";
 import { useEffect, useState } from "react";
+import { problemDetail } from "./problem.ts";
 import { href } from "./route.ts";
 import type { Stored } from "./storage.ts";
 import { button, Label, Problem } from "./ui.tsx";
@@ -79,7 +80,7 @@ export function ArtifactPromotion({
         },
       );
       const body = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(body?.error || words.artifactPromotionFailed);
+      if (!response.ok) throw new Error(problemDetail(body) ?? words.artifactPromotionFailed);
       setSaved(kind === "knowledge" ? words.artifactPromoted : words.artifactMemoryPending);
       setAccepted(false);
     } catch (error) {

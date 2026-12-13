@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -252,7 +253,28 @@ func (e *apiError) Error() string {
 	case http.StatusForbidden:
 		hint = "; this token may not do that, use one that may with --token REF or HUMAGEN_TOKEN"
 	}
-	return fmt.Sprintf("%s %s: HTTP %d: %s%s", e.method, e.path, e.status, strings.Join(strings.Fields(e.body), " "), hint)
+	return fmt.Sprintf("%s %s: HTTP %d: %s%s", e.method, e.path, e.status, strings.Join(strings.Fields(problemText(e.body)), " "), hint)
+}
+
+// apiProblem is what an API error body says: the detail and code of problem
+// details, or only the error of a server older than them.
+type apiProblem struct {
+	Detail string `json:"detail"`
+	Error  string `json:"error"`
+	Code   string `json:"code"`
+}
+
+// said is the words of the problem.
+func (p apiProblem) said() string { return cmp.Or(p.Detail, p.Error) }
+
+// problemText is an error body as a person reads it: the detail of problem
+// details, or the body as it came.
+func problemText(body string) string {
+	var p apiProblem
+	if json.Unmarshal([]byte(body), &p) == nil && p.Detail != "" {
+		return p.Detail
+	}
+	return body
 }
 
 func (a importAPI) do(ctx context.Context, method, path string, body, into any) error {
@@ -474,16 +496,14 @@ func noImport(err error) (reason string, fatal bool) {
 	if !errors.As(err, &e) {
 		return "", false
 	}
-	var said struct {
-		Error string `json:"error"`
-	}
+	var said apiProblem
 	_ = json.Unmarshal([]byte(e.body), &said)
 	switch {
 	case e.status == http.StatusMethodNotAllowed, e.status == http.StatusNotFound && strings.Contains(e.body, "no such route"):
 		return "the server has no import route: it is older than this command", false
-	case e.status == http.StatusForbidden && said.Error == "you need knowledge:write":
+	case e.status == http.StatusForbidden && said.said() == "you need knowledge:write":
 		return "this token may not write knowledge (knowledge:write), which importing a session needs", true
-	case e.status == http.StatusForbidden && said.Error == "you need knowledge:import":
+	case e.status == http.StatusForbidden && said.said() == "you need knowledge:import":
 		return "this token may not import sessions (knowledge:import)", false
 	case e.status == http.StatusForbidden:
 		return "the server refused the import route (HTTP 403)", false

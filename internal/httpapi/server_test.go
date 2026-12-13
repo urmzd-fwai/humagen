@@ -496,9 +496,12 @@ func TestCrossOriginWritesAreRefused(t *testing.T) {
 	f := newFixture(t)
 	c := f.signIn(t, "humagen-admins")
 
-	res, _ := f.do(t, c, "POST", "/api/agents", "", helperSpec, "Sec-Fetch-Site", "cross-site", "Origin", "https://evil.test")
+	res, refused := f.do(t, c, "POST", "/api/agents", "", helperSpec, "Sec-Fetch-Site", "cross-site", "Origin", "https://evil.test")
 	if res.StatusCode != http.StatusForbidden {
 		t.Fatalf("cross-site write = %d, want 403", res.StatusCode)
+	}
+	if res.Header.Get("Content-Type") != problemMediaType || refused["code"] != "cross_origin_refused" {
+		t.Errorf("cross-site write answered %q %v, want problem details", res.Header.Get("Content-Type"), refused)
 	}
 	res, _ = f.do(t, c, "POST", "/api/agents", "", helperSpec, "Sec-Fetch-Site", "same-origin")
 	if res.StatusCode != http.StatusCreated {

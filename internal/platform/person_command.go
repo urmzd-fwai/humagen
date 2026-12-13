@@ -96,10 +96,10 @@ func (c *personCommands) enter(tenant, thread string) (func(), error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.threads[key] {
-		return nil, fmt.Errorf("%w: a command is already running in this conversation", ErrWorkspaceConflict)
+		return nil, fmt.Errorf("%w: a command is already running in this conversation", ErrWorkspaceBusy)
 	}
 	if c.tenants[tenant] >= MaxPersonCommands {
-		return nil, fmt.Errorf("%w: this workspace is already running %d commands; try again when one ends", ErrWorkspaceConflict, MaxPersonCommands)
+		return nil, fmt.Errorf("%w: this workspace is already running %d commands; try again when one ends", ErrWorkspaceBusy, MaxPersonCommands)
 	}
 	c.threads[key] = true
 	c.tenants[tenant]++

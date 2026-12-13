@@ -70,20 +70,20 @@ func (a *Authn) finishCredentialChallenge(w http.ResponseWriter, r *http.Request
 	// before resolving a person: switching accounts cannot create a binding.
 	c, err := r.Cookie(a.cookieName("humagen_session"))
 	if session, ok := keyOf(valueOf(c, err)); !ok || subtle.ConstantTimeCompare([]byte(session), []byte(challenge.Session)) != 1 {
-		http.Error(w, "The original sign-in session is required.", http.StatusForbidden)
+		pageProblem(w, r, http.StatusForbidden, "original_session_required", "The original sign-in session is required.")
 		return
 	}
 	current, err := a.verified(r)
 	if err != nil || who.Kind != auth.User || current.Kind != auth.User || who.Subject != current.Subject || who.Tenant != current.Tenant {
-		http.Error(w, "Use the same account to add this credential.", http.StatusForbidden)
+		pageProblem(w, r, http.StatusForbidden, "same_account_required", "Use the same account to add this credential.")
 		return
 	}
 	if _, err := a.bindPerson(r.Context(), who); err != nil {
-		http.Error(w, "Sign-in is unavailable.", http.StatusForbidden)
+		pageProblem(w, r, http.StatusForbidden, "credential_sign_in_unavailable", "Sign-in is unavailable.")
 		return
 	}
 	if err := a.signIns().grant(c.Value, challenge.Provider, challenge.Consent, a.clock()); err != nil {
-		http.Error(w, "Credential consent expired.", http.StatusForbidden)
+		pageProblem(w, r, http.StatusForbidden, "credential_consent_expired", "Credential consent expired.")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")

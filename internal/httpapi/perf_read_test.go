@@ -408,7 +408,8 @@ func TestASessionPageIsRefusedWholeWhenARecordCannotBeWritten(t *testing.T) {
 			t.Helper()
 			before := kept()
 			res, body := f.do(t, nil, "GET", path, ana, "")
-			if res.StatusCode != http.StatusNotFound || len(body) != 1 || body["error"] != "not found" {
+			// Problem details have six members; any more would tell of a row.
+			if res.StatusCode != http.StatusNotFound || len(body) != 6 || body["code"] != "not_found" || body["detail"] != "not found" {
 				t.Fatalf("%s, %s: GET = %d %v, want 404 and nothing but that it was not found", path, why, res.StatusCode, body)
 			}
 			for name, values := range res.Header {

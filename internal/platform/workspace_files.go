@@ -23,6 +23,17 @@ import (
 // ErrWorkspaceConflict refuses stale edits and changes while a run owns files.
 var ErrWorkspaceConflict = errors.New("workspace files: conflict")
 
+// ErrWorkspaceBusy is the ErrWorkspaceConflict of work already going: a run
+// owns the files, a command is running in the conversation, or the workspace
+// runs as many commands as it may. It reads as ErrWorkspaceConflict does and
+// is one, so only a caller that asks tells it from a stale edit.
+var ErrWorkspaceBusy error = workspaceBusy{}
+
+type workspaceBusy struct{}
+
+func (workspaceBusy) Error() string        { return ErrWorkspaceConflict.Error() }
+func (workspaceBusy) Is(target error) bool { return target == ErrWorkspaceConflict }
+
 // ErrNotText refuses to read or save as text a file whose bytes are not
 // text. It is an ErrSandbox with a name of its own, so a caller can tell it
 // from every other refusal without reading words that quote the file's path.
@@ -110,7 +121,7 @@ func (p *Platform) workspaceMayWrite(ctx context.Context, who auth.Principal, th
 // reached the index but before the worker finished saving its files.
 func (p *Platform) workspaceIdle(ctx context.Context, tenant, id string) error {
 	busy := func() error {
-		return fmt.Errorf("%w: wait for active and waiting work to finish before changing files", ErrWorkspaceConflict)
+		return fmt.Errorf("%w: wait for active and waiting work to finish before changing files", ErrWorkspaceBusy)
 	}
 	if p.Runs.AnyActive(tenant, func(run runs.Run) bool { return placeOfRun(run).Thread == id }) {
 		return busy()

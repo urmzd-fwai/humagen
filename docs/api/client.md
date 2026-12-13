@@ -85,7 +85,9 @@ The layer in `humagen.ts` adds what the generator does not do:
   stream), `ended` (the record says completed or failed and no ending event
   was found) or `gave-up` (it could not resume). The last read of a run that
   has ended waits at most `resume.drainMs` (2 s by default) for that event.
-- `failureOf(error)`: the status and the API's error body from any error the
-  client throws, and `refusal` when a limit refused a run.
+- `failureOf(error)`: the status, the problem's `detail` as `message`, its
+  `code`, and the body, from any error the client throws. It also sets
+  `refusal` when a limit refused a run. A server older than problem details
+  sends only `error`, and `message` is read from it.
 - `getArtifactContent` and `getPreferencesPhoto` return the file's bytes. The
   generated versions read the body as text.

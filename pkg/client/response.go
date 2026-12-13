@@ -1,6 +1,7 @@
 package client
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -51,42 +52,49 @@ func redirectHost(location string) string {
 }
 
 // StatusError is an API answer that refused a request for a reason other
-// than sign-in: its HTTP status code, and its status line followed by what
-// its body says.
+// than sign-in: its HTTP status code, its status line followed by what its
+// body says, and the problem code the body names, if any.
 type StatusError struct {
 	Code   int
 	Status string
+	// Problem is the body's code, such as "version_conflict": which failure
+	// it is, for a program to act on. Empty when the body names none.
+	Problem string
 }
 
 func (e *StatusError) Error() string { return "server returned " + e.Status }
 
 // apiError describes an API response that is not a success: ErrSignInRequired
-// for a redirect or 401, else a *StatusError with the server's JSON error or
-// a line of its text or HTML body.
+// for a redirect or 401, else a *StatusError with the server's problem
+// details or a line of its text or HTML body.
 func apiError(resp *http.Response) error {
 	if err := signInError(resp); err != nil {
 		return err
 	}
-	return &StatusError{Code: resp.StatusCode, Status: withSnippet(resp)}
+	status, code := withSnippet(resp)
+	return &StatusError{Code: resp.StatusCode, Status: status, Problem: code}
 }
 
-// withSnippet is the response status, followed by what its body says: the
-// error of a JSON body, or a single bounded line of a text or HTML body.
-func withSnippet(resp *http.Response) string {
+// withSnippet is the response status, followed by what its body says, and
+// the problem code it names: the detail of problem details (or the error of
+// a server older than them), or a single bounded line of a text or HTML body.
+func withSnippet(resp *http.Response) (status, code string) {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	var report struct {
-		Error string `json:"error"`
+		Detail string `json:"detail"`
+		Error  string `json:"error"`
+		Code   string `json:"code"`
 	}
 	text := ""
-	if json.Unmarshal(body, &report) == nil && report.Error != "" {
-		text = oneLine(report.Error)
+	if json.Unmarshal(body, &report) == nil && (report.Detail != "" || report.Error != "") {
+		text, code = oneLine(cmp.Or(report.Detail, report.Error)), report.Code
 	} else {
 		text = bodySnippet(resp.Header.Get("Content-Type"), body)
 	}
 	if text == "" {
-		return resp.Status
+		return resp.Status, code
 	}
-	return resp.Status + ": " + text
+	return resp.Status + ": " + text, code
 }
 
 // bodySnippet is a single bounded line of a text/plain or HTML body: for

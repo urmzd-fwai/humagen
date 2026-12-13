@@ -145,7 +145,8 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 	case resp.StatusCode == http.StatusNotFound || (!humagen && resp.StatusCode != 200 && resp.StatusCode != 503):
 		return Status{}, c.notHumagen(resp.Status)
 	case resp.StatusCode != 200 && resp.StatusCode != 503:
-		return Status{}, fmt.Errorf("readiness: %s", withSnippet(resp))
+		status, _ := withSnippet(resp)
+		return Status{}, fmt.Errorf("readiness: %s", status)
 	}
 	var report struct {
 		Status string             `json:"status"`

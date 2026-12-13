@@ -295,7 +295,7 @@ func (a *Authn) loginURL(w http.ResponseWriter, l login) (string, error) {
 // handleCallback finishes a sign-in.
 func (a *Authn) handleCallback(w http.ResponseWriter, r *http.Request) {
 	if a.proxy != nil {
-		http.Error(w, a.proxy.name+" sign-in has no callback", http.StatusBadRequest)
+		pageProblem(w, r, http.StatusBadRequest, "no_callback", a.proxy.name+" sign-in has no callback")
 		return
 	}
 	if a.Dev != nil {
@@ -343,7 +343,7 @@ func (a *Authn) handleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := a.bindPerson(r.Context(), who); err != nil {
-		http.Error(w, "sign-in could not be recorded", http.StatusServiceUnavailable)
+		pageProblem(w, r, http.StatusServiceUnavailable, "sign_in_unavailable", "sign-in could not be recorded")
 		return
 	}
 	id, err := a.signIns().start(kept, a.clock())
@@ -381,7 +381,7 @@ func (a *Authn) handleLogout(w http.ResponseWriter, r *http.Request) {
 	a.setCookie(w, "humagen_session", "", 0)
 	if c, err := r.Cookie(a.cookieName("humagen_session")); err == nil {
 		if err := a.signIns().end(c.Value); err != nil {
-			http.Error(w, "the session could not be removed; this browser is signed out", http.StatusServiceUnavailable)
+			pageProblem(w, r, http.StatusServiceUnavailable, "session_not_removed", "the session could not be removed; this browser is signed out")
 			return
 		}
 	}
@@ -394,11 +394,12 @@ func (a *Authn) handleLogout(w http.ResponseWriter, r *http.Request) {
 // the page it came from: that page may be one that sends a person who is not
 // signed in to sign-in again (a session or alert link), and a refusal there
 // would go round for ever. Any other caller, and a server that serves no
-// console, gets the reason as plain text with the status. code names the
-// reason to the console; it says nothing a crafted link could not already say.
+// console, gets the reason with the status (pageProblem), under the code
+// sign_in_ and the reason. code names the reason to the console; it says
+// nothing a crafted link could not already say.
 func (a *Authn) signInProblem(w http.ResponseWriter, r *http.Request, code, text string, status int) {
 	if !a.console || r.Method != http.MethodGet || !strings.Contains(r.Header.Get("Accept"), "text/html") {
-		http.Error(w, text, status)
+		pageProblem(w, r, status, "sign_in_"+code, text)
 		return
 	}
 	http.Redirect(w, r, "/?signin="+url.QueryEscape(code), http.StatusSeeOther)
@@ -433,4 +434,15 @@ func safeReturn(p string) string {
 		}
 	}
 	return p
+}
+
+// pageProblem answers a failure of a sign-in route. A browser that asked for
+// a page shows a person the words, so it gets them as plain text; any other
+// caller gets problem details with code.
+func pageProblem(w http.ResponseWriter, r *http.Request, status int, code, text string) {
+	if strings.Contains(r.Header.Get("Accept"), "text/html") {
+		http.Error(w, text, status)
+		return
+	}
+	failCode(w, status, code, text)
 }

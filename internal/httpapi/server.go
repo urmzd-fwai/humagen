@@ -345,7 +345,9 @@ func (s *Server) Handlers() (public, machine http.Handler) {
 	s.clientRoutes(mux)
 	s.githubRepoRoutes(mux)
 	s.brandingRoutes(mux)
-	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { fail(w, http.StatusNotFound, "no such route") })
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		failCode(w, http.StatusNotFound, codeNoSuchRoute, "no such route")
+	})
 
 	if s.WebDir != "" {
 		mux.Handle("/", spa(s.WebDir, s.Branding))
@@ -354,7 +356,11 @@ func (s *Server) Handlers() (public, machine http.Handler) {
 	// A cookie authenticates a browser without the page's consent, so a
 	// state-changing request from another origin is refused before it reaches
 	// a handler. Bearer callers are not browsers and are unaffected.
-	public = s.Metrics.HTTP(s.Log, headers(http.NewCrossOriginProtection().Handler(mux), s.P.VoiceEgressBlocked()))
+	csrf := http.NewCrossOriginProtection()
+	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		failCode(w, http.StatusForbidden, "cross_origin_refused", "cross-origin request refused")
+	}))
+	public = s.Metrics.HTTP(s.Log, headers(csrf.Handler(muxProblems(mux)), s.P.VoiceEgressBlocked()))
 	if s.Authn != nil {
 		machine = s.Authn.machineServer(mux, public)
 	}
@@ -411,7 +417,7 @@ func (s *Server) authed(perm auth.Permission, h handler) http.HandlerFunc {
 		}
 		if perm != "" && !who.Can(perm) {
 			s.Log.Warn("httpapi: denied", "subject", who.Subject, "tenant", who.Tenant, "permission", perm, "path", r.URL.Path)
-			fail(w, http.StatusForbidden, fmt.Sprintf("you need %s", perm))
+			failCode(w, http.StatusForbidden, codePermissionRequired, fmt.Sprintf("you need %s", perm))
 			return
 		}
 		// Whoever signs in with something they may do is in the
@@ -1550,7 +1556,7 @@ func eventFilter(r *http.Request) (platform.EventFilter, bool) {
 // and reported without detail, so an internal error never leaks through.
 func (s *Server) problem(w http.ResponseWriter, err error) {
 	if errors.Is(err, prefs.ErrVersion) || errors.Is(err, personctx.ErrVersion) || errors.Is(err, alerts.ErrRuleChanged) || errors.Is(err, callpolicy.ErrChanged) {
-		fail(w, http.StatusConflict, err.Error())
+		failCode(w, http.StatusConflict, codeVersionConflict, err.Error())
 		return
 	}
 	var tooBig *http.MaxBytesError
@@ -1561,82 +1567,86 @@ func (s *Server) problem(w http.ResponseWriter, err error) {
 	case errors.Is(err, platform.ErrContract):
 		// An agent that does not meet an event's contract: the message
 		// says which and why.
-		fail(w, http.StatusBadRequest, err.Error())
+		failCode(w, http.StatusBadRequest, "contract_unmet", err.Error())
 	case errors.Is(err, accounts.ErrNotFound):
 		fail(w, http.StatusNotFound, "not found")
 	case errors.Is(err, accounts.ErrClaimed):
-		fail(w, http.StatusConflict, detail(err, accounts.ErrClaimed))
+		failCode(w, http.StatusConflict, "account_claimed", detail(err, accounts.ErrClaimed))
 	case errors.Is(err, platform.ErrAccountRefused):
-		fail(w, http.StatusConflict, detail(err, platform.ErrAccountRefused))
+		failCode(w, http.StatusConflict, "account_refused", detail(err, platform.ErrAccountRefused))
 	case errors.Is(err, connectionauth.ErrUnavailable):
-		fail(w, 503, "connection authentication is unavailable")
+		failCode(w, 503, "connection_auth_unavailable", "connection authentication is unavailable")
 	case errors.Is(err, connectionauth.ErrInvalid):
-		fail(w, 400, "invalid connection authentication request")
+		failCode(w, 400, "connection_auth_invalid", "invalid connection authentication request")
 	case errors.Is(err, connectionauth.ErrReconnect):
-		fail(w, 409, "reconnect this connection")
+		failCode(w, 409, "reconnect_required", "reconnect this connection")
 	case errors.Is(err, connectionauth.ErrBusy):
-		fail(w, 409, "connection authentication is already in progress")
+		failCode(w, 409, "connection_auth_busy", "connection authentication is already in progress")
 	case errors.Is(err, orchsession.ErrNotFound):
 		notFound(w)
 	case errors.Is(err, orchsession.ErrInvalid):
-		fail(w, 400, err.Error())
+		failCode(w, 400, "session_call_invalid", err.Error())
 	case errors.Is(err, orchsession.ErrDenied):
-		fail(w, 403, "session call denied")
+		failCode(w, 403, "session_call_denied", "session call denied")
 	case errors.Is(err, notifications.ErrNotFound):
 		notFound(w)
 	case errors.Is(err, notifications.ErrCapacity):
-		fail(w, http.StatusTooManyRequests, "native notification retention capacity reached")
+		failCode(w, http.StatusTooManyRequests, "notification_capacity", "native notification retention capacity reached")
 	case errors.Is(err, notifications.ErrInvalid):
-		fail(w, http.StatusBadRequest, "invalid native notification request")
+		failCode(w, http.StatusBadRequest, "notification_invalid", "invalid native notification request")
 
 	case errors.Is(err, images.ErrNotFound):
 		notFound(w)
 	case errors.Is(err, images.ErrInvalid):
-		fail(w, http.StatusBadRequest, detail(err, images.ErrInvalid))
+		failCode(w, http.StatusBadRequest, "image_invalid", detail(err, images.ErrInvalid))
 	case errors.Is(err, images.ErrNameTaken):
-		fail(w, http.StatusConflict, detail(err, images.ErrNameTaken))
+		failCode(w, http.StatusConflict, "image_name_taken", detail(err, images.ErrNameTaken))
 	case errors.Is(err, platform.ErrImages):
-		fail(w, http.StatusConflict, detail(err, platform.ErrImages))
+		failCode(w, http.StatusConflict, "default_image_only", detail(err, platform.ErrImages))
 	case errors.Is(err, library.ErrNotFound):
 		notFound(w)
 	case errors.Is(err, library.ErrLimit):
-		fail(w, http.StatusTooManyRequests, detail(err, library.ErrLimit))
+		failCode(w, http.StatusTooManyRequests, "library_limit", detail(err, library.ErrLimit))
 	case errors.Is(err, library.ErrInvalid):
-		fail(w, http.StatusBadRequest, detail(err, library.ErrInvalid))
+		failCode(w, http.StatusBadRequest, "library_invalid", detail(err, library.ErrInvalid))
 	case errors.Is(err, library.ErrConflict):
-		fail(w, http.StatusConflict, detail(err, library.ErrConflict))
+		failCode(w, http.StatusConflict, codeVersionConflict, detail(err, library.ErrConflict))
 	case errors.Is(err, auth.ErrForbidden):
-		fail(w, http.StatusForbidden, detail(err, auth.ErrForbidden))
+		failCode(w, http.StatusForbidden, "forbidden", detail(err, auth.ErrForbidden))
 	case errors.Is(err, corpora.ErrNotFound), errors.Is(err, graph.ErrNotFound):
 		notFound(w)
 	case errors.Is(err, graph.ErrInvalid):
-		fail(w, http.StatusBadRequest, detail(err, graph.ErrInvalid))
+		failCode(w, http.StatusBadRequest, "graph_invalid", detail(err, graph.ErrInvalid))
 	case errors.Is(err, graph.ErrLimit):
-		fail(w, http.StatusTooManyRequests, detail(err, graph.ErrLimit))
+		failCode(w, http.StatusTooManyRequests, "graph_limit", detail(err, graph.ErrLimit))
 	case errors.Is(err, corpora.ErrInvalid):
-		fail(w, http.StatusBadRequest, detail(err, corpora.ErrInvalid))
+		failCode(w, http.StatusBadRequest, "corpus_invalid", detail(err, corpora.ErrInvalid))
 	case errors.Is(err, corpora.ErrExists):
-		fail(w, http.StatusConflict, "a corpus of that name already exists")
+		failCode(w, http.StatusConflict, "already_exists", "a corpus of that name already exists")
 	case errors.Is(err, corpora.ErrConflict):
-		fail(w, http.StatusConflict, "the corpus was changed by someone else; reload and try again")
+		failCode(w, http.StatusConflict, codeVersionConflict, "the corpus was changed by someone else; reload and try again")
 	case errors.Is(err, corpora.ErrLimit):
-		fail(w, http.StatusTooManyRequests, detail(err, corpora.ErrLimit))
+		failCode(w, http.StatusTooManyRequests, "corpus_limit", detail(err, corpora.ErrLimit))
 	case errors.Is(err, sourcelinks.ErrInvalid):
-		fail(w, http.StatusBadRequest, "invalid source link rule")
+		failCode(w, http.StatusBadRequest, "source_link_invalid", "invalid source link rule")
 	case errors.Is(err, sourcelinks.ErrNotFound):
 		fail(w, http.StatusNotFound, "not found")
 	case errors.Is(err, sourcelinks.ErrConflict):
-		fail(w, http.StatusConflict, "source link rule changed; reload")
+		failCode(w, http.StatusConflict, codeVersionConflict, "source link rule changed; reload")
 	case errors.Is(err, sourcelinks.ErrLimit):
-		fail(w, http.StatusTooManyRequests, "source link rule limit reached")
+		failCode(w, http.StatusTooManyRequests, "source_link_limit", "source link rule limit reached")
 	case errors.Is(err, operations.ErrInvalid):
-		fail(w, http.StatusBadRequest, err.Error())
+		failCode(w, http.StatusBadRequest, "operation_invalid", err.Error())
 	case errors.Is(err, operations.ErrNotFound):
 		fail(w, http.StatusNotFound, "not found")
-	case errors.Is(err, operations.ErrConflict), errors.Is(err, operations.ErrPaused), errors.Is(err, operations.ErrEscalation):
-		fail(w, http.StatusConflict, err.Error())
+	case errors.Is(err, operations.ErrConflict):
+		failCode(w, http.StatusConflict, codeVersionConflict, err.Error())
+	case errors.Is(err, operations.ErrPaused):
+		failCode(w, http.StatusConflict, "agent_paused", err.Error())
+	case errors.Is(err, operations.ErrEscalation):
+		failCode(w, http.StatusConflict, "handoff_needs_person", err.Error())
 	case errors.Is(err, operations.ErrDenied):
-		fail(w, http.StatusForbidden, err.Error())
+		failCode(w, http.StatusForbidden, "operation_denied", err.Error())
 	case errors.Is(err, projectforks.ErrNotFound), errors.Is(err, runs.ErrNotFound), errors.Is(err, wire.ErrNotFound), errors.Is(err, platform.ErrScheduleNotFound),
 		errors.Is(err, platform.ErrProjectNotFound), errors.Is(err, errNotSeen),
 		errors.Is(err, alerts.ErrNotFound), errors.Is(err, knowledge.ErrNotFound), errors.Is(err, evals.ErrNotFound),
@@ -1645,130 +1655,149 @@ func (s *Server) problem(w http.ResponseWriter, err error) {
 		errors.Is(err, platform.ErrProviderNotFound), errors.Is(err, credentials.ErrNotFound), errors.Is(err, platform.ErrNoMentionKind):
 		fail(w, http.StatusNotFound, "not found")
 	case errors.Is(err, platform.ErrNotPersonScoped):
-		fail(w, http.StatusBadRequest, detail(err, platform.ErrNotPersonScoped))
+		failCode(w, http.StatusBadRequest, "not_person_scoped", detail(err, platform.ErrNotPersonScoped))
 	case errors.Is(err, credentials.ErrInvalid):
-		fail(w, http.StatusBadRequest, detail(err, credentials.ErrInvalid))
+		failCode(w, http.StatusBadRequest, "credential_invalid", detail(err, credentials.ErrInvalid))
 	case errors.Is(err, credentials.ErrLimit):
-		fail(w, http.StatusTooManyRequests, detail(err, credentials.ErrLimit))
+		failCode(w, http.StatusTooManyRequests, "credential_limit", detail(err, credentials.ErrLimit))
 	case errors.Is(err, wire.ErrExists), errors.Is(err, platform.ErrScheduleExists), errors.Is(err, platform.ErrProjectExists),
 		errors.Is(err, alerts.ErrExists), errors.Is(err, knowledge.ErrExists), errors.Is(err, evals.ErrExists):
-		fail(w, http.StatusConflict, "already exists")
+		failCode(w, http.StatusConflict, "already_exists", "already exists")
 	case errors.Is(err, knowledge.ErrChanged):
-		fail(w, http.StatusConflict, "the document changed since it was read; read it again")
+		failCode(w, http.StatusConflict, codeVersionConflict, "the document changed since it was read; read it again")
 	case errors.Is(err, knowledge.ErrStructureKept):
-		fail(w, http.StatusConflict, "a structure is already kept for this revision of the document; it changes only with the session's text")
+		failCode(w, http.StatusConflict, "structure_kept", "a structure is already kept for this revision of the document; it changes only with the session's text")
 	case errors.Is(err, clients.ErrExists):
 		// The message names only a client of the caller's own workspace.
-		fail(w, http.StatusConflict, err.Error())
+		failCode(w, http.StatusConflict, "already_exists", err.Error())
 	case errors.Is(err, clients.ErrLimit):
-		fail(w, http.StatusTooManyRequests, err.Error())
+		failCode(w, http.StatusTooManyRequests, "client_limit", err.Error())
 	case errors.Is(err, clients.ErrManaged):
-		fail(w, http.StatusConflict, "that client is configured by the server and cannot be changed here")
+		failCode(w, http.StatusConflict, "client_managed", "that client is configured by the server and cannot be changed here")
 	case errors.Is(err, platform.ErrScheduleManaged):
-		fail(w, http.StatusConflict, detail(err, platform.ErrScheduleManaged))
-	case errors.Is(err, clients.ErrInvalid), errors.Is(err, callpolicy.ErrInvalid):
-		fail(w, http.StatusBadRequest, err.Error())
+		failCode(w, http.StatusConflict, "schedule_managed", detail(err, platform.ErrScheduleManaged))
+	case errors.Is(err, clients.ErrInvalid):
+		failCode(w, http.StatusBadRequest, "client_invalid", err.Error())
+	case errors.Is(err, callpolicy.ErrInvalid):
+		failCode(w, http.StatusBadRequest, "call_policy_invalid", err.Error())
 	case errors.Is(err, reposettings.ErrInvalid):
-		fail(w, http.StatusBadRequest, detail(err, reposettings.ErrInvalid))
+		failCode(w, http.StatusBadRequest, "repo_settings_invalid", detail(err, reposettings.ErrInvalid))
 	case errors.Is(err, reposettings.ErrNotFound):
 		fail(w, http.StatusNotFound, "not found")
 	case errors.Is(err, reposettings.ErrVersion):
-		fail(w, http.StatusConflict, "these settings changed since they were read; reload and try again")
+		failCode(w, http.StatusConflict, codeVersionConflict, "these settings changed since they were read; reload and try again")
 	case errors.Is(err, reposettings.ErrLimit):
-		fail(w, http.StatusTooManyRequests, detail(err, reposettings.ErrLimit))
+		failCode(w, http.StatusTooManyRequests, "repo_settings_limit", detail(err, reposettings.ErrLimit))
 	case errors.Is(err, projectforks.ErrInvalid), errors.Is(err, projects.ErrInvalid):
-		fail(w, http.StatusBadRequest, detail(err, projects.ErrInvalid))
+		failCode(w, http.StatusBadRequest, "project_invalid", detail(err, projects.ErrInvalid))
 	case errors.Is(err, projectforks.ErrLimit), errors.Is(err, projects.ErrLimit):
-		fail(w, http.StatusTooManyRequests, detail(err, projects.ErrLimit))
+		failCode(w, http.StatusTooManyRequests, "project_limit", detail(err, projects.ErrLimit))
 	case errors.Is(err, projects.ErrManaged):
-		fail(w, http.StatusConflict, detail(err, projects.ErrManaged))
+		failCode(w, http.StatusConflict, "project_managed", detail(err, projects.ErrManaged))
 	case errors.Is(err, projects.ErrInUse):
-		fail(w, http.StatusConflict, detail(err, projects.ErrInUse))
+		failCode(w, http.StatusConflict, "project_in_use", detail(err, projects.ErrInUse))
 	case errors.Is(err, platform.ErrProjectDeleted):
-		fail(w, http.StatusConflict, detail(err, platform.ErrProjectDeleted))
+		failCode(w, http.StatusConflict, "project_deleted", detail(err, platform.ErrProjectDeleted))
 	case errors.Is(err, projects.ErrVersion):
-		fail(w, http.StatusConflict, detail(err, projects.ErrVersion)+"; reload and try again")
+		failCode(w, http.StatusConflict, codeVersionConflict, detail(err, projects.ErrVersion)+"; reload and try again")
 	case errors.Is(err, projects.ErrForbidden):
-		fail(w, http.StatusForbidden, detail(err, projects.ErrForbidden))
+		failCode(w, http.StatusForbidden, "project_forbidden", detail(err, projects.ErrForbidden))
 	case errors.Is(err, projects.ErrConfinement):
 		// "members-only projects need read confinement, not built: Globex
 		// needs an entry for everyone (*) of at least viewer".
-		fail(w, http.StatusConflict, strings.TrimPrefix(err.Error(), "projects: "))
+		failCode(w, http.StatusConflict, "project_confinement", strings.TrimPrefix(err.Error(), "projects: "))
 	case errors.Is(err, policy.ErrAdmin):
-		fail(w, http.StatusConflict, detail(err, policy.ErrAdmin))
+		failCode(w, http.StatusConflict, "policy_set_by_admin", detail(err, policy.ErrAdmin))
 	case errors.Is(err, inbox.ErrLimit):
-		fail(w, http.StatusTooManyRequests, err.Error())
+		failCode(w, http.StatusTooManyRequests, "inbox_limit", err.Error())
 	case errors.Is(err, callpolicy.ErrLimit):
-		fail(w, http.StatusTooManyRequests, err.Error())
+		failCode(w, http.StatusTooManyRequests, "call_policy_limit", err.Error())
 	case errors.Is(err, platform.ErrNoTakers):
-		fail(w, http.StatusConflict, detail(err, platform.ErrNoTakers))
+		failCode(w, http.StatusConflict, "no_takers", detail(err, platform.ErrNoTakers))
 	case errors.Is(err, platform.ErrNoDefault):
-		fail(w, http.StatusConflict, detail(err, platform.ErrNoDefault))
+		failCode(w, http.StatusConflict, "no_default_agent", detail(err, platform.ErrNoDefault))
 	case errors.Is(err, platform.ErrNotAvailable):
-		fail(w, http.StatusForbidden, detail(err, platform.ErrNotAvailable))
+		failCode(w, http.StatusForbidden, "not_available", detail(err, platform.ErrNotAvailable))
 	case errors.Is(err, platform.ErrNameTaken):
-		fail(w, http.StatusConflict, detail(err, platform.ErrNameTaken))
+		failCode(w, http.StatusConflict, "name_taken", detail(err, platform.ErrNameTaken))
 	case errors.Is(err, people.ErrNotFound):
 		fail(w, http.StatusNotFound, "not found")
 	case errors.Is(err, people.ErrInvalid):
-		fail(w, http.StatusBadRequest, detail(err, people.ErrInvalid))
-	case errors.Is(err, platform.ErrSettings), errors.Is(err, platform.ErrModelPolicy), errors.Is(err, platform.ErrModelProvider):
-		fail(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, platform.ErrModelPolicyInUse), errors.Is(err, platform.ErrModelProviderInUse):
-		fail(w, http.StatusConflict, err.Error())
+		failCode(w, http.StatusBadRequest, "person_invalid", detail(err, people.ErrInvalid))
+	case errors.Is(err, platform.ErrSettings):
+		failCode(w, http.StatusBadRequest, "settings_invalid", err.Error())
+	case errors.Is(err, platform.ErrModelPolicy):
+		failCode(w, http.StatusBadRequest, "model_policy_invalid", err.Error())
+	case errors.Is(err, platform.ErrModelProvider):
+		failCode(w, http.StatusBadRequest, "model_provider_invalid", err.Error())
+	case errors.Is(err, platform.ErrModelPolicyInUse):
+		failCode(w, http.StatusConflict, "model_policy_in_use", err.Error())
+	case errors.Is(err, platform.ErrModelProviderInUse):
+		failCode(w, http.StatusConflict, "model_provider_in_use", err.Error())
 	case errors.Is(err, platform.ErrSourceInUse):
-		fail(w, http.StatusConflict, detail(err, platform.ErrSourceInUse))
+		failCode(w, http.StatusConflict, "source_in_use", detail(err, platform.ErrSourceInUse))
 	case errors.Is(err, platform.ErrNoBaseline):
-		fail(w, http.StatusBadRequest, "that setting names an agent that does not exist")
+		failCode(w, http.StatusBadRequest, "no_such_agent", "that setting names an agent that does not exist")
 	case errors.Is(err, evals.ErrRegression):
-		fail(w, http.StatusConflict, "The change did not pass its evaluation checks. Review its scores before trying again.")
+		failCode(w, http.StatusConflict, "eval_regression", "The change did not pass its evaluation checks. Review its scores before trying again.")
 	case errors.Is(err, evals.ErrBusy):
-		fail(w, http.StatusConflict, "that suite is already running")
+		failCode(w, http.StatusConflict, "eval_busy", "that suite is already running")
 	case errors.Is(err, platform.ErrAgentProtected):
-		fail(w, http.StatusConflict, detail(err, platform.ErrAgentProtected))
+		failCode(w, http.StatusConflict, "agent_protected", detail(err, platform.ErrAgentProtected))
 	case errors.Is(err, platform.ErrAgentRetired):
-		fail(w, http.StatusConflict, detail(err, platform.ErrAgentRetired))
+		failCode(w, http.StatusConflict, "agent_retired", detail(err, platform.ErrAgentRetired))
 	case errors.Is(err, wire.ErrRetired):
-		fail(w, http.StatusConflict, detail(err, wire.ErrRetired))
+		failCode(w, http.StatusConflict, "agent_retired", detail(err, wire.ErrRetired))
 	case errors.Is(err, platform.ErrStoreConflict):
-		fail(w, http.StatusConflict, detail(err, platform.ErrStoreConflict))
+		failCode(w, http.StatusConflict, "store_conflict", detail(err, platform.ErrStoreConflict))
 	case errors.Is(err, wire.ErrConflict):
-		fail(w, http.StatusConflict, "the agent was revised by someone else, reload and try again")
-	case errors.Is(err, platform.ErrForbidden), errors.Is(err, auth.ErrForbidden), errors.Is(err, call.ErrDepth), errors.Is(err, call.ErrFanOut), errors.Is(err, call.ErrBudget),
-		errors.Is(err, platform.ErrBusy):
-		fail(w, http.StatusForbidden, err.Error())
+		failCode(w, http.StatusConflict, codeVersionConflict, "the agent was revised by someone else, reload and try again")
+	case errors.Is(err, platform.ErrForbidden), errors.Is(err, auth.ErrForbidden):
+		failCode(w, http.StatusForbidden, "forbidden", err.Error())
+	case errors.Is(err, call.ErrDepth):
+		failCode(w, http.StatusForbidden, "call_depth_limit", err.Error())
+	case errors.Is(err, call.ErrFanOut):
+		failCode(w, http.StatusForbidden, "call_fan_out_limit", err.Error())
+	case errors.Is(err, call.ErrBudget):
+		failCode(w, http.StatusForbidden, "call_budget_exceeded", err.Error())
+	case errors.Is(err, platform.ErrBusy):
+		failCode(w, http.StatusForbidden, "runs_waiting_limit", err.Error())
 	case errors.Is(err, call.ErrInvalid), errors.Is(err, wire.ErrInvalidPage), errors.Is(err, wire.ErrInvalidAgent),
 		errors.Is(err, event.ErrInvalid), errors.Is(err, cron.ErrSchedule),
 		errors.Is(err, alerts.ErrInvalid), errors.Is(err, knowledge.ErrInvalid), errors.Is(err, evals.ErrInvalid),
 		errors.Is(err, prefs.ErrInvalid), errors.Is(err, marks.ErrInvalid), errors.Is(err, memory.ErrInvalid), errors.Is(err, policy.ErrInvalid), errors.Is(err, personctx.ErrInvalid),
 		errors.Is(err, inbox.ErrInvalid), errors.Is(err, platform.ErrAction):
 		fail(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, platform.ErrWorkspaceBusy):
+		failCode(w, http.StatusConflict, "workspace_busy", err.Error())
 	case errors.Is(err, platform.ErrWorkspaceConflict):
-		fail(w, http.StatusConflict, err.Error())
+		failCode(w, http.StatusConflict, "workspace_conflict", err.Error())
 	case errors.Is(err, platform.ErrUnisolated):
-		fail(w, http.StatusConflict, "this deployment has no isolated sandbox to run a command in")
+		failCode(w, http.StatusConflict, "sandbox_not_isolated", "this deployment has no isolated sandbox to run a command in")
 	case errors.Is(err, platform.ErrImageGone):
-		fail(w, http.StatusConflict, "this session's image was removed or is no longer allowed here; start a new session")
+		failCode(w, http.StatusConflict, "image_gone", "this session's image was removed or is no longer allowed here; start a new session")
 	case errors.Is(err, platform.ErrSandboxUnavailable):
 		w.Header().Set("Retry-After", "5")
-		fail(w, http.StatusServiceUnavailable, "the sandbox could not run the command; try again")
+		failCode(w, http.StatusServiceUnavailable, "sandbox_unavailable", "the sandbox could not run the command; try again")
 	case errors.Is(err, platform.ErrNotText):
 		failCode(w, http.StatusBadRequest, codeFileNotText, err.Error())
-	case errors.Is(err, platform.ErrSandbox), errors.Is(err, artifacts.ErrInvalid):
-		fail(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, platform.ErrSandbox):
+		failCode(w, http.StatusBadRequest, "sandbox_refused", err.Error())
+	case errors.Is(err, artifacts.ErrInvalid):
+		failCode(w, http.StatusBadRequest, "artifact_invalid", err.Error())
 	case errors.Is(err, platform.ErrMemoryAsk):
-		fail(w, http.StatusConflict, detail(err, platform.ErrMemoryAsk))
+		failCode(w, http.StatusConflict, "memory_ask_unavailable", detail(err, platform.ErrMemoryAsk))
 	case errors.Is(err, memory.ErrSensitive):
-		fail(w, http.StatusBadRequest, "that note carries personal data, such as an email address or a card number, so it was not stored")
+		failCode(w, http.StatusBadRequest, "memory_sensitive", "that note carries personal data, such as an email address or a card number, so it was not stored")
 	case errors.Is(err, platform.ErrDraining):
 		// Another replica takes the turn: the load balancer stops sending
 		// here once the readiness probe fails.
 		w.Header().Set("Retry-After", "1")
-		fail(w, http.StatusServiceUnavailable, err.Error())
+		failCode(w, http.StatusServiceUnavailable, "draining", err.Error())
 	case errors.Is(err, platform.ErrStopUnavailable):
 		// The run was marked as asked, so it starts nothing more, but the
 		// work in flight was not interrupted.
-		fail(w, http.StatusServiceUnavailable, "this server cannot interrupt a run; it will start nothing more and ends when its current work does")
+		failCode(w, http.StatusServiceUnavailable, "stop_unavailable", "this server cannot interrupt a run; it will start nothing more and ends when its current work does")
 	case errors.As(err, &tooBig):
 		fail(w, http.StatusRequestEntityTooLarge, "request is too large")
 	case errors.Is(err, context.Canceled):
@@ -1806,7 +1835,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 		if errors.As(err, &tooBig) {
 			fail(w, http.StatusRequestEntityTooLarge, "request is too large")
 		} else {
-			fail(w, http.StatusBadRequest, "request body is not the expected JSON")
+			failCode(w, http.StatusBadRequest, codeInvalidJSON, "request body is not the expected JSON")
 		}
 		return false
 	}
@@ -1845,27 +1874,6 @@ func ok(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func fail(w http.ResponseWriter, status int, msg string) {
-	ok(w, status, map[string]string{"error": msg})
-}
-
-// codeThreadBeforeSessions is the code of the conflict POST /api/sessions
-// answers for a surface thread that started as a conversation: the chat
-// service posts the message to POST /api/threads instead.
-const codeThreadBeforeSessions = "thread_before_sessions"
-
-// codeFileNotText is the code of the refusal to read or save as text a
-// working file whose bytes are not text. The console draws such a file as a
-// document, and must not take another refusal for it: the words quote the
-// file's path.
-const codeFileNotText = "file_not_text"
-
-// failCode is fail with a code a program acts on, where the status alone
-// does not say which failure it is. The words are for a person and may change.
-func failCode(w http.ResponseWriter, status int, code, msg string) {
-	ok(w, status, map[string]string{"error": msg, "code": code})
-}
-
 func orEmpty[T any](s []T) []T {
 	if s == nil {
 		return []T{}
@@ -1881,7 +1889,8 @@ func spa(dir string, brand *branding.Set) http.Handler {
 	files := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			w.Header().Set("Allow", "GET, HEAD")
+			fail(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
 		clean := filepath.Clean("/" + r.URL.Path)

@@ -630,25 +630,39 @@ export interface AgentNetwork {
   truncated: boolean;
 }
 
-/** What every failure answers with. */
-export interface ErrorBody {
+/** What every failure answers with: RFC 9457 problem details, sent as
+`application/problem+json`. Act on `code`, not on the words of
+`detail`. A code names one kind of failure, always with the same
+status, and does not change once published.
+ */
+export interface Problem {
+  /** A URI that names the kind of failure. It is the entry for the code on the problem types page, `https://docs.withhumagen.com/api/problems/#` and the code, which says what the code means. */
+  type: string;
+  /** The status's own words, such as `Not Found`. */
+  title: string;
+  /** The HTTP status, repeated. */
+  status: number;
   /** What went wrong, in words a person can be shown. */
+  detail: string;
+  /** Which failure it is, in snake_case, for a program to act on. A
+failure with no kind of its own has the code of its status, such
+as `invalid_request` (400), `not_found` (404) or `conflict` (409).
+Others name the kind: `version_conflict` is a change to something
+that changed since it was read, `thread_before_sessions` is the
+conflict of `POST /api/sessions` for a chat surface's thread that
+started as a conversation, which the chat service posts to
+`POST /api/threads` instead, and `file_not_text` is the refusal of
+`/api/threads/{id}/files/content` to read or save as text a file
+whose bytes are not text; its bytes are at
+`/api/threads/{id}/files/raw`.
+ */
+  code: string;
+  /** The same as `detail`, kept for clients written before problem details. */
   error: string;
-  /** Which failure it is, for a program to act on, where the status alone does not say. `thread_before_sessions` is the conflict of `POST /api/sessions` for a chat surface's thread that started as a conversation, which the chat service posts to `POST /api/threads` instead. `file_not_text` is the refusal of `/api/threads/{id}/files/content` to read or save as text a file whose bytes are not text; its bytes are at `/api/threads/{id}/files/raw`. A failure without one is told by its status. */
-  code?: string;
 }
 
-/** Why a limit refused a run. */
-export interface Refusal {
-  error: string;
-  limit: RefusalLimit;
-  /** What was left of the limit when the run was refused. */
-  remaining: number;
-  /** The policy that refused, when one did. */
-  policy?: RefusalPolicy;
-  /** When the count starts again. Present for the `runs`, `spend` and `tokens` limits, which count over a period, and for `room_rate`, when a place is next free. */
-  resets_at?: string;
-}
+/** Why a limit refused a run. Its code is `policy_limit` (429), `spend_limit` (402) or `room_limit` (429). */
+export type Refusal = Problem & { limit: RefusalLimit; remaining: number; policy?: { scope: PolicyScope; version: number; period: PolicyPeriod }; resets_at?: string };
 
 export type Permission = "agents:read" | "agents:write" | "runs:read" | "runs:write" | "a2a:use" | "schedules:read" | "schedules:write" | "alerts:read" | "alerts:write" | "knowledge:read" | "knowledge:write" | "knowledge:import" | "evals:read" | "evals:write" | "billing:read" | "billing:write" | "artifacts:read" | "artifacts:write" | "clients:read" | "clients:write" | "projects:read" | "projects:write" | "projects:govern" | "people:read" | "speech:write";
 
@@ -7913,12 +7927,6 @@ export interface ActionPolicyEffectiveValue {
 export interface HandoffContractInputsItem {
   type: "run" | "artifact" | "thread" | "text";
   reference: string;
-}
-
-export interface RefusalPolicy {
-  scope: PolicyScope;
-  version: number;
-  period: PolicyPeriod;
 }
 
 export interface AgentSetupPlanSkillsItem {

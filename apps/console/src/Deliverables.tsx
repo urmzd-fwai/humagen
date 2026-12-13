@@ -9,6 +9,7 @@ import { canEditArtifact, copyArtifactToWorkspace } from "./artifact-copy.ts";
 import type { FilePreview } from "./artifactPreview.ts";
 import { BrandMark } from "./BrandMark.tsx";
 import { PersonMark } from "./PersonMark.tsx";
+import { problemDetail } from "./problem.ts";
 import { type ArtifactTab, type ConversationView, href } from "./route.ts";
 import { appendPage, contentUrl, type Stored } from "./storage.ts";
 import { AgentMark, ago, button, LoadMore, Problem, SkeletonRows } from "./ui.tsx";
@@ -102,7 +103,7 @@ function ExportPDF({ file }: { file: Stored }) {
       });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
-        throw new Error(body?.error || words.artifactPDFFailed);
+        throw new Error(problemDetail(body) ?? words.artifactPDFFailed);
       }
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");

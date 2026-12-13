@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -436,13 +437,14 @@ func (p *Platform) callOperation(ctx context.Context, op contractTool, who auth.
 	return SystemResult{Text: text}, nil
 }
 
-// apiErrorText is what the API said was wrong.
+// apiErrorText is what the API said was wrong: its problem's detail.
 func apiErrorText(status int, out []byte) string {
 	var e struct {
-		Error string `json:"error"`
+		Detail string `json:"detail"`
+		Error  string `json:"error"`
 	}
-	if json.Unmarshal(out, &e) == nil && e.Error != "" {
-		return fmt.Sprintf("%d %s: %s", status, http.StatusText(status), e.Error)
+	if json.Unmarshal(out, &e) == nil && cmp.Or(e.Detail, e.Error) != "" {
+		return fmt.Sprintf("%d %s: %s", status, http.StatusText(status), cmp.Or(e.Detail, e.Error))
 	}
 	return fmt.Sprintf("%d %s", status, http.StatusText(status))
 }

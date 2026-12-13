@@ -10,6 +10,7 @@ import {
   projectTransport,
   type Transport,
 } from "@humagen/adapter";
+import { problemDetail } from "./problem.ts";
 import { track } from "./transition.ts";
 
 export * from "@humagen/adapter/mail";
@@ -26,8 +27,9 @@ const send = async <T>(method: string, path: string, json?: unknown): Promise<T>
     body: json === undefined ? undefined : JSON.stringify(json),
   });
   if (res.status === 204) return undefined as T;
-  const data = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) throw new MailError(res.status, data.error ?? `Request failed (${res.status})`);
+  const data: unknown = await res.json().catch(() => ({}));
+  if (!res.ok)
+    throw new MailError(res.status, problemDetail(data) ?? `Request failed (${res.status})`);
   return data as T;
 };
 

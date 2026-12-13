@@ -1,3 +1,4 @@
+import { problemDetail } from "./problem.ts";
 import type { Stored } from "./storage.ts";
 
 export const MAX_EDITABLE_ARTIFACT_BYTES = 2 * 1024 * 1024;
@@ -30,8 +31,8 @@ function copyTitle(title: string): string {
 }
 
 async function responseError(response: Response, fallback: string): Promise<Error> {
-  const body = (await response.json().catch(() => null)) as { error?: string } | null;
-  return new Error(body?.error || fallback);
+  const body: unknown = await response.json().catch(() => null);
+  return new Error(problemDetail(body) ?? fallback);
 }
 
 /** Copy an exact immutable text artifact into a new, editable conversation file. */

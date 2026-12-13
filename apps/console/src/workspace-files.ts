@@ -10,7 +10,7 @@ import type {
   WorkspaceFileRestore,
   WorkspaceFileWrite,
 } from "../../../packages/client/src/generated/types.ts";
-import { ApiError } from "./api.ts";
+import { ApiError, apiError } from "./api.ts";
 import type { Stored } from "./storage.ts";
 
 export type {
@@ -38,12 +38,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   });
   if (response.status === 204) return undefined as T;
   const value = await response.json().catch(() => ({}));
-  if (!response.ok)
-    throw new ApiError(
-      response.status,
-      value.error || `Request failed (${response.status})`,
-      value.code,
-    );
+  if (!response.ok) throw apiError(response.status, value);
   return value as T;
 }
 

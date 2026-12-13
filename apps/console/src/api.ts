@@ -79,6 +79,7 @@ import type {
 } from "../../../packages/client/src/generated/types.ts";
 import type { Run, RunEvent } from "./adapter.ts";
 import { takeEarly } from "./early.ts";
+import { problemCode, problemDetail } from "./problem.ts";
 import { sessionPage, sessionPosted } from "./sessionAdapter.ts";
 import { track } from "./transition.ts";
 
@@ -150,11 +151,20 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
-    /** Which failure it is, where the status alone does not say. */
+    /** Which failure it is: the problem's `code`. The words may change, this does not. */
     readonly code?: string,
   ) {
     super(message);
   }
+}
+
+/** The ApiError of a failed response, from its body. */
+export function apiError(
+  status: number,
+  body: unknown,
+  fallback = `Request failed (${status})`,
+): ApiError {
+  return new ApiError(status, problemDetail(body) ?? fallback, problemCode(body));
 }
 
 export interface Principal {
@@ -1126,8 +1136,8 @@ async function send<T>(
       signal,
     }));
   if (res.status === 204) return undefined as T;
-  const data = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) throw new ApiError(res.status, data.error ?? `Request failed (${res.status})`);
+  const data: unknown = await res.json().catch(() => ({}));
+  if (!res.ok) throw apiError(res.status, data);
   return data as T;
 }
 
@@ -1826,8 +1836,8 @@ export const api = {
       headers: { "Content-Type": "application/octet-stream" },
       body: audio,
     });
-    const data = (await res.json().catch(() => ({}))) as VoiceTranscript & { error?: string };
-    if (!res.ok) throw new ApiError(res.status, data.error ?? `Request failed (${res.status})`);
+    const data = (await res.json().catch(() => ({}))) as VoiceTranscript;
+    if (!res.ok) throw apiError(res.status, data);
     return data as VoiceTranscript;
   },
   /** An agent's own Slack app: its manifest, the link that creates it, and the client it is linked as. */
@@ -1847,8 +1857,8 @@ export const api = {
       headers: { "Content-Type": "image/png" },
       body: png,
     });
-    const data = (await res.json().catch(() => ({}))) as AgentLookView & { error?: string };
-    if (!res.ok) throw new ApiError(res.status, data.error ?? `Request failed (${res.status})`);
+    const data = (await res.json().catch(() => ({}))) as AgentLookView;
+    if (!res.ok) throw apiError(res.status, data);
     return data as AgentLookView;
   },
   removePhoto: () => call<Preferences>("DELETE", "/api/preferences/photo"),
@@ -1859,8 +1869,8 @@ export const api = {
       credentials: "same-origin",
       body: file,
     });
-    const data = (await res.json().catch(() => ({}))) as Preferences & { error?: string };
-    if (!res.ok) throw new ApiError(res.status, data.error ?? "The picture could not be uploaded.");
+    const data = (await res.json().catch(() => ({}))) as Preferences;
+    if (!res.ok) throw apiError(res.status, data, "The picture could not be uploaded.");
     return data as Preferences;
   },
 

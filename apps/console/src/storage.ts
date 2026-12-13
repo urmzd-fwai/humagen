@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError } from "./api.ts";
+import { apiError } from "./api.ts";
 import { within } from "./timeout.ts";
 import { track } from "./transition.ts";
 
@@ -66,8 +66,8 @@ function http<T>(method: string, path: string): Promise<T> {
 async function send<T>(method: string, path: string): Promise<T> {
   const res = await fetch(path, { method, credentials: "same-origin" });
   if (res.status === 204) return undefined as T;
-  const data = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) throw new ApiError(res.status, data.error ?? `Request failed (${res.status})`);
+  const data: unknown = await res.json().catch(() => ({}));
+  if (!res.ok) throw apiError(res.status, data);
   return data as T;
 }
 

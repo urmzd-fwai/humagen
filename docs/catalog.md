@@ -45,6 +45,7 @@
 | [Agent skills](ai/skills.md) | AI | The skills a coding agent loads to install, upgrade and diagnose Humagen |
 | [Agent2Agent](ai/a2a.md) | AI | Receive tasks from another agent, and send approved tasks to one |
 | [Use the API](api/index.md) | API | Base URL, sign-in and tokens, a first call, errors, paging and limits |
+| [Problem types](api/problems.md) | API | Every error code, its status and what it means, written from the server's list |
 | [API reference](api/reference/) | API | Every route with its permission, request, response and samples, rendered from `api/openapi.yaml` |
 | [Events](api/events.md) | API | The event envelope, every run event type, and observing a run with AG-UI |
 | [Conversations](api/conversations.md) | API | Agent sessions, and messages posted while an agent works |

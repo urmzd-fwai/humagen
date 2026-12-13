@@ -102,6 +102,9 @@ type specOp struct {
 	// schemas is the compiled body schema per documented status code. A
 	// code with no JSON body maps to nil.
 	schemas map[string]*jsonschema.Schema
+	// media is the JSON media type each code with a schema is answered as:
+	// application/json, or application/problem+json for an error.
+	media map[string]string
 }
 
 func (o specOp) key() string { return o.method + " " + o.path }
@@ -159,14 +162,20 @@ func loadSpec(t *testing.T) *apiSpec {
 			if raw == nil {
 				continue
 			}
-			op := specOp{method: strings.ToUpper(m), path: path, raw: raw, schemas: map[string]*jsonschema.Schema{}}
+			op := specOp{method: strings.ToUpper(m), path: path, raw: raw, schemas: map[string]*jsonschema.Schema{}, media: map[string]string{}}
 			for code, res := range obj(raw["responses"]) {
 				op.schemas[code] = nil
 				if ref, isRef := obj(res)["$ref"].(string); isRef {
 					res = obj(obj(obj(s.doc["components"])["responses"])[strings.TrimPrefix(ref, "#/components/responses/")])
 				}
-				schema, has := obj(obj(obj(res)["content"])["application/json"])["schema"]
-				if !has {
+				var schema any
+				for _, media := range []string{"application/json", problemMediaType} {
+					if found, has := obj(obj(obj(res)["content"])[media])["schema"]; has {
+						schema, op.media[code] = found, media
+						break
+					}
+				}
+				if schema == nil {
 					continue
 				}
 				at := "s" + strconv.Itoa(len(hoisted))
@@ -268,22 +277,7 @@ type route struct{ method, path, permission string }
 // route cannot slip past the contract by being written differently.
 func registeredRoutes(t *testing.T) []route {
 	t.Helper()
-	fset := gotoken.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, ".", func(fi os.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0) //nolint:staticcheck // one directory of syntax is all this needs
-	if err != nil {
-		t.Fatal(err)
-	}
-	var files []*ast.File
-	for _, pkg := range pkgs {
-		for _, f := range pkg.Files {
-			files = append(files, f)
-		}
-	}
-	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
-	conf := types.Config{Importer: exportImporter(t, fset)}
-	if _, err := conf.Check("github.com/urmzd/humagen/internal/httpapi", fset, files, info); err != nil {
-		t.Fatalf("type-checking the package: %v", err)
-	}
+	fset, files, info, _ := checkedPackage(t)
 
 	isFunc := func(obj types.Object, names ...string) bool {
 		fn, ok := obj.(*types.Func)
@@ -373,6 +367,30 @@ func registeredRoutes(t *testing.T) []route {
 		t.Fatalf("read only %d routes from the source, so the reader is broken", len(out))
 	}
 	return out
+}
+
+// checkedPackage parses this package's source, without its tests, and
+// type-checks it, so a test can read constants and calls as the compiler does.
+func checkedPackage(t *testing.T) (*gotoken.FileSet, []*ast.File, *types.Info, *types.Package) {
+	t.Helper()
+	fset := gotoken.NewFileSet()
+	pkgs, err := parser.ParseDir(fset, ".", func(fi os.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0) //nolint:staticcheck // one directory of syntax is all this needs
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []*ast.File
+	for _, pkg := range pkgs {
+		for _, f := range pkg.Files {
+			files = append(files, f)
+		}
+	}
+	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	conf := types.Config{Importer: exportImporter(t, fset)}
+	pkg, err := conf.Check("github.com/urmzd/humagen/internal/httpapi", fset, files, info)
+	if err != nil {
+		t.Fatalf("type-checking the package: %v", err)
+	}
+	return fset, files, info, pkg
 }
 
 // exportImporter imports packages from the compiler's export data, which
@@ -943,8 +961,8 @@ func (c *contract) attempt(tok, method, template, path, body string, want int, s
 		}
 		return out, true
 	}
-	if ct := res.Header.Get("Content-Type"); ct != "application/json" {
-		c.t.Errorf("%s %s: content type is %q, the spec says application/json", method, path, ct)
+	if ct, media := res.Header.Get("Content-Type"), op.media[strconv.Itoa(res.StatusCode)]; ct != media {
+		c.t.Errorf("%s %s: content type is %q, the spec says %s", method, path, ct, media)
 	}
 	out.body, err = jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil {
