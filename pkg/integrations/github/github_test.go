@@ -425,7 +425,7 @@ func sinkConnector(t *testing.T, api github.API) *github.Connector {
 	return c
 }
 
-func TestDeliveringTheSameEventsTwiceKeepsOneEditedComment(t *testing.T) {
+func TestDeliveringTheSameEventsTwicePostsOnce(t *testing.T) {
 	fake := github.NewFake()
 	c := sinkConnector(t, fake)
 	ctx := context.Background()
@@ -462,8 +462,8 @@ func TestDeliveringTheSameEventsTwiceKeepsOneEditedComment(t *testing.T) {
 	if !strings.Contains(comment.Body, "[1] [sink.go](https://github.com/urmzd/humagen-sdk/blob/main/sink.go)") {
 		t.Errorf("citation is not a markdown footnote:\n%s", comment.Body)
 	}
-	if comment.Edits == 0 {
-		t.Error("the comment was never edited, so nothing streamed")
+	if comment.Edits != 0 {
+		t.Errorf("edited the answer %d times", comment.Edits)
 	}
 }
 
@@ -489,6 +489,12 @@ func TestTheAnswersOwnMarkdownIsPassedThroughUnescaped(t *testing.T) {
 
 	answer := "Here is the fix:\n\n```go\nif err != nil {\n\treturn err\n}\n```\n\nSee **sink.go**."
 	if err := c.Deliver(ctx, target, textEvent(1, answer)); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.Comments()) != 0 {
+		t.Fatal("published unfinished Markdown")
+	}
+	if err := c.Deliver(ctx, target, runEvent(2, event.TypeCompleted, "")); err != nil {
 		t.Fatal(err)
 	}
 	if body := fake.Comments()[0].Body; !strings.Contains(body, answer) {

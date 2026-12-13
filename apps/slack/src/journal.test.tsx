@@ -7,9 +7,10 @@ import { App } from "./app.tsx";
 import {
   BOT,
   CHANNEL,
+  DM,
+  direct,
   FakeHumagen,
   FakeSlack,
-  mention,
   PEOPLE,
   SUBJECT,
   settle,
@@ -57,7 +58,7 @@ test("journal: a stream is recorded while it is open and forgotten once it is st
   const slack = new FakeSlack();
   const file = path();
   const { app, humagen, journal } = appOver(slack, file);
-  await app.handle(mention("ping", TS));
+  await app.handle(direct("ping", TS));
   await settle();
   // No stream opens before there is something to show, but the working session is kept.
   assert.deepEqual(
@@ -68,7 +69,7 @@ test("journal: a stream is recorded while it is open and forgotten once it is st
   humagen.emit(humagen.last.id, "run.delta.text.v1", { text: "po" });
   await settle();
   const open = journal.list().find((s) => !s.session);
-  assert.equal(open?.channel, CHANNEL);
+  assert.equal(open?.channel, DM);
   assert.equal(open?.threadTs, TS);
   assert.ok(open?.ts, "the streamed message is named");
   assert.equal(JSON.parse(readFileSync(file, "utf8")).streams.length, 2, "both are on disk");

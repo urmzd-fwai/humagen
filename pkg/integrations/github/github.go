@@ -186,7 +186,22 @@ func New(cfg Config) (*Connector, error) {
 	base.ObserveDelivery = cfg.ObserveDelivery
 	base.Prepare = c.prepare
 	base.Render = func(v transport.View) string {
-		if cfg.ReviewText != nil && v.Terminal() {
+		// Checks and reactions carry progress. Only a question for a person
+		// can interrupt the thread before the final answer.
+		if !v.Terminal() {
+			if v.Question != nil && v.Question.Kind == "delegation" {
+				v.Question = nil
+			}
+			if v.Question == nil && v.Waiting == nil {
+				return ""
+			}
+			v.Text, v.Citations, v.Answered = "", nil, nil
+			return presentation.RenderComment(v, sessionLink(cfg, v))
+		}
+		if v.Status != transport.StatusDone {
+			v.Text, v.Citations = "", nil
+		}
+		if cfg.ReviewText != nil {
 			text, err := cfg.ReviewText(v)
 			if err != nil {
 				v.Text = "Review evidence is temporarily unavailable."

@@ -1326,6 +1326,7 @@ export class App {
       appName: this.selfName,
       native: this.native,
       outcomesOnly: controls.policy.bound,
+      quietThread: !job.session.channel.startsWith("D"),
       // A refused delivery is said once per run, never dropped without a word.
       canDeliver: async () => {
         const refusal = await this.deliveryRefusal(

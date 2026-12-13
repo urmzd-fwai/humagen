@@ -12,7 +12,7 @@ import (
 
 // A comment on an issue or pull request is the answer alone: the tools the
 // agent called and the helpers it started stay in the session, which an
-// arrow at its end links to. While the run works, one status line stands in.
+// arrow at its end links to.
 func TestTheCommentIsTheAnswerAndALinkToItsSession(t *testing.T) {
 	fake := github.NewFake()
 	c, err := github.New(github.Config{DeliveredReview: answerReview, API: fake, Owners: []string{"urmzd"}, Interval: -1,
@@ -36,9 +36,8 @@ func TestTheCommentIsTheAnswerAndALinkToItsSession(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	working := fake.Comments()[0].Body
-	if !strings.HasPrefix(working, "**docs-bot** _(working)_") || strings.Contains(working, "get_context") || strings.Contains(working, "Helper started") {
-		t.Fatalf("a working comment shows more than its status:\n%s", working)
+	if len(fake.Comments()) != 0 {
+		t.Fatal("posted a progress comment")
 	}
 	for _, e := range []event.Envelope{textEvent(5, "It retries the sink twice."), runEvent(6, event.TypeCompleted, "")} {
 		if err := c.Deliver(context.Background(), target, e); err != nil {
@@ -68,5 +67,31 @@ func TestAFailedRunSaysWhyWithoutItsTrace(t *testing.T) {
 	body := fake.Comments()[0].Body
 	if !strings.Contains(body, "provider timeout") || strings.Contains(body, "get_context") {
 		t.Fatalf("a failed comment:\n%s", body)
+	}
+}
+
+func TestQuestionInterruptsWithoutPublishingTheDraft(t *testing.T) {
+	fake := github.NewFake()
+	c := sinkConnector(t, fake)
+	for _, e := range []event.Envelope{
+		textEvent(1, "unfinished"),
+		runEvent(2, event.TypeParked, `{"question":{"id":"q","kind":"input","prompt":"Which branch?"}}`),
+		runEvent(3, event.TypeResumed, ""),
+		runEvent(4, event.TypeCompleted, `{"text":"Updated main."}`),
+	} {
+		if err := c.Deliver(context.Background(), target, e); err != nil {
+			t.Fatal(err)
+		}
+		if e.Seq == 1 {
+			continue
+		}
+		want := "Which branch?"
+		if e.Seq == 4 {
+			want = "Updated main."
+		}
+		got := fake.Comments()
+		if len(got) != 1 || !strings.Contains(got[0].Body, want) || strings.Contains(got[0].Body, "unfinished") {
+			t.Fatalf("seq %d: %+v", e.Seq, got)
+		}
 	}
 }

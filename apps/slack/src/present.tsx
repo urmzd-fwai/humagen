@@ -42,6 +42,17 @@ import { type SlackApi, SlackError } from "./slack.ts";
  * in place, from the same components.
  */
 
+// Keep a shared reply free of tool progress and unfinished text. A question
+// carries its controls, and only a completed answer carries the draft's words.
+function threadReply(turn: Turn): Turn {
+  return {
+    ...turn,
+    tasks: [],
+    planTitle: undefined,
+    ...(turn.status === "done" ? {} : { text: "", citations: [] }),
+  };
+}
+
 export interface Target {
   channel: string;
   /** The thread the turn answers in. */
@@ -151,6 +162,8 @@ export class Presenter {
     private readonly opts: {
       native?: boolean;
       outcomesOnly?: boolean;
+      /** Shared threads keep status and Stop, but never publish draft answers. */
+      quietThread?: boolean;
       canDeliver?: () => Promise<boolean>;
       log?: (line: string) => void;
       /** A status the message that asked already shows, such as the reaction for a queued message. */
@@ -551,6 +564,10 @@ export class Presenter {
     if (this.closed || this.degraded) return;
     await this.sync(turn);
     this.begun = true;
+    if (this.opts.quietThread) {
+      if (turn.status !== "waiting") return;
+      turn = threadReply(turn);
+    }
     // The question's message is closed and nothing new has been said: the
     // next message opens once the run carries on.
     if (this.paused && !this.ts && turn.status === "waiting") return;
@@ -601,6 +618,7 @@ export class Presenter {
   async pause(turn: Turn): Promise<void> {
     this.by(turn);
     if (this.opts.canDeliver && !(await this.opts.canDeliver())) return;
+    if (this.opts.quietThread) turn = threadReply(turn);
     if (this.opts.outcomesOnly) turn = bridgeOutcome(turn);
     if (this.closed || this.degraded || this.paused) return;
     await this.update(turn);
@@ -730,6 +748,10 @@ export class Presenter {
   async finish(turn: Turn): Promise<Presented> {
     this.by(turn);
     if (this.opts.canDeliver && !(await this.opts.canDeliver())) return { ts: "", messages: [] };
+    if (this.opts.quietThread) {
+      if (turn.status === "working" || turn.status === "queued") return { ts: "", messages: [] };
+      turn = threadReply(turn);
+    }
     if (this.opts.outcomesOnly) {
       if (turn.status === "working" || turn.status === "queued") return { ts: "", messages: [] };
       turn = bridgeOutcome(turn);
@@ -891,6 +913,7 @@ export class Presenter {
   async conclude(turn: Turn): Promise<void> {
     this.by(turn);
     if (this.opts.canDeliver && !(await this.opts.canDeliver())) return;
+    if (this.opts.quietThread) turn = threadReply(turn);
     if (this.opts.outcomesOnly) turn = bridgeOutcome(turn);
     const final = renderToSlack(
       <TurnView

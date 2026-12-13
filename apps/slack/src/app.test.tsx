@@ -67,9 +67,9 @@ async function emit(w: World, kind: string, payload?: unknown, run = w.humagen.l
 const blocksOf = (args: Record<string, unknown> | undefined) => (args?.blocks ?? []) as unknown[];
 const textIn = (blocks: unknown[]) => JSON.stringify(blocks);
 
-test("a mention becomes one run, streamed natively, with the session kept in step", async () => {
+test("a direct message becomes one run, streamed natively, with the session kept in step", async () => {
   const w = mappedWorld();
-  await deliver(w, mention("what changed in the last deploy?", TS));
+  await deliver(w, direct("what changed in the last deploy?", TS));
 
   // The message: posted as the person into the session the Slack thread is,
   // where it starts one run, by the default agent, that acts for them.
@@ -90,7 +90,7 @@ test("a mention becomes one run, streamed natively, with the session kept in ste
   assert.equal(w.slack.of("reactions.add")[0]?.timestamp, TS);
   // The indicator is given the app's name: Slack keeps an earlier turn's otherwise.
   assert.deepEqual(w.slack.of("agents.sessions.setStatus")[0], {
-    channel_id: CHANNEL,
+    channel_id: DM,
     thread_ts: TS,
     status: "processing",
     username: "Humagen",
@@ -101,7 +101,7 @@ test("a mention becomes one run, streamed natively, with the session kept in ste
   assert.ok(!w.slack.methods.includes("chat.startStream"), "nothing to show yet");
   await emit(w, "run.delta.tool.call.v1", { id: "t1", name: "github.search", phase: "requested" });
   const opened = w.slack.of("chat.startStream")[0];
-  assert.equal(opened?.channel, CHANNEL);
+  assert.equal(opened?.channel, DM);
   assert.equal(opened?.thread_ts, TS);
   assert.equal(opened?.recipient_user_id, USER);
   assert.equal(opened?.recipient_team_id, TEAM);
@@ -153,6 +153,23 @@ test("a mention becomes one run, streamed natively, with the session kept in ste
   // Slack marks the app's messages with its AGENT badge: no disclaimer line.
   assert.doesNotMatch(textIn(final), /is AI and can make mistakes/);
   collect("streamed answer", w.slack);
+});
+
+test("a channel mention shows progress without publishing a draft", async () => {
+  const w = mappedWorld();
+  await deliver(w, mention("what changed?", TS));
+  await emit(w, "run.accepted.v1");
+  await emit(w, "run.delta.tool.call.v1", { id: "t1", name: "github.search", phase: "requested" });
+  await emit(w, "run.delta.text.v1", { text: "Draft answer" });
+  assert.deepEqual(w.slack.methods, ["reactions.add", "agents.sessions.setStatus"]);
+  await emit(w, "run.completed.v1", { text: "Three commits went out." });
+  await w.app.idle();
+  assert.equal(w.slack.of("chat.startStream").length, 1);
+  assert.equal(w.slack.of("chat.startStream")[0]?.thread_ts, TS);
+  assert.equal(w.slack.streamed, "Three commits went out.");
+  assert.doesNotMatch(JSON.stringify(w.slack.calls), /Draft answer|task_update/);
+  assert.deepEqual(w.slack.statuses, ["processing", "active"]);
+  collect("channel answer", w.slack);
 });
 
 test("a completed answer links the recorded repository guidance and omits skipped files", async () => {
@@ -291,12 +308,12 @@ test("a bot's message, the app's own and an edit never start a run", async () =>
 
 test("stop mid-run stops the run, confirms in the thread, settles the session and renders nothing more", async () => {
   const w = mappedWorld();
-  await deliver(w, mention("write a long report", TS));
+  await deliver(w, direct("write a long report", TS));
   const run = w.humagen.last.id;
   await emit(w, "run.accepted.v1");
   await emit(w, "run.delta.text.v1", { text: "Part one. " });
 
-  await deliver(w, stopPressed(TS));
+  await deliver(w, stopPressed(TS, DM));
   await w.app.idle();
   assert.deepEqual(w.humagen.stops, [run]);
   // Slack closed the streamed message for the press: what it said stays, nothing more is
@@ -945,7 +962,7 @@ test("a forged Retry on an inbox part that is not a failure is refused, and noth
 
 test("a Slack write that fails mid-turn still ends the turn: whole, and off processing", async () => {
   const w = mappedWorld();
-  await deliver(w, mention("long answer", TS));
+  await deliver(w, direct("long answer", TS));
   await emit(w, "run.accepted.v1");
   await emit(w, "run.delta.text.v1", { text: "First part. " });
   // Slack starts refusing appends, as it does after its retries for a rate limit run out.
@@ -1010,7 +1027,7 @@ const finals = (w: World, text: string) =>
 
 test("a long, silent tool call is not a failure: the stream closes and the answer follows once", async () => {
   const w = mappedWorld({ stallMs: 30, slowPollMs: 40 });
-  await deliver(w, mention("rebuild the index", TS));
+  await deliver(w, direct("rebuild the index", TS));
   const run = w.humagen.last.id;
   await emit(w, "run.accepted.v1");
   await emit(w, "run.delta.tool.call.v1", { id: "t1", name: "index.rebuild", phase: "requested" });
@@ -1144,7 +1161,8 @@ test("a slow follow and a late lifecycle.stopped post a quiet run's stopped end 
   assert.equal((await w.humagen.getRun(run))?.status, "stopped");
   const ends = w.slack
     .of("chat.postMessage")
-    .filter((a) => textIn(blocksOf(a)).includes("Partway there"));
+    .filter((a) => textIn(blocksOf(a)).includes(defaultCopy.stopped));
+  assert.doesNotMatch(JSON.stringify(w.slack.calls), /Partway there/);
   assert.equal(ends.length, 1, "the stopped end is posted once");
   assert.match(textIn(blocksOf(ends[0])), new RegExp(defaultCopy.stopped));
 });
@@ -1198,7 +1216,7 @@ test("an answer that never streamed arrives whole when the run completes", async
 test("where native streaming is refused, the turn is posted once and edited", async () => {
   const w = mappedWorld();
   w.slack.failing["chat.startStream"] = "unknown_method";
-  await deliver(w, mention("hello", TS));
+  await deliver(w, direct("hello", TS));
   await emit(w, "run.accepted.v1");
   await emit(w, "run.delta.text.v1", { text: "Hello " });
   await emit(w, "run.delta.text.v1", { text: "there." });
@@ -1217,7 +1235,7 @@ test("where native streaming is refused, the turn is posted once and edited", as
   collect("post and update", w.slack);
 
   // The refusal is remembered: the next turn does not try to stream.
-  await deliver(w, mention("again", "1700000300.000100"));
+  await deliver(w, direct("again", "1700000300.000100"));
   await emit(w, "run.accepted.v1");
   await emit(w, "run.completed.v1", { text: "Yes." });
   await w.app.idle();

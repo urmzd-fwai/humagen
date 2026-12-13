@@ -203,7 +203,12 @@ The app works around each of these and says where in its README.
 
 ### Steps, command output and run details
 
-What a turn's work looks like in Slack depends on how the turn was written.
+The Slack app streams answers in direct messages. In shared threads it shows
+status and Stop, asks questions immediately, and waits for the final answer
+before posting any answer text. Tool progress stays out of shared replies.
+Bound channels retain their separate delivery restrictions.
+
+In a direct message, the presentation depends on how Slack accepts the answer.
 
 | | While the turn is going | Once it has ended |
 |---|---|---|

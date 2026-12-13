@@ -8,6 +8,7 @@ import { actsForPeople, runDetailsReply } from "./details.tsx";
 import {
   CHANNEL,
   click,
+  direct,
   FakeSlack,
   mention,
   OTHER_USER,
@@ -65,7 +66,7 @@ function mapped(opts: Parameters<typeof world>[0] = {}): World {
  * with `exit <code>` (`internal/platform/isolation.go`) whether it passed or not.
  */
 async function runWithCommands(w: World) {
-  await deliver(w, mention("fix the refund rounding", TS));
+  await deliver(w, direct("fix the refund rounding", TS));
   await emit(w, "run.accepted.v1");
   await emit(w, "run.started.v1", { attempt: 1 });
   await emit(w, "run.delta.tool.call.v1", {
@@ -97,7 +98,7 @@ async function runWithCommands(w: World) {
   return final;
 }
 
-test("a shell command that exits non-zero reaches Slack with its command, exit code and output", async () => {
+test("a shell command that exits non-zero reaches a DM with its command, exit code and output", async () => {
   const w = mapped();
   const final = await runWithCommands(w);
   const text = JSON.stringify(blocksOf(final));

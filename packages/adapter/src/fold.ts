@@ -40,7 +40,16 @@ export function follow(run: Pick<Run, "id" | "agent"> & Partial<Pick<Run, "threa
     get turn() {
       return turn;
     },
-    apply: (e) => push(...to(e)),
+    apply: (e) => {
+      const completed = !ended(turn) && e.type === "run.completed.v1" ? e.data?.text : undefined;
+      const current = push(...to(e));
+      // A completion can correct or replace earlier deltas, just like the
+      // ledger record below. Never append the full answer a second time.
+      if (completed && current.text !== completed) {
+        turn = { ...current, text: completed };
+      }
+      return turn;
+    },
     push,
     settle: (record) => {
       // Present lists are the reader's authoritative projection, including

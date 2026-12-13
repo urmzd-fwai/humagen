@@ -160,7 +160,7 @@ func TestPinnedReviewCannotReadEvidenceFromANewerCommit(t *testing.T) {
 func TestIssuesDoNotCreateCommitChecks(t *testing.T) {
 	fake := github.NewFake()
 	c, _ := github.New(github.Config{DeliveredReview: answerReview, API: fake, Checks: true})
-	if err := c.Deliver(context.Background(), address.MustParse("github://acme/repo/issues/1"), runEvent(1, event.TypeStarted, `{}`)); err != nil {
+	if err := c.Deliver(context.Background(), address.MustParse("github://acme/repo/issues/1"), runEvent(1, event.TypeCompleted, `{"text":"Done."}`)); err != nil {
 		t.Fatal(err)
 	}
 	if len(fake.Checks()) != 0 || len(fake.Comments()) != 1 {

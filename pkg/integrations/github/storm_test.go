@@ -61,7 +61,7 @@ func TestTheRuntimeConnectorAloneRetriesARefusedWriteOnEveryFlush(t *testing.T) 
 		t.Fatal(err)
 	}
 	to := address.MustParse("github://org/repo/issues/42")
-	e := event.Envelope{Tenant: "t", Run: "run", Agent: "reviewer", Channel: to.String(), Seq: 1, Type: event.TypeText, Data: event.Text{Text: "hello"}, Time: time.Now()}
+	e := event.Envelope{Tenant: "t", Run: "run", Agent: "reviewer", Channel: to.String(), Seq: 1, Type: event.TypeCompleted, Data: event.Completed{Text: "hello"}, Time: time.Now()}
 	if err := c.Deliver(t.Context(), to, e); err == nil || !strings.Contains(err.Error(), "403") {
 		t.Fatalf("delivery of a refused write: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestAGuardedConnectorSendsARefusedWriteOnce(t *testing.T) {
 	to := address.MustParse("github://org/repo/issues/42")
 	for seq := uint64(1); seq <= 5; seq++ {
 		ctx, attempt := guard.Begin(t.Context())
-		e := event.Envelope{Tenant: "t", Run: "run", Agent: "reviewer", Channel: to.String(), Seq: seq, Type: event.TypeText, Data: event.Text{Text: "hello"}, Time: time.Now()}
+		e := event.Envelope{Tenant: "t", Run: "run", Agent: "reviewer", Channel: to.String(), Seq: seq, Type: event.TypeCompleted, Data: event.Completed{Text: "hello"}, Time: time.Now()}
 		if err := c.Deliver(ctx, to, e); err != nil && !attempt.Covers(err) {
 			t.Fatalf("event %d: %v", seq, err)
 		}

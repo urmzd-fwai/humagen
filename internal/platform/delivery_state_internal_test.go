@@ -100,6 +100,11 @@ func TestClientDeliverySurvivesReseatingAndReplicaChanges(t *testing.T) {
 						return event.Envelope{Tenant: tenant, Run: "run", Agent: "lead", Channel: to.String(), Seq: seq,
 							Type: event.TypeText, Data: event.Text{Text: value}, Time: time.Now()}
 					}
+					complete := func(seq uint64, tenant string) event.Envelope {
+						e := text(seq, tenant, "")
+						e.Type, e.Data = event.TypeCompleted, event.Completed{}
+						return e
+					}
 					dial := func(p *Platform, c clients.Client) Peer {
 						c.Managed, c.Enabled = clients.ManagedStatic, true
 						if err := p.Runs.Record("run", wire.NewEvent(wire.Raise{ID: "accepted", Tenant: c.Tenant, Origin: string(surface), Channel: to.String(), Agent: "lead", At: time.Now()}), 1); err != nil {
@@ -119,6 +124,16 @@ func TestClientDeliverySurvivesReseatingAndReplicaChanges(t *testing.T) {
 					for range 2 {
 						if err := next.Deliver(t.Context(), to, text(2, c.Tenant, "second")); err != nil {
 							t.Fatal(err)
+						}
+					}
+					if surface == clients.GitHub {
+						if len(githubAPI.Comments()) != 0 {
+							t.Fatal("published a draft after takeover")
+						}
+						for range 2 {
+							if err := next.Deliver(t.Context(), to, complete(3, c.Tenant)); err != nil {
+								t.Fatal(err)
+							}
 						}
 					}
 					bodies := func() []string {
@@ -143,8 +158,14 @@ func TestClientDeliverySurvivesReseatingAndReplicaChanges(t *testing.T) {
 						{Tenant: "t", ID: "other", Surface: surface, Identity: c.Identity},
 						{Tenant: "other", ID: "app", Surface: surface, Identity: c.Identity},
 					} {
-						if err := dial(replicas[1], other).Deliver(t.Context(), to, text(1, other.Tenant, "independent")); err != nil {
+						peer := dial(replicas[1], other)
+						if err := peer.Deliver(t.Context(), to, text(1, other.Tenant, "independent")); err != nil {
 							t.Fatal(err)
+						}
+						if surface == clients.GitHub {
+							if err := peer.Deliver(t.Context(), to, complete(2, other.Tenant)); err != nil {
+								t.Fatal(err)
+							}
 						}
 					}
 					if got := bodies(); len(got) != 3 || !strings.Contains(got[0], "first second") {

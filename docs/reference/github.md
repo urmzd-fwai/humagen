@@ -2,7 +2,8 @@
 
 The GitHub connector accepts signed comments that ask `@humagen` on issues,
 pull requests, reviews, and review comments. It also accepts review requests for configured agent logins.
-Responses use one Markdown comment per run, edited as events arrive.
+Humagen posts one Markdown answer when the run ends. Reactions and enabled checks show progress.
+If a person must answer first, Humagen posts the question immediately and updates that comment with the result.
 
 ## Configuration
 
