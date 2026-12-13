@@ -4882,6 +4882,8 @@ export const defaultCopy = {
      * means, naming the provider, model or tool the error names.
      */
     line: {
+      dataGuardSize:
+        "The request exceeded the 64 KiB safety limit. Start a new session with fewer sources.",
       dataGuard: (providers: string) =>
         `The data guard withheld the request to ${providers || "its model provider"}.`,
       dataGuardUnchecked: (providers: string) =>

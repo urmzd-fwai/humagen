@@ -139,8 +139,8 @@ func (p *Platform) registerRunTools() error {
 		{Name: orchestration.ToolName, Category: operations.CallAgents, Offered: workflowOffered, Run: p.workflowTool},
 
 		// The public web, read from the server (pkg/webtools).
-		reads(SystemTool{Name: ToolWebSearch, Category: read, Run: of(p.webSearchTool)}),
-		reads(SystemTool{Name: ToolWebFetch, Category: read, Run: of(p.webFetchTool)}),
+		reads(SystemTool{Name: ToolWebSearch, Category: read, Run: func(t *ToolTurn) (sdktypes.Tool, error) { return p.webSearchTool(&t.webBudget), nil }}),
+		reads(SystemTool{Name: ToolWebFetch, Category: read, Run: func(t *ToolTurn) (sdktypes.Tool, error) { return p.webFetchTool(&t.webBudget), nil }}),
 		{Name: ToolSearchConversations, Category: read, ReadOnly: true, Idempotent: true, Run: of(p.conversationSearchTool)},
 		{Name: ToolSavedFileContext, Category: read, ReadOnly: true, Idempotent: true, Run: of(p.savedFileContextTool)},
 		{Name: toolSendA2A, Category: operations.ExternalMessages, Destructive: true, Approval: p.a2aApproval(), Offered: p.a2aOffered, Run: of(p.a2aTool)},

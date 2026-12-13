@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -71,7 +72,7 @@ func TestAWebCallWaitsForThePersonAfterTheirOwnNotes(t *testing.T) {
 		t.Helper()
 		return p.operationTool(req, tool, SystemTool{Name: name, Category: category}).(approver).Approval(sdktypes.ToolCallPart{Name: name})
 	}
-	fetch := p.webFetchTool(req)
+	fetch := p.webFetchTool(&webBudget{})
 	if _, needed := held(ToolWebFetch, fetch, operations.ReadContext); needed {
 		t.Fatal("a web call is held in a run with no private context")
 	}
@@ -104,7 +105,7 @@ func TestWebFetchReturnsLessWhenChatIsGuarded(t *testing.T) {
 	if open.webTextLimit() != webtools.MaxText || guarded.webTextLimit() != guardedWebText {
 		t.Fatalf("limits: open %d, guarded %d", open.webTextLimit(), guarded.webTextLimit())
 	}
-	if d := guarded.webFetchTool(runtime.Request{}).Definition().Description; !strings.Contains(d, "up to about 8000 characters, and about 20000 in all") {
+	if d := guarded.webFetchTool(&webBudget{}).Definition().Description; !strings.Contains(d, "up to about 8000 characters, and about 20000 in all") {
 		t.Fatalf("the guarded tool does not say its limits: %s", d)
 	}
 	long := webtools.Page{Text: strings.Repeat("é", guardedWebText)}
@@ -137,5 +138,60 @@ func TestAGuardedPageFitsTheRoomLeftInTheTurn(t *testing.T) {
 	}
 	if _, _, ok := fitPage(code, minWebPage-1); ok {
 		t.Fatal("a page was returned with no room left")
+	}
+}
+
+// Reproduce the parallel three-search, two-page trace with synthetic content.
+// The old per-page-only accounting missed all three result lists.
+func TestGuardedResearchSharesOneBudget(t *testing.T) {
+	results := make([]webtools.Result, 10)
+	for i := range results {
+		results[i] = webtools.Result{Title: "Research", URL: "https://example.org/search?a=1&b=2", Snippet: strings.Repeat("source ", 70)}
+	}
+	page := webtools.Page{URL: "https://example.org/page", Text: strings.Repeat("x", guardedWebText)}
+	rawSearch := webJSON(map[string]any{"results": results, "reference_only": webReference})
+	rawPage := webJSON(map[string]any{"page": page, "reference_only": webReference})
+	const base = 36000
+	old := base + 3*requestBytes(rawSearch) + 2*requestBytes(rawPage)
+	if old <= 65536 {
+		t.Fatal("fixture must reproduce the guard refusal")
+	}
+	var turn ToolTurn
+	b := &turn.webBudget
+	costs := make(chan int, 5)
+	for i := range 5 {
+		go func() {
+			var result string
+			var err error
+			if i < 3 {
+				result, err = b.search(results)
+			} else {
+				result, err = b.page(page)
+			}
+			if err != nil && err != errWebBudget {
+				t.Errorf("unexpected error: %v", err)
+			}
+			if err != nil {
+				costs <- 0
+				return
+			}
+			if !json.Valid([]byte(result)) || !strings.Contains(result, webReference) {
+				t.Error("lost structured result or web warning")
+			}
+			costs <- requestBytes(result)
+		}()
+	}
+	total := 0
+	for range 5 {
+		total += <-costs
+	}
+	t.Logf("synthetic input plus encoded results: before %d bytes, after %d bytes", old, base+total)
+	if total > guardedWebBudget || total != guardedWebBudget-b.remaining() || total < guardedWebBudget/2 {
+		t.Fatalf("charged %d, remaining %d", total, b.remaining())
+	}
+	var next webBudget
+	out, err := next.search(results)
+	if err != nil || !strings.Contains(out, `"truncated":true`) || !strings.Contains(out, results[0].URL) {
+		t.Fatal("fresh search should keep complete source URLs and disclose truncation")
 	}
 }

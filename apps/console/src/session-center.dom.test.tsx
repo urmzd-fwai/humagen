@@ -158,6 +158,18 @@ test("alert source filters reach the server and do not expose another source", a
   assert.equal(screen.queryByText("Alert failure"), null);
 });
 
+test("Sessions keeps a failure distinct from routine alert priority and shows urgent alerts", async () => {
+  const failed = { ...session("s_root"), status: "failed" };
+  net = stubFetch({ "GET /api/v1/sessions": () => ({ sessions: [failed], next: "" }) });
+  const props = { route: { page: "sessions" as const }, go: () => {}, tick: 0 };
+  const { rerender } = render(<SessionsPage {...props} alerts={[alert("a")]} />);
+  const link = await screen.findByRole("link", { name: /Work s_root/ });
+  const status = () => link.closest("tr")?.querySelector("[data-status-cell]")?.textContent;
+  assert.equal(status(), "Failed");
+  rerender(<SessionsPage {...props} alerts={[alert("a"), alert("b", "urgent")]} />);
+  assert.match(status() ?? "", /Urgent/);
+});
+
 test("session rows retain readable project context and age on narrow surfaces", async () => {
   net = stubFetch({
     "GET /api/v1/sessions": () => ({

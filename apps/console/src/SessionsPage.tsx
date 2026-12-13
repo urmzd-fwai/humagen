@@ -13,6 +13,7 @@ import { AlertMark } from "./SessionRow.tsx";
 import {
   type AgentSessionSummary,
   type Alert,
+  alertPriority,
   holdsAnAlertOnly,
   isRootSession,
   openAlert,
@@ -91,7 +92,7 @@ function SessionWhere({ session }: { session: AgentSessionSummary }) {
 /**
  * The Sessions table's columns: what it is, who answered, how it stands, where, when.
  * The title is the whole first cell, so the table's own width (DataTable) keeps it
- * readable; how a session stands, its open alert's priority with it, is Status.
+ * readable; how a session stands, with any urgent alert, is Status.
  */
 function sessionColumns(
   alerts: Alert[],
@@ -116,11 +117,11 @@ function sessionColumns(
         const attention = orderAlerts(alerts.filter((a) => a.session === s.id && openAlert(a)))[0];
         return (
           // The table keeps the name's share (DataTable), so Status holds only what fits:
-          // how the session stands, and on a wide table its open alert's priority. One
+          // how the session stands, and on a wide table an urgent alert. One
           // Pill a row: a session that waits on the reader says so in its own Pill.
           <span data-status-cell className="flex min-w-0 items-center gap-2 overflow-hidden">
             <SessionStatus session={s} stopping={stopping(s.id)} />
-            {attention && !needsYou(s.conversation) && (
+            {attention && alertPriority(attention) === "urgent" && !needsYou(s.conversation) && (
               <span className="hidden @min-[52rem]:inline-flex">
                 <AlertMark alert={attention} />
               </span>
@@ -277,68 +278,49 @@ export function SessionsPage({
   };
   return (
     <Page title="Sessions">
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-        <SearchField
-          label="Search sessions"
-          value={route.q ?? ""}
-          // Typing replaces the address, so Back leaves the page rather than each letter.
-          onChange={(q) => go({ ...route, q: q || undefined }, { replace: true })}
-          placeholder="Search by title or agent"
-          className="sm:w-72"
-        />
-        <Segmented<SessionState | "any">
-          label="Session state"
-          value={route.status ?? "any"}
-          options={[
-            { id: "any", label: "Any" },
-            { id: "needs", label: supervision.filters.needsYou },
-            { id: "working", label: "Working" },
-            { id: "waiting", label: "Waiting" },
-            { id: "done", label: "Done" },
-            { id: "failed", label: "Failed" },
-            { id: "stopped", label: supervision.filters.stopped },
-          ]}
-          onChange={(v) => go({ ...route, status: v === "any" ? undefined : v })}
-        />
-        <FilterSelect
-          label={places.label}
-          value={route.place ?? ""}
-          onChange={(v) =>
-            go({
-              ...route,
-              place: (SESSION_PLACES as readonly string[]).includes(v)
-                ? (v as SessionPlaceFilter)
-                : undefined,
-            })
-          }
-          options={[
-            { value: "", label: places.any },
-            ...SESSION_PLACES.map((p) => ({ value: p, label: places[p] })),
-          ]}
-        />
-        {route.item && (
-          <span className="inline-flex items-center gap-2 text-aui-sm">
-            <a
-              href={href({ page: "item", address: route.item })}
-              onClick={(event) => {
-                event.preventDefault();
-                if (route.item) go({ page: "item", address: route.item });
-              }}
-              className="rounded-aui underline decoration-aui-border underline-offset-2 hover:text-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent"
-            >
-              {places.item(referenceOf(route.item).label)}
-            </a>
-            <button
-              type="button"
-              className={textAction}
-              onClick={() => go({ ...route, item: undefined })}
-            >
-              {places.clearItem}
-            </button>
-          </span>
-        )}
-        {projects.length > 1 && (
-          <div className="sm:ml-auto">
+      <div className="flex min-w-0 flex-col gap-2 @min-[55rem]:flex-row @min-[55rem]:items-center">
+        <div className="flex min-w-0 flex-col gap-2 @min-[40rem]:flex-row @min-[40rem]:items-center @min-[55rem]:flex-1">
+          <SearchField
+            label="Search sessions"
+            value={route.q ?? ""}
+            // Typing replaces the address, so Back leaves the page rather than each letter.
+            onChange={(q) => go({ ...route, q: q || undefined }, { replace: true })}
+            placeholder="Search by title or agent"
+            className="min-w-0 @min-[40rem]:flex-1"
+          />
+          <Segmented<SessionState | "any">
+            label="Session state"
+            value={route.status ?? "any"}
+            options={[
+              { id: "any", label: "Any" },
+              { id: "needs", label: supervision.filters.needsYou },
+              { id: "working", label: "Working" },
+              { id: "waiting", label: "Waiting" },
+              { id: "done", label: "Done" },
+              { id: "failed", label: "Failed" },
+              { id: "stopped", label: supervision.filters.stopped },
+            ]}
+            onChange={(v) => go({ ...route, status: v === "any" ? undefined : v })}
+          />
+        </div>
+        <div className="flex min-w-0 gap-2 @min-[55rem]:shrink-0 [&>button]:min-w-0 [&>button]:flex-1 @min-[55rem]:[&>button]:w-32 @min-[55rem]:[&>button]:flex-none">
+          <FilterSelect
+            label={places.label}
+            value={route.place ?? ""}
+            onChange={(v) =>
+              go({
+                ...route,
+                place: (SESSION_PLACES as readonly string[]).includes(v)
+                  ? (v as SessionPlaceFilter)
+                  : undefined,
+              })
+            }
+            options={[
+              { value: "", label: places.any },
+              ...SESSION_PLACES.map((p) => ({ value: p, label: places[p] })),
+            ]}
+          />
+          {projects.length > 1 && (
             <FilterSelect
               label="Session project"
               value={route.project ?? ""}
@@ -351,11 +333,32 @@ export function SessionsPage({
                 })),
               ]}
             />
-          </div>
-        )}
+          )}
+        </div>
       </div>
+      {route.item && (
+        <span className="inline-flex items-center gap-2 text-aui-sm">
+          <a
+            href={href({ page: "item", address: route.item })}
+            onClick={(event) => {
+              event.preventDefault();
+              if (route.item) go({ page: "item", address: route.item });
+            }}
+            className="rounded-aui underline decoration-aui-border underline-offset-2 hover:text-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent"
+          >
+            {places.item(referenceOf(route.item).label)}
+          </a>
+          <button
+            type="button"
+            className={textAction}
+            onClick={() => go({ ...route, item: undefined })}
+          >
+            {places.clearItem}
+          </button>
+        </span>
+      )}
       <Problem message={problem ?? stops.problem ?? null} />
-      <div className="sticky top-0 z-10 bg-aui-bg">
+      <div className="sticky top-0 z-10 bg-aui-bg empty:hidden">
         <SessionBulkControls
           key={bulkScope}
           visible={bulk.active && shown.length > 0}

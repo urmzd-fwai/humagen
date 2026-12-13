@@ -923,6 +923,7 @@ export function failureLine(error: string | undefined, cause = failureCause(erro
   const provider = listed(providers);
   switch (cause) {
     case "data_guard":
+      if (/data guard: request withheld by policy: chat request exceeds 65536 bytes/i.test(text)) return words.dataGuardSize;
       return /no verified decision/i.test(text)
         ? words.dataGuardUnchecked(provider)
         : words.dataGuard(provider);

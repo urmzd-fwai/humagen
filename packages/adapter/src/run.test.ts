@@ -713,6 +713,7 @@ test("what failed is one plain line from the real error, and every try is said o
   const exhausted = (inner: string) =>
     `durable: max attempts exhausted: runtime: run r1: agent "humagen" version 1.0.0: ${inner}`;
   const lines: [string, FailureCause, string][] = [
+    [exhausted("provider call failed: data guard: request withheld by policy: chat request exceeds 65536 bytes"), "data_guard", defaultCopy.runFailure.line.dataGuardSize],
     [exhausted("provider call failed: data guard: request withheld by policy"), "data_guard", defaultCopy.runFailure.because.data_guard],
     [
       exhausted(

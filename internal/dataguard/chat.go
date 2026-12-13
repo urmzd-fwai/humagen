@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/urmzd/humagen-sdk/durable/run"
 
 	"github.com/urmzd/humagen/internal/egressscope"
 )
@@ -46,6 +49,10 @@ func (t chatTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, errDenied
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, chatBodyLimit+1))
+	if len(body) > chatBodyLimit {
+		// Keep the refusal fail-closed but distinguish size from a policy match.
+		return nil, run.NonRetryable(fmt.Errorf("%w: chat request exceeds %d bytes", errDenied, chatBodyLimit))
+	}
 	if err != nil || !validChatBody(body) {
 		return nil, errDenied
 	}

@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	sdktypes "github.com/urmzd/humagen-sdk/agent/types"
-	"github.com/urmzd/humagen-sdk/orchestration/runtime"
 
 	"github.com/urmzd/humagen/pkg/webtools"
 )
@@ -43,18 +42,24 @@ func (p *Platform) web() *webtools.Client {
 	return sharedWeb()
 }
 
-func (p *Platform) webSearchTool(runtime.Request) sdktypes.Tool {
+func (p *Platform) webSearchTool(b *webBudget) sdktypes.Tool {
 	return &sdktypes.ToolFunc{
 		Def: sdktypes.ToolDef{Name: ToolWebSearch,
 			Description: "Search the public web. Returns up to 10 results, each a title, an address and a snippet. A snippet is a hint, not a source: read the page with web_fetch before relying on it, and cite the address you read.",
 			Parameters:  schema([]string{"query"}, map[string]string{"query": "Words to search for, at most 400 characters"})},
 		Fn: func(ctx context.Context, args map[string]any) (string, error) {
+			if p.cfg.ProtectedChat != nil && b.remaining() < minWebPage {
+				return "", errWebBudget
+			}
 			results, err := p.web().Search(ctx, arg(args, "query"), webtools.MaxResults)
 			if err != nil {
 				return "", err
 			}
 			if results == nil {
 				results = []webtools.Result{}
+			}
+			if p.cfg.ProtectedChat != nil {
+				return b.search(results)
 			}
 			return webJSON(map[string]any{"results": results, "reference_only": webReference}), nil
 		},
@@ -64,13 +69,14 @@ func (p *Platform) webSearchTool(runtime.Request) sdktypes.Tool {
 // Where chat goes through the model data guard (ProtectedChat), the guard
 // refuses a model request over 64 KiB, and an agent's instructions and tool
 // definitions already take about half of that. So a guarded web_fetch
-// returns at most guardedWebText bytes of a page, and the pages of one turn
+// returns at most guardedWebText bytes of a page, and all searches and pages in one turn
 // add at most guardedWebBudget bytes to its requests, counted as the page
 // appears there: encoded once as the tool's result and once more inside the
 // request (requestBytes), where a newline or a quote takes more than a byte.
 const (
-	guardedWebText   = 8_000
-	guardedWebBudget = 20_000
+	guardedWebText     = 8_000
+	guardedSearchBytes = 3_000
+	guardedWebBudget   = 20_000
 	// minWebPage is the least room a guarded read is worth: below it the
 	// tool says the turn has no room for another page.
 	minWebPage = 1_500
@@ -96,11 +102,59 @@ func webJSON(v any) string {
 
 // requestBytes is how many bytes a tool result adds to a model request,
 // where it is encoded once more as a JSON string.
-func requestBytes(result string) int { return len(webJSON(result)) }
+func requestBytes(result string) int {
+	// The outer SDK encoder can escape HTML characters even when webJSON did not.
+	raw, _ := json.Marshal(result)
+	return len(raw)
+}
 
-// errNoRoomForAPage is what a guarded read answers once the turn's pages
-// have used guardedWebBudget.
-var errNoRoomForAPage = errors.New("the model data guard limits a request to 64 KiB, and this turn's pages have used the room for them: answer from what you have read")
+// Search and fetch can run concurrently. Charge both against one turn,
+// without holding a lock over the network or splitting a source URL.
+type webBudget struct {
+	mu   sync.Mutex
+	used int
+}
+
+var errWebBudget = errors.New("the web results have filled this turn's space: answer from the sources already returned")
+
+func (b *webBudget) remaining() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return guardedWebBudget - b.used
+}
+
+func (b *webBudget) search(results []webtools.Result) (string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	// Leave room to read sources even when the agent searches several times.
+	room := min(guardedSearchBytes, guardedWebBudget-b.used)
+	for n := len(results); n >= 0; n-- {
+		out := map[string]any{"results": results[:n], "reference_only": webReference}
+		if n < len(results) {
+			if n == 0 {
+				break
+			}
+			out["truncated"] = true
+		}
+		result := webJSON(out)
+		if cost := requestBytes(result); cost <= room {
+			b.used += cost
+			return result, nil
+		}
+	}
+	return "", errWebBudget
+}
+
+func (b *webBudget) page(page webtools.Page) (string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	result, cost, ok := fitPage(page, guardedWebBudget-b.used)
+	if !ok {
+		return "", errWebBudget
+	}
+	b.used += cost
+	return result, nil
+}
 
 // clipPage returns page with at most limit bytes of text, cut on a whole
 // character, and marks it truncated when it was cut.
@@ -111,46 +165,29 @@ func clipPage(page webtools.Page, limit int) webtools.Page {
 	return page
 }
 
-// webFetchTool is built for each turn, so a guarded turn's budget is its
-// own: used counts what its pages have added to its requests.
-func (p *Platform) webFetchTool(runtime.Request) sdktypes.Tool {
+func (p *Platform) webFetchTool(b *webBudget) sdktypes.Tool {
 	limit, guarded := p.webTextLimit(), p.cfg.ProtectedChat != nil
 	size := fmt.Sprintf("up to about %d characters", limit)
 	if guarded {
-		size += fmt.Sprintf(", and about %d in all for the pages of one turn", guardedWebBudget)
+		size += fmt.Sprintf(", and about %d in all for searches and pages in one turn", guardedWebBudget)
 	}
-	var mu sync.Mutex
-	used := 0
 	return &sdktypes.ToolFunc{
 		Def: sdktypes.ToolDef{Name: ToolWebFetch,
 			Description: "Read one public web page as text: an http or https address. For current versions, open the publisher's release index first. Returns the page's title and what a reader sees, without scripts or styling, " + size + " (truncated says there was more). Addresses inside a private network are refused, and so is content that is not text, such as a PDF or an image.",
 			Parameters:  schema([]string{"url"}, map[string]string{"url": "The address to read, starting with http:// or https://"})},
 		Fn: func(ctx context.Context, args map[string]any) (string, error) {
-			if guarded {
-				mu.Lock()
-				left := guardedWebBudget - used
-				mu.Unlock()
-				if left < minWebPage {
-					return "", errNoRoomForAPage
-				}
+			if guarded && b.remaining() < minWebPage {
+				return "", errWebBudget
 			}
 			page, err := p.web().Fetch(ctx, arg(args, "url"))
 			if err != nil {
 				return "", err
 			}
 			page = clipPage(page, limit)
-			result := webJSON(map[string]any{"page": page, "reference_only": webReference})
-			if !guarded {
-				return result, nil
+			if guarded {
+				return b.page(page)
 			}
-			mu.Lock()
-			defer mu.Unlock()
-			result, cost, ok := fitPage(page, guardedWebBudget-used)
-			if !ok {
-				return "", errNoRoomForAPage
-			}
-			used += cost
-			return result, nil
+			return webJSON(map[string]any{"page": page, "reference_only": webReference}), nil
 		},
 	}
 }

@@ -188,6 +188,7 @@ type ToolTurn struct {
 	Action func(event.Action) error
 	// connectors are the actions of the clients the turn answers through.
 	connectors native.Tools
+	webBudget  webBudget
 }
 
 // SystemCall is who calls a system tool, and from where.

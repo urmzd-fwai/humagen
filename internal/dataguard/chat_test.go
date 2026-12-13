@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/urmzd/humagen-sdk/durable/run"
+
 	"github.com/urmzd/humagen/internal/egressscope"
 )
 
@@ -73,5 +75,42 @@ func TestChatDispatchUsesOnlyTheApprovedDocument(t *testing.T) {
 				t.Fatalf("dispatch error=%v, approved document sent=%v", err, sent == tc.sent)
 			}
 		})
+	}
+}
+
+func TestChatSizeBoundary(t *testing.T) {
+	for _, size := range []int{chatBodyLimit, chatBodyLimit + 1} {
+		checked, sent := false, false
+		transport := chatTransport{
+			guard: &Client{endpoint: "https://guard.invalid", client: &http.Client{Transport: exchangeTransport(func(*http.Request) (*http.Response, error) {
+				checked = true
+				h := http.Header{}
+				h.Set("Humagen-Guard-Decision", "chat-allow-v3")
+				return &http.Response{StatusCode: http.StatusNoContent, Header: h, Body: http.NoBody}, nil
+			})}},
+			scope: func(context.Context) egressscope.Scope { return egressscope.Scope{Tenant: "a", Project: "p"} },
+			next: exchangeTransport(func(*http.Request) (*http.Response, error) {
+				sent = true
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+			}),
+		}
+		const shell = `{"input":""}`
+		body := strings.Replace(shell, `""`, `"`+strings.Repeat("x", size-len(shell))+`"`, 1)
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://example.invalid/v1/messages", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Content-Type", "application/json")
+		resp, err := transport.RoundTrip(r)
+		if resp != nil {
+			resp.Body.Close()
+		}
+		if size == chatBodyLimit {
+			if !checked || !sent || err != nil {
+				t.Fatalf("limit: checked=%v sent=%v err=%v", checked, sent, err)
+			}
+		} else if checked || sent || !run.IsNonRetryable(err) || !errors.Is(err, errDenied) || !strings.Contains(err.Error(), "chat request exceeds 65536 bytes") {
+			t.Fatalf("over limit: checked=%v sent=%v err=%v", checked, sent, err)
+		}
 	}
 }
