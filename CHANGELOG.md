@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.293.1 -->
+## 0.293.1 (2026-12-13)
+
+### Bug Fixes
+
+- **console**: synchronize popup and backdrop motion (#857) ([f99d156](https://github.com/urmzd/humagen/commit/f99d1569424f54afa1127e3430378616c0dab728))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.293.0...v0.293.1)
+
+
 <!-- sr:release 0.293.0 -->
 ## 0.293.0 (2026-12-13)
 
