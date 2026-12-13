@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.293.0 -->
+## 0.293.0 (2026-12-13)
+
+### Features
+
+- **api**: serve /api/v1 and preserve legacy routes as deprecated aliases (#856) ([e6dd70c](https://github.com/urmzd/humagen/commit/e6dd70cf5b04b8b15773a22d7399418cbd540bdd))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.292.0...v0.293.0)
+
+
 <!-- sr:release 0.292.0 -->
 ## 0.292.0 (2026-12-13)
 
