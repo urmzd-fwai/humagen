@@ -147,7 +147,8 @@ async function memoryReady(page: Page, session: string): Promise<void> {
       });
       assert.equal(r.status(), 201, await r.text());
     }
-  await page.route(new RegExp(`${path}$`), async (route) => {
+  // The console reads the notes at their v1 path.
+  await page.route(new RegExp(`/api/v1/sessions/${id}/memory$`), async (route) => {
     const response = await route.fetch();
     const body = await response.json();
     body.notes.push({
@@ -374,7 +375,7 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
       act: async (page) => {
         const field = composer(page);
         await field.waitFor();
-        await page.route("**/api/skills?**", (route) =>
+        await page.route("**/api/v1/skills?**", (route) =>
           route.fulfill({
             json: {
               skills: [
@@ -424,7 +425,7 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
         const origin = new URL(page.url()).origin;
         const me = await (await page.request.get(`${origin}/api/me`)).json();
         const branding = await (await page.request.get(`${origin}/api/branding`)).json();
-        await page.route("**/api/runs", async (route) => {
+        await page.route("**/api/v1/runs", async (route) => {
           const response = await route.fetch();
           const body = await response.json();
           const source = body.runs.find(
@@ -509,7 +510,9 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
       name: "sessions-agent-alignment",
       path: "/sessions",
       act: async (page) => {
-        await page.route("**/api/sessions?*", async (route) => {
+        await page.route("**/api/v1/sessions?*", async (route) => {
+          // The thread view of the same route is the sidebar's, not this table's.
+          if (new URL(route.request().url()).searchParams.get("view")) return route.fallback();
           const response = await route.fetch();
           const json = await response.json();
           const rows = json.sessions ?? [];
@@ -686,7 +689,7 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
       name: "notifications-muted",
       path: "/settings/notifications",
       act: async (page) => {
-        await page.route(/\/api\/preferences(?:\?|$)/, async (route) => {
+        await page.route(/\/api\/v1\/preferences(?:\?|$)/, async (route) => {
           if (route.request().method() !== "GET") return route.fallback();
           const response = await route.fetch();
           const body = await response.json();
@@ -709,7 +712,7 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
       name: "project-action-items",
       path: "/projects/Launch",
       act: async (page) => {
-        await page.route(/\/api\/projects\/Launch\/action-items(?:\?|$)/, async (route) => {
+        await page.route(/\/api\/v1\/projects\/Launch\/action-items(?:\?|$)/, async (route) => {
           const base = {
             source_run: "run-screens",
             thread: ids.work.id,
@@ -788,7 +791,7 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
         await page.mouse.move(0, 0);
         // The fixture's GitHub is installed through a client, a row with no menu. Shown, in
         // the browser only, as installed from this page, it gains the menu an administrator sees.
-        await page.route(/\/api\/connections\/presets(?:\?|$)/, async (route) => {
+        await page.route(/\/api\/v1\/connections\/presets(?:\?|$)/, async (route) => {
           const response = await route.fetch();
           const presets = await response.json();
           for (const preset of presets) if (preset.id === "github") preset.connected = true;
@@ -841,7 +844,7 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
       name,
       path: "/settings/plugins",
       act: async (page: Page) => {
-        await page.route(/\/api\/connections\/presets(?:\?|$)/, async (route) => {
+        await page.route(/\/api\/v1\/connections\/presets(?:\?|$)/, async (route) => {
           const response = await route.fetch();
           const presets = (await response.json()) as { id: string }[];
           const github = {
@@ -911,7 +914,7 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
       path: "/files?tab=deliverables",
       act: async (page) => {
         const personal = "personal-0123456789abcdef0123456789abcdef";
-        await page.route("**/api/artifacts?*", (route) =>
+        await page.route("**/api/v1/artifacts?*", (route) =>
           route.fulfill({
             json: {
               artifacts: [
@@ -933,7 +936,7 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
             },
           }),
         );
-        await page.route("**/api/storage", (route) =>
+        await page.route("**/api/v1/storage", (route) =>
           route.fulfill({
             json: {
               used_bytes: 38 * 1024,
@@ -1027,11 +1030,11 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
           change(6, "developer", "connection.connect", "credential", 380),
         ];
         await page.route(
-          (url) => url.pathname === "/api/read-audit",
+          (url) => url.pathname === "/api/v1/read-audit",
           (route) => route.fulfill({ json: { records: generatedReads } }),
         );
         await page.route(
-          (url) => url.pathname === "/api/audit",
+          (url) => url.pathname === "/api/v1/audit",
           (route) => route.fulfill({ json: { records: generatedChanges } }),
         );
         await page.reload({ waitUntil: "domcontentloaded" });

@@ -94,9 +94,9 @@ Deliveries from any team but `SLACK_TEAM_ID` are ignored.
 
 Feedback stores the run ID, the person's identity, rating, reason, comment and
 update time. The prompt and answer stay on the run; retrieve them through
-`GET /api/runs/{id}`, and use its thread and message references for conversation
+`GET /api/v1/runs/{id}`, and use its thread and message references for conversation
 context. These reads enforce the source records' current access permissions.
-`GET /api/runs/{id}/feedback` collects up to 200 records per page; pass `after` from the previous response's
+`GET /api/v1/runs/{id}/feedback` collects up to 200 records per page; pass `after` from the previous response's
 `next` to continue. One person has one latest rating per run. Skipping the
 modal preserves an existing comment. The store uses the configured state backend,
 so use Postgres to keep feedback across server restarts.
@@ -192,7 +192,7 @@ Two limits today:
   events do not carry one yet, so no run produces a plan tab until the adapter
   maps one.
 - Comments reach a run the app starts itself. A person the client maps posts as
-  themselves through `POST /api/threads`, which takes only their own words and
+  themselves through `POST /api/v1/sessions`, which takes only their own words and
   a Slack message to anchor them; comments wait there until a turn can carry
   them.
 
@@ -330,7 +330,7 @@ with its Stop button carry the agent's display name and its picture
 `chat:write.customize` scope the manifest asks for). A workspace that refuses
 them on the session still shows the agent on its messages. Slack still marks every one APP and names the app on
 hover. Both come from the agent's look, set on its Look tab in the console
-(`pkg/agentlooks`), which `GET /api/agents` carries: the picture is the one
+(`pkg/agentlooks`), which `GET /api/v1/agents` carries: the picture is the one
 the console drew when the look was saved, served at an unguessable address
 under the console's public URL, so an agent shows a picture only where the
 server has a `public_url`. An agent nobody gave a look is posted as the app,
@@ -475,7 +475,7 @@ outcomes or decisions, excluding Activity and retained source metadata.
 
 The host refreshes installation subscriptions and bindings at ingress and output
 boundaries. Before publishing a run it calls
-`GET /api/clients/{id}/delivery?run=...&channel=...`, using its existing machine
+`GET /api/v1/clients/{id}/delivery?run=...&channel=...`, using its existing machine
 credential. The server checks the actual installation identity, current run
 placement and read access, direction, action policy and private-context flags.
 A refusal or unavailable guard withholds output. Guest approval remains denied.

@@ -217,7 +217,7 @@ the claims or the token. A `Principal` made any other way names the rule and
 not the grant.
 
 A signed-in person asks about themselves with
-`GET /api/access/explain?permission=agents:write`. It takes a permission and
+`GET /api/v1/me/access?permission=agents:write`. It takes a permission and
 no subject, so nobody can ask about someone else, and any signed-in caller may
 call it.
 

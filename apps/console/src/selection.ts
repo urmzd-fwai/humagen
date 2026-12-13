@@ -7,7 +7,7 @@ import type { Selection } from "./plusSelection.ts";
 /**
  * Where a conversation lives, from its + menu, shown at once as it is
  * changed and saved on the thread
- * with PUT /api/threads/{id}. One save at a time: a change made while one
+ * with PUT /api/v1/sessions/{id}. One save at a time: a change made while one
  * is in flight waits for it, then is saved from the version it answered,
  * so quick changes never send a version already gone. A refusal is said in
  * the console's own words, never the server's, and a thread someone else

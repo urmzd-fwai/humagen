@@ -6,12 +6,12 @@ import (
 	"strconv"
 )
 
-func (s *Server) sourceSuggestionRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/source-link-suggestions", s.authed(auth.ClientsRead, s.listSourceSuggestions))
-	mux.HandleFunc("POST /api/source-link-suggestions/{id}/decision", s.authed(auth.ClientsWrite, s.seenSourceSuggestion(s.decideSourceSuggestion)))
-	mux.HandleFunc("GET /api/knowledge/{name}/attachments", s.authed(auth.KnowledgeRead, s.seenSource(s.sourceAttachments)))
-	mux.HandleFunc("PUT /api/knowledge/{name}/attachment", s.authed(auth.KnowledgeWrite, s.seenSource(s.attachSource)))
-	mux.HandleFunc("DELETE /api/knowledge/{name}/attachment", s.authed(auth.KnowledgeWrite, s.seenSource(s.detachSource)))
+func (s *Server) sourceSuggestionRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/source-link-suggestions", s.authed(auth.ClientsRead, s.listSourceSuggestions))
+	mux.HandleFunc("POST /api/v1/source-link-suggestions/{id}/decision", s.authed(auth.ClientsWrite, s.seenSourceSuggestion(s.decideSourceSuggestion)))
+	mux.HandleFunc("GET /api/v1/knowledge/{name}/attachments", s.authed(auth.KnowledgeRead, s.seenSource(s.sourceAttachments)))
+	mux.HandleFunc("PUT /api/v1/knowledge/{name}/attachment", s.authed(auth.KnowledgeWrite, s.seenSource(s.attachSource)))
+	mux.HandleFunc("DELETE /api/v1/knowledge/{name}/attachment", s.authed(auth.KnowledgeWrite, s.seenSource(s.detachSource)))
 }
 func (s *Server) listSourceSuggestions(w http.ResponseWriter, r *http.Request, who auth.Principal) {
 	query := r.URL.Query()

@@ -42,7 +42,8 @@ afterEach(() => {
 });
 
 const reads = () =>
-  (net?.seen ?? []).filter((s) => s.method === "GET" && s.path === "/api/me/notifications").length;
+  (net?.seen ?? []).filter((s) => s.method === "GET" && s.path === "/api/v1/me/notifications")
+    .length;
 
 /** A timer the test's clock holds in place of the real one. */
 type Held = { at: number; every?: number; run: () => void };
@@ -237,7 +238,7 @@ function handSources(): Source[] {
 test("deliveries are not read every 5 seconds, but a minute after the last read", async () => {
   const clock = longTimers();
   const sources = handSources();
-  net = stubFetch({ "GET /api/me/notifications": () => ({ notifications: [delivered] }) });
+  net = stubFetch({ "GET /api/v1/me/notifications": () => ({ notifications: [delivered] }) });
   const { result } = renderHook(() => useNotifications(true, "ada"));
   await waitFor(() => assert.equal(result.current.rows.length, 1));
   assert.equal(reads(), 1);
@@ -257,7 +258,7 @@ test("a failed read is tried again after 10 seconds, then 20, and a good one ret
   const clock = longTimers();
   let read = 0;
   net = stubFetch({
-    "GET /api/me/notifications": () =>
+    "GET /api/v1/me/notifications": () =>
       ++read <= 2 ? new Response(null, { status: 503 }) : { notifications: [delivered] },
   });
   const { result } = renderHook(() => useNotifications(true, "ada"));
@@ -284,7 +285,7 @@ test("a hidden tab makes no timed reads, still reads on an inbox change, and rea
   const clock = longTimers();
   const tab = tabVisibility();
   const news = notificationNews();
-  net = stubFetch({ "GET /api/me/notifications": () => ({ notifications: [] }) });
+  net = stubFetch({ "GET /api/v1/me/notifications": () => ({ notifications: [] }) });
   const { result } = renderHook(() => useNotifications(true, "ada", news));
   await waitFor(() => assert.equal(result.current.loading, false));
   assert.equal(clock.pending(), 1);
@@ -310,7 +311,7 @@ test("showing a tab reads once, though the stream reconnects just after a quick 
   const tab = tabVisibility();
   const news = notificationNews();
   // The server answers at once, so the read on showing is over before the stream is back.
-  net = stubFetch({ "GET /api/me/notifications": () => ({ notifications: [] }) });
+  net = stubFetch({ "GET /api/v1/me/notifications": () => ({ notifications: [] }) });
   const { result } = renderHook(() => useNotifications(true, "ada", news));
   await waitFor(() => assert.equal(result.current.loading, false));
   await tab.set("hidden");
@@ -328,7 +329,7 @@ test("with browser notifications on, a hidden tab shows a delivery an inbox chan
   const news = notificationNews();
   let read = 0;
   net = stubFetch({
-    "GET /api/me/notifications": () => ({ notifications: ++read === 1 ? [] : [delivered] }),
+    "GET /api/v1/me/notifications": () => ({ notifications: ++read === 1 ? [] : [delivered] }),
   });
   const { result } = renderHook(() => {
     const delivery = useNotifications(true, "ada", news);
@@ -347,7 +348,7 @@ test("with browser notifications on, a hidden tab reads once its stream's grace 
   browserNotificationsOn();
   const clock = longTimers();
   const tab = tabVisibility();
-  net = stubFetch({ "GET /api/me/notifications": () => ({ notifications: [] }) });
+  net = stubFetch({ "GET /api/v1/me/notifications": () => ({ notifications: [] }) });
   const { result } = renderHook(() => useNotifications(true, "ada"));
   await waitFor(() => assert.equal(result.current.loading, false));
   await tab.set("hidden");
@@ -375,7 +376,7 @@ test("of several hidden tabs with browser notifications on, one makes the timed 
   sharedLocks();
   const clock = longTimers();
   const tab = tabVisibility();
-  net = stubFetch({ "GET /api/me/notifications": () => ({ notifications: [] }) });
+  net = stubFetch({ "GET /api/v1/me/notifications": () => ({ notifications: [] }) });
   const first = renderHook(() => useNotifications(true, "ada"));
   const second = renderHook(() => useNotifications(true, "ada"));
   await waitFor(() => assert.equal(first.result.current.loading, false));
@@ -400,7 +401,7 @@ test("a reconnect soon after a failed read reads again", async () => {
   const news = notificationNews();
   let read = 0;
   net = stubFetch({
-    "GET /api/me/notifications": () =>
+    "GET /api/v1/me/notifications": () =>
       ++read === 1 ? new Response(null, { status: 503 }) : { notifications: [delivered] },
   });
   const { result } = renderHook(() => useNotifications(true, "ada", news));
@@ -418,7 +419,7 @@ test("turned off in another tab, browser notifications stop the hidden reads and
   const locks = sharedLocks();
   const clock = longTimers();
   const tab = tabVisibility();
-  net = stubFetch({ "GET /api/me/notifications": () => ({ notifications: [] }) });
+  net = stubFetch({ "GET /api/v1/me/notifications": () => ({ notifications: [] }) });
   const first = renderHook(() => useNotifications(true, "ada"));
   const second = renderHook(() => useNotifications(true, "ada"));
   await waitFor(() => assert.equal(first.result.current.loading, false));
@@ -445,7 +446,7 @@ test("an inbox change heard during a read reads once more after it; a reconnect 
   const news = notificationNews();
   const answers: ((value: { notifications: NativeNotification[] }) => void)[] = [];
   net = stubFetch({
-    "GET /api/me/notifications": () => new Promise((resolve) => answers.push(resolve)),
+    "GET /api/v1/me/notifications": () => new Promise((resolve) => answers.push(resolve)),
   });
   const { result } = renderHook(() => useNotifications(true, "ada", news));
   await waitFor(() => assert.equal(answers.length, 1));
@@ -473,7 +474,7 @@ test("an inbox change heard during a read reads once more after it; a reconnect 
 
 test("a new reader and an inbox change in the same commit make one read for the new reader", async () => {
   const news = notificationNews();
-  net = stubFetch({ "GET /api/me/notifications": () => ({ notifications: [] }) });
+  net = stubFetch({ "GET /api/v1/me/notifications": () => ({ notifications: [] }) });
   const { result, rerender } = renderHook(({ subject }) => useNotifications(true, subject, news), {
     initialProps: { subject: "ada" },
   });
@@ -493,7 +494,7 @@ test("the stream's word reaches the hook without rendering its host", async () =
   let answer: (value: { notifications: NativeNotification[] }) => void = () => {};
   let read = 0;
   net = stubFetch({
-    "GET /api/me/notifications": () =>
+    "GET /api/v1/me/notifications": () =>
       ++read === 1
         ? { notifications: [] }
         : new Promise((resolve) => {
@@ -520,13 +521,13 @@ test("the console's workspace stream reads deliveries again on an inbox event an
   window.history.replaceState(null, "", "/");
   const sources = handSources();
   net = stubFetch({
-    "GET /api/me": () => ({
+    "GET /api/v1/me": () => ({
       principal: { subject: "ada", tenant: "acme", kind: "user", name: "Ada", roles: ["member"] },
       permissions: ["runs:read", "runs:write"],
     }),
-    "GET /api/branding": () => ({ name: "Humagen", title: "Humagen" }),
-    "GET /api/runs": () => ({ runs: [] }),
-    "GET /api/me/notifications": () => ({ notifications: [] }),
+    "GET /api/v1/branding": () => ({ name: "Humagen", title: "Humagen" }),
+    "GET /api/v1/runs": () => ({ runs: [] }),
+    "GET /api/v1/me/notifications": () => ({ notifications: [] }),
   });
   render(<App />);
   const workspace = () =>

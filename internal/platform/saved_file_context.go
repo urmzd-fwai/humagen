@@ -45,7 +45,7 @@ func (p *Platform) savedFileContextTool(req runtime.Request) sdktypes.Tool {
 			}
 			coordinates := func(entry drive.Entry, version int64) source {
 				values := url.Values{"scope": {"my-files"}, "file": {entry.Path}, "version": {strconv.FormatInt(version, 10)}}
-				return source{entry.Path, version, entry.Hash, "/api/files/raw?" + values.Encode()}
+				return source{entry.Path, version, entry.Hash, "/api/v1/files/raw?" + values.Encode()}
 			}
 			var output any
 			if file := arg(args, "file"); file != "" {

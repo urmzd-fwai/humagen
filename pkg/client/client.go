@@ -196,7 +196,7 @@ func (c *Client) get(ctx context.Context, path string, auth bool) (*http.Respons
 // Workspace returns the current workspace name. A blank name is also returned
 // when the server requires browser sign-in or the caller lacks access.
 func (c *Client) Workspace(ctx context.Context) (string, error) {
-	resp, err := c.get(ctx, "/api/settings", true)
+	resp, err := c.get(ctx, "/api/v1/settings", true)
 	if err != nil {
 		return "", err
 	}
@@ -218,7 +218,7 @@ func (c *Client) Workspace(ctx context.Context) (string, error) {
 // Settings reads the complete workspace settings visible to this principal.
 // It returns ErrSignInRequired when the server sends the caller to sign in.
 func (c *Client) Settings(ctx context.Context) (json.RawMessage, error) {
-	resp, err := c.get(ctx, "/api/settings", true)
+	resp, err := c.get(ctx, "/api/v1/settings", true)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +232,7 @@ func (c *Client) ReplaceSettings(ctx context.Context, settings json.RawMessage) 
 	if err := json.Unmarshal(settings, &obj); err != nil || obj == nil {
 		return nil, fmt.Errorf("settings must be a JSON object")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.base.String()+"/api/settings", bytes.NewReader(settings))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.base.String()+"/api/v1/settings", bytes.NewReader(settings))
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +263,7 @@ func (c *Client) RunSuite(ctx context.Context, name string) (json.RawMessage, er
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
 		return nil, fmt.Errorf("invalid suite name")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base.String()+"/api/evals/"+url.PathEscape(name)+"/run", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base.String()+"/api/v1/evals/"+url.PathEscape(name)+"/run", nil)
 	if err != nil {
 		return nil, err
 	}

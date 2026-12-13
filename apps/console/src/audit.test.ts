@@ -36,7 +36,7 @@ test("a break-glass read the reads section lists is left out of the changes, and
     outcome: "succeeded",
     project: "Secret",
     thread: "private-1",
-    route: "GET /api/threads/{id}",
+    route: "GET /api/v1/sessions/{id}?view=thread",
   } as const;
   const earlier = { ...read, id: "read-0", at: "2026-10-20T10:00:00Z" };
   const change = { ...read, id: "audit-1", action: "project.members" };
@@ -45,7 +45,7 @@ test("a break-glass read the reads section lists is left out of the changes, and
       subject: "governor",
       project: "Secret",
       thread: "private-1",
-      route: "GET /api/threads/{id}",
+      route: "GET /api/v1/sessions/{id}?view=thread",
       at: "2026-10-22T10:00:00.123456789Z",
     },
   ];

@@ -67,7 +67,7 @@ test("a session's Details lists the background work that session carries, runnin
     thread: "s-y",
   };
   const { restore } = stubFetch({
-    "GET /api/me/background": () => ({ items: [task, other, watch, goal] }),
+    "GET /api/v1/me/background": () => ({ items: [task, other, watch, goal] }),
   });
   try {
     // The watch was asked for here, the goal runs here; the task ran in a session of its own.
@@ -93,8 +93,8 @@ test("a session's Details lists the background work that session carries, runnin
 
 test("Stop is on the row of work still running, and only there", async () => {
   const { seen, restore } = stubFetch({
-    "GET /api/me/background": () => ({ items: [watch, task] }),
-    "POST /api/me/background/bg_1/stop": () => ({
+    "GET /api/v1/me/background": () => ({ items: [watch, task] }),
+    "POST /api/v1/me/background/bg_1/stop": () => ({
       ...watch,
       state: "stopped",
       ended_at: new Date().toISOString(),
@@ -108,7 +108,9 @@ test("Stop is on the row of work still running, and only there", async () => {
       screen.getByRole("button", { name: "Stop: the release workflow on main passes" }),
     );
     await waitFor(() => assert.ok(screen.getByText("Stopped")));
-    assert.ok(seen.some((s) => s.method === "POST" && s.path === "/api/me/background/bg_1/stop"));
+    assert.ok(
+      seen.some((s) => s.method === "POST" && s.path === "/api/v1/me/background/bg_1/stop"),
+    );
     assert.equal(screen.queryByRole("button", { name: /^Stop: / }), null);
   } finally {
     restore();
@@ -118,7 +120,7 @@ test("Stop is on the row of work still running, and only there", async () => {
 test("a session with no background work has no Background section, also when it cannot be read", async () => {
   let fail = true;
   const { restore } = stubFetch({
-    "GET /api/me/background": () =>
+    "GET /api/v1/me/background": () =>
       fail ? new Response(JSON.stringify({ error: "down" }), { status: 500 }) : { items: [task] },
   });
   try {
@@ -137,7 +139,7 @@ test("a session with no background work has no Background section, also when it 
 test("the section is read again as the session's runs start and end, so an ended task stops offering Stop", async () => {
   let ended = false;
   const { restore } = stubFetch({
-    "GET /api/me/background": () => ({
+    "GET /api/v1/me/background": () => ({
       items: [
         ended ? { ...watch, state: "done", result: "Deploy is green", next: undefined } : watch,
       ],
@@ -165,8 +167,8 @@ test("durations read as a person writes them", async () => {
 
 test("expanding a task reads only its latest run tree and shows a failed agent", async () => {
   const { restore, seen } = stubFetch({
-    "GET /api/me/background": () => ({ items: [{ ...goal, latest_run: "run-task" }] }),
-    "GET /api/runs/run-task/tree": () => ({
+    "GET /api/v1/me/background": () => ({ items: [{ ...goal, latest_run: "run-task" }] }),
+    "GET /api/v1/runs/run-task/tree": () => ({
       runs: [
         {
           id: "child",

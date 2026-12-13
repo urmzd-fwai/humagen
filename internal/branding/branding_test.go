@@ -219,7 +219,7 @@ func TestFontFilesAreServedAndNamedInTheStylesheet(t *testing.T) {
 		}
 	}
 	north := s.For("north")
-	if !strings.Contains(north.CSS, `url("/api/branding/fonts/0.woff2")`) || len(north.Fonts) != 2 {
+	if !strings.Contains(north.CSS, `url("/api/v1/branding/fonts/0.woff2")`) || len(north.Fonts) != 2 {
 		t.Errorf("a workspace serves the fonts it has from behind sign-in:\n%s", north.CSS)
 	}
 

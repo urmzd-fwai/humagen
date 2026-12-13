@@ -51,12 +51,12 @@ type VoiceCheck = { audio: string; media_type: string; heard: string; cost_micro
 
 const voiceProviderAPI = {
   /** The workspace's voice provider, if any, and the kinds it can be. */
-  voiceProvider: () => call<VoiceProviderView>("GET", "/api/voice/provider"),
+  voiceProvider: () => call<VoiceProviderView>("GET", "/api/v1/voice/provider"),
   setVoiceProvider: (input: VoiceProviderInput) =>
-    call<VoiceProvider>("PUT", "/api/voice/provider", input),
-  deleteVoiceProvider: () => call<void>("DELETE", "/api/voice/provider"),
+    call<VoiceProvider>("PUT", "/api/v1/voice/provider", input),
+  deleteVoiceProvider: () => call<void>("DELETE", "/api/v1/voice/provider"),
   /** Speaks a sample with the provider and hears it back. */
-  checkVoiceProvider: () => call<VoiceCheck>("POST", "/api/voice/provider/check"),
+  checkVoiceProvider: () => call<VoiceCheck>("POST", "/api/v1/voice/provider/check"),
 };
 
 const words = defaultCopy.voiceSettings;

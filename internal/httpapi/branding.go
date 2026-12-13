@@ -16,12 +16,12 @@ import (
 // brandingRoutes serves the branding a person's workspace has: what the
 // console shows once they sign in. The deployment's logo is public, like
 // its icons, since the sign-in page shows it.
-func (s *Server) brandingRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/branding", s.authed("", s.getBranding))
-	mux.HandleFunc("GET /api/branding/logo", s.authed("", s.getBrandingLogo))
-	mux.HandleFunc("GET /api/branding/logo/dark", s.authed("", s.getBrandingLogoDark))
-	mux.HandleFunc("GET /api/branding/style.css", s.authed("", s.getBrandingStyle))
-	mux.HandleFunc("GET /api/branding/fonts/{name}", s.authed("", s.getBrandingFont))
+func (s *Server) brandingRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/branding", s.authed("", s.getBranding))
+	mux.HandleFunc("GET /api/v1/branding/logo", s.authed("", s.getBrandingLogo))
+	mux.HandleFunc("GET /api/v1/branding/logo/dark", s.authed("", s.getBrandingLogoDark))
+	mux.HandleFunc("GET /api/v1/branding/style.css", s.authed("", s.getBrandingStyle))
+	mux.HandleFunc("GET /api/v1/branding/fonts/{name}", s.authed("", s.getBrandingFont))
 	mux.HandleFunc("GET /branding/logo", func(w http.ResponseWriter, r *http.Request) {
 		serveAsset(w, r, s.Branding.For("").Logo)
 	})
@@ -64,15 +64,15 @@ func (s *Server) getBranding(w http.ResponseWriter, _ *http.Request, who auth.Pr
 		v.Copy = map[string]string{}
 	}
 	if b.Logo != nil {
-		u := "/api/branding/logo"
+		u := "/api/v1/branding/logo"
 		v.Logo, v.LogoVector = &u, b.Logo.Type == spec.LogoTypes[".svg"]
 	}
 	if b.LogoDark != nil {
-		u := "/api/branding/logo/dark"
+		u := "/api/v1/branding/logo/dark"
 		v.LogoDark, v.LogoDarkVector = &u, b.LogoDark.Type == spec.LogoTypes[".svg"]
 	}
 	if b.CSS != "" {
-		u := "/api/branding/style.css"
+		u := "/api/v1/branding/style.css"
 		v.Style = &u
 	}
 	if u := b.Spec.TermsURL; u != "" {

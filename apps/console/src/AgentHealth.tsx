@@ -281,8 +281,8 @@ export function AgentHealth({
     setProblem("");
     setLoading(true);
     Promise.all([
-      call<AgentEvaluationHealth>("GET", `/api/agents/${encodeURIComponent(name)}/health`),
-      call<AgentChange[]>("GET", `/api/agents/${encodeURIComponent(name)}/changes`),
+      call<AgentEvaluationHealth>("GET", `/api/v1/agents/${encodeURIComponent(name)}/health`),
+      call<AgentChange[]>("GET", `/api/v1/agents/${encodeURIComponent(name)}/changes`),
     ])
       .then(
         ([health, changes]) => {

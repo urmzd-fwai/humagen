@@ -121,7 +121,7 @@ export function AgentHomeTab({
       // An agent homed in a project answers only where its readers alone
       // read, so the session starts there, not in the asker's own project.
       const project = homeName(home);
-      call<AgentSession>("POST", "/api/sessions", {
+      call<AgentSession>("POST", "/api/v1/sessions", {
         agent: name,
         text: message.text,
         ...(project ? { project } : {}),

@@ -42,7 +42,7 @@ export function preferredWorker(names: readonly string[]): string {
 /** Reads the agents list for a picker that reads its own: the names that may be given work. */
 export async function readWorkers(): Promise<string[]> {
   const list = await opening<{ agents: Revision[]; jobs?: Record<string, AgentJob> }>(
-    "/api/agents",
+    "/api/v1/agents",
   );
   if (list.jobs) keepCrew({ jobs: list.jobs });
   return workers(list.agents.map((agent) => agent.spec.name));

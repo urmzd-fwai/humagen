@@ -298,7 +298,7 @@ test("Environment: each chosen repository says the commit its sandbox has, or wh
     ];
     return b;
   };
-  const fetch = stubFetch({ [`GET /api/threads/${thread}/sandboxes`]: answer });
+  const fetch = stubFetch({ [`GET /api/v1/sessions/${thread}/sandboxes`]: answer });
   render(
     <ul>
       <EnvironmentSection
@@ -332,7 +332,7 @@ function environment(answer: () => unknown, summary = summaryWithPulls()) {
     tab: [],
     pane: [],
   };
-  const fetch = stubFetch({ [`GET /api/threads/${thread}/sandboxes`]: answer });
+  const fetch = stubFetch({ [`GET /api/v1/sessions/${thread}/sandboxes`]: answer });
   render(
     <ul>
       <EnvironmentSection
@@ -422,7 +422,7 @@ test("Context: a session that has reported nothing says so and opens nothing", (
 
 test("Connectors: how many are connected, opening to each and whether this session used it", async () => {
   const fetch = stubFetch({
-    "GET /api/me/credentials": () => ({
+    "GET /api/v1/me/credentials": () => ({
       providers: [
         { provider: "linear", transport: "http", tools: 1, connected: true },
         { provider: "jira", transport: "http", tools: 1, connected: false },
@@ -487,13 +487,13 @@ test("Changes: past five pull requests the rest wait behind Show More", () => {
 
 test("Details in the workbench draws the sections, and their rows open the workbench's views", async () => {
   const fetch = stubFetch({
-    [`GET /api/threads/${thread}/sandboxes`]: () => boxes(),
-    "GET /api/me/credentials": () => ({
+    [`GET /api/v1/sessions/${thread}/sandboxes`]: () => boxes(),
+    "GET /api/v1/me/credentials": () => ({
       providers: [{ provider: "linear", transport: "http", tools: 1, connected: true }],
       values: true,
       references: [],
     }),
-    "GET /api/github/pull": () => pull(),
+    "GET /api/v1/github/pull": () => pull(),
   });
   const views: ConversationView[] = [];
   const panes: PaneTab[] = [];
@@ -550,8 +550,8 @@ test("Details in the workbench draws the sections, and their rows open the workb
 
 test("Details reads pinned repository guidance from the run's trace", async () => {
   const fetch = stubFetch({
-    [`GET /api/threads/${thread}/sandboxes`]: () => boxes(),
-    "GET /api/me/credentials": () => ({ providers: [], values: true, references: [] }),
+    [`GET /api/v1/sessions/${thread}/sandboxes`]: () => boxes(),
+    "GET /api/v1/me/credentials": () => ({ providers: [], values: true, references: [] }),
   });
   const sha = "a".repeat(40);
   const root: TraceNode = {
@@ -739,7 +739,7 @@ test("a hidden view is left out of More Views", async () => {
 test("the title is the session's menu, and Rename edits it in place", async () => {
   const writes: unknown[] = [];
   const fetch = stubFetch({
-    "GET /api/threads/th-1": () => ({
+    "GET /api/v1/sessions/th-1?view=thread": () => ({
       thread: {
         id: "th-1",
         version: 3,
@@ -751,11 +751,11 @@ test("the title is the session's menu, and Rename edits it in place", async () =
       },
       turns: [],
     }),
-    "PUT /api/threads/th-1": (body) => {
+    "PATCH /api/v1/sessions/th-1": (body) => {
       writes.push(body);
       return { id: "th-1", title: (body as { title: string }).title };
     },
-    "GET /api/marks": () => ({ archived: [] }),
+    "GET /api/v1/marks": () => ({ archived: [] }),
   });
   let updated = "";
   render(

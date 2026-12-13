@@ -207,9 +207,9 @@ members list keeps the members the owner can no longer see. A member whose sourc
 owner removes it. Deleting a corpus leaves its sources as they are.
 
 Routes, all behind `knowledge:read` or `knowledge:write`: `GET` and `POST
-/api/corpora`, `GET`, `PATCH` and `DELETE /api/corpora/{name}`, `POST
-/api/corpora/{name}/members` and `DELETE
-/api/corpora/{name}/members/{kind}/{member}`. A corpus the caller may not read
+/api/v1/corpora`, `GET`, `PATCH` and `DELETE /api/v1/corpora/{name}`, `POST
+/api/v1/corpora/{name}/members` and `DELETE
+/api/v1/corpora/{name}/members/{kind}/{member}`. A corpus the caller may not read
 answers 404; a change from someone other than the owner answers 403; a change
 or delete naming an old `version` answers 409.
 
@@ -246,10 +246,10 @@ decide what each person reads.
 
 | Warehouse | Set up | Each reader's login |
 | --- | --- | --- |
-| Snowflake | `POST /api/catalog/connectors/snowflake`: account, database, warehouse, an optional crawl role, `token_type` (`OAUTH` or `PROGRAMMATIC_ACCESS_TOKEN`). It holds no credential | `PUT /api/catalog/connectors/{name}/login` with a reference under a start the workspace lists, or the token where the workspace keeps values. Queries leave the role out, so the reader's default role applies |
-| BigQuery | `POST /api/catalog/connectors/bigquery` (managed) or a Platform document | The reader's own BigQuery connection (OAuth, `bigquery.readonly`). Queries go through `jobs.query`, which that scope authorizes; the connector's datasets, byte cap and row bound still apply |
+| Snowflake | `POST /api/v1/catalog/connectors/snowflake`: account, database, warehouse, an optional crawl role, `token_type` (`OAUTH` or `PROGRAMMATIC_ACCESS_TOKEN`). It holds no credential | `PUT /api/v1/catalog/connectors/{name}/login` with a reference under a start the workspace lists, or the token where the workspace keeps values. Queries leave the role out, so the reader's default role applies |
+| BigQuery | `POST /api/v1/catalog/connectors/bigquery` (managed) or a Platform document | The reader's own BigQuery connection (OAuth, `bigquery.readonly`). Queries go through `jobs.query`, which that scope authorizes; the connector's datasets, byte cap and row bound still apply |
 
-`GET /api/catalog` tells each reader whether they have a login (`login`:
+`GET /api/v1/catalog` tells each reader whether they have a login (`login`:
 `connected`, `missing` or `unavailable`). A login is kept under an `hcat-`
 credential id that is never offered to a tool server.
 
@@ -275,7 +275,7 @@ ignoring case, spacing and punctuation) is one hit whose `also` names the
 others. A member that fails or times out (20 s for a live search) is named in
 `warnings` and left out; it never fails the search.
 
-`GET /api/corpora/{name}/search?q=` runs it for the caller (the Try a search
+`GET /api/v1/corpora/{name}/search?q=` runs it for the caller (the Try a search
 box). The `corpus_search` tool runs it for a run's agent over every corpus
 granted to it that the person the run acts for may read, at most 8, only in
 that person's own private conversation, and keeps citation evidence for every
@@ -303,7 +303,7 @@ through what they may see, so a hidden document never shows who wrote it.
 
 **Owners.** The graph suggests an owner: who added a document, or whose
 connection a table comes through. That person confirms it, declines it or
-hands it to someone else (`PUT /api/graph/nodes/{id}/owner`); a confirmed
+hands it to someone else (`POST /api/v1/graph/nodes/{id}/owner`); a confirmed
 owner wins over the suggestion. An owner who left the workspace owns nothing,
 and the owner of a corpus that holds an unowned node may claim it or hand it
 on.
@@ -314,10 +314,10 @@ own change time). It is stale at 0.75, when a newer document supersedes it,
 or when its source's last sync failed; being unowned is a reason shown beside
 it. Stale documents rank lower and are labelled, never hidden.
 
-**Reading it.** `GET /api/corpora/{name}/graph` (a slice and its health:
+**Reading it.** `GET /api/v1/corpora/{name}/graph` (a slice and its health:
 nodes and edges by type, unowned and stale counts, when built),
-`POST /api/corpora/{name}/graph/build` (the owner rebuilds now),
-`GET /api/graph?q=` (every corpus the reader may read, narrowed to what a
+`POST /api/v1/corpora/{name}/graph/build` (the owner rebuilds now),
+`GET /api/v1/graph?q=` (every corpus the reader may read, narrowed to what a
 query names and its neighbors), and the `corpus_graph` tool for a granted
 agent in the reader's own private conversation. A corpus with `graph_search`
 adds graph retrieval to its search: documents whose names, owners or systems
@@ -336,9 +336,9 @@ is an error, not a silently ignored rule.
 
 | Mode | How |
 | --- | --- |
-| Declared | `PATCH /api/corpora/{name}` with `ontology`; `{}` clears it |
-| Inferred | `POST /api/corpora/{name}/ontology/infer`: from the warehouse tables the corpus holds, with no model calls, a type per table, its columns as properties, and a relation for each column that names another table's type with `_id`. Kept as `proposed_ontology`; it adds nothing until accepted |
-| Hybrid | `POST /api/corpora/{name}/ontology/accept` adds the proposed types (all, or those named) to the declared ones; a declared type keeps its declaration. `.../discard` drops the proposal |
+| Declared | `PATCH /api/v1/corpora/{name}` with `ontology`; `{}` clears it |
+| Inferred | `POST /api/v1/corpora/{name}/ontology/infer`: from the warehouse tables the corpus holds, with no model calls, a type per table, its columns as properties, and a relation for each column that names another table's type with `_id`. Kept as `proposed_ontology`; it adds nothing until accepted |
+| Hybrid | `POST /api/v1/corpora/{name}/ontology/accept` adds the proposed types (all, or those named) to the declared ones; a declared type keeps its declaration. `.../discard` drops the proposal |
 
 The graph builder types what an ontology names: a table or a document title
 that matches a type gets `entity_type` and that type's half-life, and the
@@ -367,7 +367,7 @@ and facts retired with their source are applied as the graph rebuilds.
 
 ### Corpora a project attaches
 
-A project's context names corpora (`GET` and `PUT /api/projects/{name}/corpora`,
+A project's context names corpora (`GET` and `PUT /api/v1/projects/{name}/corpora`,
 see [projects.md](projects.md)). A session filed in a project reaches the
 corpora its project chain attaches, nearest first, as if they were granted
 to its agent, by the same rules of label and audience. Attaching makes nobody

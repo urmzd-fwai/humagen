@@ -16,7 +16,7 @@ const commandsRoute = "/api/threads/{id}/sandboxes/commands"
 
 // commandThread starts a private conversation for actor and returns its id.
 func commandThread(c *contract, actor string) string {
-	thread := c.call(actor, "POST", "/api/threads", "/api/threads", `{"text":"Commands","visibility":"private","post_only":true}`, http.StatusCreated)
+	thread := c.call(actor, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"text":"Commands","visibility":"private","post_only":true}`, http.StatusCreated)
 	return obj(thread.field("thread"))["id"].(string)
 }
 
@@ -28,7 +28,7 @@ func exerciseSandboxCommandContract(t *testing.T, c *contract) {
 	t.Helper()
 	actor := c.f.person(t, "acme", "command-author", "Command author", "humagen-admins")
 	id := commandThread(c, actor)
-	boxes := c.call(actor, "GET", "/api/threads/{id}/sandboxes", "/api/threads/"+id+"/sandboxes", "", http.StatusOK)
+	boxes := c.call(actor, "GET", "/api/v1/sessions/{id}/sandboxes", "/api/v1/sessions/"+id+"/sandboxes", "", http.StatusOK)
 	if obj(boxes.field("session"))["commands"] != false {
 		t.Fatalf("commands offered on the host: %s", boxes.raw)
 	}

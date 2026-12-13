@@ -68,9 +68,9 @@ func TestInstallGitHubRegistersInstallsAndConnects(t *testing.T) {
 	var posted map[string]any
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
-		case "GET /api/clients":
+		case "GET /api/v1/clients":
 			_, _ = io.WriteString(w, `{"clients":[]}`)
-		case "POST /api/clients":
+		case "POST /api/v1/clients":
 			_ = json.NewDecoder(r.Body).Decode(&posted)
 			_, _ = io.WriteString(w, `{"id":"gh-1","name":"github","surface":"github","default_agent":"code-reviewer"}`)
 		default:

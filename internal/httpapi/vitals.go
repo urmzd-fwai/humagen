@@ -8,12 +8,12 @@ import (
 )
 
 // vitalsPattern is the route a browser reports its own measurements on.
-const vitalsPattern = "POST /api/vitals"
+const vitalsPattern = "POST /api/v1/vitals"
 
 // vitalRoutes serve what a browser measured of the console. Any signed-in
 // caller may report: a tab tells only of itself, and what it tells is kept
 // as counts by page name, with no person and no tenant in them.
-func (s *Server) vitalRoutes(mux *http.ServeMux) {
+func (s *Server) vitalRoutes(mux *routes) {
 	mux.HandleFunc(vitalsPattern, s.authed("", s.reportVitals))
 }
 

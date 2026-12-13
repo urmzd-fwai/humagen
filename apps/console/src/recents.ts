@@ -176,7 +176,7 @@ async function rootOf(id: string): Promise<string> {
   for (let depth = 0; depth < 8 && at.startsWith("s_"); depth++) {
     const session = await call<{ parent?: string }>(
       "GET",
-      `/api/sessions/${encodeURIComponent(at)}`,
+      `/api/v1/sessions/${encodeURIComponent(at)}`,
     );
     if (!session.parent?.startsWith("s_")) break;
     at = session.parent;

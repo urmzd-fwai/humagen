@@ -25,7 +25,7 @@ const row = (id: string, due: boolean): Deletion => ({
 
 test("the deletion queue waits for explicit approval and cannot approve an item before it is due", async () => {
   net = stubFetch({
-    "GET /api/deletions": () => ({ deletions: [row("due", true), row("waiting", false)] }),
+    "GET /api/v1/deletions": () => ({ deletions: [row("due", true), row("waiting", false)] }),
   });
   render(<DeletionQueue />);
   const waiting = (await screen.findByText("Draft waiting")).closest("li");
@@ -43,11 +43,11 @@ test("the deletion queue waits for explicit approval and cannot approve an item 
 test("approval refills the review batch and restoration cancels the next deletion", async () => {
   let current = [row("first", true)];
   net = stubFetch({
-    "GET /api/deletions": () => ({ deletions: current }),
-    "POST /api/deletions/first/approve": () => {
+    "GET /api/v1/deletions": () => ({ deletions: current }),
+    "POST /api/v1/deletions/first/approve": () => {
       current = [row("next", false)];
     },
-    "POST /api/deletions/next/reject": () => {
+    "POST /api/v1/deletions/next/reject": () => {
       current = [];
     },
   });
@@ -62,12 +62,12 @@ test("approval refills the review batch and restoration cancels the next deletio
   await screen.findByText("Nothing is archived.");
   assert.deepEqual(
     net.seen.filter((request) => request.method === "POST").map((request) => request.path),
-    ["/api/deletions/first/approve", "/api/deletions/next/reject"],
+    ["/api/v1/deletions/first/approve", "/api/v1/deletions/next/reject"],
   );
 });
 
 test("a refused deletion keeps its row and reports the failure", async () => {
-  net = stubFetch({ "GET /api/deletions": () => ({ deletions: [row("first", true)] }) });
+  net = stubFetch({ "GET /api/v1/deletions": () => ({ deletions: [row("first", true)] }) });
   render(<DeletionQueue />);
   await screen.findByText("Draft first");
   fireEvent.click(screen.getByRole("button", { name: "Approve Deletion" }));

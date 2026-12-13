@@ -37,7 +37,7 @@ const detail = (file: Stored, canDelete = true) =>
 test("an image is previewed inline from the inline content route", () => {
   const png = byId("a3");
   const out = detail(png);
-  assert.match(out, /<img[^>]+src="\/api\/artifacts\/a3\/content\?inline=1"/);
+  assert.match(out, /<img[^>]+src="\/api\/v1\/artifacts\/a3\/content\?inline=1"/);
   assert.match(out, /alt="incident-timeline\.png"/);
   assert.doesNotMatch(out, /stored-preview/);
 });

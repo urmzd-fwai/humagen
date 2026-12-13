@@ -20,9 +20,9 @@ const starts = ["op://People/lee/"];
 function serve(initial: PersonContext) {
   let cur = initial;
   return {
-    "GET /api/me/context": () => cur,
-    "POST /api/me/tool-servers/review": (body: unknown) => ({ ...(body as object), tools: [] }),
-    "PUT /api/me/context": (body: unknown) => {
+    "GET /api/v1/me/context": () => cur,
+    "POST /api/v1/me/tool-servers/review": (body: unknown) => ({ ...(body as object), tools: [] }),
+    "PUT /api/v1/me/context": (body: unknown) => {
       const input = body as PersonContextInput;
       if (input.version !== cur.version)
         return new Response(JSON.stringify({ error: "changed since it was read" }), {
@@ -130,7 +130,7 @@ test("an existing server's changed list is reviewed before a new snapshot is sav
   };
   net = stubFetch({
     ...serve(initial),
-    "POST /api/me/tool-servers/review": (body: unknown) => ({
+    "POST /api/v1/me/tool-servers/review": (body: unknown) => ({
       ...(body as object),
       tools: [
         {

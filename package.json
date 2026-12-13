@@ -16,7 +16,8 @@
     "test:server": "pnpm --filter humagen-slack test:server",
     "validate:slack": "pnpm sandbox validate && pnpm --filter humagen-slack validate",
     "welcome-copy": "node scripts/welcome-copy.mjs",
-    "welcome-copy:check": "node scripts/welcome-copy.mjs --check"
+    "welcome-copy:check": "node scripts/welcome-copy.mjs --check",
+    "api-paths:check": "node scripts/api-v1-paths.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.2.4",

@@ -69,7 +69,7 @@ test("Automations is three tabs, Automations, Examples and Housekeeping, with on
   }
 });
 
-/** The reader's Weekly Brief, as GET /api/schedules offers it until it is made. */
+/** The reader's Weekly Brief, as GET /api/v1/schedules offers it until it is made. */
 const brief: SchedulePreset = {
   kind: "weekly_brief",
   schedule: {
@@ -244,11 +244,11 @@ test("readers see no New Automation", () => {
 test("a schedule is a session, and picking Slack also posts its answer through the connection picked", async () => {
   let saved: Record<string, unknown> | undefined;
   const { restore } = stubFetch({
-    "GET /api/clients": () => ({
+    "GET /api/v1/clients": () => ({
       clients: [connection("team-slack", "slack"), connection("acme-github", "github")],
       caps: {},
     }),
-    "POST /api/schedules": (body) => {
+    "POST /api/v1/schedules": (body) => {
       saved = body as Record<string, unknown>;
       return saved;
     },
@@ -331,8 +331,8 @@ test("a pending pause refreshes Automations after the page remounts", async () =
     finishWrite = resolve;
   });
   const { restore, seen } = stubFetch({
-    "GET /api/schedules": () => ({ schedules: [schedule] }),
-    "POST /api/schedules/nightly/pause": async () => {
+    "GET /api/v1/schedules": () => ({ schedules: [schedule] }),
+    "POST /api/v1/schedules/nightly/pause": async () => {
       await write;
       schedule = { ...schedule, paused: true };
       return schedule;

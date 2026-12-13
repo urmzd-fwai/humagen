@@ -4,7 +4,7 @@ import type { Run } from "./run.ts";
 const ENDED = new Set<Run["status"]>(["completed", "failed", "stopped"]);
 
 /**
- * What a run used, from its record (`GET /api/runs/{id}`): the run's `total`
+ * What a run used, from its record (`GET /api/v1/runs/{id}`): the run's `total`
  * usage, which counts its own model calls and the attached runs it waited
  * on, the model of its latest call, and the time from its creation to its
  * last change. A field the record does not carry is left out, never zeroed:

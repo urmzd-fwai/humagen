@@ -65,16 +65,16 @@ const sent = (cases: { id: string; input: string; expect?: string[] }[]) =>
 test("a corpus with no suite is a title and Add Case, and the first case creates its suite", async () => {
   let suites: SuiteView[] = [];
   net = stubFetch({
-    "GET /api/me": editor,
+    "GET /api/v1/me": editor,
     // A suite of another corpus, or of a source of the same name, is not this corpus's.
-    "GET /api/evals": () => ({
+    "GET /api/v1/evals": () => ({
       suites: [
         ...suites,
         suite({ name: "other", subject: "finance" }),
         suite({ name: "source", target: "knowledge" }),
       ],
     }),
-    "POST /api/evals": (body) => {
+    "POST /api/v1/evals": (body) => {
       suites = [{ ...(body as SuiteView), runs: [] }];
       return body;
     },
@@ -110,9 +110,9 @@ test("a corpus with no suite is a title and Add Case, and the first case creates
 test("adding a case replaces the suite with its cases and the new one, without its runs", async () => {
   let current = suite({ runs: [run()] });
   net = stubFetch({
-    "GET /api/me": editor,
-    "GET /api/evals": () => ({ suites: [current] }),
-    "PUT /api/evals/hr-policies-retrieval": (body) => {
+    "GET /api/v1/me": editor,
+    "GET /api/v1/evals": () => ({ suites: [current] }),
+    "PUT /api/v1/evals/hr-policies-retrieval": (body) => {
       current = { ...(body as SuiteView), runs: current.runs };
       return body;
     },
@@ -144,9 +144,9 @@ test("adding a case replaces the suite with its cases and the new one, without i
 
 test("a refused case keeps the form open under the server's reason", async () => {
   net = stubFetch({
-    "GET /api/me": editor,
-    "GET /api/evals": () => ({ suites: [] }),
-    "POST /api/evals": () =>
+    "GET /api/v1/me": editor,
+    "GET /api/v1/evals": () => ({ suites: [] }),
+    "POST /api/v1/evals": () =>
       new Response(JSON.stringify({ error: "a suite of that name exists" }), { status: 409 }),
   });
   render(page());
@@ -183,8 +183,8 @@ test("each run shows its recall, precision and nDCG, and each case how it fared 
     status: "failed",
   });
   net = stubFetch({
-    "GET /api/me": editor,
-    "GET /api/evals": () => ({ suites: [suite({ runs: [latest, older] })] }),
+    "GET /api/v1/me": editor,
+    "GET /api/v1/evals": () => ({ suites: [suite({ runs: [latest, older] })] }),
   });
   render(page());
   const table = await screen.findByRole("table", { name: words.runs });
@@ -218,9 +218,9 @@ test("each run shows its recall, precision and nDCG, and each case how it fared 
 test("Run Evals starts a run, which reads as running and cannot be started twice", async () => {
   let current = suite();
   net = stubFetch({
-    "GET /api/me": editor,
-    "GET /api/evals": () => ({ suites: [current] }),
-    "POST /api/evals/hr-policies-retrieval/run": () => {
+    "GET /api/v1/me": editor,
+    "GET /api/v1/evals": () => ({ suites: [current] }),
+    "POST /api/v1/evals/hr-policies-retrieval/run": () => {
       const started = run({ status: "running", passed: 0, metrics: undefined, results: [] });
       current = suite({ runs: [started] });
       return started;
@@ -256,8 +256,8 @@ test("a run that errored says why, and a case that could not be searched says so
     ],
   });
   net = stubFetch({
-    "GET /api/me": editor,
-    "GET /api/evals": () => ({ suites: [suite({ runs: [errored] })] }),
+    "GET /api/v1/me": editor,
+    "GET /api/v1/evals": () => ({ suites: [suite({ runs: [errored] })] }),
   });
   render(page());
   const table = await screen.findByRole("table", { name: words.runs });
@@ -271,13 +271,13 @@ test("a run that errored says why, and a case that could not be searched says so
 test("removing a case saves the rest; removing the last asks first, then deletes the suite", async () => {
   let current: SuiteView | null = suite();
   net = stubFetch({
-    "GET /api/me": editor,
-    "GET /api/evals": () => ({ suites: current ? [current] : [] }),
-    "PUT /api/evals/hr-policies-retrieval": (body) => {
+    "GET /api/v1/me": editor,
+    "GET /api/v1/evals": () => ({ suites: current ? [current] : [] }),
+    "PUT /api/v1/evals/hr-policies-retrieval": (body) => {
       current = { ...(body as SuiteView), runs: [] };
       return body;
     },
-    "DELETE /api/evals/hr-policies-retrieval": () => {
+    "DELETE /api/v1/evals/hr-policies-retrieval": () => {
       current = null;
       return undefined;
     },
@@ -307,8 +307,8 @@ test("removing a case saves the rest; removing the last asks first, then deletes
 
 test("a reader who may not write evals sees the cases and scores with no editing controls", async () => {
   net = stubFetch({
-    "GET /api/me": () => me("evals:read"),
-    "GET /api/evals": () => ({ suites: [suite({ runs: [run()] })] }),
+    "GET /api/v1/me": () => me("evals:read"),
+    "GET /api/v1/evals": () => ({ suites: [suite({ runs: [run()] })] }),
   });
   render(page());
   assert.ok(await screen.findByRole("listitem", { name: "parental leave" }));
@@ -319,27 +319,27 @@ test("a reader who may not write evals sees the cases and scores with no editing
 
 test("a reader without a suite sees the title alone; one who may not read evals is told so", async () => {
   net = stubFetch({
-    "GET /api/me": () => me("evals:read"),
-    "GET /api/evals": () => ({ suites: [] }),
+    "GET /api/v1/me": () => me("evals:read"),
+    "GET /api/v1/evals": () => ({ suites: [] }),
   });
   render(page());
   assert.ok(await screen.findByText(words.none));
   assert.equal(screen.queryAllByRole("button").length, 0);
   cleanup();
   net.restore();
-  net = stubFetch({ "GET /api/me": () => me("knowledge:read") });
+  net = stubFetch({ "GET /api/v1/me": () => me("knowledge:read") });
   render(page());
   assert.ok(await screen.findByText(words.noAccess));
   assert.equal(
-    net.seen.some((r) => r.path === "/api/evals"),
+    net.seen.some((r) => r.path === "/api/v1/evals"),
     false,
   );
 });
 
 test("evals that cannot be loaded say so, after the rows that stand in while they load", async () => {
   net = stubFetch({
-    "GET /api/me": editor,
-    "GET /api/evals": () => new Response(JSON.stringify({ error: "down" }), { status: 500 }),
+    "GET /api/v1/me": editor,
+    "GET /api/v1/evals": () => new Response(JSON.stringify({ error: "down" }), { status: 500 }),
   });
   render(page());
   assert.ok(screen.getByTestId("skeleton"));
@@ -364,11 +364,11 @@ test("a corpus page has an Evals tab that shows the corpus's suite", async () =>
   };
   const tabs: string[] = [];
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => corpus,
-    "GET /api/people": () => ({ people: [], next: null }),
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/me": editor,
-    "GET /api/evals": () => ({ suites: [suite()] }),
+    "GET /api/v1/corpora/hr-policies": () => corpus,
+    "GET /api/v1/people": () => ({ people: [], next: null }),
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/me": editor,
+    "GET /api/v1/evals": () => ({ suites: [suite()] }),
   });
   const props = { name: "hr-policies", sources: [], canWrite: true };
   const view = render(

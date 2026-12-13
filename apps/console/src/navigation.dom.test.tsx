@@ -449,8 +449,8 @@ const me: Me = {
 
 test("New, Search and the places stay above the scroll area, and Search shows this device's keys", () => {
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/threads": () => ({ threads: [], next: null }),
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }),
   });
   render(
     <Sidebar
@@ -496,8 +496,8 @@ test("New, Search and the places stay above the scroll area, and Search shows th
 
 test("the account menu holds one Settings, which opens Settings", async () => {
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/threads": () => ({ threads: [], next: null }),
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }),
   });
   const went: unknown[] = [];
   render(

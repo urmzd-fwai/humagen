@@ -34,7 +34,10 @@ export function RunFeedbackHost({
     const cached = sessionFeedback(turn.id);
     (cached
       ? Promise.resolve({ feedback: cached })
-      : call<{ feedback: Feedback[] }>("GET", `/api/runs/${encodeURIComponent(turn.id)}/feedback`)
+      : call<{ feedback: Feedback[] }>(
+          "GET",
+          `/api/v1/runs/${encodeURIComponent(turn.id)}/feedback`,
+        )
     )
       .then((page) => {
         if (!live || before !== revision.current) return;
@@ -89,7 +92,7 @@ export function RunFeedbackHost({
       .catch(() => {})
       .then(async () => {
         try {
-          const path = `/api/runs/${encodeURIComponent(turn.id)}/feedback${!body && finding ? `?finding_id=${encodeURIComponent(finding)}` : ""}`;
+          const path = `/api/v1/runs/${encodeURIComponent(turn.id)}/feedback${!body && finding ? `?finding_id=${encodeURIComponent(finding)}` : ""}`;
           const saved = await call<Feedback | undefined>(body ? "PUT" : "DELETE", path, body);
           if (at === findingRevision.current[finding]) {
             latest.current = { ...latest.current, [finding]: saved };

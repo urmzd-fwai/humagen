@@ -1,11 +1,11 @@
 # Events
 
 An agent's work arrives as events: one per step, from the moment a run is
-accepted to the moment it ends. Read them on `GET /api/events`, a stream of
+accepted to the moment it ends. Read them on `GET /api/v1/events`, a stream of
 server-sent events, or through the [TypeScript client](client.md).
 
 ```sh
-curl -sN "http://127.0.0.1:8080/api/events?run=RUN_ID"
+curl -sN "http://127.0.0.1:8080/api/v1/events?run=RUN_ID"
 ```
 
 Every event is one envelope (`EventEnvelope`: `id`, `source`, `type`,
@@ -34,13 +34,13 @@ The schema names are in `RunEvent`'s mapping in `api/openapi.yaml`.
 `UnknownEvent` is any other `type`, with `data` left as the server sent it:
 a newer server can add a type without breaking an older client.
 
-`GET /api/events` takes `channel` (a channel prefix), `type` (type prefixes,
+`GET /api/v1/events` takes `channel` (a channel prefix), `type` (type prefixes,
 repeated) and `run`, and `from` to resume. With none it sends every run event
 the caller may read, `run.usage` and `run.context` included. The workspace is
 always the caller's. The old `topic` is deprecated. It still works and
 cannot be combined with the others: `agent:<name>:<run>` is read as `run=<run>`
 (`internal/legacy.Topic`). `inbox=true` sends inbox and thread notices alone,
-with no run event, and takes no other filter. `GET /api/journal` filters by
+with no run event, and takes no other filter. `GET /api/v1/journal` filters by
 `type`, repeated for more than one; the old `kind` is still read when no
 `type` is given.
 
@@ -54,7 +54,7 @@ type in the table above; `lifecycle.*` became one type per ending, and
 
 ## Observe a run with AG-UI
 
-`GET /api/runs/{id}/ag-ui` returns an [AG-UI](https://docs.ag-ui.com/) SSE
+`GET /api/v1/runs/{id}/ag-ui` returns an [AG-UI](https://docs.ag-ui.com/) SSE
 stream for an existing run. Use normal Humagen authentication with
 `runs:read`. The run must be visible to the caller, and the server checks
 access again as it observes changes.
@@ -66,7 +66,7 @@ visible answer through `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`, and
 `TEXT_MESSAGE_END`, followed by `RUN_FINISHED`. A failed or stopped run
 emits `RUN_ERROR`, with visible partial text first for a stopped run.
 Tool payloads, model reasoning, and approval details stay in the native
-run surfaces. Use `GET /api/events?run={id}` for live native deltas.
+run surfaces. Use `GET /api/v1/events?run={id}` for live native deltas.
 
 The stream also works after a run has ended. An observer that is still
 waiting after two minutes receives `observation_timeout` and can open a new

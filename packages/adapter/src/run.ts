@@ -271,7 +271,7 @@ export function adapter(
      */
     writing?: boolean;
     /**
-     * Where a platform path such as `/api/artifacts/a1/content` is reached from
+     * Where a platform path such as `/api/v1/artifacts/a1/content` is reached from
      * this surface. The console is served by the platform, so it leaves paths
      * as they are. A surface elsewhere returns an absolute address, or
      * undefined when it has none to offer, and the link is left out.
@@ -554,7 +554,7 @@ export function adapter(
             },
           ];
         }
-        const content = `/api/artifacts/${encodeURIComponent(a.id)}/content`;
+        const content = `/api/v1/artifacts/${encodeURIComponent(a.id)}/content`;
         return [
           {
             type: "attachment.upserted",

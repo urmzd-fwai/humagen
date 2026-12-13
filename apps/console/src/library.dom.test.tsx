@@ -81,14 +81,14 @@ test("editing a skill creates an exact new draft without resubmitting revision m
   };
   let current = first;
   net = stubFetch({
-    "GET /api/me": () => me,
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/agents": () => ({ agents: [] }),
-    "GET /api/library/skills": () => ({ skills: [current] }),
-    "GET /api/library/skills/sk-one": () => ({
+    "GET /api/v1/me": () => me,
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
+    "GET /api/v1/library/skills": () => ({ skills: [current] }),
+    "GET /api/v1/library/skills/sk-one": () => ({
       revisions: current.version === 1 ? [first] : [first, current],
     }),
-    "POST /api/library/skills": (body) => {
+    "POST /api/v1/library/skills": (body) => {
       const value = body as { scope: object; definition: typeof first; version: number };
       assert.equal(value.version, 1);
       assert.match(
@@ -130,9 +130,9 @@ test("personal briefing saves only writable profile fields", async () => {
     personal,
   };
   net = stubFetch({
-    "GET /api/me": () => me,
-    "GET /api/preferences": () => profile,
-    "PUT /api/preferences": (body) => {
+    "GET /api/v1/me": () => me,
+    "GET /api/v1/preferences": () => profile,
+    "PATCH /api/v1/preferences": (body) => {
       assert.deepEqual(Object.keys(body as object).sort(), [
         "accent",
         "display_name",
@@ -162,7 +162,7 @@ test("personal briefing saves only writable profile fields", async () => {
   assert.equal(savedName, "Nadia");
   assert.equal(
     (
-      net.seen.find((request) => request.method === "PUT")?.body as {
+      net.seen.find((request) => request.method === "PATCH")?.body as {
         personal: { briefing: string };
       }
     ).personal.briefing,
@@ -183,12 +183,12 @@ test("memory correction retains scope and never resubmits source provenance", as
   };
   let current = original;
   net = stubFetch({
-    "GET /api/me": () => me,
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/agents": () => ({ agents: [] }),
-    "GET /api/library/memory": () => memoryFolders,
-    "GET /api/me/memory": () => ({ notes: [current] }),
-    "PUT /api/me/memory/m-one": (body) => {
+    "GET /api/v1/me": () => me,
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
+    "GET /api/v1/library/memory": () => memoryFolders,
+    "GET /api/v1/me/memory": () => ({ notes: [current] }),
+    "PUT /api/v1/me/memory/m-one": (body) => {
       const input = body as { text: string; kind: string; expires_at: null };
       assert.deepEqual(Object.keys(input).sort(), ["expires_at", "kind", "text"]);
       assert.equal(input.kind, "decision");
@@ -226,12 +226,12 @@ test("memory promotion selects an existing note and never copies private provena
     at: "2026-10-26T12:00:00Z",
   };
   net = stubFetch({
-    "GET /api/me": () => ({ ...me, permissions: [...me.permissions, "projects:write"] }),
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/agents": () => ({ agents: [] }),
-    "GET /api/library/memory": () => memoryFolders,
-    "GET /api/me/memory": () => ({ notes: [note] }),
-    "POST /api/memory/promote": (body) => {
+    "GET /api/v1/me": () => ({ ...me, permissions: [...me.permissions, "projects:write"] }),
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
+    "GET /api/v1/library/memory": () => memoryFolders,
+    "GET /api/v1/me/memory": () => ({ notes: [note] }),
+    "POST /api/v1/memory/promote": (body) => {
       assert.deepEqual(body, { scope: "personal", owner: "", id: "m-private", destination: "~" });
       return { ...note, id: "m-new", status: "pending", source: "person", by: "ada" };
     },
@@ -247,17 +247,17 @@ test("memory promotion selects an existing note and never copies private provena
 test("personal agents may move to an owned file-managed project after audience review", async () => {
   let moved = false;
   net = stubFetch({
-    "GET /api/me": () => ({ ...me, permissions: [...me.permissions, "agents:write"] }),
-    "GET /api/agents": () => ({
+    "GET /api/v1/me": () => ({ ...me, permissions: [...me.permissions, "agents:write"] }),
+    "GET /api/v1/agents": () => ({
       agents: [{ rev: 1, spec: { name: "briefing-helper", description: "Briefs the owner" } }],
       homes: { "briefing-helper": moved ? "Launch" : "personal" },
     }),
-    "GET /api/agents/briefing-helper/control": () => ({
+    "GET /api/v1/agents/briefing-helper/control": () => ({
       agent: "briefing-helper",
       version: 0,
       paused: false,
     }),
-    "GET /api/projects": () => ({
+    "GET /api/v1/projects": () => ({
       projects: [
         {
           name: "Launch",
@@ -269,7 +269,7 @@ test("personal agents may move to an owned file-managed project after audience r
       ],
       next: null,
     }),
-    "PUT /api/agents/briefing-helper/home": (body) => {
+    "PUT /api/v1/agents/briefing-helper/home": (body) => {
       assert.deepEqual(body, { project: "Launch" });
       moved = true;
       return { agent: "briefing-helper", project: "Launch" };
@@ -310,11 +310,11 @@ test("skill deep link opens the pinned published version and manual selection ke
     instructions: "New draft instructions",
   };
   net = stubFetch({
-    "GET /api/me": () => me,
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/agents": () => ({ agents: [] }),
-    "GET /api/library/skills": () => ({ skills: [draft] }),
-    "GET /api/library/skills/sk-pinned": () => ({ revisions: [first, draft] }),
+    "GET /api/v1/me": () => me,
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
+    "GET /api/v1/library/skills": () => ({ skills: [draft] }),
+    "GET /api/v1/library/skills/sk-pinned": () => ({ revisions: [first, draft] }),
   });
   const initial = window.location.href;
   window.history.replaceState(
@@ -363,11 +363,11 @@ test("missing pinned skill version does not fall back to another revision", asyn
     tests: [],
   };
   net = stubFetch({
-    "GET /api/me": () => me,
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/agents": () => ({ agents: [] }),
-    "GET /api/library/skills": () => ({ skills: [draft] }),
-    "GET /api/library/skills/sk-pinned": () => ({ revisions: [draft] }),
+    "GET /api/v1/me": () => me,
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
+    "GET /api/v1/library/skills": () => ({ skills: [draft] }),
+    "GET /api/v1/library/skills/sk-pinned": () => ({ revisions: [draft] }),
   });
   const initial = window.location.href;
   window.history.replaceState(
@@ -399,12 +399,12 @@ test("skill Used By lists actual exact agent bindings separately from test runs"
     tests: [],
   };
   net = stubFetch({
-    "GET /api/me": () => me,
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/agents": () => ({ agents: [] }),
-    "GET /api/library/skills": () => ({ skills: [skill] }),
-    "GET /api/library/skills/sk-usage": () => ({ revisions: [skill] }),
-    "GET /api/library/skills/sk-usage/versions/1/agents": () => ({
+    "GET /api/v1/me": () => me,
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
+    "GET /api/v1/library/skills": () => ({ skills: [skill] }),
+    "GET /api/v1/library/skills/sk-usage": () => ({ revisions: [skill] }),
+    "GET /api/v1/library/skills/sk-usage/versions/1/agents": () => ({
       agents: [{ agent: "production-reviewer", agent_revision: 3, needs_review: true }],
       more: false,
     }),
@@ -439,9 +439,9 @@ test("publishing waits for a completed readable test of the selected exact revis
   };
   let status = "accepted";
   net = stubFetch({
-    "GET /api/me": () => me,
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/agents": () => ({
+    "GET /api/v1/me": () => me,
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/agents": () => ({
       agents: [
         {
           rev: 1,
@@ -454,9 +454,9 @@ test("publishing waits for a completed readable test of the selected exact revis
         },
       ],
     }),
-    "GET /api/library/skills": () => ({ skills: [second] }),
+    "GET /api/v1/library/skills": () => ({ skills: [second] }),
     // The server judges a finished test, and answers its verdict.
-    "GET /api/library/skills/sk-tested": () => ({
+    "GET /api/v1/library/skills/sk-tested": () => ({
       revisions: [
         first,
         status === "completed"
@@ -464,14 +464,16 @@ test("publishing waits for a completed readable test of the selected exact revis
           : second,
       ],
     }),
-    "GET /api/projects/personal/agents": () => ({ available: { all: false, names: ["reviewer"] } }),
-    "GET /api/library/skills/sk-tested/versions/1/agents": () => ({ agents: [], more: false }),
-    "GET /api/library/skills/sk-tested/versions/2/agents": () => ({ agents: [], more: false }),
-    "POST /api/library/skills/sk-tested/versions/2/test": () => {
+    "GET /api/v1/projects/personal/agents": () => ({
+      available: { all: false, names: ["reviewer"] },
+    }),
+    "GET /api/v1/library/skills/sk-tested/versions/1/agents": () => ({ agents: [], more: false }),
+    "GET /api/v1/library/skills/sk-tested/versions/2/agents": () => ({ agents: [], more: false }),
+    "POST /api/v1/library/skills/sk-tested/versions/2/test": () => {
       second.tests = ["native-test"];
       return { id: "native-test", agent: "reviewer", thread: "native-test-conversation", status };
     },
-    "GET /api/runs/native-test": () => ({
+    "GET /api/v1/runs/native-test": () => ({
       id: "native-test",
       agent: "reviewer",
       thread: "native-test-conversation",
@@ -522,13 +524,16 @@ test("an unreadable recorded test cannot enable skill publication", async () => 
     tests: ["hidden-test"],
   };
   net = stubFetch({
-    "GET /api/me": () => me,
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/agents": () => ({ agents: [] }),
-    "GET /api/library/skills": () => ({ skills: [skill] }),
-    "GET /api/library/skills/sk-unread-test": () => ({ revisions: [skill] }),
-    "GET /api/library/skills/sk-unread-test/versions/1/agents": () => ({ agents: [], more: false }),
-    "GET /api/runs/hidden-test": () =>
+    "GET /api/v1/me": () => me,
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
+    "GET /api/v1/library/skills": () => ({ skills: [skill] }),
+    "GET /api/v1/library/skills/sk-unread-test": () => ({ revisions: [skill] }),
+    "GET /api/v1/library/skills/sk-unread-test/versions/1/agents": () => ({
+      agents: [],
+      more: false,
+    }),
+    "GET /api/v1/runs/hidden-test": () =>
       new Response(JSON.stringify({ error: "not found" }), { status: 404 }),
   });
   render(<SkillsLibrary />);
@@ -562,13 +567,16 @@ test("a finished test that failed does not enable publication and says why", asy
     ],
   };
   net = stubFetch({
-    "GET /api/me": () => me,
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/agents": () => ({ agents: [] }),
-    "GET /api/library/skills": () => ({ skills: [skill] }),
-    "GET /api/library/skills/sk-tool-failed": () => ({ revisions: [skill] }),
-    "GET /api/library/skills/sk-tool-failed/versions/1/agents": () => ({ agents: [], more: false }),
-    "GET /api/runs/failed-test": () => ({
+    "GET /api/v1/me": () => me,
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
+    "GET /api/v1/library/skills": () => ({ skills: [skill] }),
+    "GET /api/v1/library/skills/sk-tool-failed": () => ({ revisions: [skill] }),
+    "GET /api/v1/library/skills/sk-tool-failed/versions/1/agents": () => ({
+      agents: [],
+      more: false,
+    }),
+    "GET /api/v1/runs/failed-test": () => ({
       id: "failed-test",
       agent: "reader",
       thread: "failed-thread",
@@ -607,13 +615,13 @@ test("a test that passed with warnings enables publication and shows them", asyn
     ],
   };
   net = stubFetch({
-    "GET /api/me": () => me,
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/agents": () => ({ agents: [] }),
-    "GET /api/library/skills": () => ({ skills: [skill] }),
-    "GET /api/library/skills/sk-warned": () => ({ revisions: [skill] }),
-    "GET /api/library/skills/sk-warned/versions/1/agents": () => ({ agents: [], more: false }),
-    "GET /api/runs/warned-test": () => ({
+    "GET /api/v1/me": () => me,
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
+    "GET /api/v1/library/skills": () => ({ skills: [skill] }),
+    "GET /api/v1/library/skills/sk-warned": () => ({ revisions: [skill] }),
+    "GET /api/v1/library/skills/sk-warned/versions/1/agents": () => ({ agents: [], more: false }),
+    "GET /api/v1/runs/warned-test": () => ({
       id: "warned-test",
       agent: "reader",
       thread: "warned-thread",
@@ -650,12 +658,12 @@ test("a skill that does not limit tools says so and saves without a tool list", 
   };
   let sent: { tools?: string[] } | undefined;
   net = stubFetch({
-    "GET /api/me": () => me,
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/agents": () => ({ agents: [] }),
-    "GET /api/library/skills": () => ({ skills: [first] }),
-    "GET /api/library/skills/sk-unlimited": () => ({ revisions: [first] }),
-    "POST /api/library/skills": (body) => {
+    "GET /api/v1/me": () => me,
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
+    "GET /api/v1/library/skills": () => ({ skills: [first] }),
+    "GET /api/v1/library/skills/sk-unlimited": () => ({ revisions: [first] }),
+    "POST /api/v1/library/skills": (body) => {
       sent = (body as { definition: { tools?: string[] } }).definition;
       return { ...first, version: 2, via: undefined };
     },
@@ -691,9 +699,9 @@ test("a newly saved personal draft tests with an eligible personal agent in the 
   let created = false;
   let tested: unknown;
   net = stubFetch({
-    "GET /api/me": () => ({ ...me, personal_project: "~personal-canonical" }),
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/agents": () => ({
+    "GET /api/v1/me": () => ({ ...me, personal_project: "~personal-canonical" }),
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/agents": () => ({
       agents: [
         {
           rev: 1,
@@ -716,20 +724,20 @@ test("a newly saved personal draft tests with an eligible personal agent in the 
       ],
       homes: { "foreign-agent": "Another", "personal-agent": "personal-canonical" },
     }),
-    "GET /api/projects/personal-canonical/agents": () => ({
+    "GET /api/v1/projects/personal-canonical/agents": () => ({
       available: { all: false, names: ["personal-agent"] },
     }),
-    "GET /api/library/skills": () => ({ skills: created ? [skill] : [] }),
-    "POST /api/library/skills": () => {
+    "GET /api/v1/library/skills": () => ({ skills: created ? [skill] : [] }),
+    "POST /api/v1/library/skills": () => {
       created = true;
       return skill;
     },
-    "GET /api/library/skills/sk-personal-test": () => ({ revisions: [skill] }),
-    "GET /api/library/skills/sk-personal-test/versions/1/agents": () => ({
+    "GET /api/v1/library/skills/sk-personal-test": () => ({ revisions: [skill] }),
+    "GET /api/v1/library/skills/sk-personal-test/versions/1/agents": () => ({
       agents: [],
       more: false,
     }),
-    "POST /api/library/skills/sk-personal-test/versions/1/test": (body) => {
+    "POST /api/v1/library/skills/sk-personal-test/versions/1/test": (body) => {
       tested = body;
       return {
         id: "personal-test-run",
@@ -772,8 +780,8 @@ test("a newly saved personal draft tests with an eligible personal agent in the 
 test("memory failures never look empty and a retry recovers without reading unrelated APIs", async () => {
   let failed = true;
   net = stubFetch({
-    "GET /api/library/memory": () => memoryFolders,
-    "GET /api/me/memory": () =>
+    "GET /api/v1/library/memory": () => memoryFolders,
+    "GET /api/v1/me/memory": () =>
       failed
         ? new Response(JSON.stringify({ error: "unavailable" }), { status: 503 })
         : {
@@ -795,7 +803,9 @@ test("memory failures never look empty and a retry recovers without reading unre
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByText("Recovered private preference");
   assert.ok(
-    !net.seen.some((request) => ["/api/me", "/api/projects", "/api/agents"].includes(request.path)),
+    !net.seen.some((request) =>
+      ["/api/v1/me", "/api/v1/projects", "/api/v1/agents"].includes(request.path),
+    ),
   );
   const chat = screen.getByRole("link", { name: "Chat With Memory" }) as HTMLAnchorElement;
   const link = new URL(chat.href);
@@ -813,12 +823,12 @@ test("finding another memory chain preserves the active correction draft", async
     at: "2026-10-26T12:00:00Z",
   };
   net = stubFetch({
-    "GET /api/library/memory": (_, query) => ({
+    "GET /api/v1/library/memory": (_, query) => ({
       folders: query.get("q")
         ? [{ ...memoryFolders.folders[0], selected_only: true, management: "configured" }]
         : memoryFolders.folders,
     }),
-    "GET /api/me/memory": () => ({ notes: [note] }),
+    "GET /api/v1/me/memory": () => ({ notes: [note] }),
   });
   render(<MemoryLibrary />);
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
@@ -848,10 +858,10 @@ test("a personal memory writer without promotion permission cannot share it thro
     at: "2026-10-26T12:00:00Z",
   };
   net = stubFetch({
-    "GET /api/library/memory": () => ({
+    "GET /api/v1/library/memory": () => ({
       folders: memoryFolders.folders.map((folder) => ({ ...folder, can_promote: false })),
     }),
-    "GET /api/me/memory": () => ({ notes: [note] }),
+    "GET /api/v1/me/memory": () => ({ notes: [note] }),
   });
   render(<MemoryLibrary />);
   fireEvent.click(await screen.findByText(note.text));
@@ -873,11 +883,11 @@ test("a dirty skill package keeps its scope until it is explicitly saved or disc
     tests: [],
   };
   net = stubFetch({
-    "GET /api/me": () => me,
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/agents": () => ({ agents: [] }),
-    "GET /api/library/skills": () => ({ skills: [row] }),
-    "GET /api/library/skills/sk-dirty": () => ({ revisions: [row] }),
+    "GET /api/v1/me": () => me,
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
+    "GET /api/v1/library/skills": () => ({ skills: [row] }),
+    "GET /api/v1/library/skills/sk-dirty": () => ({ revisions: [row] }),
   });
   render(<SkillsLibrary />);
   fireEvent.click(await screen.findByRole("button", { name: /review.*Version 1/s }));

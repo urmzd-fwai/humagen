@@ -193,8 +193,8 @@ export function workspaceScreens(call: Call): Screen[] {
           await page.getByRole("menuitem", { name: item }).first().focus();
           const saved = page.waitForResponse(
             (response) =>
-              response.request().method() === "PUT" &&
-              new URL(response.url()).pathname === "/api/preferences",
+              response.request().method() === "PATCH" &&
+              new URL(response.url()).pathname === "/api/v1/preferences",
           );
           await page.keyboard.press("Enter");
           assert.equal((await saved).status(), 200);
@@ -346,7 +346,12 @@ export function workspaceScreens(call: Call): Screen[] {
           await menu.getByRole("button", { name: c.title, exact: true }).click();
           let posts = 0;
           const requested = (request: import("playwright-core").Request) => {
-            if (request.method() === "POST" && new URL(request.url()).pathname === "/api/threads")
+            const url = new URL(request.url());
+            if (
+              request.method() === "POST" &&
+              url.pathname === "/api/v1/sessions" &&
+              url.search === "?view=thread"
+            )
               posts++;
           };
           page.on("request", requested);
@@ -479,7 +484,7 @@ export function workspaceScreens(call: Call): Screen[] {
       name: "operations-context-health-empty",
       path: "/operations/context",
       act: async (page) => {
-        await page.route("**/api/knowledge", (route) =>
+        await page.route("**/api/v1/knowledge", (route) =>
           route.fulfill({
             status: 200,
             contentType: "application/json",

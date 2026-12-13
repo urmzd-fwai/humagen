@@ -195,7 +195,7 @@ function ChatBar({
 
 /**
  * Home's chat bar and a conversation of runs. Home's bar starts a private
- * conversation (`POST /api/threads`) in the picked project and opens it at
+ * conversation (`POST /api/v1/sessions`) in the picked project and opens it at
  * its address; a message there runs an agent only when it tags one. A
  * conversation people have posted in is a room (ThreadRoom); one of runs
  * alone, from before threads, shows its turns along the branch on screen,
@@ -273,7 +273,7 @@ export function Chat({
   threadId: string | null;
   /** The reader's subject: Retry asks a turn again as them, so only on a turn that acted for them. */
   me: string;
-  /** How the platform names the reader (GET /api/me handle), which a thread names its starter by. */
+  /** How the platform names the reader (GET /api/v1/me handle), which a thread names its starter by. */
   handle?: string;
   /** The project a new conversation starts in, when it was started from one. */
   startIn?: string;

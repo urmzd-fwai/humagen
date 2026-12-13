@@ -246,7 +246,7 @@ var problemKinds = []problemKind{
 	{"stop_unavailable", 503, "This server cannot interrupt a run. The run starts nothing more and ends when its current work does."},
 	{"store_conflict", 409, "The store refused a change that conflicts with another. Try again."},
 	{"structure_kept", 409, "A structure is already kept for this revision of the document. It changes only with the session's text."},
-	{"thread_before_sessions", 409, "The surface thread started as a conversation. Post to it with `POST /api/threads`, or start a new thread."},
+	{"thread_before_sessions", 409, "The surface thread started as a conversation. Post to it with `POST /api/v1/sessions?view=thread`, or start a new thread."},
 	{"thread_full", 409, "The thread is full. Start a new thread."},
 	{"thread_invalid", 400, "The thread request is not valid. `detail` says why."},
 	{"thread_limit", 429, "The thread is at a limit. `detail` names it."},

@@ -23,7 +23,7 @@ import { AgentMark, Empty, Problem, SkeletonRows } from "./ui.tsx";
 const words = defaultCopy.projects.actionItems;
 
 function actionItemsPath(project: string) {
-  return `/api/projects/${projectPath(project)}/action-items`;
+  return `/api/v1/projects/${projectPath(project)}/action-items`;
 }
 
 function readActionItems(project: string, before?: string) {

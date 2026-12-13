@@ -19,7 +19,7 @@ export function StopMark() {
 
 /**
  * Stop for sessions a list shows by row (Sessions, the sidebar). It asks a
- * session and its child sessions to stop (`POST /api/sessions/{id}/stop`).
+ * session and its child sessions to stop (`POST /api/v1/sessions/{id}/stop`).
  * A row reads Stopping until its own listing, which the run ledger decides,
  * has no live run (`live`), never before; a minute later, if it still has
  * one, the list says the stop has not taken yet. A refused request rejects,

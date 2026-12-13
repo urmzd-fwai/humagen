@@ -117,8 +117,8 @@ const code = (): StorePackage => ({
 test("the catalog shows each package as a card with its kind, and + adds its agents", async () => {
   let changed = 0;
   net = stubFetch({
-    "GET /api/store/packages": () => ({ packages: [core(), review(), code()] }),
-    "POST /api/store/packages/humagen%2Fcore/install": () => ({
+    "GET /api/v1/store/packages": () => ({ packages: [core(), review(), code()] }),
+    "POST /api/v1/store/packages/humagen%2Fcore/install": () => ({
       package: installedCore(),
       added: ["humagen-writer", "humagen-analyst"],
     }),
@@ -147,7 +147,7 @@ test("the catalog shows each package as a card with its kind, and + adds its age
 
 test("search narrows the cards, and a search that matches nothing offers Show All", async () => {
   net = stubFetch({
-    "GET /api/store/packages": () => ({ packages: [core(), review(), code()] }),
+    "GET /api/v1/store/packages": () => ({ packages: [core(), review(), code()] }),
   });
   render(<Store />);
   await screen.findByRole("link", { name: "Core" });
@@ -174,7 +174,7 @@ test("search narrows the cards, and a search that matches nothing offers Show Al
 
 test("the kind filter names Agents and Teams, and each narrows the cards", async () => {
   net = stubFetch({
-    "GET /api/store/packages": () => ({ packages: [core(), review(), code()] }),
+    "GET /api/v1/store/packages": () => ({ packages: [core(), review(), code()] }),
   });
   render(<Store />);
   await screen.findByRole("link", { name: "Core" });
@@ -198,14 +198,14 @@ test("the kind filter names Agents and Teams, and each narrows the cards", async
 });
 
 test("a Store of one kind has no kind filter, and an empty Store no search", async () => {
-  net = stubFetch({ "GET /api/store/packages": () => ({ packages: [core(), review()] }) });
+  net = stubFetch({ "GET /api/v1/store/packages": () => ({ packages: [core(), review()] }) });
   render(<Store />);
   await screen.findByRole("link", { name: "Core" });
   assert.ok(screen.getByRole("searchbox", { name: words.search }));
   assert.equal(screen.queryByRole("group", { name: words.kindFilter }), null);
   cleanup();
   net.restore();
-  net = stubFetch({ "GET /api/store/packages": () => ({ packages: [] }) });
+  net = stubFetch({ "GET /api/v1/store/packages": () => ({ packages: [] }) });
   render(<Store />);
   assert.ok(await screen.findByText(words.empty));
   assert.equal(screen.queryByRole("searchbox"), null);
@@ -215,8 +215,8 @@ test("a Store of one kind has no kind filter, and an empty Store no search", asy
 test("an installed card's - asks first, then removes the package", async () => {
   let changed = 0;
   net = stubFetch({
-    "GET /api/store/packages": () => ({ packages: [installedCore()] }),
-    "DELETE /api/store/packages/humagen%2Fcore": () => ({
+    "GET /api/v1/store/packages": () => ({ packages: [installedCore()] }),
+    "DELETE /api/v1/store/packages/humagen%2Fcore": () => ({
       package: core(),
       retired: ["humagen-writer", "humagen-analyst"],
       customized: [],
@@ -233,7 +233,7 @@ test("an installed card's - asks first, then removes the package", async () => {
 });
 
 test("opening a card shows the package's page, and Store leads back", async () => {
-  net = stubFetch({ "GET /api/store/packages": () => ({ packages: [core(), review()] }) });
+  net = stubFetch({ "GET /api/v1/store/packages": () => ({ packages: [core(), review()] }) });
   const { container } = render(<Store />);
   fireEvent.click(await screen.findByRole("link", { name: "Review" }));
   assert.ok(container.querySelector('[data-agent="code-reviewer"]'));
@@ -246,7 +246,7 @@ test("opening a card shows the package's page, and Store leads back", async () =
 });
 
 test("a package's page says once what every agent shares, and nests the agents one calls", async () => {
-  net = stubFetch({ "GET /api/store/packages": () => ({ packages: [review()] }) });
+  net = stubFetch({ "GET /api/v1/store/packages": () => ({ packages: [review()] }) });
   const { container } = render(<Store at="humagen/review" />);
   await screen.findByRole("button", { name: `${words.install} Review` });
   const facts = Object.fromEntries(
@@ -282,7 +282,7 @@ test("agents that differ each say their own model and tools", async () => {
       }),
     ],
   });
-  net = stubFetch({ "GET /api/store/packages": () => ({ packages: [mixed] }) });
+  net = stubFetch({ "GET /api/v1/store/packages": () => ({ packages: [mixed] }) });
   const { container } = render(<Store at="humagen/core" />);
   await screen.findByRole("button", { name: `${words.install} Core` });
   const terms = [...container.querySelectorAll("dl > dt")].map((dt) => dt.textContent);
@@ -296,7 +296,7 @@ test("agents that differ each say their own model and tools", async () => {
 });
 
 test("an installed agent's name opens its page", async () => {
-  net = stubFetch({ "GET /api/store/packages": () => ({ packages: [installedCore()] }) });
+  net = stubFetch({ "GET /api/v1/store/packages": () => ({ packages: [installedCore()] }) });
   const { container } = render(<Store at="humagen/core" />);
   await screen.findByRole("button", { name: `${words.remove} Core` });
   const link = container.querySelector('[data-agent="humagen-writer"] a') as HTMLAnchorElement;
@@ -307,8 +307,8 @@ test("an installed agent's name opens its page", async () => {
 test("Remove asks first, saying the agents are retired and their history stays", async () => {
   let changed = 0;
   net = stubFetch({
-    "GET /api/store/packages": () => ({ packages: [installedCore()] }),
-    "DELETE /api/store/packages/humagen%2Fcore": () => ({
+    "GET /api/v1/store/packages": () => ({ packages: [installedCore()] }),
+    "DELETE /api/v1/store/packages/humagen%2Fcore": () => ({
       package: core(),
       retired: ["humagen-writer", "humagen-analyst"],
       customized: [],
@@ -330,7 +330,9 @@ test("Remove asks first, saying the agents are retired and their history stays",
   fireEvent.click(screen.getByRole("button", { name: words.remove }));
   await waitFor(() => assert.equal(changed, 1));
   assert.ok(
-    net.seen.some((r) => r.method === "DELETE" && r.path === "/api/store/packages/humagen%2Fcore"),
+    net.seen.some(
+      (r) => r.method === "DELETE" && r.path === "/api/v1/store/packages/humagen%2Fcore",
+    ),
   );
   assert.ok(await screen.findByRole("button", { name: `${words.install} Core` }));
   assert.ok(screen.getByText(words.removedNote(["humagen-writer", "humagen-analyst"])));
@@ -338,8 +340,8 @@ test("Remove asks first, saying the agents are retired and their history stays",
 
 test("removing a package with a customized agent names it and retires it with force", async () => {
   net = stubFetch({
-    "GET /api/store/packages": () => ({ packages: [installedCore({ customized: true })] }),
-    "DELETE /api/store/packages/humagen%2Fcore": (_body, query) => {
+    "GET /api/v1/store/packages": () => ({ packages: [installedCore({ customized: true })] }),
+    "DELETE /api/v1/store/packages/humagen%2Fcore": (_body, query) => {
       assert.equal(query.get("force"), "true");
       return {
         package: core(),
@@ -370,7 +372,7 @@ test("a partly removed package offers Restore Missing, and a taken name blocks I
     agents: [agent("code-reviewer", { taken: true }), agent("qa-reviewer")],
     missing: ["qa-reviewer"],
   };
-  net = stubFetch({ "GET /api/store/packages": () => ({ packages: [partly, taken] }) });
+  net = stubFetch({ "GET /api/v1/store/packages": () => ({ packages: [partly, taken] }) });
   render(<Store />);
   assert.ok(await screen.findByRole("button", { name: `${words.restore} Core` }));
   assert.ok(screen.getByText(words.incomplete));
@@ -389,7 +391,7 @@ test("a partly removed package offers Restore Missing, and a taken name blocks I
 
 test("someone who only reads agents sees the store and no Install or Remove", async () => {
   const kept = { ...installedCore(), name: "humagen/core-kept" };
-  net = stubFetch({ "GET /api/store/packages": () => ({ packages: [core(), kept] }) });
+  net = stubFetch({ "GET /api/v1/store/packages": () => ({ packages: [core(), kept] }) });
   render(<Store canWrite={false} />);
   const cards = await screen.findAllByRole("link", { name: "Core" });
   assert.equal(screen.queryByRole("button", { name: `${words.install} Core` }), null);
@@ -400,8 +402,8 @@ test("someone who only reads agents sees the store and no Install or Remove", as
 
 test("a refused install says why", async () => {
   net = stubFetch({
-    "GET /api/store/packages": () => ({ packages: [core()] }),
-    "POST /api/store/packages/humagen%2Fcore/install": () =>
+    "GET /api/v1/store/packages": () => ({ packages: [core()] }),
+    "POST /api/v1/store/packages/humagen%2Fcore/install": () =>
       new Response(
         JSON.stringify({ error: "@humagen-writer is one of this workspace's own agents" }),
         {
@@ -415,7 +417,7 @@ test("a refused install says why", async () => {
 });
 
 test("an address for a package the store lacks says so above the catalog", async () => {
-  net = stubFetch({ "GET /api/store/packages": () => ({ packages: [core()] }) });
+  net = stubFetch({ "GET /api/v1/store/packages": () => ({ packages: [core()] }) });
   render(<Store at="humagen/gone" />);
   assert.ok(await screen.findByText(words.notFound("humagen/gone")));
   assert.ok(screen.getByRole("link", { name: "Core" }));
@@ -423,7 +425,7 @@ test("an address for a package the store lacks says so above the catalog", async
 
 test("the store's first read is a skeleton, and a failed read says so", async () => {
   net = stubFetch({
-    "GET /api/store/packages": () => new Response("{}", { status: 500 }),
+    "GET /api/v1/store/packages": () => new Response("{}", { status: 500 }),
   });
   const { container } = render(<Store />);
   assert.ok(container.querySelector('[data-testid="skeleton"]'));

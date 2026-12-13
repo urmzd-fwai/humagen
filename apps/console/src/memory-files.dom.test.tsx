@@ -41,9 +41,9 @@ const second = "Ada prefers short answers.";
 const text: Record<string, string> = { "notes/m-1.md": first, "notes/m-2.md": second };
 /** The read routes every test starts from. */
 const reads = {
-  "GET /api/memory/files": () => tree,
-  "GET /api/memory/files/history": () => ({ versions }),
-  "GET /api/memory/files/content": (_: unknown, query: URLSearchParams) => {
+  "GET /api/v1/memory/files": () => tree,
+  "GET /api/v1/memory/files/history": () => ({ versions }),
+  "GET /api/v1/memory/files/content": (_: unknown, query: URLSearchParams) => {
     const path = query.get("file") ?? "";
     const entry = tree.entries.find((e) => e.path === path);
     return path.endsWith(".png")
@@ -59,12 +59,12 @@ test("the tree lists its files and opening one shows what it says", async () => 
   // The first file is open to begin with.
   await screen.findByText(first);
   for (const entry of tree.entries) assert.ok(screen.getByTitle(entry.path));
-  assert.ok(net.seen.some((r) => r.path === "/api/memory/files?scope=me"));
+  assert.ok(net.seen.some((r) => r.path === "/api/v1/memory/files?scope=me"));
   fireEvent.click(screen.getByTitle("notes/m-2.md"));
   await screen.findByText(second);
   assert.deepEqual(opened, ["notes/m-2.md"]);
   assert.ok(
-    net.seen.some((r) => r.path === "/api/memory/files/content?scope=me&file=notes%2Fm-2.md"),
+    net.seen.some((r) => r.path === "/api/v1/memory/files/content?scope=me&file=notes%2Fm-2.md"),
   );
 });
 
@@ -77,18 +77,18 @@ test("a file that is not text says it cannot be shown", async () => {
 test("a file too large to show is never fetched", async () => {
   net = stubFetch({
     ...reads,
-    "GET /api/memory/files": () => ({
+    "GET /api/v1/memory/files": () => ({
       ...tree,
       entries: [{ path: "notes/big.md", hash: "d4", size: 4 * 1024 * 1024 }],
     }),
   });
   render(<MemoryFiles scope="me" />);
   await screen.findByText(copy.tooLarge("4.0 MB"));
-  assert.ok(!net.seen.some((r) => r.path.startsWith("/api/memory/files/content")));
+  assert.ok(!net.seen.some((r) => r.path.startsWith("/api/v1/memory/files/content")));
 });
 
 test("an empty tree and a tree that cannot be read each say so", async () => {
-  net = stubFetch({ ...reads, "GET /api/memory/files": () => ({ ...tree, entries: [] }) });
+  net = stubFetch({ ...reads, "GET /api/v1/memory/files": () => ({ ...tree, entries: [] }) });
   render(<MemoryFiles scope="me" />);
   await screen.findByText(copy.empty);
   cleanup();
@@ -109,7 +109,7 @@ test("an earlier version is read as it was", async () => {
       net?.seen.some(
         (r) =>
           r.path ===
-          "/api/memory/files/content?scope=project&project=Launch&file=notes%2Fm-1.md&version=2",
+          "/api/v1/memory/files/content?scope=project&project=Launch&file=notes%2Fm-1.md&version=2",
       ),
     ),
   );
@@ -120,7 +120,7 @@ test("an earlier version is read as it was", async () => {
 test("restore asks first and then posts the tree and the version", async () => {
   net = stubFetch({
     ...reads,
-    "POST /api/memory/files/restore": () => ({ ...tree, version: 4 }),
+    "POST /api/v1/memory/files/restore": () => ({ ...tree, version: 4 }),
   });
   render(<MemoryFiles scope="agent" agent="helper" />);
   fireEvent.click(
@@ -151,7 +151,7 @@ test("keeping it sends nothing", async () => {
 test("a refused restore says the person may not and leaves the view as it was", async () => {
   net = stubFetch({
     ...reads,
-    "POST /api/memory/files/restore": () =>
+    "POST /api/v1/memory/files/restore": () =>
       new Response(JSON.stringify({ error: "you may not change this memory" }), { status: 403 }),
   });
   render(<MemoryFiles scope="project" project="Launch" />);
@@ -181,8 +181,8 @@ test("a proposal is approved or discarded with its tree", async () => {
   let open = [proposal];
   net = stubFetch({
     ...reads,
-    "GET /api/memory/files": () => ({ ...tree, proposals: open }),
-    "POST /api/memory/files/proposals/p-1": () => {
+    "GET /api/v1/memory/files": () => ({ ...tree, proposals: open }),
+    "POST /api/v1/memory/files/proposals/p-1": () => {
       open = [];
       return { ...tree, version: 4, proposals: [] };
     },
@@ -197,7 +197,7 @@ test("a proposal is approved or discarded with its tree", async () => {
     net.seen.filter((r) => r.method === "POST").map((r) => [r.path, r.body]),
     [
       [
-        "/api/memory/files/proposals/p-1",
+        "/api/v1/memory/files/proposals/p-1",
         { scope: "project", project: "Launch", decision: "approve" },
       ],
     ],
@@ -218,20 +218,20 @@ test("the Files tab of a memory chain opens that chain's tree", async () => {
   };
   net = stubFetch({
     ...reads,
-    "GET /api/library/memory": () => ({
+    "GET /api/v1/library/memory": () => ({
       folders: [
         { ...folder, id: "personal" },
         { ...folder, id: "workspace", scope: "workspace", title: "Company" },
       ],
     }),
-    "GET /api/me/memory": () => ({ notes: [] }),
+    "GET /api/v1/me/memory": () => ({ notes: [] }),
   });
   const places: unknown[] = [];
   render(<MemoryLibrary onLocationChange={(place) => places.push(place)} />);
   fireEvent.click(await screen.findByRole("tab", { name: copy.files }));
   await screen.findByText(first);
   assert.deepEqual(places, [{ scope: "personal", owner: "", memoryView: "files" }]);
-  assert.ok(net.seen.some((r) => r.path === "/api/memory/files?scope=me"));
+  assert.ok(net.seen.some((r) => r.path === "/api/v1/memory/files?scope=me"));
 });
 
 const editor = () =>
@@ -246,13 +246,13 @@ test("saving sends the text and the version the file was read at, then shows the
   };
   net = stubFetch({
     ...reads,
-    "GET /api/memory/files/content": (_, query) => ({
+    "GET /api/v1/memory/files/content": (_, query) => ({
       ...tree.entries[0],
       version: 0,
       content: saved ? "Releases go out on Wednesdays." : text[query.get("file") ?? ""],
     }),
-    "GET /api/memory/files": () => (saved ? after : tree),
-    "PUT /api/memory/files/content": () => {
+    "GET /api/v1/memory/files": () => (saved ? after : tree),
+    "PUT /api/v1/memory/files/content": () => {
       saved = true;
       return after;
     },
@@ -296,13 +296,13 @@ test("a save that lost to a newer change keeps the text until the latest is aske
   let latest = false;
   net = stubFetch({
     ...reads,
-    "GET /api/memory/files": () => (latest ? { ...tree, version: 5 } : tree),
-    "GET /api/memory/files/content": (_, query) => ({
+    "GET /api/v1/memory/files": () => (latest ? { ...tree, version: 5 } : tree),
+    "GET /api/v1/memory/files/content": (_, query) => ({
       ...tree.entries[0],
       version: 0,
       content: latest ? "Releases go out on Fridays." : text[query.get("file") ?? ""],
     }),
-    "PUT /api/memory/files/content": () => {
+    "PUT /api/v1/memory/files/content": () => {
       latest = true;
       return new Response(JSON.stringify({ error: "the file changed since it was read" }), {
         status: 409,
@@ -334,7 +334,7 @@ test("a save that lost to a newer change keeps the text until the latest is aske
 test("a save the server refuses as invalid shows its reason and keeps the text", async () => {
   net = stubFetch({
     ...reads,
-    "PUT /api/memory/files/content": () =>
+    "PUT /api/v1/memory/files/content": () =>
       new Response(JSON.stringify({ error: "content is at most 1 MiB" }), { status: 400 }),
   });
   render(<MemoryFiles scope="me" />);
@@ -349,7 +349,7 @@ test("a save the server refuses as invalid shows its reason and keeps the text",
 test("a reader sees no Edit, Restore or Approve", async () => {
   net = stubFetch({
     ...reads,
-    "GET /api/memory/files": () => ({
+    "GET /api/v1/memory/files": () => ({
       ...tree,
       can_write: false,
       proposals: [
@@ -388,7 +388,7 @@ test("a file that is not text, or one shown at an earlier version, has no Edit",
 /** The read routes, with one file's history answered apart from the tree's. */
 const readsWithFileHistory = {
   ...reads,
-  "GET /api/memory/files/history": (_: unknown, query: URLSearchParams) =>
+  "GET /api/v1/memory/files/history": (_: unknown, query: URLSearchParams) =>
     query.get("file")
       ? {
           versions: [
@@ -406,13 +406,13 @@ test("a new file is written at the typed path against the version on view", asyn
   const after = { ...tree, version: 4, entries: [...tree.entries, made] };
   net = stubFetch({
     ...reads,
-    "GET /api/memory/files": () => (saved ? after : tree),
-    "GET /api/memory/files/content": (_, query) => ({
+    "GET /api/v1/memory/files": () => (saved ? after : tree),
+    "GET /api/v1/memory/files/content": (_, query) => ({
       ...made,
       version: 0,
       content: query.get("file") === made.path ? "The plan." : first,
     }),
-    "PUT /api/memory/files/content": () => {
+    "PUT /api/v1/memory/files/content": () => {
       saved = true;
       return after;
     },
@@ -453,8 +453,8 @@ test("delete asks with the file's name and then sends the file and the version o
   const after = { ...tree, version: 4, entries: tree.entries.slice(1) };
   net = stubFetch({
     ...reads,
-    "GET /api/memory/files": () => (gone ? after : tree),
-    "DELETE /api/memory/files/content": () => {
+    "GET /api/v1/memory/files": () => (gone ? after : tree),
+    "DELETE /api/v1/memory/files/content": () => {
       gone = true;
       return after;
     },
@@ -471,7 +471,9 @@ test("delete asks with the file's name and then sends the file and the version o
   await screen.findByText(copy.deleted("notes/m-1.md"));
   assert.deepEqual(
     net.seen.filter((r) => r.method === "DELETE").map((r) => r.path),
-    ["/api/memory/files/content?scope=project&project=Launch&file=notes%2Fm-1.md&base_version=3"],
+    [
+      "/api/v1/memory/files/content?scope=project&project=Launch&file=notes%2Fm-1.md&base_version=3",
+    ],
   );
   await waitFor(() => assert.ok(!screen.queryByTitle("notes/m-1.md")));
 });
@@ -483,7 +485,7 @@ test("a delete that lost to a newer change, or was refused, says so and removes 
   ] as const) {
     net = stubFetch({
       ...reads,
-      "DELETE /api/memory/files/content": () =>
+      "DELETE /api/v1/memory/files/content": () =>
         new Response(JSON.stringify({ error: "no" }), { status }),
     });
     render(<MemoryFiles scope="me" />);
@@ -498,7 +500,7 @@ test("a delete that lost to a newer change, or was refused, says so and removes 
 });
 
 test("a reader sees no New File and no Delete", async () => {
-  net = stubFetch({ ...reads, "GET /api/memory/files": () => ({ ...tree, can_write: false }) });
+  net = stubFetch({ ...reads, "GET /api/v1/memory/files": () => ({ ...tree, can_write: false }) });
   render(<MemoryFiles scope="me" />);
   await screen.findByText(first);
   assert.ok(!screen.queryByRole("button", { name: copy.newFile }));
@@ -513,7 +515,7 @@ test("an open file lists the versions that changed it and shows it as it was the
   await screen.findByRole("button", { name: view(1) });
   assert.ok(
     net.seen.some(
-      (r) => r.path === "/api/memory/files/history?scope=me&file=notes%2Fm-1.md&limit=20",
+      (r) => r.path === "/api/v1/memory/files/history?scope=me&file=notes%2Fm-1.md&limit=20",
     ),
   );
   // The version on view and the one that removed the file offer nothing to view.
@@ -525,7 +527,7 @@ test("an open file lists the versions that changed it and shows it as it was the
   await waitFor(() =>
     assert.ok(
       net?.seen.some(
-        (r) => r.path === "/api/memory/files/content?scope=me&file=notes%2Fm-1.md&version=1",
+        (r) => r.path === "/api/v1/memory/files/content?scope=me&file=notes%2Fm-1.md&version=1",
       ),
     ),
   );
@@ -584,8 +586,8 @@ test("the Files tab keeps a changed draft until the person agrees to leave it", 
   };
   net = stubFetch({
     ...reads,
-    "GET /api/library/memory": () => ({ folders: [folder] }),
-    "GET /api/me/memory": () => ({ notes: [] }),
+    "GET /api/v1/library/memory": () => ({ folders: [folder] }),
+    "GET /api/v1/me/memory": () => ({ notes: [] }),
   });
   render(<MemoryLibrary />);
   fireEvent.click(await screen.findByRole("tab", { name: copy.files }));

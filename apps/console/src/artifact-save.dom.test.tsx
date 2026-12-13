@@ -35,7 +35,7 @@ const stored = (id: string, version: number): Stored => ({
 test("Save as Artifact saves a message by its source and hands back the version", async () => {
   const bodies: unknown[] = [];
   net = stubFetch({
-    "POST /api/threads/thread-1/artifacts": (body) => {
+    "POST /api/v1/sessions/thread-1/artifacts": (body) => {
       bodies.push(body);
       return stored("art-3", 3);
     },
@@ -57,7 +57,7 @@ test("Save as Artifact saves a message by its source and hands back the version"
 
 test("a refused save says why and opens nothing", async () => {
   net = stubFetch({
-    "POST /api/threads/thread-1/artifacts": () =>
+    "POST /api/v1/sessions/thread-1/artifacts": () =>
       new Response(JSON.stringify({ error: "storage limit reached" }), { status: 400 }),
   });
   const saved: string[] = [];
@@ -84,8 +84,8 @@ test("two versions compare side by side on a wide screen, older on the left", as
   })) as unknown as typeof window.matchMedia;
   try {
     net = stubFetch({
-      "GET /api/artifacts/art-1/content": () => new Response("# Plan\nship tuesday\n"),
-      "GET /api/artifacts/art-2/content": () => new Response("# Plan\nship wednesday\n"),
+      "GET /api/v1/artifacts/art-1/content": () => new Response("# Plan\nship tuesday\n"),
+      "GET /api/v1/artifacts/art-2/content": () => new Response("# Plan\nship wednesday\n"),
     });
     render(<ArtifactCompare a={stored("art-2", 2)} b={stored("art-1", 1)} onClose={() => {}} />);
     assert.ok(await screen.findByRole("region", { name: words.compare.title(1, 2) }));

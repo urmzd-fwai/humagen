@@ -34,11 +34,11 @@ const sandbox = {
   depth: 0,
 };
 const base = {
-  "GET /api/threads/c1/sandboxes": () => ({ session: {}, runs: [sandbox] }),
-  "GET /api/runs/r1/trace": () => ({
+  "GET /api/v1/sessions/c1/sandboxes": () => ({ session: {}, runs: [sandbox] }),
+  "GET /api/v1/runs/r1/trace": () => ({
     runs: [run, { ...run, id: "r2", agent: "security-reviewer", parent: "r1", status: "parked" }],
   }),
-  "GET /api/runs/r1/events": () => ({
+  "GET /api/v1/runs/r1/events": () => ({
     events: [
       {
         type: "run.delta.tool.call.v1",
@@ -51,8 +51,8 @@ const base = {
       { type: "run.delta.tool.done.v1", data: { id: "edit", name: "edit_file", result: "done" } },
     ],
   }),
-  "GET /api/runs/r2/events": () => ({ events: [] }),
-  "GET /api/github/pull": () => ({
+  "GET /api/v1/runs/r2/events": () => ({ events: [] }),
+  "GET /api/v1/github/pull": () => ({
     subject: { title: "Repair lease", state: "merged", head: { ref: "fix/lease" } },
     files: [],
     comments: [],
@@ -104,7 +104,7 @@ test("overview reads environment, latest context, delegated agents and changes w
 test("overview shows calm empty states and retries failed reads", async () => {
   let fail = true;
   net = stubFetch({
-    "GET /api/threads/c1/sandboxes": () =>
+    "GET /api/v1/sessions/c1/sandboxes": () =>
       fail ? new Response("{}", { status: 500 }) : { session: {}, runs: [] },
   });
   render(

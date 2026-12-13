@@ -114,11 +114,11 @@ function room(
 ) {
   restoreEvents = stubEventSource();
   net = stubFetch({
-    [`GET /api/sessions/${SID}`]: () => ({ id: SID, messages: [], children: [], links: [] }),
-    [`GET /api/threads/${SID}`]: () => initial,
-    "GET /api/sessions/options": () => ({ images: [], imageRegistries: [], repos: [] }),
-    "GET /api/people": () => ({ people: [], next: null }),
-    "GET /api/alerts": () => ({ alerts }),
+    [`GET /api/v1/sessions/${SID}`]: () => ({ id: SID, messages: [], children: [], links: [] }),
+    [`GET /api/v1/sessions/${SID}?view=thread`]: () => initial,
+    "GET /api/v1/sessions/options": () => ({ images: [], imageRegistries: [], repos: [] }),
+    "GET /api/v1/people": () => ({ people: [], next: null }),
+    "GET /api/v1/alerts": () => ({ alerts }),
     ...routes,
   });
   render(
@@ -190,7 +190,10 @@ test("alerts sit in the transcript where they happened: after their answer, its 
       },
     ],
     {
-      "GET /api/runs/r-child": () => ({ ...run("r-child", "security-reviewer", ""), root: "r-1" }),
+      "GET /api/v1/runs/r-child": () => ({
+        ...run("r-child", "security-reviewer", ""),
+        root: "r-1",
+      }),
     },
     () => {},
   );
@@ -271,9 +274,9 @@ test("marking a repeated alert done settles every copy, keeps focus on the line,
     return { ...eval_(id, "code-reviewer", "r-2", "2026-11-22T09:06:00Z"), state };
   };
   room([], {
-    "GET /api/alerts": () => ({ alerts: alerts() }),
-    "PATCH /api/alerts/a-dup-1": patch("a-dup-1"),
-    "PATCH /api/alerts/a-dup-2": patch("a-dup-2"),
+    "GET /api/v1/alerts": () => ({ alerts: alerts() }),
+    "PATCH /api/v1/alerts/a-dup-1": patch("a-dup-1"),
+    "PATCH /api/v1/alerts/a-dup-2": patch("a-dup-2"),
   });
   const name = { name: "Alert: Code Reviewer Needs review: format" };
   const line = await screen.findByRole("region", name);
@@ -332,11 +335,11 @@ test("Review asks the agent about the newest copy, and Snooze waits in the menu"
   room(
     [eval_("a-1", "github-reviewer", "r-1", "2026-11-22T09:01:00Z")],
     {
-      "POST /api/alerts/a-1/review": () => {
+      "POST /api/v1/alerts/a-1/review": () => {
         reviewed.push("a-1");
         return { id: "s_review" };
       },
-      "PATCH /api/alerts/a-1": (body) => {
+      "PATCH /api/v1/alerts/a-1": (body) => {
         snoozed.push(body);
         return {
           ...eval_("a-1", "github-reviewer", "r-1", "2026-11-22T09:01:00Z"),
@@ -395,8 +398,8 @@ test("a failed answer's own alert is a fact in its callout, marked done from its
   room(
     [],
     {
-      "GET /api/alerts": () => ({ alerts: [{ ...alert, state }] }),
-      "PATCH /api/alerts/a-failed": (body) => {
+      "GET /api/v1/alerts": () => ({ alerts: [{ ...alert, state }] }),
+      "PATCH /api/v1/alerts/a-failed": (body) => {
         writes.push(body);
         state = (body as { state: string }).state;
         return { ...alert, state };
@@ -448,7 +451,7 @@ test("an alert about a turn not loaded yet is listed as earlier, not placed amon
       },
     ],
     // r-old is a turn of its own on a page not read yet.
-    { "GET /api/runs/r-old": () => ({ ...run("r-old", "code-reviewer", ""), root: "r-old" }) },
+    { "GET /api/v1/runs/r-old": () => ({ ...run("r-old", "code-reviewer", ""), root: "r-old" }) },
     undefined,
     { ...page, next: "older" } as ThreadPage,
   );
@@ -512,7 +515,7 @@ test("Report Issue files the failure as a bug in the project's action items, wit
   room(
     [],
     {
-      "POST /api/runs/r-1/report": (body) => {
+      "POST /api/v1/runs/r-1/report": (body) => {
         reports.push(body);
         return {
           id: "project-bug-1",

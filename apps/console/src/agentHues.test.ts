@@ -72,8 +72,8 @@ test("a transient failure retries without needing to remount the mark", async ()
 });
 
 test("a project-only reader resolves marks without run or agent permissions", async () => {
-  assert.equal(agentHuePath(["projects:read"]), "/api/project-agent-hues");
-  assert.equal(agentHuePath(["runs:read"]), "/api/agent-hues");
+  assert.equal(agentHuePath(["projects:read"]), "/api/v1/agent-hues");
+  assert.equal(agentHuePath(["runs:read"]), "/api/v1/agent-hues");
   assert.equal(agentHuePath(["agents:read"]), undefined);
   assert.equal(agentHuePath([]), undefined);
   configureAgentHues(async () => ({ projectLead: 45 }));

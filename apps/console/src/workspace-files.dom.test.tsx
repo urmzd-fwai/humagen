@@ -20,7 +20,7 @@ afterEach(() => {
   net?.restore();
   net = undefined;
 });
-const base = "/api/threads/thread-1/files";
+const base = "/api/v1/sessions/thread-1/files";
 const file = { path: "src/main.ts", content: "const value = 1;\n", revision: "one" };
 function Harness({
   initial = { file: file.path },
@@ -51,7 +51,7 @@ function Harness({
 function setup(extra: Parameters<typeof stubFetch>[0] = {}) {
   let saved = { ...file };
   net = stubFetch({
-    "GET /api/me": () => ({ permissions: ["runs:read", "runs:write", "artifacts:write"] }),
+    "GET /api/v1/me": () => ({ permissions: ["runs:read", "runs:write", "artifacts:write"] }),
     [`GET ${base}`]: () => ({
       files: [{ path: saved.path, size: saved.content.length, revision: saved.revision }],
       writable: true,

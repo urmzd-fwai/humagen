@@ -97,20 +97,20 @@ function open({
   const projectRows = [skill("deploy-check", { kind: "project", project: "platform" }, 2)];
   const all = [...workspaceRows, ...projectRows, ...personal] as { id: string }[];
   net = stubFetch({
-    "GET /api/agents/reviewer/history": () => ({ revisions: [revision] }),
-    "GET /api/agents/reviewer/skills": () => ({
+    "GET /api/v1/agents/reviewer/history": () => ({ revisions: [revision] }),
+    "GET /api/v1/agents/reviewer/skills": () => ({
       agent: "reviewer",
       agent_revision: boundTo,
       version: 1,
       skills: always,
     }),
-    "PUT /api/agents/reviewer/skills": (body) => {
+    "PUT /api/v1/agents/reviewer/skills": (body) => {
       bound.push(body);
       const b = body as { agent_revision: number; skills: unknown[] };
       return { agent: "reviewer", agent_revision: b.agent_revision, version: 2, skills: b.skills };
     },
-    "GET /api/me": () => ({ principal: { subject: "ada" }, permissions }),
-    "GET /api/projects": () => ({
+    "GET /api/v1/me": () => ({ principal: { subject: "ada" }, permissions }),
+    "GET /api/v1/projects": () => ({
       projects: [
         { name: "platform", title: "Platform", kind: "team" },
         { name: "personal-ada", title: "Personal", kind: "team", personal_owner: "ada" },
@@ -118,7 +118,7 @@ function open({
       ],
       next: null,
     }),
-    "GET /api/library/skills": (_, query) => {
+    "GET /api/v1/library/skills": (_, query) => {
       const scope = query.get("scope");
       return {
         skills: scope === "project" ? projectRows : scope === "personal" ? personal : workspaceRows,
@@ -126,12 +126,12 @@ function open({
     },
     ...Object.fromEntries(
       all.map((row) => [
-        `GET /api/library/skills/${row.id}`,
+        `GET /api/v1/library/skills/${row.id}`,
         () => ({ revisions: revisions[row.id] ?? [row] }),
       ]),
     ),
     ...(callAgents && {
-      "GET /api/agents/reviewer/action-policy": () => ({
+      "GET /api/v1/agents/reviewer/action-policy": () => ({
         scope: { kind: "agent", name: "reviewer" },
         rules: {},
         effective: { call_agents: { level: callAgents, locked: true, sources: [] } },
@@ -140,7 +140,7 @@ function open({
         updated_at: "",
       }),
     }),
-    "PUT /api/agents/reviewer": (body) => {
+    "PUT /api/v1/agents/reviewer": (body) => {
       saved.push(body as (typeof saved)[number]);
       return { ...revision, rev: 4 + saved.length, spec: saved.at(-1)?.spec };
     },
@@ -414,13 +414,13 @@ test("a refused Always save puts the agent back, keeps the Always skills it had,
     extra: { skills: { loadable: ["deploy-check"] } },
     routes: {
       // The second read sees the version another person's change moved on to.
-      "GET /api/agents/reviewer/skills": () => ({
+      "GET /api/v1/agents/reviewer/skills": () => ({
         agent: "reviewer",
         agent_revision: 4,
         version: ++reads === 1 ? 1 : 2,
         skills: [{ id: "skill-go-style", version: 1 }],
       }),
-      "PUT /api/agents/reviewer/skills": (body) => {
+      "PUT /api/v1/agents/reviewer/skills": (body) => {
         const b = body as { agent_revision: number; version: number; skills: unknown[] };
         // The page's pick is refused once, on the version it read first.
         if (b.version === 1) {
@@ -481,7 +481,7 @@ test("a retry preserves another editor’s new Always skill and uses the current
   open({
     always: [{ id: "skill-go-style", version: 1 }],
     routes: {
-      "GET /api/agents/reviewer/skills": () => ({
+      "GET /api/v1/agents/reviewer/skills": () => ({
         agent: "reviewer",
         agent_revision: 4,
         version: ++reads,
@@ -490,7 +490,7 @@ test("a retry preserves another editor’s new Always skill and uses the current
           ...(reads > 1 ? [{ id: "skill-deploy-check", version: 2 }] : []),
         ],
       }),
-      "PUT /api/agents/reviewer/skills": (body) => {
+      "PUT /api/v1/agents/reviewer/skills": (body) => {
         const b = body as { version: number; skills: unknown[] };
         versions.push(b.version);
         if (versions.length === 2)
@@ -506,7 +506,7 @@ test("a retry preserves another editor’s new Always skill and uses the current
   await screen.findByText(/^The Always skills could not be saved: Version changed\.$/);
   // Nothing else was written, so nothing is put back.
   assert.equal(
-    net?.seen.filter((r) => r.method === "PUT" && r.path === "/api/agents/reviewer").length,
+    net?.seen.filter((r) => r.method === "PUT" && r.path === "/api/v1/agents/reviewer").length,
     0,
   );
   await waitFor(() => assert.equal(button(copy.save).disabled, false));

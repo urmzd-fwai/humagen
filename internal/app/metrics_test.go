@@ -60,12 +60,12 @@ func TestServeAnswersMetricsOnItsOwnListener(t *testing.T) {
 		t.Fatalf("GET %s: %v", url, lastErr)
 		return 0, "", nil
 	}
-	if code, _, h := read("http://" + addr + "/api/me"); code != http.StatusOK || !strings.HasPrefix(h.Get("Server-Timing"), "app;dur=") {
-		t.Fatalf("/api/me = %d, Server-Timing %q", code, h.Get("Server-Timing"))
+	if code, _, h := read("http://" + addr + "/api/v1/me"); code != http.StatusOK || !strings.HasPrefix(h.Get("Server-Timing"), "app;dur=") {
+		t.Fatalf("/api/v1/me = %d, Server-Timing %q", code, h.Get("Server-Timing"))
 	}
 	code, body, _ := read("http://" + scrape + "/metrics")
-	if code != http.StatusOK || !strings.Contains(body, `humagen_http_requests_total{code="200",route="GET /api/me"} 1`) {
-		t.Fatalf("metrics = %d, lacking the request to /api/me:\n%.600s", code, body)
+	if code != http.StatusOK || !strings.Contains(body, `humagen_http_requests_total{code="200",route="GET /api/v1/me"} 1`) {
+		t.Fatalf("metrics = %d, lacking the request to /api/v1/me:\n%.600s", code, body)
 	}
 	if _, body, _ := read("http://" + addr + "/metrics"); strings.Contains(body, "humagen_http_requests_total") {
 		t.Fatal("the API listener served metrics")

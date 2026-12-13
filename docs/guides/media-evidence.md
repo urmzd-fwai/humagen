@@ -67,7 +67,7 @@ trial. Every client reaching it is an administrator.
 ## Ask for pages, images and unknowns
 
 Attach the files to the message with **Attach** in the composer, or as
-`uploads` on `POST /api/sessions` ([attachments](attachments.md)). Name every
+`uploads` on `POST /api/v1/sessions` ([attachments](attachments.md)). Name every
 file and ask for observations kept apart from claims:
 
 ```text

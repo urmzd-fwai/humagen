@@ -96,7 +96,7 @@ async function open(browser: Browser, spec: Spec, dir: string, created: Promise<
   if (created) {
     // This page sends the same words; it is given the first page's session
     // so that no second run starts.
-    await page.route("**/api/sessions", async (route) => {
+    await page.route("**/api/v1/sessions", async (route) => {
       if (route.request().method() !== "POST") return route.continue();
       const { status, body } = await created;
       await route.fulfill({ status, contentType: "application/json", body });
@@ -171,7 +171,7 @@ async function record(browser: Browser, dirs: Record<string, string>) {
       page.getByRole("button", { name: "Send message", exact: true }).click();
     const [response] = await Promise.all([
       first.page.waitForResponse(
-        (r) => new URL(r.url()).pathname === "/api/sessions" && r.request().method() === "POST",
+        (r) => new URL(r.url()).pathname === "/api/v1/sessions" && r.request().method() === "POST",
       ),
       ...all.map((other) => send(other.page)),
     ]);

@@ -72,12 +72,12 @@ const evidence: SkillEvidence = {
 /** The Skills page of the project Field, opened on launch-plan, read by an owner of Field. */
 function openFieldSkill(more: Record<string, (body: unknown) => unknown> = {}) {
   net = stubFetch({
-    "GET /api/me": () => me,
-    "GET /api/projects": () => ({ projects: [{ name: "field", title: "Field" }], next: null }),
-    "GET /api/agents": () => ({ agents: [] }),
-    "GET /api/projects/field": () => ({ project: { name: "field", actions: ["notes"] } }),
-    "GET /api/library/skills": () => ({ skills: [skill] }),
-    "GET /api/library/skills/sk-field": () => ({ revisions: [skill], usage }),
+    "GET /api/v1/me": () => me,
+    "GET /api/v1/projects": () => ({ projects: [{ name: "field", title: "Field" }], next: null }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
+    "GET /api/v1/projects/field": () => ({ project: { name: "field", actions: ["notes"] } }),
+    "GET /api/v1/library/skills": () => ({ skills: [skill] }),
+    "GET /api/v1/library/skills/sk-field": () => ({ revisions: [skill], usage }),
     ...more,
   });
   window.history.replaceState(
@@ -104,7 +104,7 @@ test("Propose shows the findings and keeps Send off while one blocks", async () 
   };
   const sent: unknown[] = [];
   openFieldSkill({
-    "POST /api/library/skills/sk-field/versions/2/propose": (body) => {
+    "POST /api/v1/library/skills/sk-field/versions/2/propose": (body) => {
       if ((body as { preview?: boolean }).preview) return check;
       sent.push(body);
       return { id: "sp-1" };
@@ -149,7 +149,7 @@ test("Propose shows the findings and keeps Send off while one blocks", async () 
 
 test("a skill proposed already waits for review, and Send stays off", async () => {
   openFieldSkill({
-    "POST /api/library/skills/sk-field/versions/2/propose": () => ({
+    "POST /api/v1/library/skills/sk-field/versions/2/propose": () => ({
       evidence,
       blocked: false,
       findings: [],
@@ -164,7 +164,7 @@ test("a skill proposed already waits for review, and Send stays off", async () =
 
 test("a reader who does not own the project is offered no Propose", async () => {
   openFieldSkill({
-    "GET /api/projects/field": () => ({ project: { name: "field", actions: [] } }),
+    "GET /api/v1/projects/field": () => ({ project: { name: "field", actions: [] } }),
   });
   await screen.findByText("Used 12 times in 2 projects by 4 people");
   assert.equal(screen.queryByRole("button", { name: "Propose to Workspace" }), null);
@@ -187,7 +187,7 @@ const proposed: Alert = {
 };
 
 test("The alert's button opens the proposal", async () => {
-  net = stubFetch({ "GET /api/alerts": () => ({ alerts: [proposed] }) });
+  net = stubFetch({ "GET /api/v1/alerts": () => ({ alerts: [proposed] }) });
   const went: Route[] = [];
   render(
     <AlertsPage
@@ -239,13 +239,13 @@ test("Approve waits for each word to be allowed, sends them, and opens the works
     from: { ...proposal.source, proposal: "sp-1" },
   };
   net = stubFetch({
-    "GET /api/me": () => reviewer,
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/agents": () => ({ agents: [] }),
-    "GET /api/library/skills": () => ({ skills: [] }),
-    "GET /api/library/proposals": () => ({ proposals: [proposal], may_review: true }),
-    "GET /api/library/proposals/sp-1": () => proposal,
-    "POST /api/library/proposals/sp-1/approve": (body) => {
+    "GET /api/v1/me": () => reviewer,
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
+    "GET /api/v1/library/skills": () => ({ skills: [] }),
+    "GET /api/v1/library/proposals": () => ({ proposals: [proposal], may_review: true }),
+    "GET /api/v1/library/proposals/sp-1": () => proposal,
+    "POST /api/v1/library/proposals/sp-1/approve": (body) => {
       approved.push(body);
       return {
         ...proposal,
@@ -255,7 +255,7 @@ test("Approve waits for each word to be allowed, sends them, and opens the works
         may_review: false,
       };
     },
-    "GET /api/library/skills/sk-ws": () => ({
+    "GET /api/v1/library/skills/sk-ws": () => ({
       revisions: [draft],
       usage: { ...usage, runs: 0, people: 0, projects: 0, named: [] },
     }),
@@ -286,19 +286,19 @@ test("Approve waits for each word to be allowed, sends them, and opens the works
   );
   assert.ok(await screen.findByText("Approved. Test the workspace draft, then publish it."));
   // The open proposal was also listed for the reviewer on the workspace's skills.
-  assert.ok(net.seen.some((r) => r.method === "GET" && r.path === "/api/library/proposals"));
+  assert.ok(net.seen.some((r) => r.method === "GET" && r.path === "/api/v1/library/proposals"));
 });
 
 test("Decline needs a reason, and sends it", async () => {
   const declined: unknown[] = [];
   net = stubFetch({
-    "GET /api/me": () => reviewer,
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/agents": () => ({ agents: [] }),
-    "GET /api/library/skills": () => ({ skills: [] }),
-    "GET /api/library/proposals": () => ({ proposals: [proposal], may_review: true }),
-    "GET /api/library/proposals/sp-1": () => proposal,
-    "POST /api/library/proposals/sp-1/decline": (body) => {
+    "GET /api/v1/me": () => reviewer,
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
+    "GET /api/v1/library/skills": () => ({ skills: [] }),
+    "GET /api/v1/library/proposals": () => ({ proposals: [proposal], may_review: true }),
+    "GET /api/v1/library/proposals/sp-1": () => proposal,
+    "POST /api/v1/library/proposals/sp-1/decline": (body) => {
       declined.push(body);
       return {
         ...proposal,

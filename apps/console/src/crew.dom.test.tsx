@@ -53,7 +53,7 @@ const agent = (name: string, pkg?: string, extra: Partial<Revision["spec"]> = {}
   ...(pkg ? { package: { name: pkg, version: "v1", latest: "v1" } } : {}),
 });
 
-/** A workspace's crew, each with its job as GET /api/agents marks it. */
+/** A workspace's crew, each with its job as GET /api/v1/agents marks it. */
 const crew: [Revision, AgentJob][] = [
   [agent("humagen", "humagen/entry"), "coordinator"],
   [agent("approver", "humagen/system"), "approval"],
@@ -83,9 +83,9 @@ const rowOf = (name: string) =>
 test("Agents tags each agent's job, and the workspace's own carries none", async () => {
   keepCrew({ jobs });
   net = stubFetch({
-    "GET /api/agent-roster": () => ({ controls: {}, window_days: 31 }),
+    "GET /api/v1/agent-roster": () => ({ controls: {}, window_days: 31 }),
     ...Object.fromEntries(
-      agents.map((a) => [`GET /api/agents/${a.spec.name}/health`, () => untested(a.spec.name)]),
+      agents.map((a) => [`GET /api/v1/agents/${a.spec.name}/health`, () => untested(a.spec.name)]),
     ),
   });
   render(
@@ -141,7 +141,7 @@ test("Agents shows a Health Pill on every card, the flagged count and the last d
     },
   };
   net = stubFetch({
-    "GET /api/agent-roster": () => ({
+    "GET /api/v1/agent-roster": () => ({
       controls: {
         [writer]: { paused: false, version: 1, manager: "ada", manager_name: "Ada Lovelace" },
         "field-notes": {
@@ -153,9 +153,9 @@ test("Agents shows a Health Pill on every card, the flagged count and the last d
       window_days: 31,
     }),
     ...Object.fromEntries(
-      agents.map((a) => [`GET /api/agents/${a.spec.name}/health`, () => untested(a.spec.name)]),
+      agents.map((a) => [`GET /api/v1/agents/${a.spec.name}/health`, () => untested(a.spec.name)]),
     ),
-    [`GET /api/agents/${writer}/health`]: () => ({
+    [`GET /api/v1/agents/${writer}/health`]: () => ({
       ...untested(writer),
       status: "needs_review",
       samples: 4,
@@ -164,7 +164,7 @@ test("Agents shows a Health Pill on every card, the flagged count and the last d
       flagged: 2,
     }),
     // A health that cannot be read is Unknown, never healthy.
-    "GET /api/agents/approver/health": () => new Response("{}", { status: 500 }),
+    "GET /api/v1/agents/approver/health": () => new Response("{}", { status: 500 }),
   });
   render(
     <Agents
@@ -207,8 +207,8 @@ test("the schedule form offers no platform role and starts on the workspace defa
   keepCrew({ jobs });
   keepCrew({ fallback: "field-notes" });
   net = stubFetch({
-    "GET /api/clients": () => ({ clients: [], caps: { max: 10, max_per_surface: 10 } }),
-    "POST /api/schedules": (body) => body,
+    "GET /api/v1/clients": () => ({ clients: [], caps: { max: 10, max_per_surface: 10 } }),
+    "POST /api/v1/schedules": (body) => body,
   });
   const form = render(
     <ScheduleForm agents={agents} projects={[]} onClose={() => {}} onSaved={() => {}} />,
@@ -239,8 +239,8 @@ test("a GitHub rule, a session's handoff and a client's default never offer a pl
   keepCrew({ jobs: {} });
   keepCrew({ fallback: "field-notes" });
   net = stubFetch({
-    "GET /api/agents": () => ({ agents, jobs }),
-    "GET /api/projects": () => ({ projects: [] }),
+    "GET /api/v1/agents": () => ({ agents, jobs }),
+    "GET /api/v1/projects": () => ({ projects: [] }),
   });
   const client = {
     id: "gh",
@@ -255,7 +255,7 @@ test("a GitHub rule, a session's handoff and a client's default never offer a pl
   // The jobs come with the list the rules read.
   await waitFor(() =>
     assert.equal(
-      net?.seen.some((r) => r.path === "/api/agents"),
+      net?.seen.some((r) => r.path === "/api/v1/agents"),
       true,
     ),
   );
@@ -403,13 +403,13 @@ test("a repository with automatic review on warns when Review is not installed, 
     ],
   };
   net = stubFetch({
-    "GET /api/clients/gh/repositories": () => ({
+    "GET /api/v1/clients/gh/repositories": () => ({
       repositories: [repo],
       defaults: { auto_review: on, agent: "code-reviewer", repo_context: {} },
       listed: true,
     }),
-    "GET /api/clients/gh/repositories/acme/api": () => repo,
-    "GET /api/clients": () => ({
+    "GET /api/v1/clients/gh/repositories/acme/api": () => repo,
+    "GET /api/v1/clients": () => ({
       clients: [
         {
           id: "gh",
@@ -421,8 +421,8 @@ test("a repository with automatic review on warns when Review is not installed, 
       ],
       caps: { max: 10, max_per_surface: 10 },
     }),
-    "GET /api/agents": () => ({ agents, jobs }),
-    "GET /api/store/packages": () => ({ packages: [review] }),
+    "GET /api/v1/agents": () => ({ agents, jobs }),
+    "GET /api/v1/store/packages": () => ({ packages: [review] }),
   });
   const opened: Route[] = [];
   render(

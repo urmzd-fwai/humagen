@@ -39,8 +39,8 @@ afterEach(() => {
 test("saving a source reference does not claim verified provider access", async () => {
   let changed = 0;
   net = stubFetch({
-    "GET /api/knowledge/runbooks/dependencies": () => ({ agents: [], projects: [] }),
-    "PUT /api/knowledge/runbooks/credential": (body) => {
+    "GET /api/v1/knowledge/runbooks/dependencies": () => ({ agents: [], projects: [] }),
+    "PUT /api/v1/knowledge/runbooks/credential": (body) => {
       assert.deepEqual(body, { ref: "op://People/ana/drive" });
       return source;
     },
@@ -64,8 +64,8 @@ test("saving a source reference does not claim verified provider access", async 
 test("source refresh shows pending and failure states without discarding the last copy", async () => {
   let fail!: (value: Response) => void;
   net = stubFetch({
-    "GET /api/knowledge/runbooks/dependencies": () => ({ agents: [], projects: [] }),
-    "POST /api/knowledge/runbooks/sync": () =>
+    "GET /api/v1/knowledge/runbooks/dependencies": () => ({ agents: [], projects: [] }),
+    "POST /api/v1/knowledge/runbooks/sync": () =>
       new Promise<Response>((resolve) => {
         fail = resolve;
       }),
@@ -91,7 +91,7 @@ test("source refresh shows pending and failure states without discarding the las
 
 test("source readers cannot configure or refresh workspace copies", async () => {
   net = stubFetch({
-    "GET /api/knowledge/runbooks/dependencies": () => ({
+    "GET /api/v1/knowledge/runbooks/dependencies": () => ({
       agents: ["helper"],
       projects: ["Launch"],
     }),
@@ -107,7 +107,7 @@ test("source readers cannot configure or refresh workspace copies", async () => 
 
 test("an available manual source does not claim its retained documents are missing", async () => {
   net = stubFetch({
-    "GET /api/knowledge/runbooks/dependencies": () => ({ agents: [], projects: [] }),
+    "GET /api/v1/knowledge/runbooks/dependencies": () => ({ agents: [], projects: [] }),
   });
   render(
     <SourceLifecycle
@@ -123,7 +123,7 @@ test("an available manual source does not claim its retained documents are missi
 
 test("Used By links recorded conversations and publishing runs without inventing skill or memory dependencies", async () => {
   net = stubFetch({
-    "GET /api/knowledge/runbooks/dependencies": () => ({
+    "GET /api/v1/knowledge/runbooks/dependencies": () => ({
       agents: [],
       projects: [],
       conversations: [{ id: "th-visible", title: "Launch planning", relation: "retrieved_in" }],
@@ -155,7 +155,7 @@ test("Used By links recorded conversations and publishing runs without inventing
 
 test("Used By renders authoritative adapter skill and memory links with origin-run details omitted", async () => {
   net = stubFetch({
-    "GET /api/knowledge/runbooks/dependencies": () => ({
+    "GET /api/v1/knowledge/runbooks/dependencies": () => ({
       agents: [],
       projects: [],
       conversations: [],

@@ -15,16 +15,16 @@ import (
 	"github.com/urmzd/humagen/pkg/policy"
 )
 
-func (s *Server) artifactRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/artifacts", s.authed(auth.ArtifactsRead, s.listArtifacts))
-	mux.HandleFunc("GET /api/artifacts/{id}", s.authed(auth.ArtifactsRead, s.seenArtifact(s.getArtifact)))
-	mux.HandleFunc("GET /api/artifacts/{id}/versions", s.authed(auth.ArtifactsRead, s.seenArtifact(s.artifactVersions)))
-	mux.HandleFunc("GET /api/artifacts/{id}/content", s.authed(auth.ArtifactsRead, s.seenArtifact(s.artifactContent)))
-	mux.HandleFunc("POST /api/artifacts/{id}/promote-memory", s.authed(auth.RunsWrite, s.seenArtifact(s.promoteArtifactMemory)))
-	mux.HandleFunc("POST /api/artifacts/{id}/promote-knowledge", s.authed(auth.KnowledgeWrite, s.seenArtifact(s.promoteArtifactKnowledge)))
-	mux.HandleFunc("GET /api/artifacts/{id}/pdf", s.authed(auth.ArtifactsRead, s.seenArtifact(s.artifactPDF)))
-	mux.HandleFunc("DELETE /api/artifacts/{id}", s.authed(auth.ArtifactsWrite, s.seenArtifact(s.deleteArtifact)))
-	mux.HandleFunc("GET /api/storage", s.authed(auth.ArtifactsRead, s.storage))
+func (s *Server) artifactRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/artifacts", s.authed(auth.ArtifactsRead, s.listArtifacts))
+	mux.HandleFunc("GET /api/v1/artifacts/{id}", s.authed(auth.ArtifactsRead, s.seenArtifact(s.getArtifact)))
+	mux.HandleFunc("GET /api/v1/artifacts/{id}/versions", s.authed(auth.ArtifactsRead, s.seenArtifact(s.artifactVersions)))
+	mux.HandleFunc("GET /api/v1/artifacts/{id}/content", s.authed(auth.ArtifactsRead, s.seenArtifact(s.artifactContent)))
+	mux.HandleFunc("POST /api/v1/artifacts/{id}/promote-memory", s.authed(auth.RunsWrite, s.seenArtifact(s.promoteArtifactMemory)))
+	mux.HandleFunc("POST /api/v1/artifacts/{id}/promote-knowledge", s.authed(auth.KnowledgeWrite, s.seenArtifact(s.promoteArtifactKnowledge)))
+	mux.HandleFunc("GET /api/v1/artifacts/{id}/pdf", s.authed(auth.ArtifactsRead, s.seenArtifact(s.artifactPDF)))
+	mux.HandleFunc("DELETE /api/v1/artifacts/{id}", s.authed(auth.ArtifactsWrite, s.seenArtifact(s.deleteArtifact)))
+	mux.HandleFunc("GET /api/v1/storage", s.authed(auth.ArtifactsRead, s.storage))
 }
 
 // listArtifacts pages a tenant's published files, newest first, the latest

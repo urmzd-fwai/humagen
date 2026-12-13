@@ -83,8 +83,8 @@ const workspace: Settings = {
 test("Events lists each system event with its handler and state, and an open event saves through the settings", async () => {
   let put: unknown;
   net = stubFetch({
-    "GET /api/settings/events": () => ({ events }),
-    "PUT /api/settings": (body) => {
+    "GET /api/v1/settings/events": () => ({ events }),
+    "PUT /api/v1/settings": (body) => {
       put = body;
       return body;
     },
@@ -138,7 +138,7 @@ test("Events lists each system event with its handler and state, and an open eve
 });
 
 test("an event with no switch is always on, and a read-only reader is told why", async () => {
-  net = stubFetch({ "GET /api/settings/events": () => ({ events }) });
+  net = stubFetch({ "GET /api/v1/settings/events": () => ({ events }) });
   render(
     <EventSettings open="call.held" canEdit={false} workspace={workspace} onWorkspace={() => {}} />,
   );
@@ -195,7 +195,7 @@ const rows: HousekeepingEvent[] = [
 ];
 
 test("Housekeeping lists each default handler, and an admin sees what its group set aside and links to Events", async () => {
-  net = stubFetch({ "GET /api/housekeeping/events": () => ({ events: rows }) });
+  net = stubFetch({ "GET /api/v1/housekeeping/events": () => ({ events: rows }) });
   const went: Route[] = [];
   render(<Housekeeping canAdmin onNavigate={(r) => went.push(r)} />);
   const table = await screen.findByRole("table", { name: chores.label });
@@ -212,8 +212,8 @@ test("Housekeeping lists each default handler, and an admin sees what its group 
 test("a handler's runs list what each produced, and Send Again sends a dead event once more", async () => {
   let retried = "";
   net = stubFetch({
-    "GET /api/housekeeping/events": () => ({ events: rows }),
-    "GET /api/housekeeping/runs": (_, q) => ({
+    "GET /api/v1/housekeeping/events": () => ({ events: rows }),
+    "GET /api/v1/housekeeping/runs": (_, q) => ({
       runs:
         q.get("job") === "approval"
           ? [
@@ -227,7 +227,7 @@ test("a handler's runs list what each produced, and Send Again sends a dead even
           : [],
       next: "",
     }),
-    "POST /api/housekeeping/events/event%3Acall-held~7/retry": () => {
+    "POST /api/v1/housekeeping/events/event%3Acall-held~7/retry": () => {
       retried = "event:call-held~7";
       return undefined;
     },
@@ -242,7 +242,7 @@ test("a handler's runs list what each produced, and Send Again sends a dead even
 
 test("someone who is no admin sees no group state and no link to Events", async () => {
   net = stubFetch({
-    "GET /api/housekeeping/events": () => ({ events: rows.map(({ group: _, ...r }) => r) }),
+    "GET /api/v1/housekeeping/events": () => ({ events: rows.map(({ group: _, ...r }) => r) }),
   });
   render(<Housekeeping canAdmin={false} />);
   const table = await screen.findByRole("table", { name: chores.label });

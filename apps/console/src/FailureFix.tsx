@@ -103,7 +103,7 @@ function TellAdmins() {
         disabled={state === "busy"}
         onClick={() => {
           setState("busy");
-          call<unknown>("POST", "/api/me/tell-admin").then(
+          call<unknown>("POST", "/api/v1/me/tell-admin").then(
             () => setState("told"),
             (error) =>
               setState(error instanceof ApiError && error.status === 409 ? "ready" : "failed"),

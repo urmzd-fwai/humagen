@@ -501,7 +501,7 @@ function Console({
   const drawer = open && narrow;
 
   // While no model provider answers, nothing can: someone who may set one up
-  // lands on Set up, as `ready` on GET /api/me says. Once per load; a person
+  // lands on Set up, as `ready` on GET /api/v1/me says. Once per load; a person
   // who cannot set one up, or who left Set up with Skip or Finish, is not
   // moved, and later navigation is their own.
   // biome-ignore lint/correctness/useExhaustiveDependencies: on arrival only, not on every route

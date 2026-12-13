@@ -1105,7 +1105,7 @@ test("fromServer: an artifact arrives as a file to open, laid out as an artifact
   assert.equal(part.artifact.kind, "document");
   assert.equal(part.artifact.version, 2);
   assert.equal(part.artifact.sizeBytes, 97);
-  assert.equal(part.artifact.downloadUrl, "/api/artifacts/art-2/content");
+  assert.equal(part.artifact.downloadUrl, "/api/v1/artifacts/art-2/content");
   // The file is the first thing the message is about, so it can be opened from the footer too.
   assert.deepEqual(m.about[0], { kind: "artifact", id: "art-2", label: "launch-checklist.md" });
   // A run's answer is a result, a limit leads with its own template.
@@ -1133,7 +1133,7 @@ test("MailboxView: an artifact shows the file, opens it in Artifacts, and offers
   assert.match(out, /data-testid="part-artifact"/);
   assert.match(out, /Document | 97 B | Version 2/);
   assert.match(out, />Open in Artifacts</);
-  assert.match(out, /href="\/api\/artifacts\/art-2\/content" download="launch-checklist.md"/);
+  assert.match(out, /href="\/api\/v1\/artifacts\/art-2\/content" download="launch-checklist.md"/);
   assert.match(out, /This replaces version 1/);
   assert.match(out, /Nothing to decide/);
 });
@@ -1544,8 +1544,8 @@ test("storage: sizes, search and what may be shown inline", () => {
   assert.ok(!matches(fileOf("a1"), "refunds"));
   assert.ok(showsInline(fileOf("a3")));
   assert.ok(!showsInline(fileOf("a4")), "HTML is never shown inline");
-  assert.equal(contentUrl("a 1"), "/api/artifacts/a%201/content");
-  assert.equal(contentUrl("a1", true), "/api/artifacts/a1/content?inline=1");
+  assert.equal(contentUrl("a 1"), "/api/v1/artifacts/a%201/content");
+  assert.equal(contentUrl("a1", true), "/api/v1/artifacts/a1/content?inline=1");
 });
 
 test("memoryStorage: filters, pages and deletes", async () => {
@@ -1647,7 +1647,7 @@ test("StoredDetail: a text file shows its preview, its versions, and where it ca
   assert.match(out, /Freeze scope on the 14th/);
   assert.match(
     out,
-    /href="\/api\/artifacts\/a1\/content"[^>]*download="launch-plan\.md"|download="launch-plan\.md"[^>]*href="\/api\/artifacts\/a1\/content"/,
+    /href="\/api\/v1\/artifacts\/a1\/content"[^>]*download="launch-plan\.md"|download="launch-plan\.md"[^>]*href="\/api\/v1\/artifacts\/a1\/content"/,
   );
   assert.match(out, /Version 2/);
   assert.match(out, />Open the conversation</);
@@ -1656,7 +1656,7 @@ test("StoredDetail: a text file shows its preview, its versions, and where it ca
 });
 
 test("StoredDetail: an image is shown inline, HTML never is, and a file with neither says so", () => {
-  assert.match(detail("a3"), /<img[^>]*src="\/api\/artifacts\/a3\/content\?inline=1"/);
+  assert.match(detail("a3"), /<img[^>]*src="\/api\/v1\/artifacts\/a3\/content\?inline=1"/);
   const page = detail("a4");
   assert.doesNotMatch(page, /<img|<iframe/);
   assert.match(page, /&lt;h1&gt;2\.4&lt;\/h1&gt;/, "its preview is text, escaped");

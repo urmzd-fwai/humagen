@@ -5,8 +5,8 @@
  * Three things are known, and nothing else is claimed:
  *
  * - what each run left in the session's files, by path and content hash
- *   (`/api/threads/{id}/sandboxes`),
- * - the files as they are now (`/api/threads/{id}/files`),
+ *   (`/api/v1/sessions/{id}/sandboxes`),
+ * - the files as they are now (`/api/v1/sessions/{id}/files`),
  * - the whole text of each `file_write` call, from the session's trace.
  *
  * The platform keeps no copy of a file from before a write. So "what was

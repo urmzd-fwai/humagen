@@ -18,13 +18,13 @@ import (
 // read clients may read them; only someone who may change clients may change
 // them. A repository the client does not cover, and a client of another
 // workspace, are not found.
-func (s *Server) githubRepoRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/clients/{id}/repositories", s.authed(auth.ClientsRead, s.listGitHubRepositories))
-	mux.HandleFunc("GET /api/clients/{id}/repositories/{owner}/{repo}", s.authed(auth.ClientsRead, s.getGitHubRepository))
-	mux.HandleFunc("GET /api/clients/{id}/repositories/{owner}/{repo}/context", s.authed(auth.ClientsRead, s.getGitHubRepositoryContext))
-	mux.HandleFunc("POST /api/clients/{id}/repositories/{owner}/{repo}/context/skills/{name}/import", s.authed(auth.ProjectsWrite, s.importGitHubRepositorySkill))
-	mux.HandleFunc("PUT /api/clients/{id}/repositories/{owner}/{repo}", s.authed(auth.ClientsWrite, s.putGitHubRepository))
-	mux.HandleFunc("DELETE /api/clients/{id}/repositories/{owner}/{repo}", s.authed(auth.ClientsWrite, s.deleteGitHubRepository))
+func (s *Server) githubRepoRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/clients/{id}/repositories", s.authed(auth.ClientsRead, s.listGitHubRepositories))
+	mux.HandleFunc("GET /api/v1/clients/{id}/repositories/{owner}/{repo}", s.authed(auth.ClientsRead, s.getGitHubRepository))
+	mux.HandleFunc("GET /api/v1/clients/{id}/repositories/{owner}/{repo}/context", s.authed(auth.ClientsRead, s.getGitHubRepositoryContext))
+	mux.HandleFunc("POST /api/v1/clients/{id}/repositories/{owner}/{repo}/skill-imports", s.authed(auth.ProjectsWrite, s.importGitHubRepositorySkill))
+	mux.HandleFunc("PUT /api/v1/clients/{id}/repositories/{owner}/{repo}", s.authed(auth.ClientsWrite, s.putGitHubRepository))
+	mux.HandleFunc("DELETE /api/v1/clients/{id}/repositories/{owner}/{repo}", s.authed(auth.ClientsWrite, s.deleteGitHubRepository))
 }
 
 // githubRepoBody is a repository's settings as a caller writes them, with
@@ -76,12 +76,30 @@ func (s *Server) getGitHubRepositoryContext(w http.ResponseWriter, r *http.Reque
 	ok(w, http.StatusOK, out)
 }
 
+// repositorySkillImport is a skill import as a caller sends it: the skill's
+// name and what was previewed. The legacy route names the skill in its path
+// and its body names none.
+type repositorySkillImport struct {
+	Name string `json:"name,omitempty"`
+	platform.RepositorySkillImport
+}
+
 func (s *Server) importGitHubRepositorySkill(w http.ResponseWriter, r *http.Request, who auth.Principal) {
-	var in platform.RepositorySkillImport
+	var in repositorySkillImport
 	if !decode(w, r, &in) {
 		return
 	}
-	row, err := s.P.ImportGitHubRepositorySkill(r.Context(), who, r.PathValue("id"), repoPath(r), r.PathValue("name"), in)
+	name := in.Name
+	if inPath := r.PathValue("name"); inPath != "" {
+		// The legacy route names the skill in its path, and refuses a body
+		// that names one as it always did: a field it does not know.
+		if in.Name != "" {
+			failCode(w, http.StatusBadRequest, codeInvalidJSON, "request body is not the expected JSON")
+			return
+		}
+		name = inPath
+	}
+	row, err := s.P.ImportGitHubRepositorySkill(r.Context(), who, r.PathValue("id"), repoPath(r), name, in.RepositorySkillImport)
 	if errors.Is(err, platform.ErrRepositoryGuidanceUnavailable) {
 		fail(w, http.StatusServiceUnavailable, platform.ErrRepositoryGuidanceUnavailable.Error())
 		return

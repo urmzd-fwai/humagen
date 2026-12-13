@@ -67,12 +67,12 @@ function summary(query: URLSearchParams, agent = "overview-agent"): Summary {
   };
 }
 function serve(analytics: (query: URLSearchParams) => unknown) {
-  net = stubFetch({ "GET /api/analytics": (_, query) => analytics(query) });
+  net = stubFetch({ "GET /api/v1/analytics": (_, query) => analytics(query) });
   return net;
 }
 const requests = () =>
   (net?.seen ?? [])
-    .filter((request) => request.path.startsWith("/api/analytics?"))
+    .filter((request) => request.path.startsWith("/api/v1/analytics?"))
     .map((request) => new URL(request.path, "http://localhost").searchParams);
 const chart = () =>
   within(screen.getByRole("group", { name: words.chartLabel })).getAllByRole("button");

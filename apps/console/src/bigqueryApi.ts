@@ -6,9 +6,12 @@ import type {
 import { call } from "./api.ts";
 
 export const bigqueryApi = {
-  setup: () => call<BigQuerySetupView>("GET", "/api/catalog/connectors/bigquery/setup"),
+  setup: () => call<BigQuerySetupView>("GET", "/api/v1/catalog/connectors/bigquery/setup"),
   create: (input: BigQuerySetupInput) =>
-    call<CatalogConnector>("POST", "/api/catalog/connectors/bigquery", input),
+    call<CatalogConnector>("POST", "/api/v1/catalog/connectors/bigquery", input),
   reconnect: (name: string) =>
-    call<CatalogConnector>("POST", `/api/catalog/connectors/${encodeURIComponent(name)}/reconnect`),
+    call<CatalogConnector>(
+      "POST",
+      `/api/v1/catalog/connectors/${encodeURIComponent(name)}/reconnect`,
+    ),
 };

@@ -8,11 +8,11 @@ import { isEnded, isWorking } from "./ui.tsx";
 
 /*
  * Stop at two levels. The composer's Stop ends everything running in a
- * session: its runs and its child sessions' (`POST /api/sessions/{id}/stop`
+ * session: its runs and its child sessions' (`POST /api/v1/sessions/{id}/stop`
  * with children) and the background work its messages started
- * (`POST /api/me/background/{id}/stop`). Each running item in the transcript
+ * (`POST /api/v1/me/background/{id}/stop`). Each running item in the transcript
  * has its own Stop at the top of its row: a call to another agent stops that
- * agent's run (`POST /api/runs/{id}/stop`), background work a step started
+ * agent's run (`POST /api/v1/runs/{id}/stop`), background work a step started
  * stops that work, and a step in flight stops the run it is part of.
  */
 

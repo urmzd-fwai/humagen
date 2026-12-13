@@ -50,13 +50,13 @@ function Ratings({ id = turn.id }: { id?: string }) {
 test("session UX feedback reloads, offers positive reasons, persists comments and clears independently", async () => {
   const records = new Map<string, unknown>();
   net = stubFetch({
-    "GET /api/runs/persisted-feedback/feedback": () => ({ feedback: [...records.values()] }),
-    "PUT /api/runs/persisted-feedback/feedback": (body) => {
+    "GET /api/v1/runs/persisted-feedback/feedback": () => ({ feedback: [...records.values()] }),
+    "PUT /api/v1/runs/persisted-feedback/feedback": (body) => {
       const record = { ...(body as object), mine: true, run: turn.id };
       records.set((body as { finding_id?: string }).finding_id || "", record);
       return record;
     },
-    "DELETE /api/runs/persisted-feedback/feedback": (_, q) => {
+    "DELETE /api/v1/runs/persisted-feedback/feedback": (_, q) => {
       records.delete(q.get("finding_id") || "");
     },
   });
@@ -92,8 +92,8 @@ test("session UX feedback reloads, offers positive reasons, persists comments an
 
 test("session UX feedback failure restores the saved selection and names the failure", async () => {
   net = stubFetch({
-    "GET /api/runs/failed-feedback/feedback": () => ({ feedback: [] }),
-    "PUT /api/runs/failed-feedback/feedback": () =>
+    "GET /api/v1/runs/failed-feedback/feedback": () => ({ feedback: [] }),
+    "PUT /api/v1/runs/failed-feedback/feedback": () =>
       new Response(JSON.stringify({ error: "Storage unavailable" }), { status: 503 }),
   });
   render(<Ratings id="failed-feedback" />);
@@ -190,7 +190,7 @@ test("session details loads linked children, summarizes and validates a context 
   const restore = stubEventSource();
   let linked = false;
   net = stubFetch({
-    "GET /api/sessions/s_details": (_body, query) => ({
+    "GET /api/v1/sessions/s_details": (_body, query) => ({
       children: [
         { id: "s_child", agent: "reviewer", title: "Review dependencies", status: "completed" },
       ],
@@ -199,7 +199,7 @@ test("session details loads linked children, summarizes and validates a context 
         ? { summary: "The review completed with two findings." }
         : {}),
     }),
-    "POST /api/sessions/s_details/links": (body) => {
+    "POST /api/v1/sessions/s_details/links": (body) => {
       assert.deepEqual(body, { target: "s_target", kind: "context" });
       linked = true;
     },
@@ -252,13 +252,13 @@ test("session UX header rename preserves routing and deletion waits for explicit
   const writes: unknown[] = [];
   let updated = "";
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/threads/s_controls": () => ({ thread: current }),
-    "PUT /api/threads/s_controls": (body) => {
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions/s_controls?view=thread": () => ({ thread: current }),
+    "PATCH /api/v1/sessions/s_controls": (body) => {
       writes.push(body);
       return { ...current, ...(body as object) };
     },
-    "POST /api/threads/s_controls/archive": (body) => {
+    "POST /api/v1/sessions/s_controls/archive": (body) => {
       writes.push(body);
       return current;
     },
@@ -315,9 +315,9 @@ test("session UX header moves a session to another project from its menu, not th
   const moves: unknown[] = [];
   let movedTo = "";
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/threads/s_move": () => ({ thread: current, turns: [], next: null }),
-    "PUT /api/threads/s_move": (body) => {
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions/s_move?view=thread": () => ({ thread: current, turns: [], next: null }),
+    "PATCH /api/v1/sessions/s_move": (body) => {
       moves.push(body);
       return { ...current, project: (body as { project: string }).project };
     },
@@ -366,8 +366,8 @@ test("session UX header archive updates sidebar marks and Undo restores only my 
   let archived = false;
   const writes: unknown[] = [];
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: archived ? [thread.id] : [], read: {}, tips: [] }),
-    "PATCH /api/threads/s_archive/marks": (body) => {
+    "GET /api/v1/marks": () => ({ archived: archived ? [thread.id] : [], read: {}, tips: [] }),
+    "PATCH /api/v1/sessions/s_archive/marks": (body) => {
       writes.push(body);
       archived = (body as { archived: boolean }).archived;
       return { archived: archived ? [thread.id] : [], read: {}, tips: [] };
@@ -420,18 +420,18 @@ test("session UX alerts read without resolving, offer governed fix review, and k
   const fixes: unknown[] = [];
   let opened = "";
   net = stubFetch({
-    "GET /api/alerts": (_, query) => {
+    "GET /api/v1/alerts": (_, query) => {
       assert.equal(query.get("session"), "s_controls");
       // Every state: a done alert stays in the history.
       assert.equal(query.get("state"), null);
       return { alerts: [{ ...alert, state }] };
     },
-    "PATCH /api/alerts/alert-fix": (body) => {
+    "PATCH /api/v1/alerts/alert-fix": (body) => {
       writes.push(body);
       state = (body as { state: string }).state;
       return { ...alert, state };
     },
-    "POST /api/sessions": (body) => {
+    "POST /api/v1/sessions": (body) => {
       fixes.push(body);
       return { id: "s_fix" };
     },
@@ -526,7 +526,7 @@ test("session UX an alert beside its own message keeps its actions and drops the
     title: "Reconnect GitHub",
     action: "reconnect",
   };
-  net = stubFetch({ "GET /api/alerts": () => ({ alerts: [alert, reconnect] }) });
+  net = stubFetch({ "GET /api/v1/alerts": () => ({ alerts: [alert, reconnect] }) });
   function View({ beside, canWrite = true }: { beside: boolean; canWrite?: boolean }) {
     const attention = useSessionAlerts("s_here", true, 0, () => {});
     return (
@@ -594,8 +594,8 @@ test("session UX a health alert is viewed on its answer and reviewed in a sessio
   const reviews: string[] = [];
   let opened = "";
   net = stubFetch({
-    "GET /api/alerts": () => ({ alerts: [health, older] }),
-    "POST /api/alerts/al-health/review": () => {
+    "GET /api/v1/alerts": () => ({ alerts: [health, older] }),
+    "POST /api/v1/alerts/al-health/review": () => {
       reviews.push("al-health");
       return { id: "s_review" };
     },
@@ -699,13 +699,13 @@ test("session UX canonical sharing uses project access without a project channel
   };
   let channelReads = 0;
   net = stubFetch({
-    "GET /api/me": () => ({ permissions: ["runs:write"], principal: { subject: "ada" } }),
-    "GET /api/projects/Launch": () => ({ project: { access: { role: "owner" } } }),
-    "GET /api/projects/Launch/channels": () => {
+    "GET /api/v1/me": () => ({ permissions: ["runs:write"], principal: { subject: "ada" } }),
+    "GET /api/v1/projects/Launch": () => ({ project: { access: { role: "owner" } } }),
+    "GET /api/v1/projects/Launch/channels": () => {
       channelReads++;
       return { channels: [] };
     },
-    "GET /api/threads/s_share/placement": () => ({
+    "GET /api/v1/sessions/s_share/placement": () => ({
       thread: "s_share",
       project: "Launch",
       channel: "general",
@@ -756,7 +756,7 @@ test("session UX synthetic sessions show alerts before any message and load an o
   };
   const reads: string[] = [];
   net = stubFetch({
-    "GET /api/sessions/s_empty": (_, query) => {
+    "GET /api/v1/sessions/s_empty": (_, query) => {
       reads.push(query.toString());
       const message = {
         id: "old-message",
@@ -796,7 +796,7 @@ test("session UX synthetic sessions show alerts before any message and load an o
         cursor: "cursor",
       };
     },
-    "GET /api/alerts": () => ({
+    "GET /api/v1/alerts": () => ({
       alerts: [
         {
           id: "a",
@@ -810,11 +810,11 @@ test("session UX synthetic sessions show alerts before any message and load an o
         },
       ],
     }),
-    "GET /api/projects/~/agents": () => ({ available: { all: false, names: [] } }),
-    "GET /api/skills": () => ({ skills: [] }),
-    "GET /api/mentions": () => ({ kinds: [] }),
-    "GET /api/people": () => ({ people: [] }),
-    "GET /api/approvals/calls": () => ({ messages: [] }),
+    "GET /api/v1/projects/~/agents": () => ({ available: { all: false, names: [] } }),
+    "GET /api/v1/skills": () => ({ skills: [] }),
+    "GET /api/v1/mentions": () => ({ kinds: [] }),
+    "GET /api/v1/people": () => ({ people: [] }),
+    "GET /api/v1/approvals/calls": () => ({ messages: [] }),
   });
   const props = {
     threadId: thread.id,
@@ -880,7 +880,7 @@ test("session UX a review session shows its alert's document and never the alert
   };
   const opened: string[] = [];
   net = stubFetch({
-    "GET /api/sessions/s_review": () => ({
+    "GET /api/v1/sessions/s_review": () => ({
       id: thread.id,
       agent: "humagen",
       thread,
@@ -904,7 +904,7 @@ test("session UX a review session shows its alert's document and never the alert
       people: [],
       cursor: "cursor",
     }),
-    "GET /api/sessions/s_review/messages/m-1/attachments/0": () => {
+    "GET /api/v1/sessions/s_review/messages/m-1/attachments/0": () => {
       opened.push("0");
       return {
         name: "Alert context.md",
@@ -913,7 +913,7 @@ test("session UX a review session shows its alert's document and never the alert
       };
     },
     // Even were the alert listed here, the session it is reviewed in does not show it.
-    "GET /api/alerts": () => ({
+    "GET /api/v1/alerts": () => ({
       alerts: [
         {
           id: "al-1",
@@ -927,11 +927,11 @@ test("session UX a review session shows its alert's document and never the alert
         },
       ],
     }),
-    "GET /api/projects/~/agents": () => ({ available: { all: false, names: [] } }),
-    "GET /api/skills": () => ({ skills: [] }),
-    "GET /api/mentions": () => ({ kinds: [] }),
-    "GET /api/people": () => ({ people: [] }),
-    "GET /api/approvals/calls": () => ({ messages: [] }),
+    "GET /api/v1/projects/~/agents": () => ({ available: { all: false, names: [] } }),
+    "GET /api/v1/skills": () => ({ skills: [] }),
+    "GET /api/v1/mentions": () => ({ kinds: [] }),
+    "GET /api/v1/people": () => ({ people: [] }),
+    "GET /api/v1/approvals/calls": () => ({ messages: [] }),
   });
   try {
     render(

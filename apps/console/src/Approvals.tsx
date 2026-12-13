@@ -38,7 +38,7 @@ export function readApprovals(
   });
   if (agent) q.set("agent", agent);
   if (before) q.set("before", before);
-  return call("GET", `/api/inbox?${q}`);
+  return call("GET", `/api/v1/inbox?${q}`);
 }
 
 /** How a held call was settled, as its pill says it. */

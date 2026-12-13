@@ -124,7 +124,7 @@ test("a run is started with a JSON body, the idempotency key and the bearer toke
 
   assert.equal(started.id, run.id);
   const req = last();
-  assert.equal(`${req.method} ${req.url}`, "POST /api/runs");
+  assert.equal(`${req.method} ${req.url}`, "POST /api/v1/runs");
   assert.equal(req.headers.authorization, "Bearer machine-token");
   assert.equal(req.headers["idempotency-key"], "slack-evt-1");
   assert.equal(req.headers["content-type"], "application/json");
@@ -137,15 +137,15 @@ test("path parameters are escaped and query parameters are sent only when given"
   const client = createClient({ baseUrl: base });
 
   await client.listInbox("open", "failure", undefined, undefined, 20);
-  assert.equal(last().url, "/api/inbox?state=open&kind=failure&limit=20");
+  assert.equal(last().url, "/api/v1/inbox?state=open&kind=failure&limit=20");
 
   await client.resolveInboxPart("m/1", "p 2", { action: "retry" });
-  assert.equal(last().url, "/api/inbox/m%2F1/parts/p%202/resolve");
+  assert.equal(last().url, "/api/v1/inbox/m%2F1/parts/p%202/resolve");
   assert.deepEqual(JSON.parse(last().body), { action: "retry" });
 
   serve((_req, res) => json(res, 200, run));
   await client.stopRun("r1");
-  assert.equal(`${last().method} ${last().url}`, "POST /api/runs/r1/stop");
+  assert.equal(`${last().method} ${last().url}`, "POST /api/v1/runs/r1/stop");
   assert.equal(last().body, "");
 });
 
@@ -153,7 +153,7 @@ test("a response with no content resolves to nothing", async () => {
   serve((_req, res) => void res.writeHead(204).end());
   const client = createClient({ baseUrl: base });
   assert.equal(await client.deleteSchedule("nightly"), undefined);
-  assert.equal(`${last().method} ${last().url}`, "DELETE /api/schedules/nightly");
+  assert.equal(`${last().method} ${last().url}`, "DELETE /api/v1/schedules/nightly");
 });
 
 test("workspace file path queries remain separate from the request URL", async () => {
@@ -162,7 +162,7 @@ test("workspace file path queries remain separate from the request URL", async (
   const revision = "a".repeat(64);
   serve((_req, res) => json(res, 200, { path: filePath, content: "draft", revision }));
   await client.readWorkspaceFile("th/1", filePath);
-  assert.equal(last().url, "/api/threads/th%2F1/files/content?path=scratchpads%2Freview+%26+notes.md");
+  assert.equal(last().url, "/api/v1/sessions/th%2F1/files/content?path=scratchpads%2Freview+%26+notes.md");
   await client.readWorkspaceFileRaw("th/1", filePath);
   assert.equal(new URL(last().url, base).searchParams.get("path"), filePath);
   serve((_req, res) => void res.writeHead(204).end());
@@ -308,8 +308,8 @@ test("the event stream yields run events with inline data, and inbox notices", a
   const items: StreamItem[] = [];
   for await (const item of client.events({ run: "r1", type: ["run."], from: 7 })) items.push(item);
 
-  const req = sent("/api/events");
-  assert.equal(req.url, "/api/events?type=run.&run=r1&from=7");
+  const req = sent("/api/v1/events");
+  assert.equal(req.url, "/api/v1/events?type=run.&run=r1&from=7");
   assert.equal(req.headers.accept, "text/event-stream");
   assert.equal(req.headers.authorization, "Bearer machine-token");
   assert.deepEqual(
@@ -335,7 +335,7 @@ test("a conversation's stream names its thread and yields its pages", async () =
   const client = createClient({ baseUrl: base });
   const items: StreamItem[] = [];
   for await (const item of client.events({ thread: "th-1", type: ["run.accepted"] })) items.push(item);
-  assert.equal(sent("/api/events").url, "/api/events?type=run.accepted&thread=th-1");
+  assert.equal(sent("/api/v1/events").url, "/api/v1/events?type=run.accepted&thread=th-1");
   assert.deepEqual(items.map((i) => i.item), ["event", "page"]);
   assert.deepEqual(items[1]?.item === "page" && items[1].page, page);
 });
@@ -354,7 +354,7 @@ test("a run's events end at the event that completes it", async () => {
   for await (const event of client.runEvents({ agent: "helper", id: "r1" })) kinds.push(event.type);
 
   assert.deepEqual(kinds, ["run.failed.v1", "run.completed.v1"]);
-  assert.equal(sent("/api/events").url, "/api/events?run=r1");
+  assert.equal(sent("/api/v1/events").url, "/api/v1/events?run=r1");
 });
 
 test("a run's events end at the event that stops it, with its partial answer", async () => {
@@ -406,10 +406,10 @@ test("a download is the file's own bytes", async () => {
 
   const blob = await client.getArtifactContent("a/1", "1");
   assert.deepEqual(Buffer.from(await blob.arrayBuffer()), bytes);
-  assert.equal(last().url, "/api/artifacts/a%2F1/content?inline=1");
+  assert.equal(last().url, "/api/v1/artifacts/a%2F1/content?inline=1");
   assert.equal(last().headers.authorization, "Bearer machine-token");
   assert.equal((await client.getArtifactContentRaw("a1")).headers.get("etag"), '"abc"');
-  assert.equal(last().url, "/api/artifacts/a1/content");
+  assert.equal(last().url, "/api/v1/artifacts/a1/content");
 
   serve((_req, res) => json(res, 404, { error: "not found" }));
   assert.equal(failureOf(await client.getPreferencesPhoto().catch((e: unknown) => e))?.status, 404);
@@ -466,7 +466,7 @@ test("leaving the loop closes the connection, however it is left", async () => {
 function flaky(streams: string[], statuses: Run["status"][]): { urls: string[] } {
   const urls: string[] = [];
   serve((req, res) => {
-    if (req.url.startsWith("/api/runs/r1")) {
+    if (req.url.startsWith("/api/v1/runs/r1")) {
       json(res, 200, { ...run, id: "r1", status: statuses.shift() ?? "running" });
       return;
     }
@@ -489,7 +489,7 @@ test("a stream that drops mid-run is resumed after the last event", async () => 
   const seqs: number[] = [];
   for await (const event of client.runEvents({ agent: "helper", id: "r1" }, { resume: fast })) seqs.push(event.seq ?? 0);
   assert.deepEqual(seqs, [1, 2, 3, 4], "an event was lost or repeated");
-  assert.deepEqual(fake.urls, ["/api/events?run=r1", "/api/events?run=r1&from=2"]);
+  assert.deepEqual(fake.urls, ["/api/v1/events?run=r1", "/api/v1/events?run=r1&from=2"]);
 });
 
 test("a run that ended while the stream was down is read to its end", async () => {
@@ -505,7 +505,7 @@ test("a last read of an ended run does not wait forever for an event the server 
   // as the server's does once the run's events have left its retention.
   let streams = 0;
   serve((req, res) => {
-    if (req.url.startsWith("/api/runs/r1")) {
+    if (req.url.startsWith("/api/v1/runs/r1")) {
       json(res, 200, { ...run, id: "r1", status: "stopped" });
       return;
     }
@@ -548,7 +548,7 @@ test("a stream that cannot be resumed throws rather than ending quietly", async 
   const gaveUp = await follow();
   assert.equal(gaveUp.error.reason, "gave-up");
   assert.deepEqual(gaveUp.kinds, ["run.delta.text.v1"]);
-  assert.equal(seen.filter((r) => r.url.startsWith("/api/events")).length, 3, "it did not try exactly twice more");
+  assert.equal(seen.filter((r) => r.url.startsWith("/api/v1/events")).length, 3, "it did not try exactly twice more");
 
   flaky([frame(wire(1, "run.delta.text.v1", { text: "Hel" }))], ["stopped"]);
   const stopped = await follow();

@@ -72,7 +72,7 @@ const run: Run = {
   created_at: at,
   updated_at: at,
 };
-/** The session as `POST /api/sessions` answers: the person's message and the run answering it. */
+/** The session as `POST /api/v1/sessions` answers: the person's message and the run answering it. */
 const session = (text: string) => ({
   id: ID,
   agent: "lead",
@@ -158,12 +158,12 @@ function Host({ tick = 0, away = false }: { tick?: number; away?: boolean }) {
 function serve(routes: Parameters<typeof stubFetch>[0] = {}) {
   restore.push(stubEventSource());
   net = stubFetch({
-    "GET /api/projects/~/agents": () => workspace,
-    "GET /api/skills": () => ({ skills: [] }),
-    "GET /api/mentions": () => ({ kinds: [] }),
-    "GET /api/people": () => ({ people: [] }),
-    "POST /api/sessions": (body) => session((body as { text: string }).text),
-    [`GET /api/sessions/${ID}`]: () => session("Plan the launch"),
+    "GET /api/v1/projects/~/agents": () => workspace,
+    "GET /api/v1/skills": () => ({ skills: [] }),
+    "GET /api/v1/mentions": () => ({ kinds: [] }),
+    "GET /api/v1/people": () => ({ people: [] }),
+    "POST /api/v1/sessions": (body) => session((body as { text: string }).text),
+    [`GET /api/v1/sessions/${ID}`]: () => session("Plan the launch"),
     ...routes,
   });
   return net;
@@ -171,7 +171,7 @@ function serve(routes: Parameters<typeof stubFetch>[0] = {}) {
 
 const box = () => screen.getByLabelText("Message", { selector: "textarea" }) as HTMLTextAreaElement;
 const sessionReads = () =>
-  net?.seen.filter((s) => s.method === "GET" && s.path === `/api/sessions/${ID}`).length ?? 0;
+  net?.seen.filter((s) => s.method === "GET" && s.path === `/api/v1/sessions/${ID}`).length ?? 0;
 
 /** Counts reads of the conversation's code, in place of reading it. */
 function countPreloads(): { count: () => number } {
@@ -204,7 +204,7 @@ test("the conversation's code is read once as the person turns to Home's bar, ev
   saveData();
   const preloads = countPreloads();
   // The send fails, so Home stays, and Send can be pressed again.
-  serve({ "POST /api/sessions": () => new Response("{}", { status: 500 }) });
+  serve({ "POST /api/v1/sessions": () => new Response("{}", { status: 500 }) });
   render(<Host />);
   await waitFor(() => assert.equal(document.activeElement, box()));
   assert.equal(preloads.count(), 0, "the focus Home gives its bar is not the person's");
@@ -268,7 +268,7 @@ test("Send opens the conversation on the session the post answered: no loading s
 test("coming back to the conversation after its answer ended reads the session and shows it ended", async () => {
   let ended = false;
   serve({
-    [`GET /api/sessions/${ID}`]: () => {
+    [`GET /api/v1/sessions/${ID}`]: () => {
       const s = session("Plan the launch");
       if (!ended) return s;
       return {

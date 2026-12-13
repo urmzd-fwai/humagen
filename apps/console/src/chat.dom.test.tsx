@@ -64,12 +64,12 @@ afterEach(() => {
 // Session requests reuse the same realistic thread/message fixtures. The adapter
 // returns the canonical envelope and tests assert the canonical request below.
 function stubChatFetch(routes: Parameters<typeof stubFetch>[0]) {
-  const start = routes["POST /api/threads"];
+  const start = routes["POST /api/v1/sessions?view=thread"];
   if (!start) return stubFetch(routes);
-  const { ["POST /api/threads"]: _, ...rest } = routes;
+  const { ["POST /api/v1/sessions?view=thread"]: _, ...rest } = routes;
   return stubFetch({
     ...rest,
-    "POST /api/sessions": async (body, query) => {
+    "POST /api/v1/sessions": async (body, query) => {
       const result = (await start(body, query)) as {
         thread: { id: string; project: string };
         message: { id: string; text: string; mentions?: unknown[] };
@@ -121,28 +121,28 @@ function openChat(
   const opened: string[] = [];
   net = stubChatFetch({
     ...routes,
-    "GET /api/projects/~/agents": () => view,
+    "GET /api/v1/projects/~/agents": () => view,
     ...(props.personalProject
-      ? { [`GET /api/projects/${encodeURIComponent(props.personalProject)}/agents`]: () => view }
+      ? { [`GET /api/v1/projects/${encodeURIComponent(props.personalProject)}/agents`]: () => view }
       : {}),
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/projects/Globex/agents": () => ({
       ...view,
       homes: ["globex-helper"],
       available: { all: true, names: ["globex-helper"] },
     }),
-    "GET /api/people": () => ({
+    "GET /api/v1/people": () => ({
       people: [
         { subject: "ada", name: "Ada", handle: "ada", picture: null },
         { subject: "00u-ben", name: "Ben Ito", handle: "ben", picture: null },
       ],
     }),
-    "GET /api/skills": () => ({
+    "GET /api/v1/skills": () => ({
       skills: [{ name: "review", description: "Reviews a change", argument_hint: "", from: "" }],
     }),
-    "GET /api/mentions": () => ({
+    "GET /api/v1/mentions": () => ({
       kinds: [{ kind: "sme", title: "Experts", resolves: "experts" }],
     }),
-    "POST /api/threads": (body) => ({
+    "POST /api/v1/sessions?view=thread": (body) => ({
       thread: {
         id: "th-00000000000000ab",
         project: (body as { project: string }).project,
@@ -222,7 +222,7 @@ test("Home's chat bar has no menu of who answers and no line saying who does", a
 
 test("@ completes the agents available here and people, never @auto, never the person typing, and Tab picks", async () => {
   openChat(workspace("lead"));
-  await waitFor(() => assert.ok(net?.seen.some((s) => s.path === "/api/projects/~/agents")));
+  await waitFor(() => assert.ok(net?.seen.some((s) => s.path === "/api/v1/projects/~/agents")));
   fireEvent.change(box(), { target: { value: "@" } });
   const list = await screen.findByRole("listbox");
   await waitFor(() => assert.ok(list.textContent?.includes("@ben"), list.textContent ?? ""));
@@ -259,13 +259,13 @@ test("Home's chat bar starts a private conversation in the picked project and op
   fireEvent.keyDown(box(), { key: "Enter" });
   await waitFor(() => assert.deepEqual(opened, ["th-00000000000000ab"]));
   const started = net?.seen.find((s) => s.method === "POST");
-  assert.equal(started?.path, "/api/sessions");
+  assert.equal(started?.path, "/api/v1/sessions");
   assert.deepEqual(started?.body, {
     project: "Globex",
     text: "What changed this week?",
     approval_mode: "auto",
   });
-  assert.ok(!net?.seen.some((s) => s.path.startsWith("/api/runs")), "no run is asked for");
+  assert.ok(!net?.seen.some((s) => s.path.startsWith("/api/v1/runs")), "no run is asked for");
 });
 
 test("pointer opens the plus menu neutrally and the first arrow reaches Attach Files", async () => {
@@ -298,10 +298,10 @@ test("Home starts in Auto and submits the mode with the first message", async ()
     workspace("lead"),
     { personalProject: "Personal" },
     {
-      "GET /api/agents": () => ({
+      "GET /api/v1/agents": () => ({
         agents: [{ spec: { name: "approver", provider: "anthropic", model: "m" }, version: 1 }],
       }),
-      "GET /api/model-providers": () => ({
+      "GET /api/v1/model-providers": () => ({
         providers: [{ name: "anthropic", kind: "anthropic", declared: true }],
       }),
     },
@@ -325,7 +325,7 @@ test("Home starts in Auto and submits the mode with the first message", async ()
       net?.seen.filter((s) => s.method !== "GET").map((s) => [`${s.method} ${s.path}`, s.body]),
       [
         [
-          "POST /api/sessions",
+          "POST /api/v1/sessions",
           { project: "Personal", text: "Plan the launch", approval_mode: "auto" },
         ],
       ],
@@ -497,7 +497,7 @@ function open(turn: Run, me: string, turns: Run[] = [turn]) {
   // A stream that never says anything: the retried run is followed, and nothing here needs its events.
   restoreEvents ??= stubEventSource();
   net = stubChatFetch({
-    "GET /api/threads/t1": () => ({
+    "GET /api/v1/sessions/t1?view=thread": () => ({
       thread: {
         id: "t1",
         project: turn.project ?? "",
@@ -512,16 +512,16 @@ function open(turn: Run, me: string, turns: Run[] = [turn]) {
       turns: turns.map((run) => ({ kind: "run", run })),
       next: null,
     }),
-    "GET /api/projects/~/agents": () => workspace("lead"),
-    "GET /api/projects/Globex/agents": () => ({ ...workspace(), homes: ["globex-helper"] }),
-    "POST /api/runs": (body) => ({
+    "GET /api/v1/projects/~/agents": () => workspace("lead"),
+    "GET /api/v1/projects/Globex/agents": () => ({ ...workspace(), homes: ["globex-helper"] }),
+    "POST /api/v1/runs": (body) => ({
       ...turn,
       id: "t9",
       text: (body as { text: string }).text,
       status: "accepted",
       actor: { id: me, user: me },
     }),
-    "POST /api/threads/t1/messages": (body) => ({
+    "POST /api/v1/sessions/t1/messages?view=thread": (body) => ({
       thread: {
         id: "t1",
         project: "",
@@ -574,9 +574,9 @@ test("Retry in a conversation asks the turn again only for the person it acted f
   const retry = await screen.findByRole("button", { name: "Retry" });
   fireEvent.click(retry);
   await waitFor(() =>
-    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/runs")),
+    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/v1/runs")),
   );
-  const asked = net?.seen.find((r) => r.method === "POST" && r.path === "/api/runs");
+  const asked = net?.seen.find((r) => r.method === "POST" && r.path === "/api/v1/runs");
   assert.deepEqual(asked?.body, { agent: "lead", text: "file the flaky test" });
 });
 
@@ -587,9 +587,9 @@ test("Retry of the first turn of a project's conversation files it in that proje
   open(first, "ana");
   fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
   await waitFor(() =>
-    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/runs")),
+    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/v1/runs")),
   );
-  assert.deepEqual(net?.seen.find((r) => r.method === "POST" && r.path === "/api/runs")?.body, {
+  assert.deepEqual(net?.seen.find((r) => r.method === "POST" && r.path === "/api/v1/runs")?.body, {
     agent: "globex-helper",
     text: "file the flaky test",
     project: "Globex",
@@ -608,9 +608,9 @@ test("Retry of the first turn of a project's conversation files it in that proje
   open(second, "ana", [done, second]);
   fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
   await waitFor(() =>
-    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/runs")),
+    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/v1/runs")),
   );
-  assert.deepEqual(net?.seen.find((r) => r.method === "POST" && r.path === "/api/runs")?.body, {
+  assert.deepEqual(net?.seen.find((r) => r.method === "POST" && r.path === "/api/v1/runs")?.body, {
     agent: "globex-helper",
     text: "and the other one",
     after: "t1",
@@ -670,7 +670,7 @@ test("Regenerate is offered only on an answered turn that acted for the reader",
   open(answered({ id: "ben", display: "Ben", user: "ben" }), "ben");
   fireEvent.click(await screen.findByRole("button", { name: "Regenerate" }));
   await waitFor(() =>
-    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/runs")),
+    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/v1/runs")),
   );
 });
 
@@ -680,13 +680,13 @@ test("a reader's own turn from before humagen said whom a run acts for may be as
   open(failed(before, "api-r-0123456789abcdefghijkl"), "ben");
   fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
   await waitFor(() =>
-    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/runs")),
+    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/v1/runs")),
   );
   close();
   open(answered(before, "api-3-ben-k1"), "ben");
   fireEvent.click(await screen.findByRole("button", { name: "Regenerate" }));
   await waitFor(() =>
-    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/runs")),
+    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/v1/runs")),
   );
   close();
   // Someone else's is still not the reader's.
@@ -737,16 +737,16 @@ test("a conversation longer than one page is read from its start, and the next m
       answers: { agent: "helper", from: "project:~" },
     }) as unknown as ThreadPage;
   net = stubChatFetch({
-    [`GET /api/threads/${id}`]: (_, q) =>
+    [`GET /api/v1/sessions/${id}?view=thread`]: (_, q) =>
       q.get("before") === "c1" ? pageOf(all.slice(0, 1), null) : pageOf(all.slice(1), "c1"),
-    "GET /api/projects/~/agents": () => ({
+    "GET /api/v1/projects/~/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: { agent: "helper", from: "project:~" },
     }),
-    "GET /api/runs/r200/events": () => ({ events: [] }),
-    "POST /api/threads/api-r-conversation/messages": (body) => ({
+    "GET /api/v1/runs/r200/events": () => ({ events: [] }),
+    "POST /api/v1/sessions/api-r-conversation/messages?view=thread": (body) => ({
       thread: record,
       message: {
         id: "m-1",
@@ -789,7 +789,7 @@ test("a conversation longer than one page is read from its start, and the next m
   await waitFor(() => assert.ok(net?.seen.some((s) => s.method === "POST")));
   const sent = net?.seen.find((s) => s.method === "POST");
   // Posted to the conversation after the turn on screen. Untagged, it starts nothing.
-  assert.equal(sent?.path, `/api/threads/${id}/messages`);
+  assert.equal(sent?.path, `/api/v1/sessions/${id}/messages?view=thread`);
   assert.deepEqual(sent?.body, { text: "and then?", after: "r200" });
   // Posted, the conversation is a room: the message shows, as posted.
   assert.ok(await screen.findByRole("article", { name: "Message from Ana" }));
@@ -848,7 +848,7 @@ test("a turn from before humagen said whom a run acts for is not the reader's wh
   open(again, "ben", [{ ...anas, actor: bens, tag_id: "api-r-cccccccccccccccccccccc" }, again]);
   fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
   await waitFor(() =>
-    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/runs")),
+    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/v1/runs")),
   );
 });
 
@@ -864,15 +864,15 @@ test("a follow-up on a run's page is posted to the conversation, and runs only t
   fireEvent.keyDown(input, { key: "Enter" });
   await waitFor(() => assert.ok(net?.seen.some((r) => r.method === "POST")));
   const sent = net?.seen.find((r) => r.method === "POST");
-  assert.equal(sent?.path, "/api/threads/t1/messages");
+  assert.equal(sent?.path, "/api/v1/sessions/t1/messages?view=thread");
   assert.deepEqual(sent?.body, { text: "@helper and the week before?", after: "t1" });
-  assert.ok(!net?.seen.some((r) => r.method === "POST" && r.path === "/api/runs"));
+  assert.ok(!net?.seen.some((r) => r.method === "POST" && r.path === "/api/v1/runs"));
 });
 
 test("a task the reader may not read reads as one that does not exist, never as Home with a composer", async () => {
   // The server answers a private thread the reader is not in as it does one
   // that is not there: 404, which stubFetch gives a route it was not told.
-  net = stubChatFetch({ "GET /api/projects/~/agents": () => workspace("lead") });
+  net = stubChatFetch({ "GET /api/v1/projects/~/agents": () => workspace("lead") });
   const noop = () => {};
   render(
     <Chat
@@ -939,7 +939,7 @@ test("a link's agent is mentioned where the session starts, never in its home; a
   // globex-helper is homed in Globex: its link mentions it, and the session stays where it starts.
   openChat(workspace("lead"), { startAgent: "globex-helper" });
   await waitFor(() => assert.equal(box().value, "@globex-helper "));
-  assert.ok(!net?.seen.some((s) => s.path === "/api/projects/Globex/agents"));
+  assert.ok(!net?.seen.some((s) => s.path === "/api/v1/projects/Globex/agents"));
   openChatClose();
   // Here only lead may answer, so the page says helper can't; the words stay the person's.
   openChat(
@@ -1043,8 +1043,8 @@ test("Home's first message says what it did in the conversation it opens", async
   const { opened } = openChat(workspace("lead"));
   net?.restore();
   net = stubChatFetch({
-    "GET /api/projects/~/agents": () => workspace("lead"),
-    "POST /api/threads": (body) => ({
+    "GET /api/v1/projects/~/agents": () => workspace("lead"),
+    "POST /api/v1/sessions?view=thread": (body) => ({
       thread: {
         id: "th-00000000000000ad",
         project: "",
@@ -1089,8 +1089,8 @@ test("Home's mark hops at rest, thinks from Send until the conversation opens, a
   let answer: (value: Response) => void = () => {};
   net?.restore();
   net = stubChatFetch({
-    "GET /api/projects/~/agents": () => workspace("lead"),
-    "POST /api/sessions": () => new Promise<Response>((done) => (answer = done)),
+    "GET /api/v1/projects/~/agents": () => workspace("lead"),
+    "POST /api/v1/sessions": () => new Promise<Response>((done) => (answer = done)),
   });
   fireEvent.keyDown(box(), { key: "Enter" });
   await waitFor(() => assert.equal(motion(), "thinking"));
@@ -1121,15 +1121,15 @@ test("a conversation of runs has the + menu: its agents are saved on its thread 
     updated_at: at,
   };
   net = stubChatFetch({
-    "GET /api/threads/t1": () => ({
+    "GET /api/v1/sessions/t1?view=thread": () => ({
       thread: record,
       turns: [{ kind: "run", run: turn }],
       next: null,
       answers: { agent: "", from: "" },
     }),
-    "GET /api/projects/~/agents": () => workspace(),
-    "GET /api/projects/~/channels": () => ({ channels: [] }),
-    "PUT /api/threads/t1": (body) => ({
+    "GET /api/v1/projects/~/agents": () => workspace(),
+    "GET /api/v1/projects/~/channels": () => ({ channels: [] }),
+    "PATCH /api/v1/sessions/t1": (body) => ({
       ...record,
       version: 1,
       agents: (body as { agents: string[] }).agents,
@@ -1177,12 +1177,12 @@ test("a conversation of runs has the + menu: its agents are saved on its thread 
 test("a late personal-home address never becomes visible while project titles load", async () => {
   const personal = "~personal-opaque-address";
   net = stubChatFetch({
-    "GET /api/projects/~/agents": () => workspace(),
-    [`GET /api/projects/${encodeURIComponent(personal)}/agents`]: () => workspace(),
-    "GET /api/skills": () => ({ skills: [] }),
-    "GET /api/mentions": () => ({ kinds: [] }),
-    "GET /api/people": () => ({ people: [] }),
-    "POST /api/threads": () => ({
+    "GET /api/v1/projects/~/agents": () => workspace(),
+    [`GET /api/v1/projects/${encodeURIComponent(personal)}/agents`]: () => workspace(),
+    "GET /api/v1/skills": () => ({ skills: [] }),
+    "GET /api/v1/mentions": () => ({ kinds: [] }),
+    "GET /api/v1/people": () => ({ people: [] }),
+    "POST /api/v1/sessions?view=thread": () => ({
       thread: { id: "new-personal", project: personal },
       runs: [],
       notified: [],
@@ -1209,7 +1209,7 @@ test("a late personal-home address never becomes visible while project titles lo
   mounted.rerender(<Chat {...props} personalProject={personal} projects={null} />);
   await waitFor(() =>
     assert.ok(
-      net?.seen.some((s) => s.path === `/api/projects/${encodeURIComponent(personal)}/agents`),
+      net?.seen.some((s) => s.path === `/api/v1/projects/${encodeURIComponent(personal)}/agents`),
     ),
   );
   assert.ok(!document.body.textContent?.includes(personal));
@@ -1221,7 +1221,7 @@ test("a late personal-home address never becomes visible while project titles lo
   fireEvent.keyDown(box(), { key: "Enter" });
   await waitFor(() =>
     assert.deepEqual(
-      net?.seen.find((s) => s.method === "POST" && s.path === "/api/sessions")?.body,
+      net?.seen.find((s) => s.method === "POST" && s.path === "/api/v1/sessions")?.body,
       {
         project: personal,
         approval_mode: "auto",
@@ -1296,7 +1296,7 @@ test("the composer opens discovery in its picker and preserves the draft and att
   fireEvent.keyDown(box(), { key: "Enter" });
   await waitFor(() => assert.deepEqual(opened, ["th-00000000000000ab"]));
   const started = net?.seen.find(
-    (request) => request.method === "POST" && request.path === "/api/sessions",
+    (request) => request.method === "POST" && request.path === "/api/v1/sessions",
   )?.body as { project: string; channel: string; agents?: string[]; text: string };
   assert.equal(started.project, "Personal", "the match's project does not move the session");
   assert.equal(started.channel, undefined, "sessions have no channel");
@@ -1401,7 +1401,7 @@ test("a skill typed with / keeps the attached file and waits for explicit Send",
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => assert.deepEqual(opened, ["th-00000000000000ab"]));
   const started = net?.seen.find(
-    (request) => request.method === "POST" && request.path === "/api/sessions",
+    (request) => request.method === "POST" && request.path === "/api/v1/sessions",
   )?.body as { text: string };
   assert.equal(started.text, "/review Review this launch change.");
   assert.deepEqual((started as unknown as { uploads: { name: string; data: string }[] }).uploads, [
@@ -1586,7 +1586,7 @@ test("a review's pinned evidence opens the cited lines in place, read through th
 
 test("the console reads cited lines from the source route", async () => {
   net = stubChatFetch({
-    "GET /api/github/source": (_, q) => ({
+    "GET /api/v1/github/source": (_, q) => ({
       repo: q.get("repo"),
       sha: q.get("sha"),
       path: q.get("file"),
@@ -1608,7 +1608,7 @@ test("the console reads cited lines from the source route", async () => {
   assert.deepEqual(got.lines, ["a", "b", "c"]);
   assert.equal(
     net.seen[0]?.path,
-    `/api/github/source?repo=o%2Fr&sha=${"x".repeat(40)}&file=pkg%2Fa.go&start=2&end=2&context=3`,
+    `/api/v1/github/source?repo=o%2Fr&sha=${"x".repeat(40)}&file=pkg%2Fa.go&start=2&end=2&context=3`,
   );
 });
 
@@ -1650,7 +1650,7 @@ test("the project picked in the settings menu files the first message there, and
   fireEvent.change(box(), { target: { value: "What changed this week?" } });
   fireEvent.keyDown(box(), { key: "Enter" });
   await waitFor(() => assert.deepEqual(opened, ["th-00000000000000ab"]));
-  const started = net?.seen.find((s) => s.method === "POST" && s.path === "/api/sessions");
+  const started = net?.seen.find((s) => s.method === "POST" && s.path === "/api/v1/sessions");
   assert.equal((started?.body as { project?: string }).project, "Globex");
   // What the conversation's loading screen draws in the bar's place: the bar and its footer together.
   const left_behind = takeDeparture();
@@ -1666,7 +1666,7 @@ test("the bar offers skills that may fit a draft, and picking one writes it ahea
     workspace("lead"),
     { suggestSkills: true },
     {
-      "POST /api/skills/suggestions": (body) => {
+      "POST /api/v1/skills/suggestions": (body) => {
         asked.push(body);
         return {
           enabled: true,
@@ -1690,7 +1690,7 @@ test("without skill suggestions turned on, the bar never asks for them", async (
   fireEvent.change(box(), { target: { value: "Look over the login change for leaks" } });
   await new Promise((resolve) => setTimeout(resolve, 700));
   assert.equal(
-    net?.seen.some((r) => r.path.startsWith("/api/skills/suggestions")),
+    net?.seen.some((r) => r.path.startsWith("/api/v1/skills/suggestions")),
     false,
   );
   assert.equal(screen.queryByText(defaultCopy.threads.skillsSuggested), null);

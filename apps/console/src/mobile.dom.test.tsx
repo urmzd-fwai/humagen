@@ -55,7 +55,7 @@ function Phone({ startOpen = false }: { startOpen?: boolean }) {
 }
 
 test("the phone's drawer takes focus, makes the page inert, and Escape puts it away", async () => {
-  net = stubFetch({ "GET /api/threads": () => ({ threads: [], next: null }) });
+  net = stubFetch({ "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }) });
   render(<Phone />);
   fireEvent.click(screen.getByTestId("drawer-button"));
   const close = await screen.findByRole("button", { name: "Close sidebar" });
@@ -76,7 +76,7 @@ test("the phone's drawer takes focus, makes the page inert, and Escape puts it a
 });
 
 test("an Escape something inside the drawer already used does not close it", async () => {
-  net = stubFetch({ "GET /api/threads": () => ({ threads: [], next: null }) });
+  net = stubFetch({ "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }) });
   render(<Phone startOpen />);
   const close = await screen.findByRole("button", { name: "Close sidebar" });
   close.addEventListener("keydown", (e) => e.preventDefault());
@@ -85,7 +85,7 @@ test("an Escape something inside the drawer already used does not close it", asy
 });
 
 test("a swipe toward the edge closes the drawer; scrolling its lists does not", async () => {
-  net = stubFetch({ "GET /api/threads": () => ({ threads: [], next: null }) });
+  net = stubFetch({ "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }) });
   render(<Phone startOpen />);
   const drawer = await screen.findByRole("complementary", { name: "Navigation" });
   // Mostly down: a scroll.

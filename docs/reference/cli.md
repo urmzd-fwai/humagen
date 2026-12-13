@@ -42,7 +42,7 @@ values are refused by the command.
 
 If the server returns `that secret reference cannot be used by this workspace`,
 the CLI prints a one-line hint containing the actual variable names and the
-authenticated tenant from `/api/me`. For example, with tenant `default`:
+authenticated tenant from `/api/v1/me`. For example, with tenant `default`:
 
 ```text
 the server does not let this workspace read HUMAGEN_GITHUB_KEY, HUMAGEN_GITHUB_SECRET; start it with -secret-refs "default=HUMAGEN_GITHUB_KEY,HUMAGEN_GITHUB_SECRET" (or set spec.secret_env in the System document); ensure these variables are set on the server
@@ -72,7 +72,7 @@ client. If the principal lookup fails, the hint uses `<tenant>` as a placeholder
 | `--token REF` | API bearer token reference; defaults to `env:HUMAGEN_TOKEN`. An unset default sends no token for dev mode. `--token ''` explicitly disables authentication. An explicit non-empty reference must resolve locally. |
 | `--name NAME` | Client name; defaults to `github` or `slack` |
 | `--agent NAME` | GitHub defaults to `code-reviewer`, from the Review package in the agent store; Slack leaves the default agent empty for the workspace default |
-| `--force` | Update an existing client with the same name and surface through `PUT /api/clients/{id}` |
+| `--force` | Update an existing client with the same name and surface through `PUT /api/v1/clients/{id}` |
 | `--json` | Print the API's create or update response as JSON, without human output |
 
 GitHub requires `--app-id`, `--installation`, `--private-key REF` and
@@ -101,7 +101,7 @@ After creating a GitHub client, mention `@code-reviewer` on a pull request.
 installed it, the command says so first (`Next: install the Review package
 from the Store, then mention @code-reviewer on a pull request`). Install it
 under Agents, Store in the console, or with
-`POST /api/store/packages/review/install`.
+`POST /api/v1/store/packages/review/install`.
 For Slack, configure Slack's Events API endpoint and mention the app in Slack.
 See the [GitHub](github.md), [Slack](slack.md) and [client](clients.md) references
 for app setup, webhook verification and routing.
@@ -122,9 +122,9 @@ humagenctl store remove review
 
 | Verb | Request | Behavior |
 | --- | --- | --- |
-| `list` | `GET /api/store/packages` | One row per package: its name, its current version, whether the workspace has it installed, the agents for which the server offers an update, the agents installing would add, and its title |
-| `install NAME` | `POST /api/store/packages/{name}/install` | Adds the package's missing agents and prints the ones added. Installing an installed package adds nothing |
-| `remove NAME` | `DELETE /api/store/packages/{name}` | Retires the package's agents and prints the ones retired. An agent changed in the workspace is retired only with `--force` |
+| `list` | `GET /api/v1/store/packages` | One row per package: its name, its current version, whether the workspace has it installed, the agents for which the server offers an update, the agents installing would add, and its title |
+| `install NAME` | `POST /api/v1/store/packages/{name}/install` | Adds the package's missing agents and prints the ones added. Installing an installed package adds nothing |
+| `remove NAME` | `DELETE /api/v1/store/packages/{name}` | Retires the package's agents and prints the ones retired. An agent changed in the workspace is retired only with `--force` |
 
 `NAME` is a package's name (`humagen/core`) or its last part (`core`). Flags may
 come before or after it.
@@ -189,9 +189,9 @@ humagenctl import agents --provider anthropic --model claude-sonnet-5-5
 
 | Verb | Reads | Sends |
 | --- | --- | --- |
-| `sessions` | Claude Code sessions (`~/.claude/projects/*/*.jsonl`), Codex sessions (`~/.codex/sessions` and `~/.codex/archived_sessions`, plain or `.zst`), and with `--export` a `conversations.json` from a ChatGPT or claude.ai data export | One knowledge document per session, in sources named `sessions-TOOL-YYYY-MM` by the month the session started. `POST /api/knowledge`, then `POST /api/knowledge/{name}/documents` |
-| `skills [DIR]` | Each folder under `DIR` that holds a `SKILL.md`. `DIR` defaults to `~/.agents/skills`, the store [agentspec](https://github.com/urmzd/agentspec) keeps | One draft per skill the library lacks, with the folder's files, and one new draft revision per skill whose folder changed since it was imported. `GET /api/library/skills`, then `POST /api/library/skills` |
-| `agents [DIR]` | Each Markdown agent file in `DIR` with YAML frontmatter, as Claude Code, Copilot and agentspec write them. `DIR` defaults to `~/.agents/agents` | One agent per file: its `name` and `description` from the frontmatter, its text as the system prompt. Every other field is named as not carried. `POST /api/agents` |
+| `sessions` | Claude Code sessions (`~/.claude/projects/*/*.jsonl`), Codex sessions (`~/.codex/sessions` and `~/.codex/archived_sessions`, plain or `.zst`), and with `--export` a `conversations.json` from a ChatGPT or claude.ai data export | One knowledge document per session, in sources named `sessions-TOOL-YYYY-MM` by the month the session started. `POST /api/v1/knowledge`, then `POST /api/v1/knowledge/{name}/documents` |
+| `skills [DIR]` | Each folder under `DIR` that holds a `SKILL.md`. `DIR` defaults to `~/.agents/skills`, the store [agentspec](https://github.com/urmzd/agentspec) keeps | One draft per skill the library lacks, with the folder's files, and one new draft revision per skill whose folder changed since it was imported. `GET /api/v1/library/skills`, then `POST /api/v1/library/skills` |
+| `agents [DIR]` | Each Markdown agent file in `DIR` with YAML frontmatter, as Claude Code, Copilot and agentspec write them. `DIR` defaults to `~/.agents/agents` | One agent per file: its `name` and `description` from the frontmatter, its text as the system prompt. Every other field is named as not carried. `POST /api/v1/agents` |
 
 A session's document holds what was asked, what was answered, one line per
 tool call (the tool and what it ran or read) and the start of each tool's
@@ -309,7 +309,7 @@ turn added to an old export is picked up, and so is a session with no times.
 A document an earlier version wrote has no digest and reads differently, so
 the next run replaces it once with the fuller document.
 
-The replacement is one call, `PUT /api/knowledge/{name}/documents/{id}/text`,
+The replacement is one call, `PUT /api/v1/knowledge/{name}/documents/{id}/text`,
 which the server makes only if the document's digest is still the one the run
 read, so a change to its title or its text since refuses the call (409). The
 document keeps its id, its source and whether it is left out of search. A call
@@ -326,7 +326,7 @@ a failure: the exit code stays 0, and `conflicts` is empty in every other
 case. Run the import again from the copy you want kept.
 
 A session's document is written through the import routes
-(`POST /api/knowledge/{name}/imports`, `PUT /api/knowledge/{name}/imports/{id}`:
+(`POST /api/v1/knowledge/{name}/imports`, `PUT /api/v1/knowledge/{name}/imports/{id}`:
 the route checks `knowledge:import`, and the server also requires
 `knowledge:write`, since the text is written too), which also take the
 session's structure and keep
@@ -463,16 +463,16 @@ differently in the export now and were not updated`) and names them in
 `elsewhere_changed`. A run replaces a document only in the project's own
 source of exports. To bring one up to date where it is, import the export
 again as it was first filed: without `--project`, or with that project. To refile one, remove its document from that source
-(`DELETE /api/knowledge/{name}/documents/{id}`, or the console's Knowledge
+(`DELETE /api/v1/knowledge/{name}/documents/{id}`, or the console's Knowledge
 page) and run the command again. `--json` also gives `project` and
 `project_source`.
 
 An attachment made by `--by-project` or `--project` is in effect at once,
 with nobody to approve it: a run filed in the project is given the source.
 It is not one of the sources the project names, so
-`GET /api/projects/{name}/knowledge` does not list it. Read it with
-`GET /api/knowledge/{name}/attachments`, or see it counted in the `knowledge`
-layer of `GET /api/projects/{name}/context?agent=AGENT`. A dry run names the source and the project it would attach
+`GET /api/v1/projects/{name}/knowledge` does not list it. Read it with
+`GET /api/v1/knowledge/{name}/attachments`, or see it counted in the `knowledge`
+layer of `GET /api/v1/projects/{name}/context?agent=AGENT`. A dry run names the source and the project it would attach
 it to; it does not ask the server, so it does not say whether the project
 exists or which sessions are already imported.
 

@@ -47,13 +47,13 @@ function server(guidance: GitHubRepoContext = {}) {
     }),
   };
   const net = stubFetch({
-    "GET /api/clients/gh/repositories": () => ({
+    "GET /api/v1/clients/gh/repositories": () => ({
       repositories: Object.values(repos),
       defaults: { auto_review: off, agent: "lead", repo_context: guidance },
       listed: true,
     }),
-    "GET /api/clients/gh/repositories/acme/api": () => repos["acme/api"],
-    "PUT /api/clients/gh/repositories/acme/api": (body) => {
+    "GET /api/v1/clients/gh/repositories/acme/api": () => repos["acme/api"],
+    "PUT /api/v1/clients/gh/repositories/acme/api": (body) => {
       const b = body as {
         version: number;
         agent: string;
@@ -93,17 +93,17 @@ function server(guidance: GitHubRepoContext = {}) {
       });
       return repos["acme/api"];
     },
-    "DELETE /api/clients/gh/repositories/acme/api": () => {
+    "DELETE /api/v1/clients/gh/repositories/acme/api": () => {
       repos["acme/api"] = repo("acme/api", { repo_context: guidance });
       return repos["acme/api"];
     },
-    "GET /api/clients": () => ({
+    "GET /api/v1/clients": () => ({
       clients: [
         { id: "gh", name: "GitHub", surface: "github", agents: ["*"], default_agent: "lead" },
       ],
       caps: { max: 10, max_per_surface: 10 },
     }),
-    "GET /api/agents": () => ({
+    "GET /api/v1/agents": () => ({
       agents: [{ spec: { name: "lead" } }, { spec: { name: "reviewer" } }],
     }),
   });
@@ -144,7 +144,7 @@ test("the repositories list shows what applies in each, and a row opens its sett
 
 test("an app with no repositories says so with one action", async () => {
   const net = stubFetch({
-    "GET /api/clients/gh/repositories": () => ({
+    "GET /api/v1/clients/gh/repositories": () => ({
       repositories: [],
       defaults: { auto_review: off },
       listed: true,
@@ -253,7 +253,7 @@ test("repository guidance can override the app and then inherit it again", async
 test("repository guidance preview reads on demand and retries a failed default branch read", async () => {
   const current = repo("acme/site", { repo_context: { instructions: true } });
   const sha = "abcdef0123456789abcdef0123456789abcdef01";
-  const path = "/api/clients/gh/repositories/acme/site";
+  const path = "/api/v1/clients/gh/repositories/acme/site";
   let deny: ((response: Response) => void) | undefined;
   let attempts = 0;
   const net = stubFetch({
@@ -305,18 +305,18 @@ test("a save keeps a repository's approve setting, which the form does not show"
     settings: { repository: "acme/site", approve: "never", updated_at: "2026-11-22T00:00:00Z" },
   });
   const net = stubFetch({
-    "GET /api/clients/gh/repositories": () => ({
+    "GET /api/v1/clients/gh/repositories": () => ({
       repositories: [kept],
       defaults: { auto_review: off },
       listed: true,
     }),
-    "GET /api/clients/gh/repositories/acme/site": () => kept,
-    "PUT /api/clients/gh/repositories/acme/site": () => ({ ...kept, version: 4 }),
-    "GET /api/clients": () => ({
+    "GET /api/v1/clients/gh/repositories/acme/site": () => kept,
+    "PUT /api/v1/clients/gh/repositories/acme/site": () => ({ ...kept, version: 4 }),
+    "GET /api/v1/clients": () => ({
       clients: [{ id: "gh", name: "GitHub", surface: "github", agents: ["*"] }],
       caps: { max: 10, max_per_surface: 10 },
     }),
-    "GET /api/agents": () => ({ agents: [] }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
   });
   try {
     render(
@@ -373,17 +373,17 @@ test("someone who may not change apps reads a repository's settings without cont
 test("a repository another app keeps to its own runs says which, and the list says so too", async () => {
   const kept = repo("acme/infra", { cross_surface_reads: false, kept_by: ["GitHub Two"] });
   const net = stubFetch({
-    "GET /api/clients/gh/repositories": () => ({
+    "GET /api/v1/clients/gh/repositories": () => ({
       repositories: [kept],
       defaults: { auto_review: off },
       listed: true,
     }),
-    "GET /api/clients/gh/repositories/acme/infra": () => kept,
-    "GET /api/clients": () => ({
+    "GET /api/v1/clients/gh/repositories/acme/infra": () => kept,
+    "GET /api/v1/clients": () => ({
       clients: [{ id: "gh", name: "GitHub", surface: "github", agents: ["*"] }],
       caps: { max: 10, max_per_surface: 10 },
     }),
-    "GET /api/agents": () => ({ agents: [] }),
+    "GET /api/v1/agents": () => ({ agents: [] }),
   });
   try {
     render(

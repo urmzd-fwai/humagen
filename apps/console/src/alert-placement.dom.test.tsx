@@ -153,7 +153,7 @@ test("a read that answers in time gives its answer; one that hangs is refused on
 test("an alert whose run's root does not come back in time is placed by its own time", async () => {
   let answer: ((run: unknown) => void) | undefined;
   net = stubFetch({
-    "GET /api/runs/r-called": () =>
+    "GET /api/v1/runs/r-called": () =>
       new Promise((resolve) => {
         answer = resolve;
       }),
@@ -176,7 +176,7 @@ test("an alert whose run's root does not come back in time is placed by its own 
 });
 
 test("an alert whose run's root comes back in time sits after that root", async () => {
-  net = stubFetch({ "GET /api/runs/r-called": () => ({ id: "r-called", root: "r-1" }) });
+  net = stubFetch({ "GET /api/v1/runs/r-called": () => ({ id: "r-called", root: "r-1" }) });
   const alerts = [alert({ id: "a-called", run_id: "r-called" })];
   const { result } = renderHook(() => useAlertRoots(alerts, turns, 1000));
   await waitFor(() => assert.equal(result.current.roots.get("r-called"), "r-1"));

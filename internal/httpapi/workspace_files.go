@@ -9,20 +9,20 @@ import (
 	"github.com/urmzd/humagen/pkg/drive"
 )
 
-func (s *Server) workspaceFileRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/threads/{id}/sandboxes", s.authed(auth.RunsRead, s.seenThread(s.sandboxes)))
-	mux.HandleFunc("POST /api/threads/{id}/sandboxes/commands", s.authed(auth.RunsWrite, s.seenThread(s.runPersonCommand)))
-	mux.HandleFunc("GET /api/threads/{id}/memory", s.authed(auth.RunsRead, s.seenThread(s.conversationMemory)))
-	mux.HandleFunc("GET /api/threads/{id}/files", s.authed(auth.RunsRead, s.seenThread(s.workspaceFiles)))
-	mux.HandleFunc("GET /api/threads/{id}/files/content", s.authed(auth.RunsRead, s.seenThread(s.workspaceFile)))
-	mux.HandleFunc("GET /api/threads/{id}/files/raw", s.authed(auth.RunsRead, s.seenThread(s.workspaceFileBytes)))
-	mux.HandleFunc("GET /api/threads/{id}/files/conflict", s.authed(auth.RunsRead, s.seenThread(s.workspaceConflictBytes)))
-	mux.HandleFunc("GET /api/threads/{id}/files/history", s.authed(auth.RunsRead, s.seenThread(s.workspaceHistory)))
-	mux.HandleFunc("POST /api/threads/{id}/files/restore", s.authed(auth.RunsWrite, s.seenThread(s.restoreWorkspaceFile)))
-	mux.HandleFunc("PUT /api/threads/{id}/files/content", s.authed(auth.RunsWrite, s.seenThread(s.writeWorkspaceFile)))
-	mux.HandleFunc("DELETE /api/threads/{id}/files/content", s.authed(auth.RunsWrite, s.seenThread(s.deleteWorkspaceFile)))
-	mux.HandleFunc("POST /api/threads/{id}/files/publish", s.authed(auth.ArtifactsWrite, s.seenThread(s.publishWorkspaceFile)))
-	mux.HandleFunc("POST /api/threads/{id}/artifacts", s.authed(auth.ArtifactsWrite, s.seenThread(s.saveArtifact)))
+func (s *Server) workspaceFileRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/sessions/{id}/sandboxes", s.authed(auth.RunsRead, s.seenThread(s.sandboxes)))
+	mux.HandleFunc("POST /api/v1/sessions/{id}/sandboxes/commands", s.authed(auth.RunsWrite, s.seenThread(s.runPersonCommand)))
+	mux.HandleFunc("GET /api/v1/sessions/{id}/memory-use", s.authed(auth.RunsRead, s.seenThread(s.conversationMemory)))
+	mux.HandleFunc("GET /api/v1/sessions/{id}/files", s.authed(auth.RunsRead, s.seenThread(s.workspaceFiles)))
+	mux.HandleFunc("GET /api/v1/sessions/{id}/files/content", s.authed(auth.RunsRead, s.seenThread(s.workspaceFile)))
+	mux.HandleFunc("GET /api/v1/sessions/{id}/files/raw", s.authed(auth.RunsRead, s.seenThread(s.workspaceFileBytes)))
+	mux.HandleFunc("GET /api/v1/sessions/{id}/files/conflict", s.authed(auth.RunsRead, s.seenThread(s.workspaceConflictBytes)))
+	mux.HandleFunc("GET /api/v1/sessions/{id}/files/history", s.authed(auth.RunsRead, s.seenThread(s.workspaceHistory)))
+	mux.HandleFunc("POST /api/v1/sessions/{id}/files/restore", s.authed(auth.RunsWrite, s.seenThread(s.restoreWorkspaceFile)))
+	mux.HandleFunc("PUT /api/v1/sessions/{id}/files/content", s.authed(auth.RunsWrite, s.seenThread(s.writeWorkspaceFile)))
+	mux.HandleFunc("DELETE /api/v1/sessions/{id}/files/content", s.authed(auth.RunsWrite, s.seenThread(s.deleteWorkspaceFile)))
+	mux.HandleFunc("POST /api/v1/sessions/{id}/files/publish", s.authed(auth.ArtifactsWrite, s.seenThread(s.publishWorkspaceFile)))
+	mux.HandleFunc("POST /api/v1/sessions/{id}/artifacts", s.authed(auth.ArtifactsWrite, s.seenThread(s.saveArtifact)))
 }
 
 func (s *Server) sandboxes(w http.ResponseWriter, r *http.Request, who auth.Principal) {

@@ -105,7 +105,7 @@ test("the name is renamed in place, and a taken one is said plainly", async () =
   setAgentLooks({ barbara: { display_name: "Barbara", character: "detective" } });
   const sent: unknown[] = [];
   net = stubFetch({
-    "PUT /api/agents/barbara/look": (body) => {
+    "PUT /api/v1/agents/barbara/look": (body) => {
       sent.push(body);
       const b = body as { look: { display_name?: string } };
       if (b.look.display_name === "Lead")
@@ -136,11 +136,11 @@ test("Pause stops it and Resume undoes it; Retire asks first and then retires it
   setAgentLooks({ barbara: { display_name: "Barbara" } });
   const calls: { method: string; path: string; body?: unknown }[] = [];
   net = stubFetch({
-    "PUT /api/agents/barbara/control": (body) => {
+    "PUT /api/v1/agents/barbara/control": (body) => {
       calls.push({ method: "PUT", path: "control", body });
       return { ...control, paused: (body as { paused: boolean }).paused, version: 3 };
     },
-    "DELETE /api/agents/barbara": (_b, q) => {
+    "DELETE /api/v1/agents/barbara": (_b, q) => {
       calls.push({ method: "DELETE", path: `barbara?rev=${q.get("rev")}` });
       return undefined;
     },
@@ -222,10 +222,10 @@ test("Retire's confirmation takes keyboard focus, and Keep It gives it back", ()
 test("a failed read of whether it is paused says so, and Retry reads it again", async () => {
   let reads = 0;
   net = stubFetch({
-    "GET /api/agents/barbara/control": () =>
+    "GET /api/v1/agents/barbara/control": () =>
       ++reads === 1 ? new Response(JSON.stringify({ error: "boom" }), { status: 503 }) : control,
-    "GET /api/agents/barbara/slack-app": () => ({ agent: "barbara" }),
-    "GET /api/analytics": () => ({ by_agent: [] }),
+    "GET /api/v1/agents/barbara/slack-app": () => ({ agent: "barbara" }),
+    "GET /api/v1/analytics": () => ({ by_agent: [] }),
   });
   render(<AgentGeneral revision={barbara} canWrite onRetired={() => {}} />);
   const said = await screen.findByRole("alert");

@@ -30,8 +30,8 @@ const page = {
 };
 test("catalog browses schema and reloads after owner publishes", async () => {
   const { seen: calls, restore } = stubFetch({
-    "GET /api/catalog": () => page,
-    "POST /api/catalog/connectors/warehouse/publish": () => page.connectors[0],
+    "GET /api/v1/catalog": () => page,
+    "POST /api/v1/catalog/connectors/warehouse/publish": () => page.connectors[0],
   });
   try {
     render(<Catalog canWrite />);
@@ -41,8 +41,9 @@ test("catalog browses schema and reloads after owner publishes", async () => {
     await waitFor(() => assert.ok(calls.some((call) => call.path.includes("/warehouse/publish"))));
     await waitFor(() =>
       assert.equal(
-        calls.filter((call) => call.method === "GET" && call.path.split("?")[0] === "/api/catalog")
-          .length,
+        calls.filter(
+          (call) => call.method === "GET" && call.path.split("?")[0] === "/api/v1/catalog",
+        ).length,
         2,
       ),
     );
@@ -51,7 +52,7 @@ test("catalog browses schema and reloads after owner publishes", async () => {
   }
 });
 test("catalog hides owner actions for read-only readers", async () => {
-  const { restore } = stubFetch({ "GET /api/catalog": () => page });
+  const { restore } = stubFetch({ "GET /api/v1/catalog": () => page });
   try {
     render(<Catalog canWrite={false} />);
     await screen.findByText("DATA.PUBLIC.CUSTOMERS");
@@ -62,7 +63,7 @@ test("catalog hides owner actions for read-only readers", async () => {
   }
 });
 test("catalog search submits an addressable query", async () => {
-  const { restore } = stubFetch({ "GET /api/catalog": () => page });
+  const { restore } = stubFetch({ "GET /api/v1/catalog": () => page });
   let query = "";
   try {
     render(
@@ -81,7 +82,9 @@ test("catalog search submits an addressable query", async () => {
   }
 });
 test("catalog reports request failures", async () => {
-  const { restore } = stubFetch({ "GET /api/catalog": () => new Response("{}", { status: 503 }) });
+  const { restore } = stubFetch({
+    "GET /api/v1/catalog": () => new Response("{}", { status: 503 }),
+  });
   try {
     render(<Catalog canWrite={false} />);
     await screen.findByText(defaultCopy.catalog.failed);
@@ -91,7 +94,7 @@ test("catalog reports request failures", async () => {
 });
 
 test("an empty catalog leads to the canonical connection setup", async () => {
-  const { restore } = stubFetch({ "GET /api/catalog": () => ({ connectors: [], entries: [] }) });
+  const { restore } = stubFetch({ "GET /api/v1/catalog": () => ({ connectors: [], entries: [] }) });
   try {
     render(<Catalog canWrite />);
     const link = await screen.findByRole("link", { name: "Open Plugins" });

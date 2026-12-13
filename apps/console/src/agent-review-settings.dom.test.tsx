@@ -78,19 +78,19 @@ function open({
   const saved: { spec: AgentSpec; expected_rev: number }[] = [];
   const scopes: string[] = [];
   net = stubFetch({
-    "GET /api/agents/reviewer/history": () => ({ revisions: [revision] }),
-    "GET /api/agents/reviewer/skills": () => ({
+    "GET /api/v1/agents/reviewer/history": () => ({ revisions: [revision] }),
+    "GET /api/v1/agents/reviewer/skills": () => ({
       agent: "reviewer",
       agent_revision: 4,
       version: 1,
       skills: [],
     }),
-    "GET /api/me": () => ({ principal: { subject: "ada" }, permissions }),
-    "GET /api/projects": () => ({
+    "GET /api/v1/me": () => ({ principal: { subject: "ada" }, permissions }),
+    "GET /api/v1/projects": () => ({
       projects: [{ name: "platform", title: "Platform", kind: "team" }],
       next: null,
     }),
-    "GET /api/library/skills": (_, query) => {
+    "GET /api/v1/library/skills": (_, query) => {
       scopes.push(`${query.get("scope")}:${query.get("project") ?? ""}`);
       return query.get("scope") === "project"
         ? { skills: [skill("deploy-check", "Check a deploy", { kind: "project" })] }
@@ -103,11 +103,11 @@ function open({
     },
     ...Object.fromEntries(
       Object.entries(revisions).map(([id, rows]) => [
-        `GET /api/library/skills/${id}`,
+        `GET /api/v1/library/skills/${id}`,
         () => ({ revisions: rows }),
       ]),
     ),
-    "PUT /api/agents/reviewer": (body) => {
+    "PUT /api/v1/agents/reviewer": (body) => {
       saved.push(body as (typeof saved)[number]);
       return { ...revision, rev: 5, spec: saved.at(-1)?.spec };
     },
@@ -220,7 +220,7 @@ test("without the right to change the agent, its review settings are shown and c
 
 test("a new agent lists Integrations, where its GitHub review rules are set before its first save", async () => {
   net = stubFetch({
-    "GET /api/me": () => ({
+    "GET /api/v1/me": () => ({
       principal: { subject: "ada" },
       permissions: ["agents:read", "agents:write"],
     }),

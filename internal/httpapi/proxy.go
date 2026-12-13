@@ -133,44 +133,68 @@ func (a *Authn) SignInReady(ctx context.Context) error {
 	return a.proxy.ready(ctx)
 }
 
-// machineRoutes are the API patterns, exactly as the server registers them,
-// that the Slack app calls (apps/slack/src/humagen.ts and the adapter's inbox
+// machineRoutes are the API routes, as the server registers them, that the
+// Slack app calls (apps/slack/src/humagen.ts and the adapter's inbox
 // transport, packages/adapter/src/mail.ts), and the only ones the machine
 // listener serves: a route its token's scopes would allow but the app never
-// calls is not served there.
+// calls is not served there. Each is a v1 route; its legacy alias is served
+// there too (machineServes).
 var machineRoutes = []string{
-	"GET /api/me",
-	"GET /api/me/credentials",
-	"PUT /api/me/credentials/{provider}",
-	"DELETE /api/me/credentials/{provider}",
-	"GET /api/agents",
-	"GET /api/clients/{id}",
-	"GET /api/clients/{id}/accounts/{account}",
-	"GET /api/clients/{id}/bindings",
-	"GET /api/clients/{id}/delivery",
-	"POST /api/runs",
-	"GET /api/runs/{id}",
-	"POST /api/runs/{id}/stop",
-	"PUT /api/runs/{id}/feedback",
-	"POST /api/runs/{id}/questions/{question}/answer",
-	"POST /api/runs/{id}/answers",
-	"POST /api/threads",
-	"GET /api/threads/{id}",
-	"PUT /api/threads/{id}/approval",
-	"POST /api/sessions",
-	"GET /api/inbox",
-	"POST /api/inbox/marks",
-	"POST /api/inbox/read-all",
-	"GET /api/inbox/{id}",
-	"POST /api/inbox/{id}/read",
-	"POST /api/inbox/{id}/dismiss",
-	"POST /api/inbox/{id}/unhide",
-	"POST /api/inbox/{id}/snooze",
-	"POST /api/inbox/{id}/parts/{part}/resolve",
-	"PUT /api/inbox/{id}/deliveries/{client}",
-	"GET /api/projects",
-	"GET /api/projects/{name}/inbox",
-	"GET /api/events",
+	"GET /api/v1/me",
+	"GET /api/v1/me/credentials",
+	"PUT /api/v1/me/credentials/{provider}",
+	"DELETE /api/v1/me/credentials/{provider}",
+	"GET /api/v1/agents",
+	"GET /api/v1/clients/{id}",
+	"GET /api/v1/clients/{id}/accounts/{account}",
+	"GET /api/v1/clients/{id}/bindings",
+	"GET /api/v1/clients/{id}/delivery",
+	"POST /api/v1/runs",
+	"GET /api/v1/runs/{id}",
+	"POST /api/v1/runs/{id}/stop",
+	"PUT /api/v1/runs/{id}/feedback",
+	"POST /api/v1/runs/{id}/questions/{question}/answer",
+	"POST /api/v1/runs/{id}/answers",
+	"POST /api/v1/sessions",
+	"GET /api/v1/sessions/{id}",
+	"PUT /api/v1/sessions/{id}/approval",
+	"GET /api/v1/inbox",
+	"POST /api/v1/inbox/marks",
+	"POST /api/v1/inbox/read-all",
+	"GET /api/v1/inbox/{id}",
+	"POST /api/v1/inbox/{id}/read",
+	"POST /api/v1/inbox/{id}/dismiss",
+	"POST /api/v1/inbox/{id}/unhide",
+	"POST /api/v1/inbox/{id}/snooze",
+	"POST /api/v1/inbox/{id}/parts/{part}/resolve",
+	"PUT /api/v1/inbox/{id}/deliveries/{client}",
+	"GET /api/v1/projects",
+	"GET /api/v1/projects/{name}/inbox",
+	"GET /api/v1/events",
+}
+
+// machineViews are the views of a merged v1 route the machine listener
+// serves: those of the legacy routes it merged that were served there.
+var machineViews = map[string][]string{
+	"GET /api/v1/sessions/{id}": {"thread"},
+}
+
+// machineServes reports whether the machine listener serves a request the
+// server routes to pattern. A legacy route is served where its successor is,
+// in the view it answers as.
+func machineServes(pattern string, r *http.Request) bool {
+	route, view := pattern, r.URL.Query().Get("view")
+	if l, legacy := legacyByPattern[pattern]; legacy {
+		route = l.successor
+		view, _ = l.as.view()
+	}
+	if !slices.Contains(machineRoutes, route) {
+		return false
+	}
+	if views, merged := machineViews[route]; merged {
+		return slices.Contains(views, view)
+	}
+	return true
 }
 
 // machineServer is the machine listener's handler over the server's routes:
@@ -181,7 +205,7 @@ var machineRoutes = []string{
 // and every other API route are not served there.
 func (a *Authn) machineServer(routes *http.ServeMux, api http.Handler) http.Handler {
 	return MachineListener(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, pattern := routes.Handler(r); !slices.Contains(machineRoutes, pattern) {
+		if _, pattern := routes.Handler(r); !machineServes(pattern, r) {
 			failCode(w, http.StatusNotFound, codeNoSuchRoute, "no such route")
 			return
 		}

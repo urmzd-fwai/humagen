@@ -40,7 +40,7 @@ type Asset struct {
 // a workspace's, to its signed-in people.
 const (
 	SystemFonts    = "/branding/fonts/"
-	WorkspaceFonts = "/api/branding/fonts/"
+	WorkspaceFonts = "/api/v1/branding/fonts/"
 )
 
 // Brand is one level's branding, resolved: the deployment's, or a

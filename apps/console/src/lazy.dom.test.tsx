@@ -287,7 +287,7 @@ test("the address of a failed read is taken only from the browser's own words ab
     undefined,
   );
   assert.equal(
-    moduleAddress(new TypeError("Failed to fetch: http://localhost:5173/api/x.js")),
+    moduleAddress(new TypeError("Failed to fetch: http://localhost:5173/api/v1/x.js")),
     undefined,
   );
   assert.equal(moduleAddress("not an error"), undefined);

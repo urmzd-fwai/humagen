@@ -33,8 +33,8 @@ test("Appearance picks a character, a color and a greeting, and keeps the name a
     starters: [{ title: "Summarize", prompt: "Summarize the latest reports." }],
   };
   net = stubFetch({
-    "GET /api/agents/barbara/look": () => view(kept),
-    "PUT /api/agents/barbara/look": (body) => {
+    "GET /api/v1/agents/barbara/look": () => view(kept),
+    "PUT /api/v1/agents/barbara/look": (body) => {
       const b = body as { look: AgentLook; hue?: number };
       saved.push(b);
       return view(b.look, b.hue ?? 60);
@@ -73,8 +73,8 @@ test("Appearance picks a character, a color and a greeting, and keeps the name a
 test("a rename made on Profile since the page was read is kept when Appearance saves", async () => {
   const saved: AgentLook[] = [];
   net = stubFetch({
-    "GET /api/agents/barbara/look": () => view({ display_name: "Barbara" }),
-    "PUT /api/agents/barbara/look": (body) => {
+    "GET /api/v1/agents/barbara/look": () => view({ display_name: "Barbara" }),
+    "PUT /api/v1/agents/barbara/look": (body) => {
       saved.push((body as { look: AgentLook }).look);
       return view((body as { look: AgentLook }).look);
     },
@@ -93,9 +93,9 @@ test("saving starters keeps the name and greeting the editor read, not older one
   // The agent list was read earlier; another admin has changed the name and greeting since.
   setAgentLooks({ barbara: { greeting: "Hello.", display_name: "Barb" } }, ["barbara"]);
   net = stubFetch({
-    "GET /api/agents/barbara/look": () =>
+    "GET /api/v1/agents/barbara/look": () =>
       view({ greeting: "Welcome to billing.", display_name: "Billing Bot" }),
-    "PUT /api/agents/barbara/look": (body) => {
+    "PUT /api/v1/agents/barbara/look": (body) => {
       saved.push((body as { look: AgentLook }).look);
       return view((body as { look: AgentLook }).look);
     },
@@ -115,7 +115,7 @@ test("saving starters keeps the name and greeting the editor read, not older one
 
 test("Use Default Appearance clears the character and greeting, and Discard brings them back", async () => {
   net = stubFetch({
-    "GET /api/agents/barbara/look": () =>
+    "GET /api/v1/agents/barbara/look": () =>
       view({ character: "writer", greeting: "I write the reports." }),
   });
   render(<AgentLookEditor name="barbara" canWrite />);
@@ -136,7 +136,7 @@ test("Use Default Appearance clears the character and greeting, and Discard brin
 });
 
 test("someone who may not change the agent sees its appearance, read only", async () => {
-  net = stubFetch({ "GET /api/agents/barbara/look": () => view({ character: "writer" }) });
+  net = stubFetch({ "GET /api/v1/agents/barbara/look": () => view({ character: "writer" }) });
   render(<AgentLookEditor name="barbara" canWrite={false} />);
   const writer = await screen.findByRole("button", { name: copy.characters.writer });
   assert.ok(writer.closest("fieldset[disabled]"));
@@ -147,13 +147,13 @@ test("someone who may not change the agent sees its appearance, read only", asyn
 test("starters are added, edited, reordered and removed, each saved as the message it sends", async () => {
   const saved: AgentLook[] = [];
   net = stubFetch({
-    "GET /api/agents/barbara/look": () =>
+    "GET /api/v1/agents/barbara/look": () =>
       view({
         display_name: "Barbara",
         greeting: "Hi.",
         starters: [{ title: "Summarize", prompt: "Summarize the latest reports." }],
       }),
-    "PUT /api/agents/barbara/look": (body) => {
+    "PUT /api/v1/agents/barbara/look": (body) => {
       saved.push((body as { look: AgentLook }).look);
       return view((body as { look: AgentLook }).look);
     },
@@ -207,7 +207,7 @@ test("starters are added, edited, reordered and removed, each saved as the messa
 
 test("a blank starter is left out, and Discard brings back the saved list", async () => {
   net = stubFetch({
-    "GET /api/agents/barbara/look": () =>
+    "GET /api/v1/agents/barbara/look": () =>
       view({ starters: [{ title: "Summarize", prompt: "Summarize the latest reports." }] }),
   });
   render(<AgentStarters name="barbara" canWrite />);
@@ -227,7 +227,7 @@ test("a blank starter is left out, and Discard brings back the saved list", asyn
 });
 
 test("an agent with no starters says so, and a reader cannot change them", async () => {
-  net = stubFetch({ "GET /api/agents/barbara/look": () => view({}) });
+  net = stubFetch({ "GET /api/v1/agents/barbara/look": () => view({}) });
   render(<AgentStarters name="barbara" canWrite={false} />);
   await screen.findByText(copy.noStarters);
   assert.equal(screen.queryByRole("button", { name: copy.addStarter }), null);

@@ -20,7 +20,7 @@ export function Avatar({
   if (prefs?.has_photo) {
     return (
       <img
-        src={`/api/preferences/photo?v=${prefs.photo_version}`}
+        src={`/api/v1/preferences/photo?v=${prefs.photo_version}`}
         alt=""
         width={size}
         height={size}

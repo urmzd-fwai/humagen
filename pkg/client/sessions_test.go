@@ -97,23 +97,23 @@ const viewJSON = `{"id":"s_1","agent":"helper","parent":"console://","project":"
 
 func TestEveryMethodSendsItsRequestAndReadsItsAnswer(t *testing.T) {
 	f, c := newFakeAPI(t, map[string]answer{
-		"GET /api/me": {200, `{"principal":{"subject":"ana","tenant":"acme","kind":"user","roles":["admin"]},"permissions":["runs:read"],
+		"GET /api/v1/me": {200, `{"principal":{"subject":"ana","tenant":"acme","kind":"user","roles":["admin"]},"permissions":["runs:read"],
 			"first_admin":false,"handle":"ana","email_notifications_available":true,"ready":{"ok":false,"cause":"no_provider"},"personal_project":"ana"}`},
-		"GET /api/agents": {200, `{"agents":[{"customized":false,"update_available":false,"spec":{"name":"helper","model":"m","provider":"p","system_prompt":"Help.","tools":["file_write"]},
+		"GET /api/v1/agents": {200, `{"agents":[{"customized":false,"update_available":false,"spec":{"name":"helper","model":"m","provider":"p","system_prompt":"Help.","tools":["file_write"]},
 			"rev":2,"hash":"h","created_at":"2026-12-01T10:00:00Z","created_by":"ana","created_by_name":"Ana"},
 			{"customized":false,"update_available":false,"spec":{"name":"approver","model":"m","provider":"p","system_prompt":"Approve."},"rev":1,"hash":"h2","created_at":"2026-12-01T10:00:00Z","created_by":""}],
 			"builtin":["approver"],"homes":{"helper":"team"},"enabled_in":{"helper":["~","team"]},"hues":{"helper":210.5,"approver":30},
 			"looks":{"helper":{"display_name":"Hal","image_url":"/x.png"}},"protected":["approver"],"jobs":{"helper":"custom","approver":"approver"}}`},
-		"GET /api/agent-hues":                     {200, `{"hues":{"helper":210.5},"looks":{"helper":{"character":"robot","starters":[{"title":"Check","prompt":"Check it"}]}}}`},
-		"GET /api/sessions/options":               {200, `{"images":[{"id":"default","name":"Default","ref":"r","status":"ready","warm":false,"default":true}],"imageRegistries":[],"sandbox":"docker/runsc","isolated":true,"terminal":false,"repos":["o/r"]}`},
-		"GET /api/sessions":                       {200, `{"sessions":[{"id":"s_1","agent":"helper","parent":"console://","project":"~","title":"Check","status":"idle","updated_at":"2026-12-01T10:00:00Z","conversation":{"id":"s_1","waiting_on_you":false}}],"next":"n_2"}`},
-		"POST /api/sessions":                      {201, viewJSON},
-		"GET /api/sessions/s_1":                   {200, viewJSON},
-		"POST /api/sessions/s_1/messages":         {201, viewJSON},
-		"POST /api/sessions/s_1/stop":             {204, ``},
-		"POST /api/sessions/s_1/handoff":          {200, viewJSON},
-		"POST /api/runs/r_1/questions/q_1/answer": {200, `{"id":"m_1"}`},
-		"PUT /api/threads/s_1/approval":           {200, `{"id":"s_1"}`},
+		"GET /api/v1/agent-hues":                     {200, `{"hues":{"helper":210.5},"looks":{"helper":{"character":"robot","starters":[{"title":"Check","prompt":"Check it"}]}}}`},
+		"GET /api/v1/sessions/options":               {200, `{"images":[{"id":"default","name":"Default","ref":"r","status":"ready","warm":false,"default":true}],"imageRegistries":[],"sandbox":"docker/runsc","isolated":true,"terminal":false,"repos":["o/r"]}`},
+		"GET /api/v1/sessions":                       {200, `{"sessions":[{"id":"s_1","agent":"helper","parent":"console://","project":"~","title":"Check","status":"idle","updated_at":"2026-12-01T10:00:00Z","conversation":{"id":"s_1","waiting_on_you":false}}],"next":"n_2"}`},
+		"POST /api/v1/sessions":                      {201, viewJSON},
+		"GET /api/v1/sessions/s_1":                   {200, viewJSON},
+		"POST /api/v1/sessions/s_1/messages":         {201, viewJSON},
+		"POST /api/v1/sessions/s_1/stop":             {204, ``},
+		"POST /api/v1/sessions/s_1/handoff":          {200, viewJSON},
+		"POST /api/v1/runs/r_1/questions/q_1/answer": {200, `{"id":"m_1"}`},
+		"PUT /api/v1/sessions/s_1/approval":          {200, `{"id":"s_1"}`},
 	})
 	ctx := t.Context()
 	check := func(method, path, query string, body map[string]any) {
@@ -134,7 +134,7 @@ func TestEveryMethodSendsItsRequestAndReadsItsAnswer(t *testing.T) {
 	if err != nil || me.Principal.Subject != "ana" || me.Handle != "ana" || me.Ready.Cause != "no_provider" || !me.EmailNotificationsAvailable || me.PersonalProject != "ana" {
 		t.Fatalf("Me = %+v, %v", me, err)
 	}
-	check("GET", "/api/me", "", nil)
+	check("GET", "/api/v1/me", "", nil)
 
 	agents, err := c.Agents(ctx)
 	if err != nil || len(agents) != 2 {
@@ -147,25 +147,25 @@ func TestEveryMethodSendsItsRequestAndReadsItsAnswer(t *testing.T) {
 	if a := agents[1]; !a.Builtin || !a.Protected || a.Job != "approver" || a.Look != nil || a.Hue != 30 {
 		t.Fatalf("approver = %+v", a)
 	}
-	check("GET", "/api/agents", "", nil)
+	check("GET", "/api/v1/agents", "", nil)
 
 	marks, err := c.AgentMarks(ctx, "helper", "ghost")
 	if err != nil || marks.Hues["helper"] != 210.5 || marks.Looks["helper"].Starters[0].Prompt != "Check it" {
 		t.Fatalf("AgentMarks = %+v, %v", marks, err)
 	}
-	check("GET", "/api/agent-hues", "names=helper%2Cghost", nil)
+	check("GET", "/api/v1/agent-hues", "names=helper%2Cghost", nil)
 
 	opts, err := c.SessionOptions(ctx)
 	if err != nil || len(opts.Images) != 1 || !opts.Images[0].Default || opts.Sandbox != "docker/runsc" || !opts.Isolated || opts.Repos[0] != "o/r" {
 		t.Fatalf("SessionOptions = %+v, %v", opts, err)
 	}
-	check("GET", "/api/sessions/options", "", nil)
+	check("GET", "/api/v1/sessions/options", "", nil)
 
 	page, err := c.Sessions(ctx, SessionQuery{})
 	if err != nil || len(page.Sessions) != 1 || page.Next != "n_2" || page.Sessions[0].Status != "idle" {
 		t.Fatalf("Sessions = %+v, %v", page, err)
 	}
-	check("GET", "/api/sessions", "", nil)
+	check("GET", "/api/v1/sessions", "", nil)
 	if _, err := c.Sessions(ctx, SessionQuery{Roots: true, Mine: true, Status: "waiting", Agent: "helper", Project: "team", Parent: "s_0", After: "n_2", Limit: 20}); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestEveryMethodSendsItsRequestAndReadsItsAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	check("POST", "/api/sessions", "", map[string]any{"text": "Check", "agent": "helper", "project": "~", "repos": []any{"o/r"}})
+	check("POST", "/api/v1/sessions", "", map[string]any{"text": "Check", "agent": "helper", "project": "~", "repos": []any{"o/r"}})
 	if view.ID != "s_1" || view.Conversation.Waiting != 1 || view.Thread.Approval.Mode != "auto" || view.Cursor != "c_1" {
 		t.Fatalf("view = %+v", view)
 	}
@@ -190,60 +190,60 @@ func TestEveryMethodSendsItsRequestAndReadsItsAnswer(t *testing.T) {
 	if _, err := c.Session(ctx, "s_1", SessionRead{}); err != nil {
 		t.Fatal(err)
 	}
-	check("GET", "/api/sessions/s_1", "", nil)
+	check("GET", "/api/v1/sessions/s_1", "", nil)
 	if _, err := c.Session(ctx, "s_1", SessionRead{Since: "c 1", Before: "b"}); err != nil {
 		t.Fatal(err)
 	}
-	check("GET", "/api/sessions/s_1", "before=b&since=c+1", nil)
+	check("GET", "/api/v1/sessions/s_1", "before=b&since=c+1", nil)
 
 	if _, err := c.Send(ctx, "s_1", MessageInput{Text: "Yes", Agent: "helper", Fresh: true, Label: "second", Answers: &AnswerRef{Run: "r_1", Question: "q_1"}, Uploads: []Upload{{Name: "a.txt", Data: []byte("hi")}}}); err != nil {
 		t.Fatal(err)
 	}
-	check("POST", "/api/sessions/s_1/messages", "", map[string]any{"text": "Yes", "agent": "helper", "fresh": true, "label": "second",
+	check("POST", "/api/v1/sessions/s_1/messages", "", map[string]any{"text": "Yes", "agent": "helper", "fresh": true, "label": "second",
 		"answers": map[string]any{"run": "r_1", "question": "q_1"}, "uploads": []any{map[string]any{"name": "a.txt", "data": "aGk="}}})
 
 	if err := c.Stop(ctx, "s_1", true); err != nil {
 		t.Fatal(err)
 	}
-	check("POST", "/api/sessions/s_1/stop", "", map[string]any{"children": true})
+	check("POST", "/api/v1/sessions/s_1/stop", "", map[string]any{"children": true})
 	if err := c.Stop(ctx, "s_1", false); err != nil {
 		t.Fatal(err)
 	}
-	check("POST", "/api/sessions/s_1/stop", "", map[string]any{"children": false})
+	check("POST", "/api/v1/sessions/s_1/stop", "", map[string]any{"children": false})
 
 	if v, err := c.Handoff(ctx, "s_1", "scribe"); err != nil || v.ID != "s_1" {
 		t.Fatal(v.ID, err)
 	}
-	check("POST", "/api/sessions/s_1/handoff", "", map[string]any{"agent": "scribe"})
+	check("POST", "/api/v1/sessions/s_1/handoff", "", map[string]any{"agent": "scribe"})
 
 	if err := c.Answer(ctx, "r_1", "q_1", Answer{Action: "approve", Note: "ok", Arguments: json.RawMessage(`{"path":"b.md"}`)}); err != nil {
 		t.Fatal(err)
 	}
-	check("POST", "/api/runs/r_1/questions/q_1/answer", "", map[string]any{"action": "approve", "note": "ok", "arguments": map[string]any{"path": "b.md"}})
+	check("POST", "/api/v1/runs/r_1/questions/q_1/answer", "", map[string]any{"action": "approve", "note": "ok", "arguments": map[string]any{"path": "b.md"}})
 	if err := c.Answer(ctx, "r_1", "q_1", Answer{Action: "choose", Choice: "red"}); err != nil {
 		t.Fatal(err)
 	}
-	check("POST", "/api/runs/r_1/questions/q_1/answer", "", map[string]any{"action": "choose", "choice": "red"})
+	check("POST", "/api/v1/runs/r_1/questions/q_1/answer", "", map[string]any{"action": "choose", "choice": "red"})
 
 	if err := c.SetApproval(ctx, "s_1", "auto"); err != nil {
 		t.Fatal(err)
 	}
-	check("PUT", "/api/threads/s_1/approval", "", map[string]any{"mode": "auto"})
+	check("PUT", "/api/v1/sessions/s_1/approval", "", map[string]any{"mode": "auto"})
 }
 
 func TestRefusalsAreSignInOrAStatusError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A session's stream is refused as the session is.
 		switch strings.TrimSuffix(r.URL.Path, "/stream") {
-		case "/api/sessions/gone":
+		case "/api/v1/sessions/gone":
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"error":"not found"}`)
-		case "/api/sessions/expired":
+		case "/api/v1/sessions/expired":
 			w.WriteHeader(http.StatusUnauthorized)
-		case "/api/sessions/proxied":
+		case "/api/v1/sessions/proxied":
 			http.Redirect(w, r, "https://sso.example.com/login?state=secret", http.StatusFound)
-		case "/api/sessions/garbled":
+		case "/api/v1/sessions/garbled":
 			_, _ = io.WriteString(w, `{"id":`)
 		}
 	}))
@@ -316,7 +316,7 @@ func TestBadIDsAndNamesAreRefusedBeforeAnyRequest(t *testing.T) {
 func TestAnIDIsOnePathSegment(t *testing.T) {
 	f, c := newFakeAPI(t, nil)
 	_, _ = c.Session(t.Context(), "s 1?x#y", SessionRead{})
-	if got := f.last().Path; got != "/api/sessions/s%201%3Fx%23y" {
+	if got := f.last().Path; got != "/api/v1/sessions/s%201%3Fx%23y" {
 		t.Fatalf("path = %s", got)
 	}
 	if got := f.last().Query; got != "" {

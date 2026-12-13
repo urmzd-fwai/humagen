@@ -12,17 +12,17 @@ import { call } from "./api.ts";
  */
 export const eventsApi = {
   /** Every system event, the workspace's choice for it and its picker's agents (RFC 0021). */
-  settingsEvents: () => call<{ events: EventItem[] }>("GET", "/api/settings/events"),
+  settingsEvents: () => call<{ events: EventItem[] }>("GET", "/api/v1/settings/events"),
   /** Each default handler's row in Automations › Housekeeping. */
   housekeepingEvents: () =>
-    call<{ events: HousekeepingEvent[] }>("GET", "/api/housekeeping/events"),
+    call<{ events: HousekeepingEvent[] }>("GET", "/api/v1/housekeeping/events"),
   /** One page of a housekeeping job's runs, newest first. */
   housekeepingRuns: (job: string, before?: string) =>
     call<{ runs: HousekeepingRun[]; next: string }>(
       "GET",
-      `/api/housekeeping/runs?job=${encodeURIComponent(job)}${before ? `&before=${encodeURIComponent(before)}` : ""}`,
+      `/api/v1/housekeeping/runs?job=${encodeURIComponent(job)}${before ? `&before=${encodeURIComponent(before)}` : ""}`,
     ),
   /** Send a dead event to its handler again. */
   retryDeadEvent: (id: string) =>
-    call<void>("POST", `/api/housekeeping/events/${encodeURIComponent(id)}/retry`),
+    call<void>("POST", `/api/v1/housekeeping/events/${encodeURIComponent(id)}/retry`),
 };

@@ -17,7 +17,7 @@ const words = defaultCopy.items;
 /** A place that mentioned an item: a pasted link, a permalink, "#243". */
 export type Backlink = { place: string; url?: string; at: string; session?: string };
 
-/** An item, as `GET /api/items/{address}` returns it. */
+/** An item, as `GET /api/v1/items/{address}` returns it. */
 export type Item = {
   address: string;
   kind: string;
@@ -29,12 +29,12 @@ export type Item = {
 
 /**
  * An item and everything about it. Until the platform serves items, the
- * sessions rooted at its address stand for it (`GET /api/sessions?parent=`),
+ * sessions rooted at its address stand for it (`GET /api/v1/sessions?parent=`),
  * named by the address alone, with no backlinks.
  */
 export async function loadItem(address: string): Promise<Item> {
   try {
-    return await call<Item>("GET", `/api/items/${encodeURIComponent(address)}`);
+    return await call<Item>("GET", `/api/v1/items/${encodeURIComponent(address)}`);
   } catch (e) {
     if (!(e instanceof ApiError) || (e.status !== 404 && e.status !== 405)) throw e;
     const ref = referenceOf(address);

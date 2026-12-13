@@ -33,7 +33,7 @@ sh examples/conversation-files.sh put "$thread" booking/*
 
 The files API takes UTF-8 text only, at most 2 MiB a file. Open the
 conversation in the console, or post to it with
-`POST /api/threads/{id}/messages`, and tag the agent you mean.
+`POST /api/v1/sessions/{id}/messages?view=thread`, and tag the agent you mean.
 
 The clerk's `file_write` can write anywhere in the conversation's working
 directory, so "only under `out/`" is an instruction in its prompt, not a
@@ -93,7 +93,7 @@ sh examples/conversation-files.sh get "$thread" booking out/refund-request.md
 python3 examples/travel-refund/check.py booking 'EXA7Q2' 'EX 418' 'October 14, 2026' '$412.60'
 ```
 
-Check the conversation's file list as well (`GET /api/threads/{id}/files`):
+Check the conversation's file list as well (`GET /api/v1/sessions/{id}/files`):
 the checker sees only what you fetched.
 
 It fails when a fact is not in a record or not in the request, or when

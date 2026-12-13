@@ -29,7 +29,9 @@ export function SessionHandoff({
   const handOff = (to: string) => {
     setProblem("");
     setBusy(true);
-    call<AgentSession>("POST", `/api/sessions/${encodeURIComponent(thread)}/handoff`, { agent: to })
+    call<AgentSession>("POST", `/api/v1/sessions/${encodeURIComponent(thread)}/handoff`, {
+      agent: to,
+    })
       .then((result) => {
         onHandedOff(sessionPage(result));
         if (disclosure.current) {

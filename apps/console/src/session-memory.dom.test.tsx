@@ -7,7 +7,7 @@ import { stubFetch } from "./dom.ts";
 import { MemorySection } from "./SessionSections.tsx";
 
 const words = defaultCopy.sessionPanel;
-const path = "/api/sessions/s_1/memory";
+const path = "/api/v1/sessions/s_1/memory";
 
 afterEach(() => cleanup());
 

@@ -20,7 +20,7 @@ import "./styles.css";
  */
 async function preload(): Promise<Branding | null> {
   try {
-    const res = await fetch("/api/branding", { credentials: "same-origin" });
+    const res = await fetch("/api/v1/branding", { credentials: "same-origin" });
     return res.ok ? ((await res.json()) as Branding) : null;
   } catch {
     return null;

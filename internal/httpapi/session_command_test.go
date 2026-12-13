@@ -33,7 +33,7 @@ func exerciseBangCommandContract(t *testing.T, c *contract) {
 	t.Helper()
 	actor := c.f.person(t, "acme", "bang-author", "Bang author", "humagen-admins")
 	// Refused before any agent is looked for, and no session is made.
-	c.call(actor, "POST", "/api/sessions", "/api/sessions", `{"agent":"helper","project":"~","text":"!echo hi","command":true}`, http.StatusConflict)
+	c.call(actor, "POST", "/api/v1/sessions", "/api/v1/sessions", `{"agent":"helper","project":"~","text":"!echo hi","command":true}`, http.StatusConflict)
 
 	leaser := &isolationtest.Leaser{Dir: t.TempDir()}
 	ran := &contract{t: t, spec: c.spec, seen: c.seen,

@@ -77,7 +77,7 @@ export const liveBrowser: LiveBrowser = {
     };
   },
   async ask(session) {
-    const res = await fetch(`/api/sessions/${encodeURIComponent(session)}/voice/live`, {
+    const res = await fetch(`/api/v1/sessions/${encodeURIComponent(session)}/voice/live`, {
       credentials: "same-origin",
     });
     return res.status;

@@ -2,10 +2,10 @@
  * Where a response's stream comes from. The console folds every response the
  * same way (`@humagen/core`'s `foldResponse`); only the source differs:
  *
- * - `liveSource`: `GET /api/messages/{id}/stream?depth=all`, server-sent events,
+ * - `liveSource`: `GET /api/v1/messages/{id}/stream?depth=all`, server-sent events,
  *   live while the response runs and replayed after.
  * - `replaySource`: a recorded stream, such as a fixture.
- * - `traceSource`: an answer's trace (`GET /api/messages/{id}/trace`), sent
+ * - `traceSource`: an answer's trace (`GET /api/v1/messages/{id}/trace`), sent
  *   as its stream would send it. While the answer runs, it is read again when
  *   its session reports work by its runs, at most every `TRACE_REFRESH_MS`,
  *   until every response has a live stream.
@@ -63,7 +63,9 @@ export function liveSource(messageId: string): ResponseSource {
     key: `live:${messageId}`,
     live: true,
     open: (onEvent, onEnd) => {
-      const es = new EventSource(`/api/messages/${encodeURIComponent(messageId)}/stream?depth=all`);
+      const es = new EventSource(
+        `/api/v1/messages/${encodeURIComponent(messageId)}/stream?depth=all`,
+      );
       const take = (m: MessageEvent<string>) => {
         try {
           const e = JSON.parse(m.data) as ResponseEvent;

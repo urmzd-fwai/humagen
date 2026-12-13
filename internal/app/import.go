@@ -569,7 +569,7 @@ func (k *sessionSink) restore(was held, title, text string, s sessionimport.Sess
 		k.res.WithoutStructure++
 		return false, nil
 	}
-	err = k.api.do(k.ctx, http.MethodPut, "/api/knowledge/"+url.PathEscape(was.source)+"/imports/"+url.PathEscape(was.id), map[string]any{
+	err = k.api.do(k.ctx, http.MethodPut, "/api/v1/knowledge/"+url.PathEscape(was.source)+"/imports/"+url.PathEscape(was.id), map[string]any{
 		"title": title, "text": text, "digest": was.digest, "session": st,
 	}, nil)
 	reason, fatal := noImport(err)
@@ -613,7 +613,7 @@ func (k *sessionSink) load() error {
 			Description string `json:"description"`
 		} `json:"sources"`
 	}
-	if err := k.api.do(k.ctx, http.MethodGet, "/api/knowledge", nil, &listed); err != nil {
+	if err := k.api.do(k.ctx, http.MethodGet, "/api/v1/knowledge", nil, &listed); err != nil {
 		return err
 	}
 	for _, src := range listed.Sources {
@@ -628,7 +628,7 @@ func (k *sessionSink) load() error {
 				StructureBytes int    `json:"structure_bytes"`
 			} `json:"documents"`
 		}
-		if err := k.api.do(k.ctx, http.MethodGet, "/api/knowledge/"+url.PathEscape(src.Name)+"/documents", nil, &docs); err != nil {
+		if err := k.api.do(k.ctx, http.MethodGet, "/api/v1/knowledge/"+url.PathEscape(src.Name)+"/documents", nil, &docs); err != nil {
 			return err
 		}
 		k.exists[src.Name] = true
@@ -764,7 +764,7 @@ func (k *sessionSink) add(s sessionimport.Session) {
 			return
 		}
 		if !k.exists[name] {
-			err := k.api.do(k.ctx, http.MethodPost, "/api/knowledge", map[string]string{
+			err := k.api.do(k.ctx, http.MethodPost, "/api/v1/knowledge", map[string]string{
 				"name":        name,
 				"description": what,
 			}, nil)
@@ -793,7 +793,7 @@ func (k *sessionSink) add(s sessionimport.Session) {
 				return
 			}
 		}
-		src := "/api/knowledge/" + url.PathEscape(name)
+		src := "/api/v1/knowledge/" + url.PathEscape(name)
 		err := k.write(http.MethodPost, src+"/imports", src+"/documents", map[string]any{
 			"title": title, "uri": s.URI(), "text": s.Markdown(k.c.maxBytes),
 		}, s)
@@ -838,7 +838,7 @@ func (k *sessionSink) said(name string) (string, error) {
 			Description string `json:"description"`
 		} `json:"sources"`
 	}
-	if err := k.api.do(k.ctx, http.MethodGet, "/api/knowledge", nil, &listed); err != nil {
+	if err := k.api.do(k.ctx, http.MethodGet, "/api/v1/knowledge", nil, &listed); err != nil {
 		return "", err
 	}
 	for _, src := range listed.Sources {
@@ -874,7 +874,7 @@ func (k *sessionSink) replace(was held, title string, s sessionimport.Session) (
 		k.res.Present++
 		return false
 	}
-	src := "/api/knowledge/" + url.PathEscape(was.source)
+	src := "/api/v1/knowledge/" + url.PathEscape(was.source)
 	docs := src + "/documents"
 	var err error
 	restoring := was.digest == digest
@@ -1024,7 +1024,7 @@ func (k *sessionSink) attach() {
 			} `json:"projects"`
 			Next *string `json:"next"`
 		}
-		path := "/api/projects?limit=200"
+		path := "/api/v1/projects?limit=200"
 		if before != "" {
 			path += "&before=" + url.QueryEscape(before)
 		}
@@ -1086,7 +1086,7 @@ func (k *sessionSink) attach() {
 			unfiled[dir] = true
 			continue
 		}
-		if err := k.api.do(k.ctx, http.MethodPut, "/api/knowledge/"+url.PathEscape(source)+"/attachment", map[string]string{"project": project}, nil); err != nil {
+		if err := k.api.do(k.ctx, http.MethodPut, "/api/v1/knowledge/"+url.PathEscape(source)+"/attachment", map[string]string{"project": project}, nil); err != nil {
 			k.res.Failed = append(k.res.Failed, importFailed{Name: source, Reason: err.Error()})
 			continue
 		}
@@ -1134,9 +1134,9 @@ func (k *sessionSink) file() {
 			name = fmt.Sprintf("%s-%d", k.c.corpus, n)
 		}
 		var have corpus
-		err := k.api.do(k.ctx, http.MethodGet, "/api/corpora/"+url.PathEscape(name), nil, &have)
+		err := k.api.do(k.ctx, http.MethodGet, "/api/v1/corpora/"+url.PathEscape(name), nil, &have)
 		if status(err) == http.StatusNotFound {
-			err = k.api.do(k.ctx, http.MethodPost, "/api/corpora", map[string]any{
+			err = k.api.do(k.ctx, http.MethodPost, "/api/v1/corpora", map[string]any{
 				"name": name, "title": "Imported sessions", "description": "Sessions imported from other assistants with humagenctl import sessions.",
 			}, &have)
 			if status(err) == http.StatusConflict {
@@ -1165,7 +1165,7 @@ func (k *sessionSink) file() {
 			case room <= 0:
 				left = append(left, src)
 			default:
-				err := k.api.do(k.ctx, http.MethodPost, "/api/corpora/"+url.PathEscape(name)+"/members", map[string]string{"kind": "source", "name": src}, nil)
+				err := k.api.do(k.ctx, http.MethodPost, "/api/v1/corpora/"+url.PathEscape(name)+"/members", map[string]string{"kind": "source", "name": src}, nil)
 				if status(err) == http.StatusForbidden && room == maxCorpusMembers-len(have.Members) {
 					// Readable and not this token's to change, and
 					// nothing added to it yet: the sources go in the
@@ -1656,7 +1656,7 @@ func (m *skillImport) list() error {
 		Skills     []libraryRevision `json:"skills"`
 		Unreadable []string          `json:"unreadable"`
 	}
-	if err := m.api.do(m.ctx, http.MethodGet, "/api/library/skills?scope="+m.c.scope, nil, &listed); err != nil {
+	if err := m.api.do(m.ctx, http.MethodGet, "/api/v1/library/skills?scope="+m.c.scope, nil, &listed); err != nil {
 		return err
 	}
 	m.have, m.unreadable = map[string]libraryRevision{}, map[string]bool{}
@@ -1674,7 +1674,7 @@ func (m *skillImport) history(id string) ([]libraryRevision, error) {
 	var got struct {
 		Revisions []libraryRevision `json:"revisions"`
 	}
-	if err := m.api.do(m.ctx, http.MethodGet, "/api/library/skills/"+id, nil, &got); err != nil {
+	if err := m.api.do(m.ctx, http.MethodGet, "/api/v1/library/skills/"+id, nil, &got); err != nil {
 		return nil, err
 	}
 	if len(got.Revisions) == 0 {
@@ -1686,7 +1686,7 @@ func (m *skillImport) history(id string) ([]libraryRevision, error) {
 // draft sends the folder as the skill's next revision, only if the skill
 // still has expected revisions: one added since answers 409.
 func (m *skillImport) draft(def library.Definition, expected int) error {
-	return m.api.do(m.ctx, http.MethodPost, "/api/library/skills", map[string]any{
+	return m.api.do(m.ctx, http.MethodPost, "/api/v1/library/skills", map[string]any{
 		"scope": map[string]string{"kind": m.c.scope}, "definition": def, "version": expected, "via": library.ViaImport,
 	}, nil)
 }

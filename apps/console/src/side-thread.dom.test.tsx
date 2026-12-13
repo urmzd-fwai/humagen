@@ -67,15 +67,15 @@ test("the sheet opens a side thread with the agent picked and the message writte
   let posted: unknown;
   let opened = "";
   net = stubFetch({
-    "GET /api/projects/Field/agents": () => ({
+    "GET /api/v1/projects/Field/agents": () => ({
       available: { all: true, names: [] },
       homes: [],
       version: 1,
     }),
-    "GET /api/agents": () => ({
+    "GET /api/v1/agents": () => ({
       agents: [{ spec: { name: "lead" } }, { spec: { name: "helper" } }],
     }),
-    [`POST /api/sessions/${session.id}/side`]: (body) => {
+    [`POST /api/v1/sessions/${session.id}/side`]: (body) => {
       posted = body;
       return { id: side.id, thread: side, messages: [] };
     },
@@ -117,7 +117,7 @@ test("a side thread says it is the reader's own and leads back, and posts back i
   cleanup();
   let posted: unknown;
   net = stubFetch({
-    [`POST /api/threads/${side.id}/bring-back`]: (body) => {
+    [`POST /api/v1/sessions/${side.id}/bring-back`]: (body) => {
       posted = body;
       return { id: "m-9", thread: session.id, text: "x" };
     },

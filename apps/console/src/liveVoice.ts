@@ -1,6 +1,6 @@
 /**
  * Live voice's state, kept apart from the browser so it is tested in node.
- * The server says what is happening (GET /api/sessions/{id}/voice/live,
+ * The server says what is happening (GET /api/v1/sessions/{id}/voice/live,
  * LiveVoiceMessage); this folds what it says into what the view shows, and
  * names why live voice cannot start when it cannot.
  */
@@ -186,7 +186,7 @@ export function fromPcm16(bytes: ArrayBuffer): Float32Array<ArrayBuffer> {
 /** The address of a session's live voice, as a WebSocket on this page's origin. */
 export function liveAddress(session: string, location: { protocol: string; host: string }): string {
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
-  return `${scheme}//${location.host}/api/sessions/${encodeURIComponent(session)}/voice/live`;
+  return `${scheme}//${location.host}/api/v1/sessions/${encodeURIComponent(session)}/voice/live`;
 }
 
 /** Whether a phase moves: anything waiting on a person, or over, is still. */

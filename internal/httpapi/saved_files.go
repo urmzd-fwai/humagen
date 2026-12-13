@@ -11,14 +11,14 @@ import (
 	"github.com/urmzd/humagen/pkg/drive"
 )
 
-func (s *Server) savedFileRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/files/raw", s.authed(auth.RunsRead, s.readSavedFile))
-	mux.HandleFunc("PUT /api/files/raw", s.authed(auth.RunsWrite, s.uploadSavedFile))
-	mux.HandleFunc("POST /api/files/copy", s.authed(auth.RunsWrite, s.copySavedFile))
-	mux.HandleFunc("GET /api/files/shares", s.authed(auth.RunsRead, s.listFileShares))
-	mux.HandleFunc("POST /api/files/shares", s.authed(auth.RunsWrite, s.shareSavedFile))
-	mux.HandleFunc("GET /api/files/shares/{id}/raw", s.authed(auth.RunsRead, s.readFileShare))
-	mux.HandleFunc("DELETE /api/files/shares/{id}", s.authed(auth.RunsWrite, s.revokeFileShare))
+func (s *Server) savedFileRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/files/raw", s.authed(auth.RunsRead, s.readSavedFile))
+	mux.HandleFunc("PUT /api/v1/files/raw", s.authed(auth.RunsWrite, s.uploadSavedFile))
+	mux.HandleFunc("POST /api/v1/files/copy", s.authed(auth.RunsWrite, s.copySavedFile))
+	mux.HandleFunc("GET /api/v1/files/shares", s.authed(auth.RunsRead, s.listFileShares))
+	mux.HandleFunc("POST /api/v1/files/shares", s.authed(auth.RunsWrite, s.shareSavedFile))
+	mux.HandleFunc("GET /api/v1/files/shares/{id}/raw", s.authed(auth.RunsRead, s.readFileShare))
+	mux.HandleFunc("DELETE /api/v1/files/shares/{id}", s.authed(auth.RunsWrite, s.revokeFileShare))
 }
 
 func (s *Server) readSavedFile(w http.ResponseWriter, r *http.Request, who auth.Principal) {

@@ -266,11 +266,18 @@ func (s *apiSpec) component(t *testing.T, name string) *jsonschema.Schema {
 	return compiled
 }
 
-type route struct{ method, path, permission string }
+// route is one registration. or is the second permission of a route
+// either of two opens (authedEither); legacy marks a legacy route that keeps
+// a handler of its own (routes.Legacy).
+type route struct {
+	method, path, permission, or string
+	legacy                       bool
+}
 
 // registeredRoutes reads the route table out of this package's source, with
-// types: every call of (*http.ServeMux).Handle or HandleFunc, whatever the
-// receiver is called, with the permission its (*Server).authed is given. It
+// types: every call of (*http.ServeMux).Handle or HandleFunc, or of the
+// server's routes (routes.go), whatever the receiver is called, with the
+// permission its (*Server).authed or authedEither is given. It
 // fails on anything it cannot resolve to a constant (a pattern or permission
 // computed at run time, a method value taken from a mux, a route on
 // http.DefaultServeMux, an authed handler not passed straight to a mux), so a
@@ -283,8 +290,11 @@ func registeredRoutes(t *testing.T) []route {
 		fn, ok := obj.(*types.Func)
 		return ok && slices.Contains(names, fn.FullName())
 	}
-	register := []string{"(*net/http.ServeMux).Handle", "(*net/http.ServeMux).HandleFunc", "net/http.Handle", "net/http.HandleFunc"}
+	legacyRegister := "(*github.com/urmzd/humagen/internal/httpapi.routes).Legacy"
+	register := []string{"(*net/http.ServeMux).Handle", "(*net/http.ServeMux).HandleFunc", "net/http.Handle", "net/http.HandleFunc",
+		"(*github.com/urmzd/humagen/internal/httpapi.routes).HandleFunc", legacyRegister}
 	authed := "(*github.com/urmzd/humagen/internal/httpapi.Server).authed"
+	authedEither := "(*github.com/urmzd/humagen/internal/httpapi.Server).authedEither"
 	constant := func(e ast.Expr) (string, bool) {
 		tv := info.Types[e]
 		if tv.Value == nil || tv.Value.Kind() != gotypesconst.String {
@@ -300,7 +310,7 @@ func registeredRoutes(t *testing.T) []route {
 		switch {
 		case isFunc(obj, register...):
 			named[id] = "a route registration"
-		case isFunc(obj, authed):
+		case isFunc(obj, authed, authedEither):
 			named[id] = "a use of authed"
 		}
 	}
@@ -318,6 +328,23 @@ func registeredRoutes(t *testing.T) []route {
 	var out []route
 	for _, file := range files {
 		ast.Inspect(file, func(n ast.Node) bool {
+			// The routes type's own methods register what they are given
+			// (routes.go): the routes are their callers'.
+			if fn, isFunc := n.(*ast.FuncDecl); isFunc && fn.Recv != nil && len(fn.Recv.List) == 1 {
+				if star, ok := fn.Recv.List[0].Type.(*ast.StarExpr); ok {
+					if recv, ok := star.X.(*ast.Ident); ok && recv.Name == "routes" {
+						ast.Inspect(fn.Body, func(n ast.Node) bool {
+							if call, ok := n.(*ast.CallExpr); ok {
+								if id := callee(call); id != nil {
+									understood[id] = true
+								}
+							}
+							return true
+						})
+						return false
+					}
+				}
+			}
 			call, isCall := n.(*ast.CallExpr)
 			if !isCall {
 				return true
@@ -340,9 +367,9 @@ func registeredRoutes(t *testing.T) []route {
 				// "/api/" and "/" are fallbacks, not operations.
 				return true
 			}
-			r := route{method: method, path: path, permission: permPublic}
+			r := route{method: method, path: path, permission: permPublic, legacy: isFunc(info.Uses[id], legacyRegister)}
 			if inner, isCall := call.Args[1].(*ast.CallExpr); isCall {
-				if aid := callee(inner); aid != nil && isFunc(info.Uses[aid], authed) {
+				if aid := callee(inner); aid != nil && isFunc(info.Uses[aid], authed, authedEither) {
 					understood[aid] = true
 					perm, ok := constant(inner.Args[0])
 					if !ok {
@@ -351,6 +378,11 @@ func registeredRoutes(t *testing.T) []route {
 					r.permission = permAuthenticated
 					if perm != "" {
 						r.permission = perm
+					}
+					if isFunc(info.Uses[aid], authedEither) {
+						if r.or, ok = constant(inner.Args[1]); !ok {
+							t.Fatalf("%s: the second permission this route checks is not a constant", where)
+						}
 					}
 				}
 			}
@@ -426,10 +458,28 @@ func exportImporter(t *testing.T, fset *gotoken.FileSet) types.Importer {
 // contract leaves out on purpose.
 func isIngress(path string) bool { return strings.HasPrefix(path, "/connectors/") }
 
+// stableRoutes are the routes under /api that keep their URL, with no
+// version and no deprecation (RFC 0022): each has a caller outside Humagen.
+var stableRoutes = []string{
+	"POST /api/a2a", "POST /api/mcp", "GET /api/discovery", "GET /api/health",
+	"POST /api/connections/{provider}/callback",
+}
+
+// The contract lists the v1 routes and the stable ones, and no legacy
+// route; each legacy route is an alias of a v1 operation the contract lists.
 func TestSpecListsExactlyTheRegisteredRoutes(t *testing.T) {
 	s := loadSpec(t)
 	registered := map[string]route{}
+	own := map[string]route{}
 	for _, r := range registeredRoutes(t) {
+		key := r.method + " " + r.path
+		if r.legacy {
+			own[key] = r
+			continue
+		}
+		if strings.HasPrefix(r.path, "/api/") && !strings.HasPrefix(r.path, "/api/v1/") && !slices.Contains(stableRoutes, key) {
+			t.Errorf("%s is under /api, and neither under /api/v1 nor a stable route (RFC 0022)", key)
+		}
 		if isIngress(r.path) {
 			if _, documented := s.ops[r.method+" "+r.path]; documented {
 				t.Errorf("%s %s is webhook ingress and does not belong in the client contract", r.method, r.path)
@@ -475,6 +525,9 @@ func TestSpecListsExactlyTheRegisteredRoutes(t *testing.T) {
 		if got, _ := op.raw["x-permission"].(string); got != r.permission {
 			t.Errorf("%s: x-permission is %q, the route checks %q", key, got, r.permission)
 		}
+		if got, _ := op.raw["x-permission-or"].(string); got != r.or {
+			t.Errorf("%s: x-permission-or is %q, the route also takes %q", key, got, r.or)
+		}
 		security, overrides := op.raw["security"].([]any)
 		if open := overrides && len(security) == 0; open != (r.permission == permPublic) {
 			t.Errorf("%s: `security: []` must be set on public routes and only on them", key)
@@ -491,6 +544,36 @@ func TestSpecListsExactlyTheRegisteredRoutes(t *testing.T) {
 			if !declaresPathParam(s, op, name) {
 				t.Errorf("%s does not declare its path parameter %q", key, name)
 			}
+		}
+	}
+
+	for _, l := range legacyRoutes {
+		if _, documented := s.ops[l.pattern]; documented {
+			t.Errorf("legacy route %s is in the contract, which lists v1 only", l.pattern)
+		}
+		succ, documented := s.ops[l.successor]
+		if !documented {
+			t.Errorf("legacy route %s: its successor %s is not in the contract", l.pattern, l.successor)
+			continue
+		}
+		if !strings.HasPrefix(succ.path, "/api/v1/") {
+			t.Errorf("legacy route %s: its successor %s is not under /api/v1", l.pattern, l.successor)
+		}
+		mine, keeps := own[l.pattern]
+		if keeps != (l.as == ownHandler) {
+			t.Errorf("legacy route %s: registered with a handler of its own %v, the table says %v", l.pattern, keeps, l.as == ownHandler)
+		}
+		if keeps {
+			// The successor opens to the permission each route it merged checked.
+			or, _ := succ.raw["x-permission-or"].(string)
+			if perm, _ := succ.raw["x-permission"].(string); mine.permission != perm && mine.permission != or {
+				t.Errorf("legacy route %s checks %q, which its successor %s does not take", l.pattern, mine.permission, l.successor)
+			}
+		}
+	}
+	for key := range own {
+		if l, listed := legacyByPattern[key]; !listed || l.as != ownHandler {
+			t.Errorf("%s is registered as a legacy route that the table does not list as one with a handler of its own", key)
 		}
 	}
 
@@ -745,8 +828,8 @@ func TestSpecSchemasHaveTheFieldsTheGoTypesMarshal(t *testing.T) {
 		"GitHubRepository": {typ: platform.GitHubRepository{}}, "GitHubRepositories": {typ: platform.GitHubRepositories{}},
 		"GitHubRepositoryDefaults": {typ: platform.GitHubRepositoryDefaults{}}, "GitHubRepositoryInput": {typ: githubRepoBody{}, written: true},
 		"GitHubRepositoryContextPreview": {typ: platform.GitHubRepositoryContextPreview{}}, "GitHubRepositoryContextPreviewFile": {typ: platform.GitHubRepositoryContextPreviewFile{}},
-		"RepositorySkillImport": {typ: platform.RepositorySkillImport{}, written: true},
-		"Provenance":            {typ: event.Provenance{}}, "Question": {typ: event.Question{}}, "Answer": {typ: struct {
+		"RepositorySkillImport": {typ: repositorySkillImport{}, written: true}, "RoutingPreviewInput": {typ: routingPreview{}, written: true},
+		"Provenance": {typ: event.Provenance{}}, "Question": {typ: event.Question{}}, "Answer": {typ: struct {
 			event.Answer
 			// What a route hands out beside the subject (shownEvent).
 			ByName string `json:"by_name,omitempty"`
@@ -920,13 +1003,27 @@ func (c *contract) call(tok, method, template, path, body string, want int, hdr 
 func (c *contract) attempt(tok, method, template, path, body string, want int, strict bool, hdr ...string) (reply, bool) {
 	c.t.Helper()
 	op, known := c.spec.ops[method+" "+template]
+	if l, legacy := legacyByPattern[method+" "+template]; !known && legacy {
+		// A legacy route answers as its successor, which the spec lists.
+		op, known = c.spec.ops[l.successor]
+	}
 	if !known {
 		c.t.Fatalf("%s %s is not an operation in the spec", method, template)
 	}
+	// A path of a legacy route the template's operation succeeds is served
+	// by the same handler, through its alias, with the legacy route's method.
+	sent := method
 	if !matches(template, path) {
-		c.t.Fatalf("%s is not an instance of %s", path, template)
+		i := slices.IndexFunc(legacyBySuccessor[method+" "+template], func(l legacyRoute) bool {
+			_, legacy, _ := strings.Cut(l.pattern, " ")
+			return matches(legacy, path)
+		})
+		if i < 0 {
+			c.t.Fatalf("%s is not an instance of %s", path, template)
+		}
+		sent, _, _ = strings.Cut(legacyBySuccessor[method+" "+template][i].pattern, " ")
 	}
-	req, err := http.NewRequest(method, c.f.srv.URL+path, strings.NewReader(body))
+	req, err := http.NewRequest(sent, c.f.srv.URL+path, strings.NewReader(body))
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -980,8 +1077,8 @@ func (c *contract) attempt(tok, method, template, path, body string, want int, s
 func (c *contract) callFromLiveRun(tok, body string, want int) (caller, called reply) {
 	c.t.Helper()
 	for range 20 {
-		lead := c.call(tok, "POST", "/api/runs", "/api/runs", `{"agent":"lead","text":"Plan it"}`, http.StatusAccepted)
-		if out, ok := c.attempt(tok, "POST", "/api/runs/{id}/calls", "/api/runs/"+lead.str("id")+"/calls", body, want, false); ok {
+		lead := c.call(tok, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"lead","text":"Plan it"}`, http.StatusAccepted)
+		if out, ok := c.attempt(tok, "POST", "/api/v1/runs/{id}/calls", "/api/v1/runs/"+lead.str("id")+"/calls", body, want, false); ok {
 			return lead, out
 		}
 	}
@@ -1021,14 +1118,14 @@ func (c *contract) sweep(tok string) {
 		if op.method != http.MethodGet || len(pathParams(op.path)) > 0 || op.schemas["200"] == nil || !strings.HasPrefix(op.path, "/api/") {
 			continue
 		}
-		if op.path == "/api/events" || needsQuery(op) {
+		if op.path == "/api/v1/events" || needsQuery(op) {
 			continue
 		}
-		if op.path == "/api/files/shares" {
+		if op.path == "/api/v1/files/shares" {
 			c.call(tok, "GET", op.path, op.path, "", http.StatusNotFound)
 			continue
 		}
-		if op.path == "/api/read-audit" || op.path == "/api/audit" || op.path == "/api/me/memory" || op.path == "/api/me/notifications" || op.path == "/api/me/context" || op.path == "/api/catalog/connectors/bigquery/setup" {
+		if op.path == "/api/v1/read-audit" || op.path == "/api/v1/audit" || op.path == "/api/v1/me/memory" || op.path == "/api/v1/me/notifications" || op.path == "/api/v1/me/context" || op.path == "/api/v1/catalog/connectors/bigquery/setup" {
 			c.call(tok, "GET", op.path, op.path, "", http.StatusForbidden)
 			continue
 		}
@@ -1039,7 +1136,7 @@ func (c *contract) sweep(tok string) {
 func (c *contract) settled(tok, id string) reply {
 	c.t.Helper()
 	for range 400 {
-		run := c.call(tok, "GET", "/api/runs/{id}", "/api/runs/"+id, "", http.StatusOK)
+		run := c.call(tok, "GET", "/api/v1/runs/{id}", "/api/v1/runs/"+id, "", http.StatusOK)
 		if s := run.str("status"); s == "completed" || s == "failed" || s == "stopped" {
 			return run
 		}
@@ -1138,8 +1235,8 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	contractSource(t, f, c, sourceFake)
 	contractGitHubItems(t, f, c, sourceFake)
 	pullToken := f.machine(t, "pull-contract", "humagen:runs:read")
-	c.call(pullToken, "GET", "/api/pull-requests", "/api/pull-requests", "", http.StatusOK)
-	c.call(pullToken, "GET", "/api/pull-requests", "/api/pull-requests?status=bad", "", http.StatusBadRequest)
+	c.call(pullToken, "GET", "/api/v1/pull-requests", "/api/v1/pull-requests", "", http.StatusOK)
+	c.call(pullToken, "GET", "/api/v1/pull-requests", "/api/v1/pull-requests?status=bad", "", http.StatusBadRequest)
 	acme, globex := f.machine(t, "acme", everything...), f.machine(t, "globex", everything...)
 	foreignPerson := f.person(t, "globex", "oauth-reader", "OAuth reader", "humagen-admins")
 	auditAdmin := f.person(t, "acme", "audit-admin", "Audit admin", "humagen-admins")
@@ -1148,7 +1245,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	// The crawl at start may still hold a connector: that answers 409.
 	crawl := func(name string, want int) {
 		for i := 0; ; i++ {
-			if _, ok := c.attempt(cataloger, "POST", "/api/catalog/connectors/{name}/crawl", "/api/catalog/connectors/"+name+"/crawl", "", want, i == 20); ok || i == 20 {
+			if _, ok := c.attempt(cataloger, "POST", "/api/v1/catalog/connectors/{name}/crawl", "/api/v1/catalog/connectors/"+name+"/crawl", "", want, i == 20); ok || i == 20 {
 				return
 			}
 			time.Sleep(50 * time.Millisecond)
@@ -1156,48 +1253,48 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	}
 	crawl("warehouse", http.StatusOK)
 	crawl("broken", http.StatusBadGateway)
-	c.call(cataloger, "POST", "/api/catalog/connectors/{name}/crawl", "/api/catalog/connectors/live-only/crawl", "", http.StatusBadRequest)
-	c.call(cataloger, "POST", "/api/catalog/connectors/{name}/publish", "/api/catalog/connectors/warehouse/publish", "", http.StatusOK)
-	c.call(auditAdmin, "POST", "/api/catalog/connectors/{name}/publish", "/api/catalog/connectors/warehouse/publish", "", http.StatusForbidden)
-	if page := c.call(auditAdmin, "GET", "/api/catalog", "/api/catalog?q=churn", "", http.StatusOK); !strings.Contains(string(page.raw), "churn_monthly") {
+	c.call(cataloger, "POST", "/api/v1/catalog/connectors/{name}/crawl", "/api/v1/catalog/connectors/live-only/crawl", "", http.StatusBadRequest)
+	c.call(cataloger, "POST", "/api/v1/catalog/connectors/{name}/publish", "/api/v1/catalog/connectors/warehouse/publish", "", http.StatusOK)
+	c.call(auditAdmin, "POST", "/api/v1/catalog/connectors/{name}/publish", "/api/v1/catalog/connectors/warehouse/publish", "", http.StatusForbidden)
+	if page := c.call(auditAdmin, "GET", "/api/v1/catalog", "/api/v1/catalog?q=churn", "", http.StatusOK); !strings.Contains(string(page.raw), "churn_monthly") {
 		t.Errorf("a published entry is not found by a member: %s", page.raw)
 	}
-	c.call(cataloger, "DELETE", "/api/catalog/connectors/{name}/publish", "/api/catalog/connectors/warehouse/publish", "", http.StatusOK)
-	if page := c.call(auditAdmin, "GET", "/api/catalog", "/api/catalog", "", http.StatusOK); strings.Contains(string(page.raw), "churn_monthly") {
+	c.call(cataloger, "DELETE", "/api/v1/catalog/connectors/{name}/publish", "/api/v1/catalog/connectors/warehouse/publish", "", http.StatusOK)
+	if page := c.call(auditAdmin, "GET", "/api/v1/catalog", "/api/v1/catalog", "", http.StatusOK); strings.Contains(string(page.raw), "churn_monthly") {
 		t.Errorf("a withdrawn entry is still shown: %s", page.raw)
 	}
-	c.call(cataloger, "GET", "/api/catalog", "/api/catalog?limit=99", "", http.StatusBadRequest)
-	c.call(globex, "POST", "/api/catalog/connectors/{name}/publish", "/api/catalog/connectors/warehouse/publish", "", http.StatusNotFound)
-	c.call(auditAdmin, "GET", "/api/read-audit", "/api/read-audit", "", http.StatusOK)
+	c.call(cataloger, "GET", "/api/v1/catalog", "/api/v1/catalog?limit=99", "", http.StatusBadRequest)
+	c.call(globex, "POST", "/api/v1/catalog/connectors/{name}/publish", "/api/v1/catalog/connectors/warehouse/publish", "", http.StatusNotFound)
+	c.call(auditAdmin, "GET", "/api/v1/read-audit", "/api/v1/read-audit", "", http.StatusOK)
 	// Archive, bring back, then ask to delete and approve; a second is rejected.
 	archiving := func() string {
-		started := c.call(auditAdmin, "POST", "/api/threads", "/api/threads", `{"visibility":"private","text":"Archive me.","post_only":true}`, http.StatusCreated)
+		started := c.call(auditAdmin, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"visibility":"private","text":"Archive me.","post_only":true}`, http.StatusCreated)
 		return fmt.Sprint(obj(started.field("thread"))["id"])
 	}
 	gone := archiving()
-	c.call(auditAdmin, "POST", "/api/threads/{id}/archive", "/api/threads/"+gone+"/archive", "", http.StatusOK)
-	c.call(auditAdmin, "POST", "/api/deletions/{id}/approve", "/api/deletions/"+gone+"/approve", "", http.StatusBadRequest)
-	c.call(auditAdmin, "DELETE", "/api/threads/{id}/archive", "/api/threads/"+gone+"/archive", "", http.StatusOK)
-	c.call(auditAdmin, "POST", "/api/threads/{id}/archive", "/api/threads/"+gone+"/archive", `{"delete_now":true}`, http.StatusOK)
-	c.call(auditAdmin, "GET", "/api/deletions", "/api/deletions", "", http.StatusOK)
-	c.call(auditAdmin, "POST", "/api/deletions/{id}/approve", "/api/deletions/"+gone+"/approve", "", http.StatusNoContent)
+	c.call(auditAdmin, "POST", "/api/v1/sessions/{id}/archive", "/api/v1/sessions/"+gone+"/archive", "", http.StatusOK)
+	c.call(auditAdmin, "POST", "/api/v1/deletions/{id}/approve", "/api/v1/deletions/"+gone+"/approve", "", http.StatusBadRequest)
+	c.call(auditAdmin, "DELETE", "/api/v1/sessions/{id}/archive", "/api/v1/sessions/"+gone+"/archive", "", http.StatusOK)
+	c.call(auditAdmin, "POST", "/api/v1/sessions/{id}/archive", "/api/v1/sessions/"+gone+"/archive", `{"delete_now":true}`, http.StatusOK)
+	c.call(auditAdmin, "GET", "/api/v1/deletions", "/api/v1/deletions", "", http.StatusOK)
+	c.call(auditAdmin, "POST", "/api/v1/deletions/{id}/approve", "/api/v1/deletions/"+gone+"/approve", "", http.StatusNoContent)
 	kept := archiving()
-	c.call(auditAdmin, "POST", "/api/threads/{id}/archive", "/api/threads/"+kept+"/archive", `{"delete_now":true}`, http.StatusOK)
-	c.call(auditAdmin, "POST", "/api/deletions/{id}/reject", "/api/deletions/"+kept+"/reject", "", http.StatusNoContent)
-	c.call(auditAdmin, "GET", "/api/library/memory", "/api/library/memory", "", http.StatusOK)
-	c.call(auditAdmin, "GET", "/api/library/memory", "/api/library/memory?limit=0", "", http.StatusBadRequest)
-	libraryDraft := c.call(auditAdmin, "POST", "/api/library/skills", "/api/library/skills", `{"scope":{"kind":"workspace"},"version":0,"definition":{"name":"library-brief","description":"Briefing","instructions":"Be concise","tools":[]}}`, http.StatusCreated)
+	c.call(auditAdmin, "POST", "/api/v1/sessions/{id}/archive", "/api/v1/sessions/"+kept+"/archive", `{"delete_now":true}`, http.StatusOK)
+	c.call(auditAdmin, "POST", "/api/v1/deletions/{id}/reject", "/api/v1/deletions/"+kept+"/reject", "", http.StatusNoContent)
+	c.call(auditAdmin, "GET", "/api/v1/library/memory", "/api/v1/library/memory", "", http.StatusOK)
+	c.call(auditAdmin, "GET", "/api/v1/library/memory", "/api/v1/library/memory?limit=0", "", http.StatusBadRequest)
+	libraryDraft := c.call(auditAdmin, "POST", "/api/v1/library/skills", "/api/v1/library/skills", `{"scope":{"kind":"workspace"},"version":0,"definition":{"name":"library-brief","description":"Briefing","instructions":"Be concise","tools":[]}}`, http.StatusCreated)
 	libraryID := libraryDraft.str("id")
-	c.call(auditAdmin, "POST", "/api/library/skills", "/api/library/skills", `{"scope":{"kind":"workspace"},"version":0,"definition":{"name":"library-brief","description":"Briefing","instructions":"Be concise","tools":[]}}`, http.StatusConflict)
-	c.call(auditAdmin, "POST", "/api/library/skills", "/api/library/skills", `{"scope":{"kind":"project","project":"Missing"},"version":0,"definition":{"name":"missing","description":"Missing","instructions":"Be concise","tools":[]}}`, http.StatusNotFound)
-	c.call(auditAdmin, "GET", "/api/library/skills", "/api/library/skills?scope=invalid", "", http.StatusBadRequest)
-	c.call(auditAdmin, "GET", "/api/library/skills", "/api/library/skills?scope=project&project=Missing", "", http.StatusNotFound)
+	c.call(auditAdmin, "POST", "/api/v1/library/skills", "/api/v1/library/skills", `{"scope":{"kind":"workspace"},"version":0,"definition":{"name":"library-brief","description":"Briefing","instructions":"Be concise","tools":[]}}`, http.StatusConflict)
+	c.call(auditAdmin, "POST", "/api/v1/library/skills", "/api/v1/library/skills", `{"scope":{"kind":"project","project":"Missing"},"version":0,"definition":{"name":"missing","description":"Missing","instructions":"Be concise","tools":[]}}`, http.StatusNotFound)
+	c.call(auditAdmin, "GET", "/api/v1/library/skills", "/api/v1/library/skills?scope=invalid", "", http.StatusBadRequest)
+	c.call(auditAdmin, "GET", "/api/v1/library/skills", "/api/v1/library/skills?scope=project&project=Missing", "", http.StatusNotFound)
 
-	c.call(auditAdmin, "GET", "/api/library/skills/{id}", "/api/library/skills/"+libraryID, "", http.StatusOK)
-	c.call(auditAdmin, "POST", "/api/library/skills/{id}/versions/{version}/publish", "/api/library/skills/"+libraryID+"/versions/1/publish", "", http.StatusConflict)
+	c.call(auditAdmin, "GET", "/api/v1/library/skills/{id}", "/api/v1/library/skills/"+libraryID, "", http.StatusOK)
+	c.call(auditAdmin, "POST", "/api/v1/library/skills/{id}/versions/{version}/publish", "/api/v1/library/skills/"+libraryID+"/versions/1/publish", "", http.StatusConflict)
 
-	c.call(auditAdmin, "GET", "/api/audit", "/api/audit", "", http.StatusOK)
-	c.call(auditAdmin, "GET", "/api/me/notifications", "/api/me/notifications", "", http.StatusOK)
+	c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit", "", http.StatusOK)
+	c.call(auditAdmin, "GET", "/api/v1/me/notifications", "/api/v1/me/notifications", "", http.StatusOK)
 	notificationPolicy := prefs.DefaultPersonal()
 	notificationPolicy.Notifications["alert"] = prefs.Off
 	notificationAt := time.Now()
@@ -1218,22 +1315,22 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.call(auditAdmin, "GET", "/api/me/notifications", "/api/me/notifications", "", http.StatusTooManyRequests)
+	c.call(auditAdmin, "GET", "/api/v1/me/notifications", "/api/v1/me/notifications", "", http.StatusTooManyRequests)
 	if err := f.p.Notifications.Retain("acme", time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	delivered := c.call(auditAdmin, "GET", "/api/me/notifications", "/api/me/notifications", "", http.StatusOK)
+	delivered := c.call(auditAdmin, "GET", "/api/v1/me/notifications", "/api/v1/me/notifications", "", http.StatusOK)
 	nativeDeliveries := sliceOf(delivered.field("notifications"))
 	if len(nativeDeliveries) != 1 {
 		t.Fatalf("notification delivery: %s", delivered.raw)
 	}
-	c.call(auditAdmin, "POST", "/api/me/notifications/{id}/ack", "/api/me/notifications/"+obj(nativeDeliveries[0])["id"].(string)+"/ack", "", http.StatusNoContent)
+	c.call(auditAdmin, "POST", "/api/v1/me/notifications/{id}/ack", "/api/v1/me/notifications/"+obj(nativeDeliveries[0])["id"].(string)+"/ack", "", http.StatusNoContent)
 	if got, err := f.p.Inbox.Get("acme", notice.ID, "audit-admin"); err != nil || !got.Unread {
 		t.Fatalf("delivery changed inbox: %+v %v", got, err)
 	}
 
 	// Voice notes: a recording's words, and each way one is refused.
-	c.call(acme, "GET", "/api/voice", "/api/voice", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/voice", "/api/v1/voice", "", http.StatusOK)
 	const transcribe = "/api/voice/transcriptions"
 	octets := []string{"Content-Type", "application/octet-stream"}
 	c.call(acme, "POST", transcribe, transcribe, webmVoice, http.StatusOK, octets...)
@@ -1249,24 +1346,24 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(auditAdmin, "PUT", provider, provider, `{"kind":"groq","key":"gsk_contract"}`, http.StatusOK)
 	c.call(auditAdmin, "GET", provider, provider, "", http.StatusOK)
 	c.call(auditAdmin, "POST", provider+"/check", provider+"/check", "", http.StatusOK)
-	c.call(acme, "GET", "/api/voice", "/api/voice", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/voice", "/api/v1/voice", "", http.StatusOK)
 	c.call(auditAdmin, "PUT", provider, provider, `{"kind":"openai","key":"sk_contract"}`, http.StatusOK)
 	c.call(auditAdmin, "POST", provider+"/check", provider+"/check", "", http.StatusBadGateway)
 	c.call(auditAdmin, "DELETE", provider, provider, "", http.StatusNoContent)
 	exerciseSessionVoiceContract(t, c)
 
-	c.call(auditAdmin, "GET", "/api/audit", "/api/audit?limit=501", "", http.StatusBadRequest)
-	c.call(auditAdmin, "GET", "/api/read-audit", "/api/read-audit?limit=501", "", http.StatusBadRequest)
+	c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit?limit=501", "", http.StatusBadRequest)
+	c.call(auditAdmin, "GET", "/api/v1/read-audit", "/api/v1/read-audit?limit=501", "", http.StatusBadRequest)
 
 	// A workspace with nothing in it, then every refusal that needs no setup.
-	c.call(auditAdmin, "GET", "/api/me/memory", "/api/me/memory", "", http.StatusOK)
-	personalNote := c.call(auditAdmin, "POST", "/api/me/memory", "/api/me/memory", `{"text":"Prefer concise answers","kind":"preference"}`, http.StatusCreated)
-	c.call(auditAdmin, "POST", "/api/me/memory/approve", "/api/me/memory/approve", `{"ids":[]}`, http.StatusOK)
-	c.call(auditAdmin, "PUT", "/api/me/memory/{id}", "/api/me/memory/"+personalNote.str("id"), `{"text":"Prefer concise paragraphs","kind":"preference"}`, http.StatusOK)
-	c.call(auditAdmin, "PUT", "/api/me/memory/{id}", "/api/me/memory/"+personalNote.str("id"), `{"text":""}`, http.StatusBadRequest)
+	c.call(auditAdmin, "GET", "/api/v1/me/memory", "/api/v1/me/memory", "", http.StatusOK)
+	personalNote := c.call(auditAdmin, "POST", "/api/v1/me/memory", "/api/v1/me/memory", `{"text":"Prefer concise answers","kind":"preference"}`, http.StatusCreated)
+	c.call(auditAdmin, "POST", "/api/v1/me/memory/approve", "/api/v1/me/memory/approve", `{"ids":[]}`, http.StatusOK)
+	c.call(auditAdmin, "PUT", "/api/v1/me/memory/{id}", "/api/v1/me/memory/"+personalNote.str("id"), `{"text":"Prefer concise paragraphs","kind":"preference"}`, http.StatusOK)
+	c.call(auditAdmin, "PUT", "/api/v1/me/memory/{id}", "/api/v1/me/memory/"+personalNote.str("id"), `{"text":""}`, http.StatusBadRequest)
 
-	c.call(auditAdmin, "DELETE", "/api/me/memory/{id}", "/api/me/memory/"+personalNote.str("id"), "", http.StatusNoContent)
-	c.call(auditAdmin, "DELETE", "/api/me/memory/{id}", "/api/me/memory/missing", "", http.StatusNotFound)
+	c.call(auditAdmin, "DELETE", "/api/v1/me/memory/{id}", "/api/v1/me/memory/"+personalNote.str("id"), "", http.StatusNoContent)
+	c.call(auditAdmin, "DELETE", "/api/v1/me/memory/{id}", "/api/v1/me/memory/missing", "", http.StatusNotFound)
 	// The note was a file: written, corrected and removed, three versions.
 	const files, content, history = "/api/memory/files", "/api/memory/files/content", "/api/memory/files/history"
 	c.call(auditAdmin, "GET", files, files+"?scope=me", "", http.StatusOK)
@@ -1279,12 +1376,12 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(auditAdmin, "GET", history, history+"?scope=me&limit=2", "", http.StatusOK)
 	c.call(auditAdmin, "GET", history, history+"?scope=me&limit=101", "", http.StatusBadRequest)
 	c.call(acme, "GET", history, history+"?scope=me", "", http.StatusNotFound)
-	restored := c.call(auditAdmin, "POST", "/api/memory/files/restore", "/api/memory/files/restore", `{"scope":"me","version":2}`, http.StatusOK)
+	restored := c.call(auditAdmin, "POST", "/api/v1/memory/files/restore", "/api/v1/memory/files/restore", `{"scope":"me","version":2}`, http.StatusOK)
 	if len(sliceOf(restored.field("entries"))) != 1 {
 		t.Errorf("the restored tree holds %v", restored.field("entries"))
 	}
-	c.call(auditAdmin, "POST", "/api/memory/files/restore", "/api/memory/files/restore", `{"scope":"me","version":0}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/memory/files/restore", "/api/memory/files/restore", `{"scope":"me","version":1}`, http.StatusNotFound)
+	c.call(auditAdmin, "POST", "/api/v1/memory/files/restore", "/api/v1/memory/files/restore", `{"scope":"me","version":0}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/memory/files/restore", "/api/v1/memory/files/restore", `{"scope":"me","version":1}`, http.StatusNotFound)
 	const decide = "/api/memory/files/proposals/{id}"
 	proposal, err := f.p.Drive.Propose(t.Context(), "acme", drive.System, drive.Person("audit-admin"), drive.ProposeInput{Changes: []drive.Change{{Path: "plan.md", Data: []byte("Draft plan")}}, By: "run-1"})
 	if err != nil {
@@ -1312,31 +1409,31 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(auditAdmin, "DELETE", content, content+fmt.Sprintf("?scope=me&file=missing.md&base_version=%d", head+1), "", http.StatusNotFound)
 	c.call(acme, "DELETE", content, content+"?scope=me&file=plan.md&base_version=0", "", http.StatusNotFound)
 	c.call(auditAdmin, "DELETE", content, content+fmt.Sprintf("?scope=me&file=plan.md&base_version=%d", head+1), "", http.StatusOK)
-	found := c.call(auditAdmin, "GET", "/api/memory/search", "/api/memory/search?q=concise", "", http.StatusOK)
+	found := c.call(auditAdmin, "GET", "/api/v1/memory/search", "/api/v1/memory/search?q=concise", "", http.StatusOK)
 	if len(sliceOf(found.field("hits"))) != 1 {
 		t.Errorf("search found %v", found.field("hits"))
 	}
-	c.call(auditAdmin, "GET", "/api/memory/search", "/api/memory/search?q=x&limit=500", "", http.StatusBadRequest)
+	c.call(auditAdmin, "GET", "/api/v1/memory/search", "/api/v1/memory/search?q=x&limit=500", "", http.StatusBadRequest)
 	c.sweep(globex)
-	c.call("", "GET", "/api/me", "/api/me", "", http.StatusUnauthorized)
-	c.call(f.machine(t, "acme"), "GET", "/api/agents", "/api/agents", "", http.StatusForbidden)
-	c.call(f.machine(t, "acme"), "GET", "/api/me", "/api/me", "", http.StatusOK)
-	c.call(f.machine(t, "acme"), "GET", "/api/access/explain", "/api/access/explain?permission=runs:read", "", http.StatusOK)
-	c.call(acme, "GET", "/api/access/explain", "/api/access/explain?permission=runs:read", "", http.StatusOK)
-	c.call(acme, "GET", "/api/access/explain", "/api/access/explain?permission=everything", "", http.StatusBadRequest)
+	c.call("", "GET", "/api/v1/me", "/api/v1/me", "", http.StatusUnauthorized)
+	c.call(f.machine(t, "acme"), "GET", "/api/v1/agents", "/api/v1/agents", "", http.StatusForbidden)
+	c.call(f.machine(t, "acme"), "GET", "/api/v1/me", "/api/v1/me", "", http.StatusOK)
+	c.call(f.machine(t, "acme"), "GET", "/api/v1/me/access", "/api/v1/me/access?permission=runs:read", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/me/access", "/api/v1/me/access?permission=runs:read", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/me/access", "/api/v1/me/access?permission=everything", "", http.StatusBadRequest)
 
 	// A person's own credentials for the tools that act as them. A value
 	// goes in and never comes back out.
 	ana := f.iss.Sign(t, "ana", audience, map[string]any{"org": "acme", "groups": []any{"humagen-admins"}})
 	const mine = "/api/me/credentials/{provider}"
-	if list := c.call(ana, "GET", "/api/me/credentials", "/api/me/credentials", "", http.StatusOK); len(sliceOf(list.field("providers"))) != 1 || list.field("values") != true {
+	if list := c.call(ana, "GET", "/api/v1/me/credentials", "/api/v1/me/credentials", "", http.StatusOK); len(sliceOf(list.field("providers"))) != 1 || list.field("values") != true {
 		t.Errorf("the tools that act as ana = %s", list.raw)
 	}
 	c.call(ana, "PUT", mine, "/api/me/credentials/issues", `{"ref":"op://People/ana/issues"}`, http.StatusOK)
 	if stored := c.call(ana, "PUT", mine, "/api/me/credentials/issues", `{"value":"tok-ana-contract"}`, http.StatusOK); strings.Contains(string(stored.raw), "tok-ana-contract") || stored.str("kind") != "value" {
 		t.Errorf("a stored value = %s", stored.raw)
 	}
-	if listed := c.call(ana, "GET", "/api/me/credentials", "/api/me/credentials", "", http.StatusOK); strings.Contains(string(listed.raw), "tok-ana-contract") {
+	if listed := c.call(ana, "GET", "/api/v1/me/credentials", "/api/v1/me/credentials", "", http.StatusOK); strings.Contains(string(listed.raw), "tok-ana-contract") {
 		t.Errorf("a stored value was listed: %s", listed.raw)
 	}
 	c.call(ana, "PUT", mine, "/api/me/credentials/issues", `{"ref":"op://Infra/db/password"}`, http.StatusBadRequest)
@@ -1345,44 +1442,44 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(ana, "PUT", mine, "/api/me/credentials/wiki", `{"ref":"op://People/ana/wiki"}`, http.StatusBadRequest)
 	c.call(ana, "PUT", mine, "/api/me/credentials/ghost", `{"ref":"op://People/ana/ghost"}`, http.StatusNotFound)
 	c.call(acme, "PUT", mine, "/api/me/credentials/issues", `{"ref":"op://People/svc/issues"}`, http.StatusForbidden)
-	c.call(acme, "GET", "/api/me/credentials", "/api/me/credentials", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/me/credentials", "/api/v1/me/credentials", "", http.StatusOK)
 	c.call(ana, "DELETE", mine, "/api/me/credentials/issues", "", http.StatusNoContent)
 	c.call(ana, "DELETE", mine, "/api/me/credentials/issues", "", http.StatusNotFound)
 
 	// A Snowflake warehouse holds no credential: each person keeps their own
 	// login to it, and a value never comes back out.
 	const login = "/api/catalog/connectors/{name}/login"
-	c.call(ana, "POST", "/api/catalog/connectors/snowflake", "/api/catalog/connectors/snowflake", `{"name":"finance","account":"acme-test","database":"ANALYTICS","warehouse":"READ_WH"}`, http.StatusCreated)
-	c.call(ana, "POST", "/api/catalog/connectors/snowflake", "/api/catalog/connectors/snowflake", `{"name":"finance","account":"acme-test","database":"ANALYTICS","warehouse":"READ_WH"}`, http.StatusConflict)
-	c.call(ana, "POST", "/api/catalog/connectors/snowflake", "/api/catalog/connectors/snowflake", `{"name":"bad","account":"acme-test","database":"ANALYTICS; DROP","warehouse":"READ_WH"}`, http.StatusBadRequest)
+	c.call(ana, "POST", "/api/v1/catalog/connectors/snowflake", "/api/v1/catalog/connectors/snowflake", `{"name":"finance","account":"acme-test","database":"ANALYTICS","warehouse":"READ_WH"}`, http.StatusCreated)
+	c.call(ana, "POST", "/api/v1/catalog/connectors/snowflake", "/api/v1/catalog/connectors/snowflake", `{"name":"finance","account":"acme-test","database":"ANALYTICS","warehouse":"READ_WH"}`, http.StatusConflict)
+	c.call(ana, "POST", "/api/v1/catalog/connectors/snowflake", "/api/v1/catalog/connectors/snowflake", `{"name":"bad","account":"acme-test","database":"ANALYTICS; DROP","warehouse":"READ_WH"}`, http.StatusBadRequest)
 	c.call(ana, "PUT", login, "/api/catalog/connectors/finance/login", `{"ref":"op://People/ana/snowflake"}`, http.StatusNoContent)
 	c.call(ana, "PUT", login, "/api/catalog/connectors/finance/login", `{"value":"pat-ana-contract"}`, http.StatusNoContent)
 	c.call(ana, "PUT", login, "/api/catalog/connectors/finance/login", `{"ref":"op://People/ben/snowflake"}`, http.StatusBadRequest)
 	c.call(ana, "PUT", login, "/api/catalog/connectors/finance/login", `{}`, http.StatusBadRequest)
-	if catalogView := c.call(ana, "GET", "/api/catalog", "/api/catalog", "", http.StatusOK); strings.Contains(string(catalogView.raw), "pat-ana-contract") || !strings.Contains(string(catalogView.raw), `"login":"connected"`) {
+	if catalogView := c.call(ana, "GET", "/api/v1/catalog", "/api/v1/catalog", "", http.StatusOK); strings.Contains(string(catalogView.raw), "pat-ana-contract") || !strings.Contains(string(catalogView.raw), `"login":"connected"`) {
 		t.Errorf("the catalog after ana's login = %s", catalogView.raw)
 	}
 	c.call(ana, "DELETE", login, "/api/catalog/connectors/finance/login", "", http.StatusNoContent)
 
 	// A person's own context: theirs to read and narrow, a reference under
 	// their own start, the version they read.
-	if got := c.call(ana, "GET", "/api/me/context", "/api/me/context", "", http.StatusOK); fmt.Sprint(got.field("version")) != "0" {
+	if got := c.call(ana, "GET", "/api/v1/me/context", "/api/v1/me/context", "", http.StatusOK); fmt.Sprint(got.field("version")) != "0" {
 		t.Fatalf("an unwritten context = %s", got.raw)
 	}
 	context := `{"version":0,"run":{"ceilings":{"tools":["file_read"],"call_depth":1},"preferences":{"model":"anthropic/claude","compaction_tokens":40000}},"tool_servers":[{"name":"notes","url":"https://mcp.example.com","credential":"op://People/ana/notes"}]}`
-	if set := c.call(ana, "PUT", "/api/me/context", "/api/me/context", context, http.StatusOK); fmt.Sprint(set.field("version")) != "1" || set.str("memory") == "" {
+	if set := c.call(ana, "PUT", "/api/v1/me/context", "/api/v1/me/context", context, http.StatusOK); fmt.Sprint(set.field("version")) != "1" || set.str("memory") == "" {
 		t.Fatalf("set context = %s", set.raw)
 	}
-	c.call(ana, "PUT", "/api/me/context", "/api/me/context", context, http.StatusConflict)
-	c.call(ana, "PUT", "/api/me/context", "/api/me/context", `{"version":1,"tool_servers":[{"name":"notes","url":"https://mcp.example.com","credential":"op://People/ben/notes"}]}`, http.StatusBadRequest)
-	c.call(ana, "PUT", "/api/me/context", "/api/me/context", `{"version":1,"tool_servers":[{"name":"notes","url":"https://mcp.example.com","credential":"tok-raw-secret"}]}`, http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/me/context", "/api/me/context", `{"version":0}`, http.StatusForbidden)
+	c.call(ana, "PUT", "/api/v1/me/context", "/api/v1/me/context", context, http.StatusConflict)
+	c.call(ana, "PUT", "/api/v1/me/context", "/api/v1/me/context", `{"version":1,"tool_servers":[{"name":"notes","url":"https://mcp.example.com","credential":"op://People/ben/notes"}]}`, http.StatusBadRequest)
+	c.call(ana, "PUT", "/api/v1/me/context", "/api/v1/me/context", `{"version":1,"tool_servers":[{"name":"notes","url":"https://mcp.example.com","credential":"tok-raw-secret"}]}`, http.StatusBadRequest)
+	c.call(acme, "PUT", "/api/v1/me/context", "/api/v1/me/context", `{"version":0}`, http.StatusForbidden)
 	// A tool server on a host the workspace allows lists its tools for review.
 	notesHost := personctx.ToolServer{Name: "notes", URL: notesServer.URL}.Host()
 	if err := f.p.SetRunSettings("acme", settings.Layer{Ceilings: settings.Ceilings{ToolServers: []string{notesHost}}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.call(ana, "POST", "/api/me/tool-servers/review", "/api/me/tool-servers/review", `{"name":"notes","url":"`+notesServer.URL+`"}`, http.StatusOK); !strings.Contains(string(got.raw), `"lookup"`) {
+	if got := c.call(ana, "POST", "/api/v1/me/tool-servers/review", "/api/v1/me/tool-servers/review", `{"name":"notes","url":"`+notesServer.URL+`"}`, http.StatusOK); !strings.Contains(string(got.raw), `"lookup"`) {
 		t.Errorf("reviewed tools = %s", got.raw)
 	}
 	if err := f.p.SetRunSettings("acme", settings.Layer{}, nil); err != nil {
@@ -1395,16 +1492,16 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	promotionBody := `{"scope":"personal","id":"` + promotionNote.ID + `","destination":"~"}`
-	c.call(ana, "POST", "/api/memory/promote", "/api/memory/promote", promotionBody, http.StatusCreated)
-	c.call(ana, "POST", "/api/memory/promote", "/api/memory/promote", promotionBody, http.StatusBadRequest)
-	c.call(ana, "POST", "/api/memory/promote", "/api/memory/promote", `{"scope":"personal","id":"missing","destination":"~"}`, http.StatusNotFound)
+	c.call(ana, "POST", "/api/v1/memory/promote", "/api/v1/memory/promote", promotionBody, http.StatusCreated)
+	c.call(ana, "POST", "/api/v1/memory/promote", "/api/v1/memory/promote", promotionBody, http.StatusBadRequest)
+	c.call(ana, "POST", "/api/v1/memory/promote", "/api/v1/memory/promote", `{"scope":"personal","id":"missing","destination":"~"}`, http.StatusNotFound)
 	// Agents, revisions and what they remember.
 	if err := f.p.EnsureBuiltins(t.Context(), "acme"); err != nil {
 		t.Fatal(err)
 	}
 	// The agent store: Core and Review, installed, removed and refused.
 	install, remove := "/api/store/packages/{name}/install", "/api/store/packages/{name}"
-	if store := c.call(acme, "GET", "/api/store/packages", "/api/store/packages", "", http.StatusOK); !strings.Contains(string(store.raw), `"missing":["humagen-writer","humagen-analyst"]`) {
+	if store := c.call(acme, "GET", "/api/v1/store/packages", "/api/v1/store/packages", "", http.StatusOK); !strings.Contains(string(store.raw), `"missing":["humagen-writer","humagen-analyst"]`) {
 		t.Errorf("a new workspace's store = %s", store.raw)
 	}
 	if added := c.call(acme, "POST", install, "/api/store/packages/humagen%2Fcore/install", "", http.StatusOK); !strings.Contains(string(added.raw), `"added":["humagen-writer","humagen-analyst"]`) {
@@ -1427,75 +1524,78 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	if removed := c.call(acme, "DELETE", remove, "/api/store/packages/review?force=true", "", http.StatusOK); !strings.Contains(string(removed.raw), `"customized":["qa-reviewer"]`) {
 		t.Errorf("forced removal = %s", removed.raw)
 	}
-	c.call(globex, "POST", "/api/agents", "/api/agents", `{"name":"code-reviewer","provider":"offline","model":"offline","system_prompt":"Ours."}`, http.StatusCreated)
+	c.call(globex, "POST", "/api/v1/agents", "/api/v1/agents", `{"name":"code-reviewer","provider":"offline","model":"offline","system_prompt":"Ours."}`, http.StatusCreated)
 	c.call(globex, "POST", install, "/api/store/packages/review/install", "", http.StatusConflict)
-	c.call(acme, "POST", "/api/agents/{name}/reset", "/api/agents/humagen-writer/reset", `{"expected_rev":0}`, http.StatusOK)
-	c.call(acme, "POST", "/api/agents/{name}/reset", "/api/agents/humagen-writer/reset", `{"expected_rev":999}`, http.StatusConflict)
-	c.call(acme, "POST", "/api/agents/{name}/reset", "/api/agents/humagen-writer/reset", `{"expected_rev":"bad"}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/agents/{name}/reset", "/api/agents/ghost/reset", `{"expected_rev":0}`, http.StatusNotFound)
-	c.call(acme, "GET", "/api/agent-templates", "/api/agent-templates", "", http.StatusOK)
-	c.call(acme, "POST", "/api/agents", "/api/agents", `{"name":"retiree","model":"offline","provider":"offline","system_prompt":"Leave."}`, http.StatusCreated)
-	c.call(acme, "POST", "/api/schedules", "/api/schedules", `{"name":"retiree-nightly","expression":"0 3 * * *","agent":"retiree","text":"Nightly."}`, http.StatusCreated)
-	c.call(acme, "DELETE", "/api/agents/{name}", "/api/agents/retiree?rev=x", "", http.StatusBadRequest)
-	c.call(acme, "DELETE", "/api/agents/{name}", "/api/agents/retiree?rev=9", "", http.StatusConflict)
-	c.call(acme, "DELETE", "/api/agents/{name}", "/api/agents/retiree?rev=1", "", http.StatusNoContent)
+	c.call(acme, "POST", "/api/v1/agents/{name}/reset", "/api/v1/agents/humagen-writer/reset", `{"expected_rev":0}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/agents/{name}/reset", "/api/v1/agents/humagen-writer/reset", `{"expected_rev":999}`, http.StatusConflict)
+	c.call(acme, "POST", "/api/v1/agents/{name}/reset", "/api/v1/agents/humagen-writer/reset", `{"expected_rev":"bad"}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/agents/{name}/reset", "/api/v1/agents/ghost/reset", `{"expected_rev":0}`, http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/agent-templates", "/api/v1/agent-templates", "", http.StatusOK)
+	c.call(acme, "POST", "/api/v1/agents", "/api/v1/agents", `{"name":"retiree","model":"offline","provider":"offline","system_prompt":"Leave."}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/schedules", "/api/v1/schedules", `{"name":"retiree-nightly","expression":"0 3 * * *","agent":"retiree","text":"Nightly."}`, http.StatusCreated)
+	c.call(acme, "DELETE", "/api/v1/agents/{name}", "/api/v1/agents/retiree?rev=x", "", http.StatusBadRequest)
+	c.call(acme, "DELETE", "/api/v1/agents/{name}", "/api/v1/agents/retiree?rev=9", "", http.StatusConflict)
+	c.call(acme, "DELETE", "/api/v1/agents/{name}", "/api/v1/agents/retiree?rev=1", "", http.StatusNoContent)
 	// Its schedule waits until it asks another agent, and its name stays taken.
-	c.call(acme, "POST", "/api/schedules/{name}/run", "/api/schedules/retiree-nightly/run", "", http.StatusConflict)
-	c.call(acme, "POST", "/api/schedules/{name}/resume", "/api/schedules/retiree-nightly/resume", "", http.StatusConflict)
-	c.call(acme, "POST", "/api/agents", "/api/agents", `{"name":"retiree","model":"offline","provider":"offline","system_prompt":"Again."}`, http.StatusConflict)
-	c.call(acme, "DELETE", "/api/schedules/{name}", "/api/schedules/retiree-nightly", "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/agents/{name}", "/api/agents/ghost", "", http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/schedules/{name}/run", "/api/v1/schedules/retiree-nightly/run", "", http.StatusConflict)
+	c.call(acme, "POST", "/api/v1/schedules/{name}/resume", "/api/v1/schedules/retiree-nightly/resume", "", http.StatusConflict)
+	c.call(acme, "POST", "/api/v1/agents", "/api/v1/agents", `{"name":"retiree","model":"offline","provider":"offline","system_prompt":"Again."}`, http.StatusConflict)
+	c.call(acme, "DELETE", "/api/v1/schedules/{name}", "/api/v1/schedules/retiree-nightly", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/agents/{name}", "/api/v1/agents/ghost", "", http.StatusNotFound)
 
-	c.call(acme, "GET", "/api/agent-hues", "/api/agent-hues?names=missing", "", http.StatusOK)
-	c.call(acme, "GET", "/api/project-agent-hues", "/api/project-agent-hues?names=missing", "", http.StatusOK)
-	c.call(acme, "GET", "/api/project-agent-hues", "/api/project-agent-hues?names="+strings.Repeat("x,", 100)+"x", "", http.StatusBadRequest)
-	c.call(f.machine(t, "acme"), "GET", "/api/project-agent-hues", "/api/project-agent-hues?names=missing", "", http.StatusForbidden)
-	c.call(acme, "GET", "/api/agent-hues", "/api/agent-hues?names="+strings.Repeat("x,", 100)+"x", "", http.StatusBadRequest)
-	c.call(f.machine(t, "acme"), "GET", "/api/agent-hues", "/api/agent-hues?names=missing", "", http.StatusForbidden)
+	c.call(acme, "GET", "/api/v1/agent-hues", "/api/v1/agent-hues?names=missing", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/agent-hues", "/api/v1/agent-hues?names=missing", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/agent-hues", "/api/v1/agent-hues?names="+strings.Repeat("x,", 100)+"x", "", http.StatusBadRequest)
+	c.call(f.machine(t, "acme"), "GET", "/api/v1/agent-hues", "/api/v1/agent-hues?names=missing", "", http.StatusForbidden)
+	c.call(acme, "GET", "/api/v1/agent-hues", "/api/v1/agent-hues?names="+strings.Repeat("x,", 100)+"x", "", http.StatusBadRequest)
+	c.call(f.machine(t, "acme"), "GET", "/api/v1/agent-hues", "/api/v1/agent-hues?names=missing", "", http.StatusForbidden)
 
-	c.call(acme, "POST", "/api/agents", "/api/agents", helperSpec, http.StatusCreated)
-	libraryTest := c.call(auditAdmin, "POST", "/api/library/skills/{id}/versions/{version}/test", "/api/library/skills/"+libraryID+"/versions/1/test", `{"agent":"helper","project":"~","text":"Try the skill"}`, http.StatusAccepted)
+	c.call(acme, "POST", "/api/v1/agents", "/api/v1/agents", helperSpec, http.StatusCreated)
+	libraryTest := c.call(auditAdmin, "POST", "/api/v1/library/skills/{id}/versions/{version}/test", "/api/v1/library/skills/"+libraryID+"/versions/1/test", `{"agent":"helper","project":"~","text":"Try the skill"}`, http.StatusAccepted)
 	c.settled(auditAdmin, libraryTest.str("id"))
-	c.call(auditAdmin, "POST", "/api/library/skills/{id}/versions/{version}/publish", "/api/library/skills/"+libraryID+"/versions/1/publish", "", http.StatusOK)
-	c.call(auditAdmin, "GET", "/api/library/skills/{id}/versions/{version}/agents", "/api/library/skills/"+libraryID+"/versions/1/agents", "", http.StatusOK)
-	c.call(auditAdmin, "GET", "/api/library/skills/{id}/versions/{version}/agents", "/api/library/skills/"+libraryID+"/versions/1/agents?limit=0", "", http.StatusBadRequest)
-	c.call(auditAdmin, "POST", "/api/library/skills/{id}/versions/{version}/promote", "/api/library/skills/"+libraryID+"/versions/1/promote", `{"scope":{"kind":"personal"},"version":0}`, http.StatusCreated)
-	c.call(auditAdmin, "POST", "/api/library/skills/{id}/versions/{version}/promote", "/api/library/skills/"+libraryID+"/versions/1/promote", `{"scope":{"kind":"personal"},"version":0}`, http.StatusConflict)
+	c.call(auditAdmin, "POST", "/api/v1/library/skills/{id}/versions/{version}/publish", "/api/v1/library/skills/"+libraryID+"/versions/1/publish", "", http.StatusOK)
+	c.call(auditAdmin, "GET", "/api/v1/library/skills/{id}/versions/{version}/agents", "/api/v1/library/skills/"+libraryID+"/versions/1/agents", "", http.StatusOK)
+	c.call(auditAdmin, "GET", "/api/v1/library/skills/{id}/versions/{version}/agents", "/api/v1/library/skills/"+libraryID+"/versions/1/agents?limit=0", "", http.StatusBadRequest)
+	c.call(auditAdmin, "POST", "/api/v1/library/skills/{id}/versions/{version}/promote", "/api/v1/library/skills/"+libraryID+"/versions/1/promote", `{"scope":{"kind":"personal"},"version":0}`, http.StatusCreated)
+	c.call(auditAdmin, "POST", "/api/v1/library/skills/{id}/versions/{version}/promote", "/api/v1/library/skills/"+libraryID+"/versions/1/promote", `{"scope":{"kind":"personal"},"version":0}`, http.StatusConflict)
 
-	c.call(acme, "POST", "/api/agents", "/api/agents", helperSpec, http.StatusConflict)
-	c.call(acme, "POST", "/api/agents", "/api/agents", `{"name":"helper","metadata":{}}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/agents", "/api/v1/agents", helperSpec, http.StatusConflict)
+	c.call(acme, "POST", "/api/v1/agents", "/api/v1/agents", `{"name":"helper","metadata":{}}`, http.StatusBadRequest)
 	revised := `{"expected_rev":1,"spec":{"name":"helper","description":"Helps.","model":"offline","provider":"offline","system_prompt":"Help well."}}`
-	c.call(acme, "PUT", "/api/agents/{name}", "/api/agents/helper", revised, http.StatusOK)
-	c.call(acme, "PUT", "/api/agents/{name}", "/api/agents/helper", revised, http.StatusConflict)
-	c.call(acme, "PUT", "/api/agents/{name}", "/api/agents/ghost", strings.ReplaceAll(revised, "helper", "ghost"), http.StatusNotFound)
-	c.call(acme, "GET", "/api/agents/{name}/history", "/api/agents/helper/history", "", http.StatusOK)
-	c.call(globex, "GET", "/api/agents/{name}/history", "/api/agents/helper/history", "", http.StatusNotFound)
+	c.call(acme, "PUT", "/api/v1/agents/{name}", "/api/v1/agents/helper", revised, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/agents/{name}", "/api/v1/agents/helper", revised, http.StatusConflict)
+	c.call(acme, "PUT", "/api/v1/agents/{name}", "/api/v1/agents/ghost", strings.ReplaceAll(revised, "helper", "ghost"), http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/agents/{name}/history", "/api/v1/agents/helper/history", "", http.StatusOK)
+	c.call(globex, "GET", "/api/v1/agents/{name}/history", "/api/v1/agents/helper/history", "", http.StatusNotFound)
 	// Who may call it, and whom it may call.
-	c.call(acme, "GET", "/api/agents/{name}/call-policy", "/api/agents/helper/call-policy", "", http.StatusOK)
-	c.call(acme, "PUT", "/api/agents/{name}/call-policy", "/api/agents/helper/call-policy",
+	c.call(acme, "GET", "/api/v1/agents/{name}/call-policy", "/api/v1/agents/helper/call-policy", "", http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/agents/{name}/call-policy", "/api/v1/agents/helper/call-policy",
 		`{"callers":"listed","allow":["helper"],"approval":"unlisted","trusted":["helper"],"approvers":["role:manager"],"expires_seconds":3600}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/agents/{name}/call-policy", "/api/agents/helper/call-policy", `{"callers":"listed","allow":["ghost"],"approval":"never"}`, http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/agents/{name}/call-policy", "/api/agents/helper/call-policy", `{"callers":"anyone","approval":"never"}`, http.StatusOK)
-	c.call(acme, "GET", "/api/agents/{name}/reachable", "/api/agents/helper/reachable", "", http.StatusOK)
-	note := c.call(acme, "POST", "/api/agents/{name}/memory", "/api/agents/helper/memory", `{"text":"Answer briefly."}`, http.StatusCreated)
-	c.call(acme, "GET", "/api/agents/{name}/memory", "/api/agents/helper/memory", "", http.StatusOK)
-	c.call(acme, "POST", "/api/agents/{name}/memory/approve", "/api/agents/helper/memory/approve", `{"ids":[]}`, http.StatusOK)
-	c.call(acme, "DELETE", "/api/agents/{name}/memory/{id}", "/api/agents/helper/memory/"+note.str("id"), "", http.StatusNoContent)
+	c.call(acme, "PUT", "/api/v1/agents/{name}/call-policy", "/api/v1/agents/helper/call-policy", `{"callers":"listed","allow":["ghost"],"approval":"never"}`, http.StatusBadRequest)
+	c.call(acme, "PUT", "/api/v1/agents/{name}/call-policy", "/api/v1/agents/helper/call-policy", `{"callers":"anyone","approval":"never"}`, http.StatusOK)
+	c.call(acme, "GET", "/api/v1/agents/{name}/reachable", "/api/v1/agents/helper/reachable", "", http.StatusOK)
+	note := c.call(acme, "POST", "/api/v1/agents/{name}/memory", "/api/v1/agents/helper/memory", `{"text":"Answer briefly."}`, http.StatusCreated)
+	c.call(acme, "GET", "/api/v1/agents/{name}/memory", "/api/v1/agents/helper/memory", "", http.StatusOK)
+	c.call(acme, "POST", "/api/v1/agents/{name}/memory/approve", "/api/v1/agents/helper/memory/approve", `{"ids":[]}`, http.StatusOK)
+	c.call(acme, "DELETE", "/api/v1/agents/{name}/memory/{id}", "/api/v1/agents/helper/memory/"+note.str("id"), "", http.StatusNoContent)
+	c.call(acme, "POST", "/api/v1/routing-previews", "/api/v1/routing-previews", `{"q":"help me"}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/routing-previews", "/api/v1/routing-previews", `{"q":"help me","project":"~"}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/routing-previews", "/api/v1/routing-previews", `{"q":"`+strings.Repeat("x", maxRoutingPreview+1)+`"}`, http.StatusBadRequest)
+	// The legacy GET still reads the query.
 	c.call(acme, "GET", "/api/join", "/api/join?q=help+me", "", http.StatusOK)
-	c.call(acme, "GET", "/api/join", "/api/join?q=help+me&project=~", "", http.StatusOK)
-	c.call(acme, "GET", "/api/join", "/api/join?q=help+me&project=Ghost", "", http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/routing-previews", "/api/v1/routing-previews", `{"q":"help me","project":"Ghost"}`, http.StatusNotFound)
 	// A tag names an agent or a person, so an agent cannot take a reserved
 	// name or a person's handle.
-	c.call(acme, "POST", "/api/agents", "/api/agents", `{"name":"auto","model":"offline","provider":"offline","system_prompt":"x"}`, http.StatusConflict)
+	c.call(acme, "POST", "/api/v1/agents", "/api/v1/agents", `{"name":"auto","model":"offline","provider":"offline","system_prompt":"x"}`, http.StatusConflict)
 	f.p.SeePerson(auth.Principal{Subject: "okta|dana", Tenant: "acme", Kind: auth.User, Name: "Dana Scully", Roles: []auth.Role{auth.Viewer}})
-	if taken := c.call(acme, "POST", "/api/agents", "/api/agents", `{"name":"dana-scully","model":"offline","provider":"offline","system_prompt":"x"}`, http.StatusConflict); !strings.Contains(taken.str("error"), "a person goes by @dana-scully") {
+	if taken := c.call(acme, "POST", "/api/v1/agents", "/api/v1/agents", `{"name":"dana-scully","model":"offline","provider":"offline","system_prompt":"x"}`, http.StatusConflict); !strings.Contains(taken.str("error"), "a person goes by @dana-scully") {
 		t.Errorf("an agent named like a person's handle = %s", taken.raw)
 	}
 
 	// What a Slack surface does: start a turn under its own idempotency key,
 	// continue the conversation, read the run and its tree, and stop it.
-	first := c.call(acme, "POST", "/api/runs", "/api/runs", `{"agent":"helper","text":"Say hello"}`, http.StatusAccepted, "Idempotency-Key", "slack-evt-1")
-	again := c.call(acme, "POST", "/api/runs", "/api/runs", `{"agent":"helper","text":"Say hello"}`, http.StatusAccepted, "Idempotency-Key", "slack-evt-1")
+	first := c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"helper","text":"Say hello"}`, http.StatusAccepted, "Idempotency-Key", "slack-evt-1")
+	again := c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"helper","text":"Say hello"}`, http.StatusAccepted, "Idempotency-Key", "slack-evt-1")
 	id := first.str("id")
 	if id != again.str("id") || id != runtime.RunID("acme", "api-8-svc-acme-slack-evt-1") {
 		t.Errorf("the same key gave runs %q and %q", id, again.str("id"))
@@ -1503,47 +1603,47 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	if actor := obj(first.field("actor")); actor["bot"] != true {
 		t.Errorf("a machine's run is not marked as a bot's: %v", actor)
 	}
-	c.call(acme, "POST", "/api/runs", "/api/runs", `{"agent":"helper","text":"  "}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/runs", "/api/runs", `{"agent":"helper","text":"hi","metadata":{"channel":"C1"}}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/runs", "/api/runs", `{"agent":"ghost","text":"hi"}`, http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"helper","text":"  "}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"helper","text":"hi","metadata":{"channel":"C1"}}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"ghost","text":"hi"}`, http.StatusNotFound)
 	// A surface asks for a person only through a client that maps them.
-	c.call(acme, "POST", "/api/runs", "/api/runs", `{"agent":"helper","text":"hi","act_as":{"client":"nope","user":"U0X"}}`, http.StatusForbidden)
+	c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"helper","text":"hi","act_as":{"client":"nope","user":"U0X"}}`, http.StatusForbidden)
 	if done := c.settled(acme, id); done.str("status") != "completed" || done.str("answer") == "" {
 		t.Fatalf("the first turn = %s", done.raw)
 	}
-	c.call(acme, "PUT", "/api/runs/{id}/feedback", "/api/runs/"+id+"/feedback", `{"rating":"down","reason":"incomplete","comment":"Please add sources"}`, http.StatusOK)
-	c.call(acme, "GET", "/api/runs/{id}/feedback", "/api/runs/"+id+"/feedback", "", http.StatusOK)
-	c.call(acme, "GET", "/api/runs/{id}/feedback", "/api/runs/"+id+"/feedback?after=ada@example.com", "", http.StatusBadRequest)
+	c.call(acme, "PUT", "/api/v1/runs/{id}/feedback", "/api/v1/runs/"+id+"/feedback", `{"rating":"down","reason":"incomplete","comment":"Please add sources"}`, http.StatusOK)
+	c.call(acme, "GET", "/api/v1/runs/{id}/feedback", "/api/v1/runs/"+id+"/feedback", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/runs/{id}/feedback", "/api/v1/runs/"+id+"/feedback?after=ada@example.com", "", http.StatusBadRequest)
 	// The down rating opened an eval candidate, which waits for a reviewer.
-	candidate, _ := obj(sliceOf(c.call(acme, "GET", "/api/eval-candidates", "/api/eval-candidates?agent=helper&limit=1", "", http.StatusOK).field("candidates"))[0])["id"].(string)
-	c.call(acme, "GET", "/api/eval-candidates", "/api/eval-candidates?limit=0", "", http.StatusBadRequest)
-	next := c.call(acme, "POST", "/api/runs", "/api/runs", `{"agent":"helper","text":"And again","after":"`+id+`"}`, http.StatusAccepted)
+	candidate, _ := obj(sliceOf(c.call(acme, "GET", "/api/v1/eval-candidates", "/api/v1/eval-candidates?agent=helper&limit=1", "", http.StatusOK).field("candidates"))[0])["id"].(string)
+	c.call(acme, "GET", "/api/v1/eval-candidates", "/api/v1/eval-candidates?limit=0", "", http.StatusBadRequest)
+	next := c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"helper","text":"And again","after":"`+id+`"}`, http.StatusAccepted)
 	if next.str("thread") != first.str("thread") || next.str("prev") != id {
 		t.Errorf("the follow-up is not in the first turn's conversation: %s", next.raw)
 	}
 	c.settled(acme, next.str("id"))
-	c.call(acme, "GET", "/api/runs/{id}/tree", "/api/runs/"+id+"/tree", "", http.StatusOK)
-	c.call(acme, "GET", "/api/runs/{id}/trace", "/api/runs/"+id+"/trace", "", http.StatusOK)
-	c.call(acme, "GET", "/api/runs/{id}/events", "/api/runs/"+id+"/events", "", http.StatusOK)
-	if result := c.call(acme, "GET", "/api/runs/{id}/ag-ui", "/api/runs/"+id+"/ag-ui", "", http.StatusOK); result.header.Get("Content-Type") != "text/event-stream" {
+	c.call(acme, "GET", "/api/v1/runs/{id}/tree", "/api/v1/runs/"+id+"/tree", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/runs/{id}/trace", "/api/v1/runs/"+id+"/trace", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/runs/{id}/events", "/api/v1/runs/"+id+"/events", "", http.StatusOK)
+	if result := c.call(acme, "GET", "/api/v1/runs/{id}/ag-ui", "/api/v1/runs/"+id+"/ag-ui", "", http.StatusOK); result.header.Get("Content-Type") != "text/event-stream" {
 		t.Errorf("AG-UI observation did not return an event stream: %v", result.header)
 	}
-	c.call(acme, "GET", "/api/runs/{id}/manifest", "/api/runs/"+id+"/manifest", "", http.StatusOK)
-	c.call(acme, "GET", "/api/threads/{id}", "/api/threads/"+first.str("thread"), "", http.StatusOK)
-	c.call(acme, "PUT", "/api/threads/{id}/approval", "/api/threads/"+first.str("thread")+"/approval", `{"mode":"maybe"}`, http.StatusBadRequest)
-	c.call(auditAdmin, "PUT", "/api/threads/{id}/approval", "/api/threads/"+first.str("thread")+"/approval", `{"mode":"auto"}`, http.StatusOK)
-	c.call(auditAdmin, "PUT", "/api/threads/{id}/approval", "/api/threads/"+first.str("thread")+"/approval", `{"mode":"ask"}`, http.StatusOK)
-	c.call(acme, "PATCH", "/api/threads/{id}/marks", "/api/threads/"+first.str("thread")+"/marks", `{"archived":true,"read":true}`, http.StatusOK)
-	c.call(acme, "POST", "/api/marks/tips", "/api/marks/tips", `{"name":"search"}`, http.StatusOK)
-	c.call(acme, "POST", "/api/marks/tips", "/api/marks/tips", `{"name":"a b"}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/marks/steps", "/api/marks/steps", `{"run":"run-1"}`, http.StatusOK)
-	c.call(acme, "POST", "/api/marks/steps", "/api/marks/steps", `{"run":""}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/vitals", "/api/vitals", `{"page":"sessions","lcp_ms":812,"screen_change_ms":340,"interactions":3,"slow_interactions_ms":[120],"api_requests":30,"api_ms":900,"api_server_ms":400}`, http.StatusNoContent)
-	c.call(acme, "POST", "/api/vitals", "/api/vitals", `{"page":"sessions","person":"ana"}`, http.StatusBadRequest)
-	c.call(acme, "GET", "/api/threads", "/api/threads?limit=1", "", http.StatusOK)
-	c.call(acme, "GET", "/api/threads", "/api/threads?limit=0", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/threads", "/api/threads?before=nonsense", "", http.StatusBadRequest)
-	stopped := c.call(acme, "POST", "/api/runs/{id}/stop", "/api/runs/"+id+"/stop", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/runs/{id}/manifest", "/api/v1/runs/"+id+"/manifest", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/sessions/{id}", "/api/v1/sessions/"+first.str("thread")+"?view=thread", "", http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/sessions/{id}/approval", "/api/v1/sessions/"+first.str("thread")+"/approval", `{"mode":"maybe"}`, http.StatusBadRequest)
+	c.call(auditAdmin, "PUT", "/api/v1/sessions/{id}/approval", "/api/v1/sessions/"+first.str("thread")+"/approval", `{"mode":"auto"}`, http.StatusOK)
+	c.call(auditAdmin, "PUT", "/api/v1/sessions/{id}/approval", "/api/v1/sessions/"+first.str("thread")+"/approval", `{"mode":"ask"}`, http.StatusOK)
+	c.call(acme, "PATCH", "/api/v1/sessions/{id}/marks", "/api/v1/sessions/"+first.str("thread")+"/marks", `{"archived":true,"read":true}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/marks/tips", "/api/v1/marks/tips", `{"name":"search"}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/marks/tips", "/api/v1/marks/tips", `{"name":"a b"}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/marks/steps", "/api/v1/marks/steps", `{"run":"run-1"}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/marks/steps", "/api/v1/marks/steps", `{"run":""}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/vitals", "/api/v1/vitals", `{"page":"sessions","lcp_ms":812,"screen_change_ms":340,"interactions":3,"slow_interactions_ms":[120],"api_requests":30,"api_ms":900,"api_server_ms":400}`, http.StatusNoContent)
+	c.call(acme, "POST", "/api/v1/vitals", "/api/v1/vitals", `{"page":"sessions","person":"ana"}`, http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/sessions", "/api/v1/sessions?view=thread&limit=1", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/sessions", "/api/v1/sessions?view=thread&limit=0", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/sessions", "/api/v1/sessions?view=thread&before=nonsense", "", http.StatusBadRequest)
+	stopped := c.call(acme, "POST", "/api/v1/runs/{id}/stop", "/api/v1/runs/"+id+"/stop", "", http.StatusOK)
 	if stopped.str("status") != "completed" {
 		t.Errorf("stopping a run that had ended changed it: %s", stopped.raw)
 	}
@@ -1552,8 +1652,8 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	// is tried again with a new one.
 	asked := false
 	for range 20 {
-		live := c.call(acme, "POST", "/api/runs", "/api/runs", `{"agent":"helper","text":"Stop me"}`, http.StatusAccepted)
-		out, ok := c.attempt(acme, "POST", "/api/runs/{id}/stop", "/api/runs/"+live.str("id")+"/stop", "", http.StatusAccepted, false)
+		live := c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"helper","text":"Stop me"}`, http.StatusAccepted)
+		out, ok := c.attempt(acme, "POST", "/api/v1/runs/{id}/stop", "/api/v1/runs/"+live.str("id")+"/stop", "", http.StatusAccepted, false)
 		end := c.settled(acme, live.str("id"))
 		if !ok {
 			continue
@@ -1572,18 +1672,18 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	}
 	// A run that asks a person: its question on the run and in the inbox,
 	// and answered in place.
-	c.call(acme, "POST", "/api/agents", "/api/agents", `{"name":"asker","model":"x","provider":"anthropic","system_prompt":"Ask.","tools":["ask_person"],"answerers":["svc-acme"]}`, http.StatusCreated)
-	parked := c.call(acme, "POST", "/api/runs", "/api/runs", `{"agent":"asker","text":"Pick"}`, http.StatusAccepted)
+	c.call(acme, "POST", "/api/v1/agents", "/api/v1/agents", `{"name":"asker","model":"x","provider":"anthropic","system_prompt":"Ask.","tools":["ask_person"],"answerers":["svc-acme"]}`, http.StatusCreated)
+	parked := c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"asker","text":"Pick"}`, http.StatusAccepted)
 	var question string
 	for deadline := time.Now().Add(10 * time.Second); question == "" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		now := c.call(acme, "GET", "/api/runs/{id}", "/api/runs/"+parked.str("id"), "", http.StatusOK)
+		now := c.call(acme, "GET", "/api/v1/runs/{id}", "/api/v1/runs/"+parked.str("id"), "", http.StatusOK)
 		question, _ = obj(now.field("question"))["id"].(string)
 	}
 	if question == "" {
 		t.Fatal("the asking run never parked on its question")
 	}
 	// Its thread says, to someone it asks, that the question is theirs.
-	room := c.call(acme, "GET", "/api/threads/{id}", "/api/threads/"+parked.str("thread"), "", http.StatusOK)
+	room := c.call(acme, "GET", "/api/v1/sessions/{id}", "/api/v1/sessions/"+parked.str("thread")+"?view=thread", "", http.StatusOK)
 	var ask map[string]any
 	for _, turn := range sliceOf(room.field("turns")) {
 		if a := obj(obj(turn)["ask"]); a != nil {
@@ -1593,10 +1693,10 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	if ask["question"] != question || ask["yours"] != true || ask["for"] != "answerers" {
 		t.Errorf("the parked run's ask = %v in %s", ask, room.raw)
 	}
-	c.call(acme, "PUT", "/api/runs/{id}/feedback", "/api/runs/"+parked.str("id")+"/feedback", `{"rating":"up"}`, http.StatusConflict)
+	c.call(acme, "PUT", "/api/v1/runs/{id}/feedback", "/api/v1/runs/"+parked.str("id")+"/feedback", `{"rating":"up"}`, http.StatusConflict)
 	answer := "/api/runs/{id}/questions/{question}/answer"
 	at := "/api/runs/" + parked.str("id") + "/questions/" + question + "/answer"
-	c.call(acme, "GET", "/api/inbox", "/api/inbox?kind=clarification", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/inbox", "/api/v1/inbox?kind=clarification", "", http.StatusOK)
 	c.call(acme, "POST", answer, at, `{"action":"choose","choice":"green"}`, http.StatusBadRequest)
 	c.call(acme, "POST", answer, at, `{"action":"choose","choice":"red","act_as":{"client":"nope","user":"U0X"}}`, http.StatusForbidden)
 	c.call(globex, "POST", answer, at, `{"action":"choose","choice":"red"}`, http.StatusNotFound)
@@ -1618,7 +1718,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	// The run's events say who answered, by subject and by name, and the
 	// answer validates against the spec's body for it.
 	answeredBy := ""
-	for _, e := range sliceOf(c.call(acme, "GET", "/api/runs/{id}/events", "/api/runs/"+parked.str("id")+"/events", "", http.StatusOK).field("events")) {
+	for _, e := range sliceOf(c.call(acme, "GET", "/api/v1/runs/{id}/events", "/api/v1/runs/"+parked.str("id")+"/events", "", http.StatusOK).field("events")) {
 		if obj(e)["type"] != event.TypeResumed {
 			continue
 		}
@@ -1628,21 +1728,21 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	if answeredBy != "svc-acme svc-acme" {
 		t.Errorf("the run's events say it was answered by %q", answeredBy)
 	}
-	c.call(acme, "POST", "/api/runs/{id}/calls", "/api/runs/"+id+"/calls", `{"key":"k1","agent":"helper","text":"hi","mode":"subagent"}`, http.StatusForbidden)
-	c.call(acme, "POST", "/api/runs/{id}/calls", "/api/runs/"+id+"/calls", `{"mode":7}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/agents", "/api/agents", `{"name":"lead","model":"offline","provider":"offline","system_prompt":"Lead.","access":{"spawn":["helper"]}}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/runs/{id}/calls", "/api/v1/runs/"+id+"/calls", `{"key":"k1","agent":"helper","text":"hi","mode":"subagent"}`, http.StatusForbidden)
+	c.call(acme, "POST", "/api/v1/runs/{id}/calls", "/api/v1/runs/"+id+"/calls", `{"mode":7}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/agents", "/api/v1/agents", `{"name":"lead","model":"offline","provider":"offline","system_prompt":"Lead.","access":{"spawn":["helper"]}}`, http.StatusCreated)
 	lead, called := c.callFromLiveRun(acme, `{"key":"k1","agent":"helper","text":"Do it","mode":"delegate"}`, http.StatusAccepted)
 	if called.str("parent") != lead.str("id") || called.str("lifecycle") != "delegated" {
 		t.Errorf("the called run is not under its caller: %s", called.raw)
 	}
 	c.settled(acme, called.str("id"))
 	c.settled(acme, lead.str("id"))
-	handoff := c.call(acme, "GET", "/api/handoffs/{id}", "/api/handoffs/"+called.str("id"), "", http.StatusOK)
+	handoff := c.call(acme, "GET", "/api/v1/handoffs/{id}", "/api/v1/handoffs/"+called.str("id"), "", http.StatusOK)
 	handoffBody := fmt.Sprintf(`{"version":%v,"state":"result","owner":"svc-acme","blocker":"","due_at":"2999-01-01T00:00:00Z"}`, handoff.field("version"))
-	c.call(acme, "PUT", "/api/handoffs/{id}", "/api/handoffs/"+called.str("id"), handoffBody, http.StatusOK)
-	c.call(acme, "PUT", "/api/handoffs/{id}", "/api/handoffs/"+called.str("id"), handoffBody, http.StatusConflict)
-	c.call(acme, "GET", "/api/agent-roster", "/api/agent-roster?names=helper,missing", "", http.StatusOK)
-	c.call(acme, "GET", "/api/agent-roster", "/api/agent-roster", "", http.StatusBadRequest)
+	c.call(acme, "PUT", "/api/v1/handoffs/{id}", "/api/v1/handoffs/"+called.str("id"), handoffBody, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/handoffs/{id}", "/api/v1/handoffs/"+called.str("id"), handoffBody, http.StatusConflict)
+	c.call(acme, "GET", "/api/v1/agent-roster", "/api/v1/agent-roster?names=helper,missing", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/agent-roster", "/api/v1/agent-roster", "", http.StatusBadRequest)
 
 	// Another workspace's run is not there, whatever is asked of it.
 	for _, op := range []struct{ method, template, suffix string }{
@@ -1651,31 +1751,31 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	} {
 		c.call(globex, op.method, op.template, "/api/runs/"+id+op.suffix, "", http.StatusNotFound)
 	}
-	c.call(globex, "GET", "/api/threads/{id}", "/api/threads/"+first.str("thread"), "", http.StatusNotFound)
-	c.call(globex, "POST", "/api/runs", "/api/runs", `{"agent":"helper","text":"hi","after":"`+id+`"}`, http.StatusNotFound)
+	c.call(globex, "GET", "/api/v1/sessions/{id}", "/api/v1/sessions/"+first.str("thread")+"?view=thread", "", http.StatusNotFound)
+	c.call(globex, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"helper","text":"hi","after":"`+id+`"}`, http.StatusNotFound)
 
-	defaultSkills := c.call(acme, "GET", "/api/agents/{name}/skills", "/api/agents/helper/skills", "", http.StatusOK)
-	c.call(acme, "PUT", "/api/agents/{name}/skills", "/api/agents/helper/skills", fmt.Sprintf(`{"agent_revision":%v,"version":0,"skills":[]}`, defaultSkills.field("agent_revision")), http.StatusOK)
-	c.call(acme, "PUT", "/api/agents/{name}/skills", "/api/agents/helper/skills", fmt.Sprintf(`{"agent_revision":%v,"version":0,"skills":[]}`, defaultSkills.field("agent_revision")), http.StatusConflict)
-	c.call(acme, "PUT", "/api/agents/{name}/skills", "/api/agents/helper/skills", fmt.Sprintf(`{"agent_revision":%v,"version":1,"skills":null}`, defaultSkills.field("agent_revision")), http.StatusBadRequest)
+	defaultSkills := c.call(acme, "GET", "/api/v1/agents/{name}/skills", "/api/v1/agents/helper/skills", "", http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/agents/{name}/skills", "/api/v1/agents/helper/skills", fmt.Sprintf(`{"agent_revision":%v,"version":0,"skills":[]}`, defaultSkills.field("agent_revision")), http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/agents/{name}/skills", "/api/v1/agents/helper/skills", fmt.Sprintf(`{"agent_revision":%v,"version":0,"skills":[]}`, defaultSkills.field("agent_revision")), http.StatusConflict)
+	c.call(acme, "PUT", "/api/v1/agents/{name}/skills", "/api/v1/agents/helper/skills", fmt.Sprintf(`{"agent_revision":%v,"version":1,"skills":null}`, defaultSkills.field("agent_revision")), http.StatusBadRequest)
 	// Limits: a refusal, the inbox message it raises, and resolving it.
-	c.call(acme, "POST", "/api/projects", "/api/projects", `{"name":"Launch","description":"The launch."}`, http.StatusCreated)
-	c.call(acme, "POST", "/api/projects", "/api/projects", `{"name":"Launch"}`, http.StatusConflict)
-	c.call(acme, "PUT", "/api/policies", "/api/policies", `{"scope":{"kind":"tenant"},"period":"day","max_runs":100,"max_concurrent":50}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/policies", "/api/policies", `{"scope":{"kind":"project","name":"Launch"},"period":"day","max_runs":1}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/policies", "/api/policies", `{"scope":{"kind":"project","name":"Ghost"},"period":"day","max_runs":1}`, http.StatusNotFound)
-	c.call(acme, "PUT", "/api/policies", "/api/policies", `{"scope":{"kind":"tenant"},"period":"day"}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/projects", "/api/v1/projects", `{"name":"Launch","description":"The launch."}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/projects", "/api/v1/projects", `{"name":"Launch"}`, http.StatusConflict)
+	c.call(acme, "PUT", "/api/v1/policies", "/api/v1/policies", `{"scope":{"kind":"tenant"},"period":"day","max_runs":100,"max_concurrent":50}`, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/policies", "/api/v1/policies", `{"scope":{"kind":"project","name":"Launch"},"period":"day","max_runs":1}`, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/policies", "/api/v1/policies", `{"scope":{"kind":"project","name":"Ghost"},"period":"day","max_runs":1}`, http.StatusNotFound)
+	c.call(acme, "PUT", "/api/v1/policies", "/api/v1/policies", `{"scope":{"kind":"tenant"},"period":"day"}`, http.StatusBadRequest)
 	inProject := `{"agent":"helper","text":"go","project":"Launch"}`
-	inLaunch := c.call(acme, "POST", "/api/runs", "/api/runs", inProject, http.StatusAccepted).str("id")
+	inLaunch := c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", inProject, http.StatusAccepted).str("id")
 	c.settled(acme, inLaunch)
-	refused := c.call(acme, "POST", "/api/runs", "/api/runs", inProject, http.StatusTooManyRequests)
+	refused := c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", inProject, http.StatusTooManyRequests)
 	if refused.str("limit") != "runs" || refused.field("resets_at") == nil || refused.field("policy") == nil {
 		t.Errorf("the refusal does not say what refused it: %s", refused.raw)
 	}
-	c.call(acme, "GET", "/api/usage", "/api/usage", "", http.StatusOK)
-	c.call(acme, "GET", "/api/usage/notices", "/api/usage/notices", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/usage", "/api/v1/usage", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/usage/notices", "/api/v1/usage/notices", "", http.StatusOK)
 
-	budget := c.call(acme, "GET", "/api/inbox", "/api/inbox?kind=budget&state=open&limit=10", "", http.StatusOK)
+	budget := c.call(acme, "GET", "/api/v1/inbox", "/api/v1/inbox?kind=budget&state=open&limit=10", "", http.StatusOK)
 	list := sliceOf(budget.field("messages"))
 	if len(list) == 0 {
 		t.Fatalf("the refusal raised no message: %s", budget.raw)
@@ -1687,15 +1787,15 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 		parts[obj(p)["type"].(string)] = obj(p)["id"].(string)
 	}
 	inboxPath := "/api/inbox/" + mid
-	c.call(acme, "GET", "/api/inbox", "/api/inbox?state=nonsense", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/inbox", "/api/inbox?kind=approval&agent=helper&state=open", "", http.StatusOK)
-	c.call(acme, "GET", "/api/inbox", "/api/inbox?alert="+obj(msg["source"])["alert"].(string), "", http.StatusOK)
-	c.call(acme, "GET", "/api/inbox/count", "/api/inbox/count", "", http.StatusOK)
-	c.call(acme, "GET", "/api/inbox/{id}", inboxPath, "", http.StatusOK)
-	c.call(globex, "GET", "/api/inbox/{id}", inboxPath, "", http.StatusNotFound)
-	c.call(acme, "POST", "/api/inbox/{id}/read", inboxPath+"/read", `{}`, http.StatusOK)
-	c.call(acme, "POST", "/api/inbox/{id}/read", inboxPath+"/read", ``, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/inbox/{id}/snooze", inboxPath+"/snooze", `{"until":"2999-01-01T00:00:00Z"}`, http.StatusOK)
+	c.call(acme, "GET", "/api/v1/inbox", "/api/v1/inbox?state=nonsense", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/inbox", "/api/v1/inbox?kind=approval&agent=helper&state=open", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/inbox", "/api/v1/inbox?alert="+obj(msg["source"])["alert"].(string), "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/inbox/count", "/api/v1/inbox/count", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/inbox/{id}", inboxPath, "", http.StatusOK)
+	c.call(globex, "GET", "/api/v1/inbox/{id}", inboxPath, "", http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/inbox/{id}/read", inboxPath+"/read", `{}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/inbox/{id}/read", inboxPath+"/read", ``, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/inbox/{id}/snooze", inboxPath+"/snooze", `{"until":"2999-01-01T00:00:00Z"}`, http.StatusOK)
 	resolve := "/api/inbox/{id}/parts/{part}/resolve"
 	reader := f.machine(t, "acme", "humagen:runs:read", "humagen:alerts:read")
 	c.call(reader, "POST", resolve, inboxPath+"/parts/"+parts["alert"]+"/resolve", `{"action":"acknowledge"}`, http.StatusForbidden)
@@ -1704,45 +1804,45 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(globex, "POST", resolve, inboxPath+"/parts/"+parts["alert"]+"/resolve", `{"action":"acknowledge"}`, http.StatusNotFound)
 	c.call(acme, "POST", resolve, inboxPath+"/parts/"+parts["budget"]+"/resolve", `{"action":"raise_limit","limits":{"max_runs":5},"note":"Launch week."}`, http.StatusOK)
 	c.call(acme, "POST", resolve, inboxPath+"/parts/"+parts["alert"]+"/resolve", `{"action":"acknowledge"}`, http.StatusOK)
-	c.call(acme, "GET", "/api/inbox/{id}", inboxPath, "", http.StatusOK)
-	c.call(acme, "GET", "/api/inbox", "/api/inbox?state=all", "", http.StatusOK)
-	c.call(acme, "POST", "/api/runs", "/api/runs", inProject, http.StatusAccepted)
+	c.call(acme, "GET", "/api/v1/inbox/{id}", inboxPath, "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/inbox", "/api/v1/inbox?state=all", "", http.StatusOK)
+	c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", inProject, http.StatusAccepted)
 	// A second refusal, to set aside rather than resolve.
-	c.call(acme, "PUT", "/api/policies", "/api/policies", `{"scope":{"kind":"agent","name":"helper"},"period":"day","max_concurrent":1,"max_runs":1}`, http.StatusOK)
-	c.call(acme, "POST", "/api/runs", "/api/runs", `{"agent":"helper","text":"over"}`, http.StatusTooManyRequests)
-	open := c.call(acme, "GET", "/api/inbox", "/api/inbox", "", http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/policies", "/api/v1/policies", `{"scope":{"kind":"agent","name":"helper"},"period":"day","max_concurrent":1,"max_runs":1}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"helper","text":"over"}`, http.StatusTooManyRequests)
+	open := c.call(acme, "GET", "/api/v1/inbox", "/api/v1/inbox", "", http.StatusOK)
 	if left := sliceOf(open.field("messages")); len(left) > 0 {
-		c.call(acme, "POST", "/api/inbox/{id}/dismiss", "/api/inbox/"+obj(left[0])["id"].(string)+"/dismiss", "", http.StatusOK)
+		c.call(acme, "POST", "/api/v1/inbox/{id}/dismiss", "/api/v1/inbox/"+obj(left[0])["id"].(string)+"/dismiss", "", http.StatusOK)
 	}
-	c.call(acme, "DELETE", "/api/policies", "/api/policies?kind=agent&name=helper", "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/policies", "/api/policies?kind=agent&name=helper", "", http.StatusNotFound)
+	c.call(acme, "DELETE", "/api/v1/policies", "/api/v1/policies?kind=agent&name=helper", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/policies", "/api/v1/policies?kind=agent&name=helper", "", http.StatusNotFound)
 
 	// Projects and their memory.
-	shared := c.call(acme, "POST", "/api/projects/{name}/memory", "/api/projects/Launch/memory", `{"text":"We ship on Friday."}`, http.StatusCreated)
-	c.call(acme, "GET", "/api/projects/{name}/memory", "/api/projects/Launch/memory", "", http.StatusOK)
-	c.call(acme, "GET", "/api/projects/{name}/memory", "/api/projects/Ghost/memory", "", http.StatusNotFound)
-	c.call(acme, "POST", "/api/projects/{name}/memory/approve", "/api/projects/Launch/memory/approve", `{"ids":[]}`, http.StatusOK)
-	c.call(acme, "DELETE", "/api/projects/{name}/memory/{id}", "/api/projects/Launch/memory/"+shared.str("id"), "", http.StatusNoContent)
-	c.call(acme, "POST", "/api/projects/{name}/memory", "/api/projects/~/memory", `{"text":"We sell warehouse robots."}`, http.StatusCreated)
-	c.call(acme, "GET", "/api/projects/{name}/memory", "/api/projects/~/memory", "", http.StatusOK)
+	shared := c.call(acme, "POST", "/api/v1/projects/{name}/memory", "/api/v1/projects/Launch/memory", `{"text":"We ship on Friday."}`, http.StatusCreated)
+	c.call(acme, "GET", "/api/v1/projects/{name}/memory", "/api/v1/projects/Launch/memory", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/projects/{name}/memory", "/api/v1/projects/Ghost/memory", "", http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/projects/{name}/memory/approve", "/api/v1/projects/Launch/memory/approve", `{"ids":[]}`, http.StatusOK)
+	c.call(acme, "DELETE", "/api/v1/projects/{name}/memory/{id}", "/api/v1/projects/Launch/memory/"+shared.str("id"), "", http.StatusNoContent)
+	c.call(acme, "POST", "/api/v1/projects/{name}/memory", "/api/v1/projects/~/memory", `{"text":"We sell warehouse robots."}`, http.StatusCreated)
+	c.call(acme, "GET", "/api/v1/projects/{name}/memory", "/api/v1/projects/~/memory", "", http.StatusOK)
 
 	// The tree: a team, an account under it, the workspace itself, and what
 	// changed on each.
-	c.call(acme, "POST", "/api/projects", "/api/projects", `{"name":"Field","title":"Field engineering","kind":"team","instructions":"Never promise dates."}`, http.StatusCreated)
-	account := c.call(acme, "POST", "/api/projects", "/api/projects",
+	c.call(acme, "POST", "/api/v1/projects", "/api/v1/projects", `{"name":"Field","title":"Field engineering","kind":"team","instructions":"Never promise dates."}`, http.StatusCreated)
+	account := c.call(acme, "POST", "/api/v1/projects", "/api/v1/projects",
 		`{"name":"Globex","parent":"Field","kind":"account","account":{"customer":"Globex Inc","external_id":"sf:0015g","url":"https://crm.example.com/globex"}}`, http.StatusCreated)
 	if account.field("depth") != json.Number("2") || len(sliceOf(account.field("path"))) != 2 {
 		t.Errorf("an account under Field is not two levels down: %s", account.raw)
 	}
-	c.call(acme, "POST", "/api/projects", "/api/projects", `{"name":"Initech","parent":"Globex","kind":"account"}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/projects", "/api/v1/projects", `{"name":"Initech","parent":"Globex","kind":"account"}`, http.StatusBadRequest)
 	// Share a skill (RFC 0020): the published workspace skill, copied into
 	// Field, tested and published there, is proposed back to the workspace,
 	// approved once, proposed again and declined.
 	const propose, approve, decline = "/api/library/skills/{id}/versions/{version}/propose", "/api/library/proposals/{id}/approve", "/api/library/proposals/{id}/decline"
-	inField := c.call(auditAdmin, "POST", "/api/library/skills/{id}/versions/{version}/promote", "/api/library/skills/"+libraryID+"/versions/1/promote", `{"scope":{"kind":"project","project":"Field"},"version":0}`, http.StatusCreated).str("id")
-	fieldTest := c.call(auditAdmin, "POST", "/api/library/skills/{id}/versions/{version}/test", "/api/library/skills/"+inField+"/versions/1/test", `{"agent":"helper","project":"Field","text":"Try the skill"}`, http.StatusAccepted)
+	inField := c.call(auditAdmin, "POST", "/api/v1/library/skills/{id}/versions/{version}/promote", "/api/v1/library/skills/"+libraryID+"/versions/1/promote", `{"scope":{"kind":"project","project":"Field"},"version":0}`, http.StatusCreated).str("id")
+	fieldTest := c.call(auditAdmin, "POST", "/api/v1/library/skills/{id}/versions/{version}/test", "/api/v1/library/skills/"+inField+"/versions/1/test", `{"agent":"helper","project":"Field","text":"Try the skill"}`, http.StatusAccepted)
 	c.settled(auditAdmin, fieldTest.str("id"))
-	c.call(auditAdmin, "POST", "/api/library/skills/{id}/versions/{version}/publish", "/api/library/skills/"+inField+"/versions/1/publish", "", http.StatusOK)
+	c.call(auditAdmin, "POST", "/api/v1/library/skills/{id}/versions/{version}/publish", "/api/v1/library/skills/"+inField+"/versions/1/publish", "", http.StatusOK)
 	proposeAt := "/api/library/skills/" + inField + "/versions/1/propose"
 	c.call(auditAdmin, "POST", propose, "/api/library/skills/"+libraryID+"/versions/1/propose", `{}`, http.StatusBadRequest)
 	if check := c.call(auditAdmin, "POST", propose, proposeAt, `{"preview":true}`, http.StatusOK); check.field("blocked") != false {
@@ -1750,9 +1850,9 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	}
 	proposalID := c.call(auditAdmin, "POST", propose, proposeAt, `{}`, http.StatusCreated).str("id")
 	c.call(auditAdmin, "POST", propose, proposeAt, `{}`, http.StatusConflict)
-	c.call(auditAdmin, "GET", "/api/library/proposals", "/api/library/proposals", "", http.StatusOK)
-	c.call(auditAdmin, "GET", "/api/library/proposals/{id}", "/api/library/proposals/"+proposalID, "", http.StatusOK)
-	c.call(auditAdmin, "GET", "/api/library/proposals/{id}", "/api/library/proposals/sp-missing", "", http.StatusNotFound)
+	c.call(auditAdmin, "GET", "/api/v1/library/proposals", "/api/v1/library/proposals", "", http.StatusOK)
+	c.call(auditAdmin, "GET", "/api/v1/library/proposals/{id}", "/api/v1/library/proposals/"+proposalID, "", http.StatusOK)
+	c.call(auditAdmin, "GET", "/api/v1/library/proposals/{id}", "/api/v1/library/proposals/sp-missing", "", http.StatusNotFound)
 	c.call(auditAdmin, "POST", approve, "/api/library/proposals/"+proposalID+"/approve", `{"allow":[`+strings.TrimSuffix(strings.Repeat(`"x",`, 33), ",")+`]}`, http.StatusBadRequest)
 	if approved := c.call(auditAdmin, "POST", approve, "/api/library/proposals/"+proposalID+"/approve", `{}`, http.StatusOK); approved.str("state") != "approved" || approved.field("draft") == nil {
 		t.Errorf("approving did not draft: %s", approved.raw)
@@ -1762,45 +1862,45 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(auditAdmin, "POST", decline, "/api/library/proposals/"+declinedID+"/decline", `{"reason":" "}`, http.StatusBadRequest)
 	c.call(auditAdmin, "POST", decline, "/api/library/proposals/"+declinedID+"/decline", `{"reason":"Too close to one customer"}`, http.StatusOK)
 	c.call(auditAdmin, "POST", decline, "/api/library/proposals/"+declinedID+"/decline", `{"reason":"Again"}`, http.StatusConflict)
-	c.call(acme, "POST", "/api/projects", "/api/projects", `{"name":"Nowhere","parent":"Ghost"}`, http.StatusNotFound)
-	c.call(acme, "GET", "/api/projects", "/api/projects?parent=~", "", http.StatusOK)
-	if within := c.call(acme, "GET", "/api/projects", "/api/projects?within=Field", "", http.StatusOK); len(sliceOf(within.field("projects"))) != 2 {
+	c.call(acme, "POST", "/api/v1/projects", "/api/v1/projects", `{"name":"Nowhere","parent":"Ghost"}`, http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/projects", "/api/v1/projects?parent=~", "", http.StatusOK)
+	if within := c.call(acme, "GET", "/api/v1/projects", "/api/v1/projects?within=Field", "", http.StatusOK); len(sliceOf(within.field("projects"))) != 2 {
 		t.Errorf("within Field = %s, want Field and Globex", within.raw)
 	}
-	c.call(acme, "GET", "/api/projects", "/api/projects?parent=Ghost", "", http.StatusNotFound)
-	detail := c.call(acme, "GET", "/api/projects/{name}", "/api/projects/Globex", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/projects", "/api/v1/projects?parent=Ghost", "", http.StatusNotFound)
+	detail := c.call(acme, "GET", "/api/v1/projects/{name}", "/api/v1/projects/Globex", "", http.StatusOK)
 	if ancestors := sliceOf(detail.field("ancestors")); len(ancestors) != 2 || obj(ancestors[0])["name"] != "" || obj(ancestors[1])["name"] != "Field" {
 		t.Errorf("Globex's ancestors are not the workspace then Field: %s", detail.raw)
 	}
-	c.call(acme, "GET", "/api/projects/{name}", "/api/projects/Launch", "", http.StatusOK)
-	root := c.call(acme, "GET", "/api/projects/{name}", "/api/projects/~", "", http.StatusOK)
-	c.call(acme, "GET", "/api/projects/{name}", "/api/projects/Ghost", "", http.StatusNotFound)
-	if updated := c.call(acme, "PUT", "/api/projects/{name}", "/api/projects/Field",
+	c.call(acme, "GET", "/api/v1/projects/{name}", "/api/v1/projects/Launch", "", http.StatusOK)
+	root := c.call(acme, "GET", "/api/v1/projects/{name}", "/api/v1/projects/~", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/projects/{name}", "/api/v1/projects/Ghost", "", http.StatusNotFound)
+	if updated := c.call(acme, "PATCH", "/api/v1/projects/{name}", "/api/v1/projects/Field",
 		`{"version":1,"title":"Field","description":"Customer work.","instructions":"Never promise dates.","agent_posts":"review"}`, http.StatusOK); updated.str("agent_posts") != "review" {
 		t.Errorf("Field reviews its agents' posts: %s", updated.raw)
 	}
-	c.call(acme, "PUT", "/api/projects/{name}", "/api/projects/Field", `{"version":1,"title":"Stale"}`, http.StatusConflict)
-	c.call(acme, "PUT", "/api/projects/{name}", "/api/projects/Field", `{"version":2,"parent":"Launch"}`, http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/projects/{name}", "/api/projects/Field", `{"version":2,"agent_posts":"sometimes"}`, http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/projects/{name}", "/api/projects/~",
+	c.call(acme, "PATCH", "/api/v1/projects/{name}", "/api/v1/projects/Field", `{"version":1,"title":"Stale"}`, http.StatusConflict)
+	c.call(acme, "PATCH", "/api/v1/projects/{name}", "/api/v1/projects/Field", `{"version":2,"parent":"Launch"}`, http.StatusBadRequest)
+	c.call(acme, "PATCH", "/api/v1/projects/{name}", "/api/v1/projects/Field", `{"version":2,"agent_posts":"sometimes"}`, http.StatusBadRequest)
+	c.call(acme, "PATCH", "/api/v1/projects/{name}", "/api/v1/projects/~",
 		`{"version":`+string(obj(root.field("project"))["version"].(json.Number))+`,"instructions":"Answer plainly."}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/projects/{name}", "/api/projects/Ghost", `{"version":1}`, http.StatusNotFound)
-	page := c.call(acme, "GET", "/api/projects/{name}/history", "/api/projects/Field/history?limit=1", "", http.StatusOK)
+	c.call(acme, "PATCH", "/api/v1/projects/{name}", "/api/v1/projects/Ghost", `{"version":1}`, http.StatusNotFound)
+	page := c.call(acme, "GET", "/api/v1/projects/{name}/history", "/api/v1/projects/Field/history?limit=1", "", http.StatusOK)
 	if cursor := page.str("next"); cursor == "" {
 		t.Errorf("a project changed twice has one page of one: %s", page.raw)
-	} else if last := c.call(acme, "GET", "/api/projects/{name}/history", "/api/projects/Field/history?limit=1&before="+cursor, "", http.StatusOK); last.field("next") != nil {
+	} else if last := c.call(acme, "GET", "/api/v1/projects/{name}/history", "/api/v1/projects/Field/history?limit=1&before="+cursor, "", http.StatusOK); last.field("next") != nil {
 		t.Errorf("the second page of two is not the last: %s", last.raw)
 	}
-	c.call(acme, "GET", "/api/projects/{name}/history", "/api/projects/~/history", "", http.StatusOK)
-	c.call(acme, "GET", "/api/projects/{name}/history", "/api/projects/Field/history?limit=0", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/projects/{name}/history", "/api/projects/Field/history?before=nonsense", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/projects/{name}/history", "/api/projects/Ghost/history", "", http.StatusNotFound)
-	c.call(acme, "GET", "/api/threads", "/api/threads?within=~&project=Launch", "", http.StatusOK)
-	c.call(acme, "GET", "/api/threads", "/api/threads?project=Ghost", "", http.StatusNotFound)
-	c.call(globex, "GET", "/api/threads", "/api/threads?project=Launch", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/projects/{name}/history", "/api/v1/projects/~/history", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/projects/{name}/history", "/api/v1/projects/Field/history?limit=0", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/projects/{name}/history", "/api/v1/projects/Field/history?before=nonsense", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/projects/{name}/history", "/api/v1/projects/Ghost/history", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/sessions", "/api/v1/sessions?view=thread&within=~&project=Launch", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/sessions", "/api/v1/sessions?view=thread&project=Ghost", "", http.StatusNotFound)
+	c.call(globex, "GET", "/api/v1/sessions", "/api/v1/sessions?view=thread&project=Launch", "", http.StatusNotFound)
 	// Which agents a project turns on, and where an agent lives.
-	c.call(acme, "GET", "/api/projects/{name}/agents", "/api/projects/~/agents", "", http.StatusOK)
-	c.call(acme, "GET", "/api/projects/{name}/agents", "/api/projects/Ghost/agents", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/projects/{name}/agents", "/api/v1/projects/~/agents", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/projects/{name}/agents", "/api/v1/projects/Ghost/agents", "", http.StatusNotFound)
 	agentsAt := "/api/projects/{name}/agents"
 	fieldAgents := c.call(acme, "GET", agentsAt, "/api/projects/Field/agents", "", http.StatusOK)
 	v, _ := strconv.Atoi(fmt.Sprint(fieldAgents.field("version")))
@@ -1815,7 +1915,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(acme, "PUT", agentsAt, "/api/projects/Ghost/agents", `{"version":1}`, http.StatusNotFound)
 	// The workspace's own lists hold the workspace default: projects:govern.
 	c.call(f.machine(t, "acme", "humagen:projects:write"), "PUT", agentsAt, "/api/projects/~/agents", `{"version":1,"enable":["*"]}`, http.StatusForbidden)
-	c.call(acme, "POST", "/api/agents", "/api/agents", `{"name":"fieldbot","model":"offline","provider":"offline","system_prompt":"Field work."}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/agents", "/api/v1/agents", `{"name":"fieldbot","model":"offline","provider":"offline","system_prompt":"Field work."}`, http.StatusCreated)
 	home := "/api/agents/{name}/home"
 	if lives := c.call(acme, "PUT", home, "/api/agents/fieldbot/home", `{"project":"Field"}`, http.StatusOK); lives.str("home") != "Field" {
 		t.Errorf("fieldbot's home = %s", lives.raw)
@@ -1851,316 +1951,316 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.p.SeePerson(auth.Principal{Subject: "okta|fox", Tenant: "acme", Kind: auth.User, Name: "Fox"})
-	page1 := c.call(acme, "GET", "/api/people", "/api/people?limit=1", "", http.StatusOK)
+	page1 := c.call(acme, "GET", "/api/v1/people", "/api/v1/people?limit=1", "", http.StatusOK)
 	if people := sliceOf(page1.field("people")); len(people) != 1 || page1.field("next") == nil {
 		t.Errorf("the first page of people = %s", page1.raw)
 	}
 	// Whoever else has signed in by now, such as ana above, Dana is found by
 	// her name, with her picture.
-	dana := c.call(acme, "GET", "/api/people", "/api/people?q=dana&limit=1", "", http.StatusOK)
+	dana := c.call(acme, "GET", "/api/v1/people", "/api/v1/people?q=dana&limit=1", "", http.StatusOK)
 	if people := sliceOf(dana.field("people")); len(people) != 1 || obj(people[0])["handle"] != "dana-scully" || obj(people[0])["picture"] == nil {
 		t.Errorf("Dana in the directory = %s", dana.raw)
 	}
-	c.call(acme, "GET", "/api/people", "/api/people?q=fox", "", http.StatusOK)
-	c.call(acme, "GET", "/api/people", "/api/people?limit=51", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/people", "/api/people?before=Not+A+Handle", "", http.StatusBadRequest)
-	if photo := c.call(acme, "GET", "/api/people/{handle}/photo", "/api/people/dana-scully/photo", "", http.StatusOK); photo.header.Get("Content-Type") != "image/png" {
+	c.call(acme, "GET", "/api/v1/people", "/api/v1/people?q=fox", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/people", "/api/v1/people?limit=51", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/people", "/api/v1/people?before=Not+A+Handle", "", http.StatusBadRequest)
+	if photo := c.call(acme, "GET", "/api/v1/people/{handle}/photo", "/api/v1/people/dana-scully/photo", "", http.StatusOK); photo.header.Get("Content-Type") != "image/png" {
 		t.Errorf("a person's picture is served as %q", photo.header.Get("Content-Type"))
 	}
-	c.call(acme, "GET", "/api/people/{handle}/photo", "/api/people/fox/photo", "", http.StatusNotFound)
-	c.call(acme, "GET", "/api/people/{handle}/photo", "/api/people/ghost/photo", "", http.StatusNotFound)
-	c.call(acme, "GET", "/api/projects", "/api/projects?q=globex%20inc&kind=account&limit=1", "", http.StatusOK)
-	c.call(acme, "GET", "/api/projects", "/api/projects?before=nonsense", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/people/{handle}/photo", "/api/v1/people/fox/photo", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/people/{handle}/photo", "/api/v1/people/ghost/photo", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/projects", "/api/v1/projects?q=globex%20inc&kind=account&limit=1", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/projects", "/api/v1/projects?before=nonsense", "", http.StatusBadRequest)
 
 	// Who holds a role, a move, and an owner's tighten-only limit.
-	members := c.call(acme, "GET", "/api/projects/{name}/members", "/api/projects/Globex/members", "", http.StatusOK)
+	members := c.call(acme, "GET", "/api/v1/projects/{name}/members", "/api/v1/projects/Globex/members", "", http.StatusOK)
 	version := func(r reply) int { n, _ := strconv.Atoi(string(r.field("version").(json.Number))); return n }
 	mv := version(members)
-	c.call(acme, "GET", "/api/projects/{name}/members", "/api/projects/Ghost/members", "", http.StatusNotFound)
-	mset := c.call(acme, "PUT", "/api/projects/{name}/members", "/api/projects/Globex/members",
+	c.call(acme, "GET", "/api/v1/projects/{name}/members", "/api/v1/projects/Ghost/members", "", http.StatusNotFound)
+	mset := c.call(acme, "PUT", "/api/v1/projects/{name}/members", "/api/v1/projects/Globex/members",
 		fmt.Sprintf(`{"version":%d,"members":[{"who":"*","role":"viewer"},{"who":"okta|ana","role":"owner"},{"who":"okta|dana","role":"member"}]}`, mv), http.StatusOK)
 	// A person's own projects are listed in the directory, as the schema says.
-	if dir := c.call(acme, "GET", "/api/people", "/api/people", "", http.StatusOK); !strings.Contains(string(dir.raw), `"projects":[{"name":"Globex"`) {
+	if dir := c.call(acme, "GET", "/api/v1/people", "/api/v1/people", "", http.StatusOK); !strings.Contains(string(dir.raw), `"projects":[{"name":"Globex"`) {
 		t.Errorf("the directory does not list Dana's projects: %s", dir.raw)
 	}
-	c.call(acme, "PUT", "/api/projects/{name}/members", "/api/projects/Globex/members", fmt.Sprintf(`{"version":%d,"members":[{"who":"*","role":"viewer"}]}`, mv), http.StatusConflict)
+	c.call(acme, "PUT", "/api/v1/projects/{name}/members", "/api/v1/projects/Globex/members", fmt.Sprintf(`{"version":%d,"members":[{"who":"*","role":"viewer"}]}`, mv), http.StatusConflict)
 	// Members only: read by its members, and by projects:govern.
-	closed := c.call(acme, "PUT", "/api/projects/{name}/members", "/api/projects/Globex/members", fmt.Sprintf(`{"version":%d,"members":[{"who":"okta|ana","role":"owner"}]}`, version(mset)), http.StatusOK)
-	c.call(acme, "PUT", "/api/projects/{name}/members", "/api/projects/Globex/members", fmt.Sprintf(`{"version":%d,"members":[{"who":"*","role":"ruler"}]}`, version(closed)), http.StatusBadRequest)
-	ops := c.call(acme, "POST", "/api/projects", "/api/projects", `{"name":"Ops"}`, http.StatusCreated)
-	moved := c.call(acme, "POST", "/api/projects/{name}/move", "/api/projects/Ops/move", fmt.Sprintf(`{"version":%d,"parent":"Field"}`, version(ops)), http.StatusOK)
+	closed := c.call(acme, "PUT", "/api/v1/projects/{name}/members", "/api/v1/projects/Globex/members", fmt.Sprintf(`{"version":%d,"members":[{"who":"okta|ana","role":"owner"}]}`, version(mset)), http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/projects/{name}/members", "/api/v1/projects/Globex/members", fmt.Sprintf(`{"version":%d,"members":[{"who":"*","role":"ruler"}]}`, version(closed)), http.StatusBadRequest)
+	ops := c.call(acme, "POST", "/api/v1/projects", "/api/v1/projects", `{"name":"Ops"}`, http.StatusCreated)
+	moved := c.call(acme, "POST", "/api/v1/projects/{name}/move", "/api/v1/projects/Ops/move", fmt.Sprintf(`{"version":%d,"parent":"Field"}`, version(ops)), http.StatusOK)
 	if moved.str("parent") != "Field" || moved.field("depth") != json.Number("2") {
 		t.Errorf("Ops moved under Field = %s", moved.raw)
 	}
-	c.call(acme, "POST", "/api/projects/{name}/move", "/api/projects/Ops/move", fmt.Sprintf(`{"version":%d,"parent":""}`, version(ops)), http.StatusConflict)
-	field := c.call(acme, "GET", "/api/projects/{name}", "/api/projects/Field", "", http.StatusOK)
-	c.call(acme, "POST", "/api/projects/{name}/move", "/api/projects/Field/move",
+	c.call(acme, "POST", "/api/v1/projects/{name}/move", "/api/v1/projects/Ops/move", fmt.Sprintf(`{"version":%d,"parent":""}`, version(ops)), http.StatusConflict)
+	field := c.call(acme, "GET", "/api/v1/projects/{name}", "/api/v1/projects/Field", "", http.StatusOK)
+	c.call(acme, "POST", "/api/v1/projects/{name}/move", "/api/v1/projects/Field/move",
 		fmt.Sprintf(`{"version":%s,"parent":"Ops"}`, obj(field.field("project"))["version"].(json.Number)), http.StatusBadRequest)
-	c.call(acme, "POST", "/api/projects/{name}/move", "/api/projects/Ops/move", fmt.Sprintf(`{"version":%d,"parent":"Ghost"}`, version(moved)), http.StatusNotFound)
-	c.call(acme, "PUT", "/api/projects/{name}/limits", "/api/projects/Field/limits", `{"period":"day","max_runs":50}`, http.StatusOK)
-	if limit := c.call(acme, "PUT", "/api/projects/{name}/limits", "/api/projects/Globex/limits", `{"period":"day","max_runs":5}`, http.StatusOK); limit.str("authority") != "owner" {
+	c.call(acme, "POST", "/api/v1/projects/{name}/move", "/api/v1/projects/Ops/move", fmt.Sprintf(`{"version":%d,"parent":"Ghost"}`, version(moved)), http.StatusNotFound)
+	c.call(acme, "PUT", "/api/v1/projects/{name}/limits", "/api/v1/projects/Field/limits", `{"period":"day","max_runs":50}`, http.StatusOK)
+	if limit := c.call(acme, "PUT", "/api/v1/projects/{name}/limits", "/api/v1/projects/Globex/limits", `{"period":"day","max_runs":5}`, http.StatusOK); limit.str("authority") != "owner" {
 		t.Errorf("an owner's limit = %s", limit.raw)
 	}
-	c.call(acme, "PUT", "/api/projects/{name}/limits", "/api/projects/Globex/limits", `{"period":"day","max_runs":60}`, http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/projects/{name}/limits", "/api/projects/~/limits", `{"period":"day","max_runs":5}`, http.StatusForbidden)
-	c.call(acme, "POST", "/api/projects", "/api/projects", `{"name":"Vault"}`, http.StatusCreated)
-	c.call(acme, "PUT", "/api/policies", "/api/policies", `{"scope":{"kind":"project","name":"Vault"},"period":"day","max_runs":9}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/projects/{name}/limits", "/api/projects/Vault/limits", `{"period":"day","max_runs":5}`, http.StatusConflict)
-	c.call(acme, "DELETE", "/api/projects/{name}/limits", "/api/projects/Vault/limits", "", http.StatusConflict)
-	c.call(acme, "DELETE", "/api/policies", "/api/policies?kind=project&name=Vault", "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/projects/{name}/limits", "/api/projects/Vault/limits", "", http.StatusNotFound)
-	c.call(acme, "DELETE", "/api/projects/{name}", "/api/projects/Vault", "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/projects/{name}/limits", "/api/projects/Globex/limits", "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/projects/{name}/limits", "/api/projects/Field/limits", "", http.StatusNoContent)
+	c.call(acme, "PUT", "/api/v1/projects/{name}/limits", "/api/v1/projects/Globex/limits", `{"period":"day","max_runs":60}`, http.StatusBadRequest)
+	c.call(acme, "PUT", "/api/v1/projects/{name}/limits", "/api/v1/projects/~/limits", `{"period":"day","max_runs":5}`, http.StatusForbidden)
+	c.call(acme, "POST", "/api/v1/projects", "/api/v1/projects", `{"name":"Vault"}`, http.StatusCreated)
+	c.call(acme, "PUT", "/api/v1/policies", "/api/v1/policies", `{"scope":{"kind":"project","name":"Vault"},"period":"day","max_runs":9}`, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/projects/{name}/limits", "/api/v1/projects/Vault/limits", `{"period":"day","max_runs":5}`, http.StatusConflict)
+	c.call(acme, "DELETE", "/api/v1/projects/{name}/limits", "/api/v1/projects/Vault/limits", "", http.StatusConflict)
+	c.call(acme, "DELETE", "/api/v1/policies", "/api/v1/policies?kind=project&name=Vault", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/projects/{name}/limits", "/api/v1/projects/Vault/limits", "", http.StatusNotFound)
+	c.call(acme, "DELETE", "/api/v1/projects/{name}", "/api/v1/projects/Vault", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/projects/{name}/limits", "/api/v1/projects/Globex/limits", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/projects/{name}/limits", "/api/v1/projects/Field/limits", "", http.StatusNoContent)
 
 	// A project's inbox and its announcements.
-	news := c.call(acme, "POST", "/api/projects/{name}/announcements", "/api/projects/Field/announcements",
+	news := c.call(acme, "POST", "/api/v1/projects/{name}/announcements", "/api/v1/projects/Field/announcements",
 		`{"subject":"Field offsite","text":"We meet in Lisbon in May.","severity":"info"}`, http.StatusCreated)
 	if news.str("kind") != "announcement" || news.field("unread") != false {
 		t.Errorf("an announcement, as its author has it = %s", news.raw)
 	}
-	c.call(acme, "POST", "/api/projects/{name}/announcements", "/api/projects/Field/announcements", `{"subject":"","text":"Nothing to say."}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/projects/{name}/announcements", "/api/projects/Ghost/announcements", `{"subject":"Hi","text":"Hi."}`, http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/projects/{name}/announcements", "/api/v1/projects/Field/announcements", `{"subject":"","text":"Nothing to say."}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/projects/{name}/announcements", "/api/v1/projects/Ghost/announcements", `{"subject":"Hi","text":"Hi."}`, http.StatusNotFound)
 	for range 19 {
-		c.call(acme, "POST", "/api/projects/{name}/announcements", "/api/projects/Ops/announcements", `{"subject":"Again","text":"Once more."}`, http.StatusCreated)
+		c.call(acme, "POST", "/api/v1/projects/{name}/announcements", "/api/v1/projects/Ops/announcements", `{"subject":"Again","text":"Once more."}`, http.StatusCreated)
 	}
-	c.call(acme, "POST", "/api/projects/{name}/announcements", "/api/projects/Ops/announcements", `{"subject":"Again","text":"Once more."}`, http.StatusCreated)
-	c.call(acme, "POST", "/api/projects/{name}/announcements", "/api/projects/Ops/announcements", `{"subject":"Again","text":"Once more."}`, http.StatusTooManyRequests)
-	if page := c.call(acme, "GET", "/api/projects/{name}/inbox", "/api/projects/Field/inbox?kind=announcement&children=true&limit=5", "", http.StatusOK); len(sliceOf(page.field("messages"))) != 5 || page.str("next") == "" {
+	c.call(acme, "POST", "/api/v1/projects/{name}/announcements", "/api/v1/projects/Ops/announcements", `{"subject":"Again","text":"Once more."}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/projects/{name}/announcements", "/api/v1/projects/Ops/announcements", `{"subject":"Again","text":"Once more."}`, http.StatusTooManyRequests)
+	if page := c.call(acme, "GET", "/api/v1/projects/{name}/inbox", "/api/v1/projects/Field/inbox?kind=announcement&children=true&limit=5", "", http.StatusOK); len(sliceOf(page.field("messages"))) != 5 || page.str("next") == "" {
 		t.Errorf("Field's inbox with its sub-projects = %s", page.raw)
 	}
-	c.call(acme, "GET", "/api/projects/{name}/inbox", "/api/projects/~/inbox?state=all", "", http.StatusOK)
-	c.call(acme, "GET", "/api/projects/{name}/inbox", "/api/projects/Field/inbox?kind=gossip", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/projects/{name}/inbox", "/api/projects/Field/inbox?before=nonsense", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/projects/{name}/inbox", "/api/projects/Ghost/inbox", "", http.StatusNotFound)
-	c.call(acme, "GET", "/api/inbox", "/api/inbox?project=Field&kind=announcement", "", http.StatusOK)
-	c.call(acme, "GET", "/api/inbox", "/api/inbox?project=Ghost", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/projects/{name}/inbox", "/api/v1/projects/~/inbox?state=all", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/projects/{name}/inbox", "/api/v1/projects/Field/inbox?kind=gossip", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/projects/{name}/inbox", "/api/v1/projects/Field/inbox?before=nonsense", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/projects/{name}/inbox", "/api/v1/projects/Ghost/inbox", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/inbox", "/api/v1/inbox?project=Field&kind=announcement", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/inbox", "/api/v1/inbox?project=Ghost", "", http.StatusNotFound)
 	// Hidden for the caller alone, and brought back. A message that is not
 	// an announcement is set aside for everyone, so it is not.
 	newsPath := "/api/inbox/" + news.str("id")
-	if hid := c.call(acme, "POST", "/api/inbox/{id}/dismiss", newsPath+"/dismiss", "", http.StatusOK); hid.str("state") != "dismissed" || hid.field("hidden") != true {
+	if hid := c.call(acme, "POST", "/api/v1/inbox/{id}/dismiss", newsPath+"/dismiss", "", http.StatusOK); hid.str("state") != "dismissed" || hid.field("hidden") != true {
 		t.Errorf("an announcement hidden for the caller = %s", hid.raw)
 	}
-	if back := c.call(acme, "POST", "/api/inbox/{id}/unhide", newsPath+"/unhide", "", http.StatusOK); back.str("state") != "open" || back.field("hidden") != nil {
+	if back := c.call(acme, "POST", "/api/v1/inbox/{id}/unhide", newsPath+"/unhide", "", http.StatusOK); back.str("state") != "open" || back.field("hidden") != nil {
 		t.Errorf("an announcement brought back = %s", back.raw)
 	}
-	c.call(acme, "POST", "/api/inbox/{id}/unhide", newsPath+"/unhide", "", http.StatusOK)
+	c.call(acme, "POST", "/api/v1/inbox/{id}/unhide", newsPath+"/unhide", "", http.StatusOK)
 	// Any message the caller hid comes back the same way; one never hidden is answered as it is.
-	c.call(acme, "POST", "/api/inbox/{id}/unhide", inboxPath+"/unhide", "", http.StatusOK)
-	marked := c.call(acme, "POST", "/api/inbox/marks", "/api/inbox/marks", `{"ids":["`+mid+`","m-99999"],"mark":"hide"}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/inbox/{id}/unhide", inboxPath+"/unhide", "", http.StatusOK)
+	marked := c.call(acme, "POST", "/api/v1/inbox/marks", "/api/v1/inbox/marks", `{"ids":["`+mid+`","m-99999"],"mark":"hide"}`, http.StatusOK)
 	if ms, sk := marked.field("messages").([]any), marked.field("skipped").([]any); len(ms) != 1 || len(sk) != 1 {
 		t.Fatalf("marks = %+v", marked)
 	}
-	c.call(acme, "GET", "/api/inbox", "/api/inbox?view=hidden", "", http.StatusOK)
-	c.call(acme, "GET", "/api/inbox", "/api/inbox?view=nonsense", "", http.StatusBadRequest)
-	c.call(acme, "POST", "/api/inbox/marks", "/api/inbox/marks", `{"ids":["`+mid+`"],"mark":"unhide"}`, http.StatusOK)
-	c.call(acme, "POST", "/api/inbox/marks", "/api/inbox/marks", `{"ids":[],"mark":"hide"}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/inbox/marks", "/api/inbox/marks", `{"ids":["`+mid+`"],"mark":"burn"}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/inbox/read-all", "/api/inbox/read-all", `{"view":"inbox"}`, http.StatusOK)
-	c.call(acme, "POST", "/api/inbox/read-all", "/api/inbox/read-all", `{"view":"everything"}`, http.StatusBadRequest)
-	c.call(acme, "DELETE", "/api/projects/{name}/announcements/{id}", "/api/projects/Ops/announcements/"+news.str("id"), "", http.StatusNotFound)
-	c.call(acme, "DELETE", "/api/projects/{name}/announcements/{id}", "/api/projects/Field/announcements/"+news.str("id"), "", http.StatusNoContent)
+	c.call(acme, "GET", "/api/v1/inbox", "/api/v1/inbox?view=hidden", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/inbox", "/api/v1/inbox?view=nonsense", "", http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/inbox/marks", "/api/v1/inbox/marks", `{"ids":["`+mid+`"],"mark":"unhide"}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/inbox/marks", "/api/v1/inbox/marks", `{"ids":[],"mark":"hide"}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/inbox/marks", "/api/v1/inbox/marks", `{"ids":["`+mid+`"],"mark":"burn"}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/inbox/read-all", "/api/v1/inbox/read-all", `{"view":"inbox"}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/inbox/read-all", "/api/v1/inbox/read-all", `{"view":"everything"}`, http.StatusBadRequest)
+	c.call(acme, "DELETE", "/api/v1/projects/{name}/announcements/{id}", "/api/v1/projects/Ops/announcements/"+news.str("id"), "", http.StatusNotFound)
+	c.call(acme, "DELETE", "/api/v1/projects/{name}/announcements/{id}", "/api/v1/projects/Field/announcements/"+news.str("id"), "", http.StatusNoContent)
 
-	c.call(acme, "DELETE", "/api/projects/{name}", "/api/projects/Field", "", http.StatusConflict)
-	c.call(acme, "DELETE", "/api/projects/{name}", "/api/projects/~", "", http.StatusBadRequest)
-	c.call(acme, "DELETE", "/api/projects/{name}", "/api/projects/Globex", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/projects/{name}", "/api/v1/projects/Field", "", http.StatusConflict)
+	c.call(acme, "DELETE", "/api/v1/projects/{name}", "/api/v1/projects/~", "", http.StatusBadRequest)
+	c.call(acme, "DELETE", "/api/v1/projects/{name}", "/api/v1/projects/Globex", "", http.StatusNoContent)
 	// A workspace holds at most 10 company projects.
 	initech := f.machine(t, "initech", everything...)
 	for i := range 10 {
-		c.call(initech, "POST", "/api/projects", "/api/projects", fmt.Sprintf(`{"name":"Company %d","kind":"company"}`, i), http.StatusCreated)
+		c.call(initech, "POST", "/api/v1/projects", "/api/v1/projects", fmt.Sprintf(`{"name":"Company %d","kind":"company"}`, i), http.StatusCreated)
 	}
-	c.call(initech, "POST", "/api/projects", "/api/projects", `{"name":"One too many","kind":"company"}`, http.StatusTooManyRequests)
+	c.call(initech, "POST", "/api/v1/projects", "/api/v1/projects", `{"name":"One too many","kind":"company"}`, http.StatusTooManyRequests)
 	// A conversation in the workspace that names no agent, where nothing
 	// answers untagged messages, lands on the entry agent.
 	initechRoot := c.call(initech, "GET", agentsAt, "/api/projects/~/agents", "", http.StatusOK)
 	c.call(initech, "PUT", agentsAt, "/api/projects/~/agents", fmt.Sprintf(`{"version":%v,"enable":["*"]}`, initechRoot.field("version")), http.StatusOK)
-	if landed := c.call(initech, "POST", "/api/runs", "/api/runs", `{"text":"hi"}`, http.StatusAccepted); landed.str("agent") != platform.BuiltinEntry {
+	if landed := c.call(initech, "POST", "/api/v1/runs", "/api/v1/runs", `{"text":"hi"}`, http.StatusAccepted); landed.str("agent") != platform.BuiltinEntry {
 		t.Fatalf("an untagged message landed on %q, want the entry agent", landed.str("agent"))
 	}
-	c.call(initech, "GET", "/api/join", "/api/join?q=anything", "", http.StatusOK)
+	c.call(initech, "POST", "/api/v1/routing-previews", "/api/v1/routing-previews", `{"q":"anything"}`, http.StatusOK)
 
 	// Schedules.
-	c.call(acme, "POST", "/api/schedules", "/api/schedules", `{"name":"nightly","expression":"0 3 * * *","agent":"helper","text":"Report.","project":"Launch","deliver":"inbox"}`, http.StatusCreated)
-	c.call(acme, "POST", "/api/schedules", "/api/schedules", `{"name":"nightly","expression":"0 3 * * *","agent":"helper","text":"Report."}`, http.StatusConflict)
-	c.call(acme, "POST", "/api/schedules", "/api/schedules", `{"name":"bad","expression":"whenever","agent":"helper","text":"Report."}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/schedules", "/api/schedules", `{"name":"lost","expression":"0 3 * * *","agent":"ghost","text":"Report."}`, http.StatusNotFound)
-	c.call(acme, "POST", "/api/schedules/{name}/pause", "/api/schedules/nightly/pause", "", http.StatusOK)
-	c.call(acme, "POST", "/api/schedules/{name}/resume", "/api/schedules/nightly/resume", "", http.StatusOK)
-	c.call(acme, "POST", "/api/schedules/{name}/run", "/api/schedules/nightly/run", "", http.StatusAccepted)
-	c.call(globex, "POST", "/api/schedules/{name}/run", "/api/schedules/nightly/run", "", http.StatusNotFound)
-	c.call(acme, "PUT", "/api/schedules/{name}", "/api/schedules/nightly", `{"expression":"0 4 * * 1-5","agent":"helper","text":"Report again.","project":"Launch","description":"Weekday report"}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/schedules/{name}", "/api/schedules/nightly", `{"expression":"whenever","agent":"helper","text":"Report."}`, http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/schedules/{name}", "/api/schedules/ghost", `{"expression":"0 3 * * *","agent":"helper","text":"Report."}`, http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/schedules", "/api/v1/schedules", `{"name":"nightly","expression":"0 3 * * *","agent":"helper","text":"Report.","project":"Launch","deliver":"inbox"}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/schedules", "/api/v1/schedules", `{"name":"nightly","expression":"0 3 * * *","agent":"helper","text":"Report."}`, http.StatusConflict)
+	c.call(acme, "POST", "/api/v1/schedules", "/api/v1/schedules", `{"name":"bad","expression":"whenever","agent":"helper","text":"Report."}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/schedules", "/api/v1/schedules", `{"name":"lost","expression":"0 3 * * *","agent":"ghost","text":"Report."}`, http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/schedules/{name}/pause", "/api/v1/schedules/nightly/pause", "", http.StatusOK)
+	c.call(acme, "POST", "/api/v1/schedules/{name}/resume", "/api/v1/schedules/nightly/resume", "", http.StatusOK)
+	c.call(acme, "POST", "/api/v1/schedules/{name}/run", "/api/v1/schedules/nightly/run", "", http.StatusAccepted)
+	c.call(globex, "POST", "/api/v1/schedules/{name}/run", "/api/v1/schedules/nightly/run", "", http.StatusNotFound)
+	c.call(acme, "PUT", "/api/v1/schedules/{name}", "/api/v1/schedules/nightly", `{"expression":"0 4 * * 1-5","agent":"helper","text":"Report again.","project":"Launch","description":"Weekday report"}`, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/schedules/{name}", "/api/v1/schedules/nightly", `{"expression":"whenever","agent":"helper","text":"Report."}`, http.StatusBadRequest)
+	c.call(acme, "PUT", "/api/v1/schedules/{name}", "/api/v1/schedules/ghost", `{"expression":"0 3 * * *","agent":"helper","text":"Report."}`, http.StatusNotFound)
 	// One the platform file declares is changed and deleted in the file.
 	if _, err := f.p.Schedules.Declare(cron.Schedule{Name: "from-file", Expression: "41 8 * * 1", Agent: "helper", Text: "Recap.", Tenant: "acme",
 		Context: map[string]string{runs.MetaProject: "Launch", platform.MetaDeliver: platform.DeliverProject}}, "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if listed := c.call(acme, "GET", "/api/schedules", "/api/schedules", "", http.StatusOK); !strings.Contains(string(listed.raw), `"managed":"file"`) {
+	if listed := c.call(acme, "GET", "/api/v1/schedules", "/api/v1/schedules", "", http.StatusOK); !strings.Contains(string(listed.raw), `"managed":"file"`) {
 		t.Errorf("the file's schedule does not say so: %s", listed.raw)
 	}
 	// A project's page lists the schedules filed there.
-	if launch := c.call(acme, "GET", "/api/schedules", "/api/schedules?project=Launch", "", http.StatusOK); !strings.Contains(string(launch.raw), `"from-file"`) {
+	if launch := c.call(acme, "GET", "/api/v1/schedules", "/api/v1/schedules?project=Launch", "", http.StatusOK); !strings.Contains(string(launch.raw), `"from-file"`) {
 		t.Errorf("Launch's schedules leave out the one filed there: %s", launch.raw)
 	}
-	if ws := c.call(acme, "GET", "/api/schedules", "/api/schedules?project=~", "", http.StatusOK); strings.Contains(string(ws.raw), `"from-file"`) {
+	if ws := c.call(acme, "GET", "/api/v1/schedules", "/api/v1/schedules?project=~", "", http.StatusOK); strings.Contains(string(ws.raw), `"from-file"`) {
 		t.Errorf("the workspace's own schedules hold Launch's: %s", ws.raw)
 	}
-	c.call(acme, "GET", "/api/schedules", "/api/schedules?project=", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/schedules", "/api/schedules?project=Ghost", "", http.StatusNotFound)
-	c.call(acme, "PUT", "/api/schedules/{name}", "/api/schedules/from-file", `{"expression":"0 3 * * *","agent":"helper","text":"Mine."}`, http.StatusConflict)
-	c.call(acme, "DELETE", "/api/schedules/{name}", "/api/schedules/from-file", "", http.StatusConflict)
+	c.call(acme, "GET", "/api/v1/schedules", "/api/v1/schedules?project=", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/schedules", "/api/v1/schedules?project=Ghost", "", http.StatusNotFound)
+	c.call(acme, "PUT", "/api/v1/schedules/{name}", "/api/v1/schedules/from-file", `{"expression":"0 3 * * *","agent":"helper","text":"Mine."}`, http.StatusConflict)
+	c.call(acme, "DELETE", "/api/v1/schedules/{name}", "/api/v1/schedules/from-file", "", http.StatusConflict)
 	if err := f.p.Schedules.Release("acme", "from-file"); err != nil {
 		t.Fatal(err)
 	}
-	c.call(acme, "DELETE", "/api/schedules/{name}", "/api/schedules/from-file", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/schedules/{name}", "/api/v1/schedules/from-file", "", http.StatusNoContent)
 
 	// Alerts, knowledge and evals.
-	c.call(acme, "POST", "/api/alert-rules", "/api/alert-rules", `{"name":"any","kind":"run_failed","severity":"critical"}`, http.StatusCreated)
-	c.call(acme, "POST", "/api/alert-rules", "/api/alert-rules", `{"name":"any","kind":"run_failed","severity":"critical"}`, http.StatusConflict)
-	c.call(acme, "POST", "/api/alert-rules", "/api/alert-rules", `{"name":"odd","kind":"nonsense","severity":"critical"}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/alert-rules", "/api/alert-rules", `{"name":"spend","kind":"spend","project":"Launch","threshold_micros":5000000,"window_seconds":86400,"severity":"warning","notify":["role:admin"],"cooldown_seconds":3600,"description":"Launch spend"}`, http.StatusCreated)
-	c.call(acme, "PUT", "/api/alert-rules/{name}", "/api/alert-rules/spend", `{"kind":"spend","threshold_micros":9000000,"window_seconds":86400,"severity":"critical","paused":true}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/alert-rules/{name}", "/api/alert-rules/spend", `{"kind":"spend","window_seconds":86400,"severity":"critical"}`, http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/alert-rules/{name}", "/api/alert-rules/ghost", `{"kind":"run_failed","severity":"critical"}`, http.StatusNotFound)
-	alertList := c.call(acme, "GET", "/api/alerts", "/api/alerts", "", http.StatusOK)
-	c.call(acme, "GET", "/api/alerts", "/api/alerts?source=budget", "", http.StatusOK)
-	c.call(acme, "GET", "/api/alerts", "/api/alerts?source="+strings.Repeat("x", 65), "", http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/alert-rules", "/api/v1/alert-rules", `{"name":"any","kind":"run_failed","severity":"critical"}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/alert-rules", "/api/v1/alert-rules", `{"name":"any","kind":"run_failed","severity":"critical"}`, http.StatusConflict)
+	c.call(acme, "POST", "/api/v1/alert-rules", "/api/v1/alert-rules", `{"name":"odd","kind":"nonsense","severity":"critical"}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/alert-rules", "/api/v1/alert-rules", `{"name":"spend","kind":"spend","project":"Launch","threshold_micros":5000000,"window_seconds":86400,"severity":"warning","notify":["role:admin"],"cooldown_seconds":3600,"description":"Launch spend"}`, http.StatusCreated)
+	c.call(acme, "PUT", "/api/v1/alert-rules/{name}", "/api/v1/alert-rules/spend", `{"kind":"spend","threshold_micros":9000000,"window_seconds":86400,"severity":"critical","paused":true}`, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/alert-rules/{name}", "/api/v1/alert-rules/spend", `{"kind":"spend","window_seconds":86400,"severity":"critical"}`, http.StatusBadRequest)
+	c.call(acme, "PUT", "/api/v1/alert-rules/{name}", "/api/v1/alert-rules/ghost", `{"kind":"run_failed","severity":"critical"}`, http.StatusNotFound)
+	alertList := c.call(acme, "GET", "/api/v1/alerts", "/api/v1/alerts", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/alerts", "/api/v1/alerts?source=budget", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/alerts", "/api/v1/alerts?source="+strings.Repeat("x", 65), "", http.StatusBadRequest)
 	if fired := sliceOf(alertList.field("alerts")); len(fired) > 0 {
 		id := obj(fired[0])["id"].(string)
-		c.call(acme, "POST", "/api/alerts/{id}/triage", "/api/alerts/"+id+"/triage", `{"verdict":"applied"}`, http.StatusOK)
-		c.call(acme, "POST", "/api/alerts/{id}/triage", "/api/alerts/"+id+"/triage", `{"verdict":"maybe"}`, http.StatusBadRequest)
-		c.call(acme, "POST", "/api/alerts/{id}/ack", "/api/alerts/"+id+"/ack", "", http.StatusOK)
+		c.call(acme, "POST", "/api/v1/alerts/{id}/triage", "/api/v1/alerts/"+id+"/triage", `{"verdict":"applied"}`, http.StatusOK)
+		c.call(acme, "POST", "/api/v1/alerts/{id}/triage", "/api/v1/alerts/"+id+"/triage", `{"verdict":"maybe"}`, http.StatusBadRequest)
+		c.call(acme, "POST", "/api/v1/alerts/{id}/ack", "/api/v1/alerts/"+id+"/ack", "", http.StatusOK)
 	}
-	c.call(acme, "POST", "/api/alerts/{id}/triage", "/api/alerts/nope/triage", `{"verdict":"wrong"}`, http.StatusNotFound)
-	c.call(acme, "POST", "/api/alerts/{id}/ack", "/api/alerts/nope/ack", "", http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/alerts/{id}/triage", "/api/v1/alerts/nope/triage", `{"verdict":"wrong"}`, http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/alerts/{id}/ack", "/api/v1/alerts/nope/ack", "", http.StatusNotFound)
 
-	link := c.call(acme, "POST", "/api/source-link-rules", "/api/source-link-rules", `{"provider":"github","attribute":"repository","pattern":"urmzd/humagen","project":"~","mode":"auto_link"}`, http.StatusOK)
-	c.call(acme, "GET", "/api/source-link-rules", "/api/source-link-rules", "", http.StatusOK)
-	c.call(acme, "POST", "/api/source-link-rules/preview", "/api/source-link-rules/preview", `{"provider":"github","id":"resource","attributes":{"repository":["urmzd/humagen"]}}`, http.StatusOK)
-	c.call(acme, "POST", "/api/source-link-rules/preview", "/api/source-link-rules/preview", `{"provider":"github","id":"","attributes":{}}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/source-link-rules", "/api/source-link-rules", `{"provider":"github","attribute":"repository","pattern":"x","project":"missing"}`, http.StatusNotFound)
-	c.call(acme, "POST", "/api/source-link-rules", "/api/source-link-rules", `{"provider":"github","attribute":"unsupported","pattern":"x","project":"~"}`, http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/source-link-rules/{id}", "/api/source-link-rules/"+link.str("id"), `{"provider":"github","attribute":"repository","pattern":"urmzd/humagen","project":"~","mode":"off"}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/source-link-rules/{id}", "/api/source-link-rules/"+link.str("id"), `{"provider":"github","attribute":"unsupported","pattern":"x","project":"~"}`, http.StatusBadRequest)
+	link := c.call(acme, "POST", "/api/v1/source-link-rules", "/api/v1/source-link-rules", `{"provider":"github","attribute":"repository","pattern":"urmzd/humagen","project":"~","mode":"auto_link"}`, http.StatusOK)
+	c.call(acme, "GET", "/api/v1/source-link-rules", "/api/v1/source-link-rules", "", http.StatusOK)
+	c.call(acme, "POST", "/api/v1/source-link-rules/preview", "/api/v1/source-link-rules/preview", `{"provider":"github","id":"resource","attributes":{"repository":["urmzd/humagen"]}}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/source-link-rules/preview", "/api/v1/source-link-rules/preview", `{"provider":"github","id":"","attributes":{}}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/source-link-rules", "/api/v1/source-link-rules", `{"provider":"github","attribute":"repository","pattern":"x","project":"missing"}`, http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/source-link-rules", "/api/v1/source-link-rules", `{"provider":"github","attribute":"unsupported","pattern":"x","project":"~"}`, http.StatusBadRequest)
+	c.call(acme, "PUT", "/api/v1/source-link-rules/{id}", "/api/v1/source-link-rules/"+link.str("id"), `{"provider":"github","attribute":"repository","pattern":"urmzd/humagen","project":"~","mode":"off"}`, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/source-link-rules/{id}", "/api/v1/source-link-rules/"+link.str("id"), `{"provider":"github","attribute":"unsupported","pattern":"x","project":"~"}`, http.StatusBadRequest)
 	for i := 0; i < sourcelinks.MaxRules-1; i++ {
 		if _, err := f.p.SourceLinks.Put("acme", sourcelinks.Rule{ID: fmt.Sprintf("contract-rule-%d", i), Provider: "github", Attribute: "repository", Pattern: "other", Project: "~", Mode: sourcelinks.Off}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	c.call(acme, "POST", "/api/source-link-rules", "/api/source-link-rules", `{"provider":"github","attribute":"repository","pattern":"x","project":"~"}`, http.StatusTooManyRequests)
-	c.call(acme, "DELETE", "/api/source-link-rules/{id}", "/api/source-link-rules/contract-rule-0", "", http.StatusNoContent)
-	c.call(acme, "POST", "/api/knowledge", "/api/knowledge", `{"name":"remote"}`, http.StatusCreated)
-	c.call(acme, "POST", "/api/knowledge/{name}/sync", "/api/knowledge/remote/sync", "", http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/knowledge/{name}/configuration", "/api/knowledge/remote/configuration", `{"mode":"indexed","provider":"drive","origin":"folder1","project":"~"}`, http.StatusOK)
-	c.call(ana, "PUT", "/api/knowledge/{name}/credential", "/api/knowledge/remote/credential", `{"ref":"op://People/ana/drive"}`, http.StatusOK)
-	c.call(ana, "PUT", "/api/knowledge/{name}/credential", "/api/knowledge/remote/credential", `{"oauth":"drive"}`, http.StatusServiceUnavailable)
-	c.call(ana, "PUT", "/api/knowledge/{name}/credential", "/api/knowledge/remote/credential", `{"oauth":"onedrive"}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/knowledge", "/api/knowledge", `{"name":"remote-onedrive","configuration":{"mode":"indexed","provider":"onedrive","origin":"D4648F06C91D9D3D!54927","project":"~"}}`, http.StatusCreated)
-	c.call(ana, "PUT", "/api/knowledge/{name}/credential", "/api/knowledge/remote-onedrive/credential", `{"oauth":"onedrive"}`, http.StatusServiceUnavailable)
-	c.call(acme, "DELETE", "/api/knowledge/{name}", "/api/knowledge/remote-onedrive", "", http.StatusNoContent)
+	c.call(acme, "POST", "/api/v1/source-link-rules", "/api/v1/source-link-rules", `{"provider":"github","attribute":"repository","pattern":"x","project":"~"}`, http.StatusTooManyRequests)
+	c.call(acme, "DELETE", "/api/v1/source-link-rules/{id}", "/api/v1/source-link-rules/contract-rule-0", "", http.StatusNoContent)
+	c.call(acme, "POST", "/api/v1/knowledge", "/api/v1/knowledge", `{"name":"remote"}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/knowledge/{name}/sync", "/api/v1/knowledge/remote/sync", "", http.StatusBadRequest)
+	c.call(acme, "PUT", "/api/v1/knowledge/{name}/configuration", "/api/v1/knowledge/remote/configuration", `{"mode":"indexed","provider":"drive","origin":"folder1","project":"~"}`, http.StatusOK)
+	c.call(ana, "PUT", "/api/v1/knowledge/{name}/credential", "/api/v1/knowledge/remote/credential", `{"ref":"op://People/ana/drive"}`, http.StatusOK)
+	c.call(ana, "PUT", "/api/v1/knowledge/{name}/credential", "/api/v1/knowledge/remote/credential", `{"oauth":"drive"}`, http.StatusServiceUnavailable)
+	c.call(ana, "PUT", "/api/v1/knowledge/{name}/credential", "/api/v1/knowledge/remote/credential", `{"oauth":"onedrive"}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/knowledge", "/api/v1/knowledge", `{"name":"remote-onedrive","configuration":{"mode":"indexed","provider":"onedrive","origin":"D4648F06C91D9D3D!54927","project":"~"}}`, http.StatusCreated)
+	c.call(ana, "PUT", "/api/v1/knowledge/{name}/credential", "/api/v1/knowledge/remote-onedrive/credential", `{"oauth":"onedrive"}`, http.StatusServiceUnavailable)
+	c.call(acme, "DELETE", "/api/v1/knowledge/{name}", "/api/v1/knowledge/remote-onedrive", "", http.StatusNoContent)
 	capReader := f.person(t, "acme", "source-cap", "Source capacity reader", "humagen-admins")
 	for i := 0; i < credentials.MaxPerPerson; i++ {
 		if _, err := f.p.Credentials.Put("acme", "source-cap", fmt.Sprintf("cap-%d", i), credentials.Input{Ref: fmt.Sprintf("op://People/source-cap/cap-%d", i)}, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	c.call(capReader, "PUT", "/api/knowledge/{name}/credential", "/api/knowledge/remote/credential", `{"ref":"op://People/source-cap/drive"}`, http.StatusTooManyRequests)
+	c.call(capReader, "PUT", "/api/v1/knowledge/{name}/credential", "/api/v1/knowledge/remote/credential", `{"ref":"op://People/source-cap/drive"}`, http.StatusTooManyRequests)
 
 	pending, err := f.p.Knowledge.BeginSync("acme", "remote", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.call(acme, "PUT", "/api/knowledge/{name}/configuration", "/api/knowledge/remote/configuration", `{"mode":"indexed","provider":"drive","origin":"folder1","project":"~"}`, http.StatusConflict)
-	c.call(acme, "POST", "/api/knowledge/{name}/sync", "/api/knowledge/remote/sync", "", http.StatusConflict)
+	c.call(acme, "PUT", "/api/v1/knowledge/{name}/configuration", "/api/v1/knowledge/remote/configuration", `{"mode":"indexed","provider":"drive","origin":"folder1","project":"~"}`, http.StatusConflict)
+	c.call(acme, "POST", "/api/v1/knowledge/{name}/sync", "/api/v1/knowledge/remote/sync", "", http.StatusConflict)
 	if _, err := f.p.Knowledge.FailSync("acme", "remote", pending, knowledge.Interrupted, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	// A machine has no person's credential: this records a real failed attempt,
 	// without calling Drive or representing a fake boundary as a live connection.
-	c.call(acme, "POST", "/api/knowledge/{name}/sync", "/api/knowledge/remote/sync", "", http.StatusOK)
+	c.call(acme, "POST", "/api/v1/knowledge/{name}/sync", "/api/v1/knowledge/remote/sync", "", http.StatusOK)
 
-	c.call(acme, "GET", "/api/knowledge/{name}/resources", "/api/knowledge/remote/resources", "", http.StatusBadRequest)
-	c.call(acme, "POST", "/api/knowledge/{name}/snapshot", "/api/knowledge/remote/snapshot", "", http.StatusBadRequest)
-	c.call(acme, "POST", "/api/knowledge/{name}/replace", "/api/knowledge/remote/replace", "", http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/knowledge/{name}/sync-settings", "/api/knowledge/remote/sync-settings", `{"every_seconds":0,"stop_after_seconds":600}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/knowledge/{name}/sync-settings", "/api/knowledge/remote/sync-settings", `{"every_seconds":1,"stop_after_seconds":600}`, http.StatusForbidden)
-	c.call(acme, "PUT", "/api/knowledge/{name}/sync-settings", "/api/knowledge/remote/sync-settings", `{"every_seconds":0,"stop_after_seconds":1}`, http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/knowledge/{name}/resources", "/api/v1/knowledge/remote/resources", "", http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/knowledge/{name}/snapshot", "/api/v1/knowledge/remote/snapshot", "", http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/knowledge/{name}/replace", "/api/v1/knowledge/remote/replace", "", http.StatusBadRequest)
+	c.call(acme, "PUT", "/api/v1/knowledge/{name}/sync-settings", "/api/v1/knowledge/remote/sync-settings", `{"every_seconds":0,"stop_after_seconds":600}`, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/knowledge/{name}/sync-settings", "/api/v1/knowledge/remote/sync-settings", `{"every_seconds":1,"stop_after_seconds":600}`, http.StatusForbidden)
+	c.call(acme, "PUT", "/api/v1/knowledge/{name}/sync-settings", "/api/v1/knowledge/remote/sync-settings", `{"every_seconds":0,"stop_after_seconds":1}`, http.StatusBadRequest)
 	pendingSettings, err := f.p.Knowledge.BeginSync("acme", "remote", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.call(acme, "PUT", "/api/knowledge/{name}/sync-settings", "/api/knowledge/remote/sync-settings", `{"every_seconds":0,"stop_after_seconds":600}`, http.StatusConflict)
-	c.call(acme, "POST", "/api/knowledge/{name}/snapshot", "/api/knowledge/remote/snapshot", "", http.StatusConflict)
+	c.call(acme, "PUT", "/api/v1/knowledge/{name}/sync-settings", "/api/v1/knowledge/remote/sync-settings", `{"every_seconds":0,"stop_after_seconds":600}`, http.StatusConflict)
+	c.call(acme, "POST", "/api/v1/knowledge/{name}/snapshot", "/api/v1/knowledge/remote/snapshot", "", http.StatusConflict)
 	if _, err := f.p.Knowledge.FailSync("acme", "remote", pendingSettings, knowledge.Interrupted, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	c.call(ana, "POST", "/api/knowledge", "/api/knowledge", `{"name":"contract-copy"}`, http.StatusCreated)
-	c.call(ana, "POST", "/api/knowledge", "/api/knowledge", `{"name":"not-created","configuration":{"mode":"indexed","provider":"contract-source","origin":"folder1","project":"missing"}}`, http.StatusNotFound)
-	c.call(ana, "PUT", "/api/knowledge/{name}/configuration", "/api/knowledge/contract-copy/configuration", `{"mode":"indexed","provider":"contract-source","origin":"folder1","project":"~","resources":["doc"]}`, http.StatusOK)
-	c.call(ana, "PUT", "/api/knowledge/{name}/credential", "/api/knowledge/contract-copy/credential", `{"ref":"op://People/ana/contract-source"}`, http.StatusOK)
-	c.call(ana, "GET", "/api/knowledge/{name}/resources", "/api/knowledge/contract-copy/resources", "", http.StatusOK)
-	c.call(ana, "POST", "/api/knowledge/{name}/sync", "/api/knowledge/contract-copy/sync", "", http.StatusOK)
-	c.call(ana, "GET", "/api/knowledge/{name}/documents", "/api/knowledge/contract-copy/documents", "", http.StatusBadRequest)
-	c.call(ana, "POST", "/api/knowledge/{name}/snapshot", "/api/knowledge/contract-copy/snapshot", "", http.StatusOK)
-	c.call(ana, "POST", "/api/knowledge/{name}/replace", "/api/knowledge/contract-copy/replace", "", http.StatusOK)
+	c.call(ana, "POST", "/api/v1/knowledge", "/api/v1/knowledge", `{"name":"contract-copy"}`, http.StatusCreated)
+	c.call(ana, "POST", "/api/v1/knowledge", "/api/v1/knowledge", `{"name":"not-created","configuration":{"mode":"indexed","provider":"contract-source","origin":"folder1","project":"missing"}}`, http.StatusNotFound)
+	c.call(ana, "PUT", "/api/v1/knowledge/{name}/configuration", "/api/v1/knowledge/contract-copy/configuration", `{"mode":"indexed","provider":"contract-source","origin":"folder1","project":"~","resources":["doc"]}`, http.StatusOK)
+	c.call(ana, "PUT", "/api/v1/knowledge/{name}/credential", "/api/v1/knowledge/contract-copy/credential", `{"ref":"op://People/ana/contract-source"}`, http.StatusOK)
+	c.call(ana, "GET", "/api/v1/knowledge/{name}/resources", "/api/v1/knowledge/contract-copy/resources", "", http.StatusOK)
+	c.call(ana, "POST", "/api/v1/knowledge/{name}/sync", "/api/v1/knowledge/contract-copy/sync", "", http.StatusOK)
+	c.call(ana, "GET", "/api/v1/knowledge/{name}/documents", "/api/v1/knowledge/contract-copy/documents", "", http.StatusBadRequest)
+	c.call(ana, "POST", "/api/v1/knowledge/{name}/snapshot", "/api/v1/knowledge/contract-copy/snapshot", "", http.StatusOK)
+	c.call(ana, "POST", "/api/v1/knowledge/{name}/replace", "/api/v1/knowledge/contract-copy/replace", "", http.StatusOK)
 	frozenAttempt, err := f.p.Knowledge.BeginSync("acme", "contract-copy", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.call(ana, "POST", "/api/knowledge/{name}/replace", "/api/knowledge/contract-copy/replace", "", http.StatusConflict)
+	c.call(ana, "POST", "/api/v1/knowledge/{name}/replace", "/api/v1/knowledge/contract-copy/replace", "", http.StatusConflict)
 	if _, err := f.p.Knowledge.FailSync("acme", "contract-copy", frozenAttempt, knowledge.Interrupted, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
-	c.call(acme, "DELETE", "/api/knowledge/{name}", "/api/knowledge/remote", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/knowledge/{name}", "/api/v1/knowledge/remote", "", http.StatusNoContent)
 
-	c.call(acme, "POST", "/api/knowledge", "/api/knowledge", `{"name":"handbook","description":"How we work."}`, http.StatusCreated)
-	c.call(acme, "PUT", "/api/knowledge/{name}/attachment", "/api/knowledge/handbook/attachment", `{"project":"Launch","channel":"general"}`, http.StatusOK)
-	c.call(acme, "GET", "/api/knowledge/{name}/attachments", "/api/knowledge/handbook/attachments", "", http.StatusOK)
-	c.call(acme, "PUT", "/api/knowledge/{name}/attachment", "/api/knowledge/handbook/attachment", `{"project":""}`, http.StatusBadRequest)
-	c.call(acme, "DELETE", "/api/knowledge/{name}/attachment", "/api/knowledge/handbook/attachment", "", http.StatusBadRequest)
-	c.call(acme, "DELETE", "/api/knowledge/{name}/attachment", "/api/knowledge/handbook/attachment?project=Launch&channel=general", "", http.StatusNoContent)
+	c.call(acme, "POST", "/api/v1/knowledge", "/api/v1/knowledge", `{"name":"handbook","description":"How we work."}`, http.StatusCreated)
+	c.call(acme, "PUT", "/api/v1/knowledge/{name}/attachment", "/api/v1/knowledge/handbook/attachment", `{"project":"Launch","channel":"general"}`, http.StatusOK)
+	c.call(acme, "GET", "/api/v1/knowledge/{name}/attachments", "/api/v1/knowledge/handbook/attachments", "", http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/knowledge/{name}/attachment", "/api/v1/knowledge/handbook/attachment", `{"project":""}`, http.StatusBadRequest)
+	c.call(acme, "DELETE", "/api/v1/knowledge/{name}/attachment", "/api/v1/knowledge/handbook/attachment", "", http.StatusBadRequest)
+	c.call(acme, "DELETE", "/api/v1/knowledge/{name}/attachment", "/api/v1/knowledge/handbook/attachment?project=Launch&channel=general", "", http.StatusNoContent)
 	seededSuggestions, err := f.p.SourceSuggestions.Observe("acme", "", "handbook", sourcelinks.Resource{Provider: "manual", ID: "handbook", Attributes: map[string][]string{"source": {"handbook"}}}, []sourcelinks.Match{{Project: "~", Mode: sourcelinks.Suggest, Rules: []string{}}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	suggestionID := seededSuggestions[0].ID
-	c.call(acme, "GET", "/api/source-link-suggestions", "/api/source-link-suggestions", "", http.StatusOK)
-	c.call(acme, "GET", "/api/source-link-suggestions", "/api/source-link-suggestions?limit=201", "", http.StatusBadRequest)
-	c.call(acme, "POST", "/api/source-link-suggestions/{id}/decision", "/api/source-link-suggestions/"+suggestionID+"/decision", `{"action":"unsupported","version":1}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/source-link-suggestions/{id}/decision", "/api/source-link-suggestions/"+suggestionID+"/decision", `{"action":"link","version":1}`, http.StatusOK)
-	c.call(acme, "POST", "/api/source-link-suggestions/{id}/decision", "/api/source-link-suggestions/"+suggestionID+"/decision", `{"action":"ignore","version":1}`, http.StatusConflict)
-	c.call(acme, "POST", "/api/source-link-suggestions/{id}/decision", "/api/source-link-suggestions/"+suggestionID+"/decision", `{"action":"ignore","version":2}`, http.StatusOK)
+	c.call(acme, "GET", "/api/v1/source-link-suggestions", "/api/v1/source-link-suggestions", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/source-link-suggestions", "/api/v1/source-link-suggestions?limit=201", "", http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/source-link-suggestions/{id}/decision", "/api/v1/source-link-suggestions/"+suggestionID+"/decision", `{"action":"unsupported","version":1}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/source-link-suggestions/{id}/decision", "/api/v1/source-link-suggestions/"+suggestionID+"/decision", `{"action":"link","version":1}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/source-link-suggestions/{id}/decision", "/api/v1/source-link-suggestions/"+suggestionID+"/decision", `{"action":"ignore","version":1}`, http.StatusConflict)
+	c.call(acme, "POST", "/api/v1/source-link-suggestions/{id}/decision", "/api/v1/source-link-suggestions/"+suggestionID+"/decision", `{"action":"ignore","version":2}`, http.StatusOK)
 
-	c.call(acme, "POST", "/api/knowledge", "/api/knowledge", `{"name":"handbook"}`, http.StatusConflict)
-	c.call(acme, "GET", "/api/knowledge/{name}/dependencies", "/api/knowledge/handbook/dependencies", "", http.StatusOK)
-	c.call(acme, "GET", "/api/knowledge/{name}/documents", "/api/knowledge/handbook/documents", "", http.StatusOK)
-	c.call(acme, "GET", "/api/knowledge/search", "/api/knowledge/search?q=zebra", "", http.StatusOK)
-	c.call(acme, "GET", "/api/knowledge/search", "/api/knowledge/search?q=", "", http.StatusBadRequest)
-	doc := c.call(acme, "POST", "/api/knowledge/{name}/documents", "/api/knowledge/handbook/documents", `{"title":"Refunds","uri":"https://example.com/refunds","text":"Refunds are issued within five days of a request."}`, http.StatusCreated)
-	c.call(acme, "GET", "/api/knowledge/{name}/documents", "/api/knowledge/handbook/documents", "", http.StatusOK)
-	c.call(globex, "GET", "/api/knowledge/{name}/documents", "/api/knowledge/handbook/documents", "", http.StatusNotFound)
-	c.call(acme, "GET", "/api/knowledge/search", "/api/knowledge/search?q=refunds&source=handbook", "", http.StatusOK)
-	c.call(acme, "POST", "/api/knowledge/{name}/variants", "/api/knowledge/handbook/variants", `{"name":"lean"}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/knowledge", "/api/v1/knowledge", `{"name":"handbook"}`, http.StatusConflict)
+	c.call(acme, "GET", "/api/v1/knowledge/{name}/dependencies", "/api/v1/knowledge/handbook/dependencies", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/knowledge/{name}/documents", "/api/v1/knowledge/handbook/documents", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/knowledge/search", "/api/v1/knowledge/search?q=zebra", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/knowledge/search", "/api/v1/knowledge/search?q=", "", http.StatusBadRequest)
+	doc := c.call(acme, "POST", "/api/v1/knowledge/{name}/documents", "/api/v1/knowledge/handbook/documents", `{"title":"Refunds","uri":"https://example.com/refunds","text":"Refunds are issued within five days of a request."}`, http.StatusCreated)
+	c.call(acme, "GET", "/api/v1/knowledge/{name}/documents", "/api/v1/knowledge/handbook/documents", "", http.StatusOK)
+	c.call(globex, "GET", "/api/v1/knowledge/{name}/documents", "/api/v1/knowledge/handbook/documents", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/knowledge/search", "/api/v1/knowledge/search?q=refunds&source=handbook", "", http.StatusOK)
+	c.call(acme, "POST", "/api/v1/knowledge/{name}/variants", "/api/v1/knowledge/handbook/variants", `{"name":"lean"}`, http.StatusCreated)
 	docPath := "/api/knowledge/handbook/documents/" + doc.str("id")
-	c.call(acme, "PUT", "/api/knowledge/{name}/documents/{id}", docPath, `{"excluded":true}`, http.StatusOK)
+	c.call(acme, "PATCH", "/api/v1/knowledge/{name}/documents/{id}", docPath, `{"excluded":true}`, http.StatusOK)
 	// A document's text is replaced in place, only from the digest it was
 	// read with: a stale one is refused, and another tenant's is not found.
-	replaced := c.call(acme, "PUT", "/api/knowledge/{name}/documents/{id}/text", docPath+"/text", `{"title":"Refunds","text":"Refunds are issued within seven days of a request.","digest":"`+doc.str("digest")+`"}`, http.StatusOK)
+	replaced := c.call(acme, "PUT", "/api/v1/knowledge/{name}/documents/{id}/text", docPath+"/text", `{"title":"Refunds","text":"Refunds are issued within seven days of a request.","digest":"`+doc.str("digest")+`"}`, http.StatusOK)
 	if replaced.str("id") != doc.str("id") || replaced.str("digest") == doc.str("digest") || replaced.str("digest") == "" {
 		t.Fatalf("replaced = %v, was %v", replaced, doc)
 	}
-	c.call(acme, "PUT", "/api/knowledge/{name}/documents/{id}/text", docPath+"/text", `{"title":"Refunds","text":"Stale.","digest":"`+doc.str("digest")+`"}`, http.StatusConflict)
-	c.call(acme, "PUT", "/api/knowledge/{name}/documents/{id}/text", docPath+"/text", `{"title":"Refunds","text":"No digest."}`, http.StatusBadRequest)
+	c.call(acme, "PUT", "/api/v1/knowledge/{name}/documents/{id}/text", docPath+"/text", `{"title":"Refunds","text":"Stale.","digest":"`+doc.str("digest")+`"}`, http.StatusConflict)
+	c.call(acme, "PUT", "/api/v1/knowledge/{name}/documents/{id}/text", docPath+"/text", `{"title":"Refunds","text":"No digest."}`, http.StatusBadRequest)
 	// An imported session's document and its structure, on the import
 	// routes; the ordinary routes take no structure. The session is made up.
 	session := `{"tool":"codex","id":"generated-contract","turns":[{"speaker":"user","text":"generated question"}],"branches":0,"omitted":{"turns":0,"results":0,"cut_turns":0,"attachments":0}}`
-	c.call(acme, "POST", "/api/knowledge/{name}/documents", "/api/knowledge/handbook/documents", `{"title":"A chat","uri":"codex:generated-contract","text":"generated","session":`+session+`}`, http.StatusBadRequest)
-	imported := c.call(acme, "POST", "/api/knowledge/{name}/imports", "/api/knowledge/handbook/imports", `{"title":"A chat","uri":"codex:generated-contract","text":"generated","session":`+session+`}`, http.StatusCreated)
-	c.call(acme, "POST", "/api/knowledge/{name}/imports", "/api/knowledge/handbook/imports", `{"title":"A chat","uri":"codex:generated-contract","text":"generated"}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/knowledge/{name}/documents", "/api/v1/knowledge/handbook/documents", `{"title":"A chat","uri":"codex:generated-contract","text":"generated","session":`+session+`}`, http.StatusBadRequest)
+	imported := c.call(acme, "POST", "/api/v1/knowledge/{name}/imports", "/api/v1/knowledge/handbook/imports", `{"title":"A chat","uri":"codex:generated-contract","text":"generated","session":`+session+`}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/knowledge/{name}/imports", "/api/v1/knowledge/handbook/imports", `{"title":"A chat","uri":"codex:generated-contract","text":"generated"}`, http.StatusBadRequest)
 	importPath := "/api/knowledge/handbook/imports/" + imported.str("id")
-	grown := c.call(acme, "PUT", "/api/knowledge/{name}/imports/{id}", importPath, `{"title":"A chat","text":"generated, grown","digest":"`+imported.str("digest")+`","session":`+session+`}`, http.StatusOK)
+	grown := c.call(acme, "PUT", "/api/v1/knowledge/{name}/imports/{id}", importPath, `{"title":"A chat","text":"generated, grown","digest":"`+imported.str("digest")+`","session":`+session+`}`, http.StatusOK)
 	// A conversation continued from it, through its route, is read through
 	// the threads route with its imported origin as the contract says, and
 	// another workspace does not find it. The source is filed nowhere, so
@@ -2172,44 +2272,44 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	}
 	continuePath := "/api/knowledge/handbook/documents/" + grown.str("id") + "/continue"
 	pins := `"document_digest":"` + grown.str("digest") + `","structure_digest":"` + grown.str("structure_digest") + `"`
-	continued := c.call(ana, "POST", "/api/knowledge/{name}/documents/{id}/continue", continuePath, `{`+pins+`,"project":"~"}`, http.StatusCreated)
+	continued := c.call(ana, "POST", "/api/v1/knowledge/{name}/documents/{id}/continue", continuePath, `{`+pins+`,"project":"~"}`, http.StatusCreated)
 	if origin := obj(continued.field("import")); origin["document_digest"] != grown.str("digest") || origin["tool"] != "codex" || origin["by"] != "ana" || continued.str("visibility") != "private" {
 		t.Fatalf("the continuation answers %s", continued.raw)
 	}
-	c.call(ana, "POST", "/api/knowledge/{name}/documents/{id}/continue", continuePath, `{`+pins+`}`, http.StatusBadRequest)
-	c.call(ana, "POST", "/api/knowledge/{name}/documents/{id}/continue", continuePath, `{"document_digest":"`+imported.str("digest")+`","project":"~"}`, http.StatusConflict)
-	room = c.call(ana, "GET", "/api/threads/{id}", "/api/threads/"+continued.str("id"), "", http.StatusOK)
+	c.call(ana, "POST", "/api/v1/knowledge/{name}/documents/{id}/continue", continuePath, `{`+pins+`}`, http.StatusBadRequest)
+	c.call(ana, "POST", "/api/v1/knowledge/{name}/documents/{id}/continue", continuePath, `{"document_digest":"`+imported.str("digest")+`","project":"~"}`, http.StatusConflict)
+	room = c.call(ana, "GET", "/api/v1/sessions/{id}", "/api/v1/sessions/"+continued.str("id")+"?view=thread", "", http.StatusOK)
 	if origin := obj(obj(room.field("thread"))["import"]); origin["document_digest"] != grown.str("digest") || origin["tool"] != "codex" || origin["by"] != "ana" {
 		t.Fatalf("the continuation reads %s", room.raw)
 	}
-	c.call(globex, "GET", "/api/threads/{id}", "/api/threads/"+continued.str("id"), "", http.StatusNotFound)
-	c.call(acme, "PUT", "/api/knowledge/{name}/imports/{id}", importPath, `{"title":"A chat","text":"stale","digest":"`+imported.str("digest")+`","session":`+session+`}`, http.StatusConflict)
-	c.call(globex, "POST", "/api/knowledge/{name}/imports", "/api/knowledge/handbook/imports", `{"title":"A chat","uri":"codex:generated-contract","text":"generated","session":`+session+`}`, http.StatusNotFound)
-	c.call(globex, "PUT", "/api/knowledge/{name}/documents/{id}/text", docPath+"/text", `{"title":"Refunds","text":"Theirs.","digest":"`+replaced.str("digest")+`"}`, http.StatusNotFound)
+	c.call(globex, "GET", "/api/v1/sessions/{id}", "/api/v1/sessions/"+continued.str("id")+"?view=thread", "", http.StatusNotFound)
+	c.call(acme, "PUT", "/api/v1/knowledge/{name}/imports/{id}", importPath, `{"title":"A chat","text":"stale","digest":"`+imported.str("digest")+`","session":`+session+`}`, http.StatusConflict)
+	c.call(globex, "POST", "/api/v1/knowledge/{name}/imports", "/api/v1/knowledge/handbook/imports", `{"title":"A chat","uri":"codex:generated-contract","text":"generated","session":`+session+`}`, http.StatusNotFound)
+	c.call(globex, "PUT", "/api/v1/knowledge/{name}/documents/{id}/text", docPath+"/text", `{"title":"Refunds","text":"Theirs.","digest":"`+replaced.str("digest")+`"}`, http.StatusNotFound)
 
 	// Corpora hold sources; another tenant never sees one.
-	c.call(acme, "POST", "/api/corpora", "/api/corpora", `{"name":"policies","description":"How we work.","members":[{"kind":"source","name":"handbook"}],"readers":[{"kind":"workspace"}]}`, http.StatusCreated)
-	c.call(acme, "POST", "/api/corpora", "/api/corpora", `{"name":"policies"}`, http.StatusConflict)
-	c.call(acme, "POST", "/api/corpora", "/api/corpora", `{"name":"ghosts","members":[{"kind":"source","name":"ghost"}]}`, http.StatusBadRequest)
-	c.call(acme, "GET", "/api/corpora", "/api/corpora", "", http.StatusOK)
-	policies := c.call(acme, "GET", "/api/corpora/{name}", "/api/corpora/policies", "", http.StatusOK)
-	c.call(acme, "PATCH", "/api/corpora/{name}", "/api/corpora/policies", `{"links":"shared","version":999999}`, http.StatusConflict)
-	c.call(acme, "PATCH", "/api/corpora/{name}", "/api/corpora/policies", fmt.Sprintf(`{"links":"shared","version":%v}`, policies.field("version")), http.StatusOK)
-	c.call(acme, "DELETE", "/api/corpora/{name}/members/{kind}/{member}", "/api/corpora/policies/members/source/handbook", "", http.StatusOK)
-	c.call(acme, "DELETE", "/api/corpora/{name}/members/{kind}/{member}", "/api/corpora/policies/members/source/handbook", "", http.StatusNotFound)
-	c.call(acme, "POST", "/api/corpora/{name}/members", "/api/corpora/policies/members", `{"kind":"source","name":"handbook"}`, http.StatusOK)
-	c.call(acme, "GET", "/api/corpora/{name}/search", "/api/corpora/policies/search?q=refunds", "", http.StatusOK)
-	c.call(acme, "GET", "/api/corpora/{name}/search", "/api/corpora/policies/search?q=", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/corpora/{name}/graph", "/api/corpora/policies/graph", "", http.StatusOK)
-	c.call(acme, "GET", "/api/corpora/{name}/graph", "/api/corpora/policies/graph?limit=0", "", http.StatusBadRequest)
-	c.call(acme, "POST", "/api/corpora/{name}/graph/build", "/api/corpora/policies/graph/build", "", http.StatusOK)
-	c.call(acme, "GET", "/api/graph", "/api/graph?q=refunds", "", http.StatusOK)
-	c.call(acme, "GET", "/api/graph", "/api/graph?limit=x", "", http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/corpora", "/api/v1/corpora", `{"name":"policies","description":"How we work.","members":[{"kind":"source","name":"handbook"}],"readers":[{"kind":"workspace"}]}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/corpora", "/api/v1/corpora", `{"name":"policies"}`, http.StatusConflict)
+	c.call(acme, "POST", "/api/v1/corpora", "/api/v1/corpora", `{"name":"ghosts","members":[{"kind":"source","name":"ghost"}]}`, http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/corpora", "/api/v1/corpora", "", http.StatusOK)
+	policies := c.call(acme, "GET", "/api/v1/corpora/{name}", "/api/v1/corpora/policies", "", http.StatusOK)
+	c.call(acme, "PATCH", "/api/v1/corpora/{name}", "/api/v1/corpora/policies", `{"links":"shared","version":999999}`, http.StatusConflict)
+	c.call(acme, "PATCH", "/api/v1/corpora/{name}", "/api/v1/corpora/policies", fmt.Sprintf(`{"links":"shared","version":%v}`, policies.field("version")), http.StatusOK)
+	c.call(acme, "DELETE", "/api/v1/corpora/{name}/members/{kind}/{member}", "/api/v1/corpora/policies/members/source/handbook", "", http.StatusOK)
+	c.call(acme, "DELETE", "/api/v1/corpora/{name}/members/{kind}/{member}", "/api/v1/corpora/policies/members/source/handbook", "", http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/corpora/{name}/members", "/api/v1/corpora/policies/members", `{"kind":"source","name":"handbook"}`, http.StatusOK)
+	c.call(acme, "GET", "/api/v1/corpora/{name}/search", "/api/v1/corpora/policies/search?q=refunds", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/corpora/{name}/search", "/api/v1/corpora/policies/search?q=", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/corpora/{name}/graph", "/api/v1/corpora/policies/graph", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/corpora/{name}/graph", "/api/v1/corpora/policies/graph?limit=0", "", http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/corpora/{name}/graph/build", "/api/v1/corpora/policies/graph/build", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/graph", "/api/v1/graph?q=refunds", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/graph", "/api/v1/graph?limit=x", "", http.StatusBadRequest)
 	// A person confirms owning a document the graph suggests is theirs.
-	c.call(ana, "POST", "/api/knowledge/{name}/documents", "/api/knowledge/handbook/documents", `{"title":"Leave","text":"Parental leave is sixteen weeks."}`, http.StatusCreated)
-	c.call(ana, "POST", "/api/corpora", "/api/corpora", `{"name":"ana-docs","members":[{"kind":"source","name":"handbook"}]}`, http.StatusCreated)
+	c.call(ana, "POST", "/api/v1/knowledge/{name}/documents", "/api/v1/knowledge/handbook/documents", `{"title":"Leave","text":"Parental leave is sixteen weeks."}`, http.StatusCreated)
+	c.call(ana, "POST", "/api/v1/corpora", "/api/v1/corpora", `{"name":"ana-docs","members":[{"kind":"source","name":"handbook"}]}`, http.StatusCreated)
 	leave := ""
-	for _, n := range sliceOf(c.call(ana, "GET", "/api/corpora/{name}/graph", "/api/corpora/ana-docs/graph", "", http.StatusOK).field("nodes")) {
+	for _, n := range sliceOf(c.call(ana, "GET", "/api/v1/corpora/{name}/graph", "/api/v1/corpora/ana-docs/graph", "", http.StatusOK).field("nodes")) {
 		if node := obj(n); node["name"] == "Leave" {
 			leave, _ = node["id"].(string)
 		}
@@ -2217,45 +2317,45 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	if leave == "" {
 		t.Fatal("the graph has no node for ana's document")
 	}
-	c.call(ana, "PUT", "/api/graph/nodes/{id}/owner", "/api/graph/nodes/"+leave+"/owner", `{"action":"confirm"}`, http.StatusOK)
-	c.call(ana, "PUT", "/api/graph/nodes/{id}/owner", "/api/graph/nodes/"+leave+"/owner", `{"action":"hand_off","to":"nobody"}`, http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/graph/nodes/{id}/owner", "/api/graph/nodes/"+leave+"/owner", `{"action":"confirm"}`, http.StatusNotFound)
+	c.call(ana, "POST", "/api/v1/graph/nodes/{id}/owner", "/api/v1/graph/nodes/"+leave+"/owner", `{"action":"confirm"}`, http.StatusOK)
+	c.call(ana, "POST", "/api/v1/graph/nodes/{id}/owner", "/api/v1/graph/nodes/"+leave+"/owner", `{"action":"hand_off","to":"nobody"}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/graph/nodes/{id}/owner", "/api/v1/graph/nodes/"+leave+"/owner", `{"action":"confirm"}`, http.StatusNotFound)
 	// An ontology is declared, inferred from a warehouse, accepted or discarded.
 	const infer, accept, discard = "/api/corpora/{name}/ontology/infer", "/api/corpora/{name}/ontology/accept", "/api/corpora/{name}/ontology/discard"
-	c.call(ana, "POST", "/api/corpora", "/api/corpora", `{"name":"ledger","members":[{"kind":"catalog","name":"finance"}],"ontology":{"$defs":{"Invoice":{"type":"object"}}}}`, http.StatusCreated)
+	c.call(ana, "POST", "/api/v1/corpora", "/api/v1/corpora", `{"name":"ledger","members":[{"kind":"catalog","name":"finance"}],"ontology":{"$defs":{"Invoice":{"type":"object"}}}}`, http.StatusCreated)
 	c.call(ana, "POST", accept, "/api/corpora/ledger/ontology/accept", "", http.StatusBadRequest)
 	c.call(ana, "POST", infer, "/api/corpora/ledger/ontology/infer", "", http.StatusOK)
 	c.call(ana, "POST", accept, "/api/corpora/ledger/ontology/accept", `{"types":["Invoice"]}`, http.StatusOK)
 	c.call(ana, "POST", infer, "/api/corpora/ana-docs/ontology/infer", "", http.StatusBadRequest)
 	c.call(ana, "POST", discard, "/api/corpora/ledger/ontology/discard", "", http.StatusOK)
-	c.call(ana, "PATCH", "/api/corpora/{name}", "/api/corpora/ledger", `{"ontology":{"$defs":{"Person":{"type":"object"}}}}`, http.StatusBadRequest)
-	c.call(ana, "PATCH", "/api/corpora/{name}", "/api/corpora/ledger", `{"ontology":{}}`, http.StatusOK)
-	c.call(acme, "DELETE", "/api/corpora/{name}", "/api/corpora/policies?version=x", "", http.StatusBadRequest)
+	c.call(ana, "PATCH", "/api/v1/corpora/{name}", "/api/v1/corpora/ledger", `{"ontology":{"$defs":{"Person":{"type":"object"}}}}`, http.StatusBadRequest)
+	c.call(ana, "PATCH", "/api/v1/corpora/{name}", "/api/v1/corpora/ledger", `{"ontology":{}}`, http.StatusOK)
+	c.call(acme, "DELETE", "/api/v1/corpora/{name}", "/api/v1/corpora/policies?version=x", "", http.StatusBadRequest)
 
-	c.call(acme, "POST", "/api/evals", "/api/evals", `{"name":"smoke","target":"agent","subject":"helper","cases":[{"id":"says-offline","input":"hello","checks":[{"kind":"contains","value":"offline provider"}]}]}`, http.StatusCreated)
-	c.call(acme, "POST", "/api/evals", "/api/evals", `{"name":"lost","target":"agent","subject":"ghost","cases":[{"id":"a","input":"hello","checks":[{"kind":"contains","value":"x"}]}]}`, http.StatusNotFound)
-	c.call(acme, "PUT", "/api/evals/{name}", "/api/evals/smoke", `{"name":"smoke","description":"The basics.","target":"agent","subject":"helper","cases":[{"id":"says-offline","input":"hello","checks":[{"kind":"contains","value":"offline provider"}]}]}`, http.StatusOK)
-	c.call(acme, "POST", "/api/evals/{name}/run", "/api/evals/smoke/run", "", http.StatusAccepted)
+	c.call(acme, "POST", "/api/v1/evals", "/api/v1/evals", `{"name":"smoke","target":"agent","subject":"helper","cases":[{"id":"says-offline","input":"hello","checks":[{"kind":"contains","value":"offline provider"}]}]}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/evals", "/api/v1/evals", `{"name":"lost","target":"agent","subject":"ghost","cases":[{"id":"a","input":"hello","checks":[{"kind":"contains","value":"x"}]}]}`, http.StatusNotFound)
+	c.call(acme, "PUT", "/api/v1/evals/{name}", "/api/v1/evals/smoke", `{"name":"smoke","description":"The basics.","target":"agent","subject":"helper","cases":[{"id":"says-offline","input":"hello","checks":[{"kind":"contains","value":"offline provider"}]}]}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/evals/{name}/run", "/api/v1/evals/smoke/run", "", http.StatusAccepted)
 	for range 400 {
-		runs := c.call(acme, "GET", "/api/evals/{name}/runs", "/api/evals/smoke/runs", "", http.StatusOK)
+		runs := c.call(acme, "GET", "/api/v1/evals/{name}/runs", "/api/v1/evals/smoke/runs", "", http.StatusOK)
 		if latest := sliceOf(runs.field("runs")); len(latest) > 0 && obj(latest[0])["status"] != "running" {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	c.call(acme, "POST", "/api/evals/{name}/run", "/api/evals/nope/run", "", http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/evals/{name}/run", "/api/v1/evals/nope/run", "", http.StatusNotFound)
 
 	// Clients. No answer carries a secret, which clients_test.go checks.
-	c.call(acme, "POST", "/api/clients", "/api/clients", slackBody("support", "A01CONTRACT", "helper"), http.StatusCreated)
-	c.call(acme, "POST", "/api/clients", "/api/clients", slackBody("support", "A01CONTRACT", "helper"), http.StatusConflict)
-	c.call(acme, "POST", "/api/clients", "/api/clients", `{"id":"odd","surface":"fax"}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/clients", "/api/v1/clients", slackBody("support", "A01CONTRACT", "helper"), http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/clients", "/api/v1/clients", slackBody("support", "A01CONTRACT", "helper"), http.StatusConflict)
+	c.call(acme, "POST", "/api/v1/clients", "/api/v1/clients", `{"id":"odd","surface":"fax"}`, http.StatusBadRequest)
 	// A GitHub installation names the login its app is mentioned by.
 	gh := `{"id":"gh","name":"GitHub","surface":"github","identity":{"owners":["acme"]},"default_agent":"helper","github":{"login":"humagen[bot]","read_repositories":["acme/site"]},` +
 		`"credentials":{"token":{"value":"` + botToken + `"},"signing_secret":{"value":"` + signingSecret + `"}}}`
-	if got := c.call(acme, "POST", "/api/clients", "/api/clients", gh, http.StatusCreated); obj(got.field("github"))["login"] != "humagen[bot]" {
+	if got := c.call(acme, "POST", "/api/v1/clients", "/api/v1/clients", gh, http.StatusCreated); obj(got.field("github"))["login"] != "humagen[bot]" {
 		t.Errorf("the GitHub client's login is %s", got.raw)
 	}
-	c.call(acme, "POST", "/api/clients", "/api/clients", strings.Replace(strings.Replace(gh, `"id":"gh"`, `"id":"gh-two"`, 1), "humagen[bot]", "@humagen", 1), http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/clients", "/api/v1/clients", strings.Replace(strings.Replace(gh, `"id":"gh"`, `"id":"gh-two"`, 1), "humagen[bot]", "@humagen", 1), http.StatusBadRequest)
 	// A GitHub client's repositories follow it until one is given settings
 	// of its own; a write names the version it read.
 	const repoRoute = "/api/clients/{id}/repositories/{owner}/{repo}"
@@ -2263,10 +2363,10 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	const previewPath = "/api/clients/gh/repositories/acme/site/context"
 	const repoImportRoute = previewRoute + "/skills/{name}/import"
 	const repoImportPath = previewPath + "/skills/contract-guidance/import"
-	if got := c.call(acme, "GET", "/api/clients/{id}/repositories", "/api/clients/gh/repositories", "", http.StatusOK); obj(got.field("defaults"))["agent"] != "helper" {
+	if got := c.call(acme, "GET", "/api/v1/clients/{id}/repositories", "/api/v1/clients/gh/repositories", "", http.StatusOK); obj(got.field("defaults"))["agent"] != "helper" {
 		t.Errorf("the GitHub client's repository defaults are %s", got.raw)
 	}
-	c.call(acme, "GET", "/api/clients/{id}/repositories", "/api/clients/support/repositories", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/clients/{id}/repositories", "/api/v1/clients/support/repositories", "", http.StatusNotFound)
 	if got := c.call(acme, "GET", repoRoute, "/api/clients/gh/repositories/acme/site", "", http.StatusOK); len(obj(got.field("repo_context"))) != 0 {
 		t.Errorf("repository guidance defaults to off: %s", got.raw)
 	}
@@ -2297,7 +2397,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 		t.Errorf("an empty approve: %s", cleared.raw)
 	}
 	clientGuidance := strings.Replace(gh, `"read_repositories"`, `"repo_context":{"instructions":true,"skills":"offer"},"read_repositories"`, 1)
-	c.call(acme, "PUT", "/api/clients/{id}", "/api/clients/gh", clientGuidance, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/clients/{id}", "/api/v1/clients/gh", clientGuidance, http.StatusOK)
 	if got := c.call(acme, "GET", repoRoute, "/api/clients/gh/repositories/acme/site", "", http.StatusOK); obj(got.field("repo_context"))["skills"] != "offer" {
 		t.Errorf("repository did not inherit guidance: %s", got.raw)
 	}
@@ -2365,53 +2465,53 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(acme, "GET", previewRoute, previewPath, "", http.StatusNotFound)
 	c.call(acme, "PUT", repoRoute, "/api/clients/gh/repositories/acme/site", fmt.Sprintf(`{"version":%v,"repo_context":null,"instructions":"Kept for the contract."}`, confined.field("version")), http.StatusOK)
 	c.call(acme, "DELETE", repoRoute, "/api/clients/gh/repositories/acme/site?version=1", "", http.StatusConflict)
-	c.call(acme, "PUT", "/api/policies", "/api/policies", `{"scope":{"kind":"client","name":"support"},"period":"day","max_runs":3}`, http.StatusOK)
-	c.call(acme, "GET", "/api/clients/{id}", "/api/clients/support", "", http.StatusOK)
-	c.call(globex, "GET", "/api/clients/{id}", "/api/clients/support", "", http.StatusNotFound)
+	c.call(acme, "PUT", "/api/v1/policies", "/api/v1/policies", `{"scope":{"kind":"client","name":"support"},"period":"day","max_runs":3}`, http.StatusOK)
+	c.call(acme, "GET", "/api/v1/clients/{id}", "/api/v1/clients/support", "", http.StatusOK)
+	c.call(globex, "GET", "/api/v1/clients/{id}", "/api/v1/clients/support", "", http.StatusNotFound)
 	// Asked before the client below names acme's credential as a Slack
 	// app's machine, which starts no run as itself.
-	bridgeDeliveryRunFixture := c.call(acme, "POST", "/api/runs", "/api/runs", `{"agent":"helper","text":"Delivery check","project":"Launch"}`, http.StatusAccepted)
+	bridgeDeliveryRunFixture := c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"helper","text":"Delivery check","project":"Launch"}`, http.StatusAccepted)
 	// A Slack app's machine records where it posted a message; nobody else
 	// can. It is a credential of its own: a Slack app's starts no run as
 	// itself, and acme's starts many below.
 	appMachine := f.machineAs(t, "svc-acme-app", "acme", everything...)
 	app := `{"id":"app","name":"App","surface":"slack","identity":{"app_id":"A01APP","team":"T01ABCDEF"},"default_agent":"helper","slack":{"machine":"svc-acme-app"},` +
 		`"credentials":{"token":{"value":"` + botToken + `"},"signing_secret":{"value":"` + signingSecret + `"}}}`
-	c.call(acme, "POST", "/api/clients", "/api/clients", app, http.StatusCreated)
-	installationCapsFixture := c.call(acme, "GET", "/api/clients/{id}/capabilities", "/api/clients/support/capabilities", "", http.StatusOK)
-	c.call(acme, "PUT", "/api/clients/{id}/capabilities", "/api/clients/support/capabilities", fmt.Sprintf(`{"version":%v,"events":["app_mention","message","slash_command"],"actions":["slack_post_message","slack_add_reaction"],"deliver_outcomes":true}`, installationCapsFixture.field("version")), http.StatusOK)
-	c.call(acme, "PUT", "/api/clients/{id}/capabilities", "/api/clients/support/capabilities", `{"version":0,"events":[],"actions":[],"deliver_outcomes":false}`, http.StatusConflict)
-	c.call(acme, "PUT", "/api/clients/{id}/capabilities", "/api/clients/support/capabilities", `{"version":2,"events":["not_an_event"],"actions":[],"deliver_outcomes":false}`, http.StatusBadRequest)
-	c.call(appMachine, "GET", "/api/clients/{id}/delivery", "/api/clients/app/delivery?run="+bridgeDeliveryRunFixture.str("id")+"&channel=C01DELIVERY", "", http.StatusOK)
-	c.call(appMachine, "GET", "/api/clients/{id}/delivery", "/api/clients/app/delivery", "", http.StatusBadRequest)
-	c.call(appMachine, "GET", "/api/clients/{id}/delivery", "/api/clients/app/delivery?run=missing&channel=C01DELIVERY", "", http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/clients", "/api/v1/clients", app, http.StatusCreated)
+	installationCapsFixture := c.call(acme, "GET", "/api/v1/clients/{id}/capabilities", "/api/v1/clients/support/capabilities", "", http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/clients/{id}/capabilities", "/api/v1/clients/support/capabilities", fmt.Sprintf(`{"version":%v,"events":["app_mention","message","slash_command"],"actions":["slack_post_message","slack_add_reaction"],"deliver_outcomes":true}`, installationCapsFixture.field("version")), http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/clients/{id}/capabilities", "/api/v1/clients/support/capabilities", `{"version":0,"events":[],"actions":[],"deliver_outcomes":false}`, http.StatusConflict)
+	c.call(acme, "PUT", "/api/v1/clients/{id}/capabilities", "/api/v1/clients/support/capabilities", `{"version":2,"events":["not_an_event"],"actions":[],"deliver_outcomes":false}`, http.StatusBadRequest)
+	c.call(appMachine, "GET", "/api/v1/clients/{id}/delivery", "/api/v1/clients/app/delivery?run="+bridgeDeliveryRunFixture.str("id")+"&channel=C01DELIVERY", "", http.StatusOK)
+	c.call(appMachine, "GET", "/api/v1/clients/{id}/delivery", "/api/v1/clients/app/delivery", "", http.StatusBadRequest)
+	c.call(appMachine, "GET", "/api/v1/clients/{id}/delivery", "/api/v1/clients/app/delivery?run=missing&channel=C01DELIVERY", "", http.StatusNotFound)
 
 	deliveries := "/api/inbox/{id}/deliveries/{client}"
 	c.call(appMachine, "PUT", deliveries, inboxPath+"/deliveries/app", `{"channel":"C0123ABC","ts":"1700000000.000100"}`, http.StatusNoContent)
 	c.call(appMachine, "PUT", deliveries, inboxPath+"/deliveries/app", `{"channel":"","ts":"1700000000.000100"}`, http.StatusBadRequest)
 	c.call(acme, "PUT", deliveries, inboxPath+"/deliveries/support", `{"channel":"C0123ABC","ts":"1700000000.000100"}`, http.StatusNotFound)
-	if got := c.call(appMachine, "GET", "/api/inbox/{id}", inboxPath, "", http.StatusOK); obj(obj(obj(got.field("message"))["deliveries"])["app"])["ts"] != "1700000000.000100" {
+	if got := c.call(appMachine, "GET", "/api/v1/inbox/{id}", inboxPath, "", http.StatusOK); obj(obj(obj(got.field("message"))["deliveries"])["app"])["ts"] != "1700000000.000100" {
 		t.Errorf("the machine does not see its own receipt: %s", got.raw)
 	}
 	// Where the app files the threads it starts outside a bound channel.
 	homed := strings.Replace(strings.Replace(app, `"slack":`, `"home":{"project":"Launch"},"slack":`, 1), `"machine":"svc-acme-app"`, `"machine":"svc-acme-app","people":{"U01ANA":"00u-ana"}`, 1)
-	c.call(acme, "PUT", "/api/clients/{id}", "/api/clients/app", homed, http.StatusOK)
-	c.call(acme, "PUT", "/api/clients/{id}", "/api/clients/app", strings.Replace(homed, "Launch", "Ghost", 1), http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/clients/{id}", "/api/clients/app", strings.Replace(homed, `"project":"Launch"`, `"project":"Launch","channel":"nowhere"`, 1), http.StatusBadRequest)
+	c.call(acme, "PUT", "/api/v1/clients/{id}", "/api/v1/clients/app", homed, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/clients/{id}", "/api/v1/clients/app", strings.Replace(homed, "Launch", "Ghost", 1), http.StatusBadRequest)
+	c.call(acme, "PUT", "/api/v1/clients/{id}", "/api/v1/clients/app", strings.Replace(homed, `"project":"Launch"`, `"project":"Launch","channel":"nowhere"`, 1), http.StatusBadRequest)
 	// The machine reads a mapped person's inbox for them, and nobody else's.
 	// Here the policy grants ana nothing by subject, so she reads nothing
 	// through Slack; platform tests cover a person who may.
-	c.call(appMachine, "GET", "/api/inbox/count", "/api/inbox/count?act_as_client=app&act_as_user=U01ANA", "", http.StatusForbidden)
-	c.call(appMachine, "GET", "/api/inbox", "/api/inbox?act_as_client=app&act_as_user=U01NOBODY", "", http.StatusForbidden)
-	c.call(appMachine, "GET", "/api/inbox/count", "/api/inbox/count?act_as_client=app", "", http.StatusBadRequest)
-	c.call(appMachine, "GET", "/api/inbox/{id}", inboxPath+"?act_as_client=app", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/inbox/count", "/api/inbox/count?act_as_client=support&act_as_user=U01ANA", "", http.StatusNotFound)
+	c.call(appMachine, "GET", "/api/v1/inbox/count", "/api/v1/inbox/count?act_as_client=app&act_as_user=U01ANA", "", http.StatusForbidden)
+	c.call(appMachine, "GET", "/api/v1/inbox", "/api/v1/inbox?act_as_client=app&act_as_user=U01NOBODY", "", http.StatusForbidden)
+	c.call(appMachine, "GET", "/api/v1/inbox/count", "/api/v1/inbox/count?act_as_client=app", "", http.StatusBadRequest)
+	c.call(appMachine, "GET", "/api/v1/inbox/{id}", inboxPath+"?act_as_client=app", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/inbox/count", "/api/v1/inbox/count?act_as_client=support&act_as_user=U01ANA", "", http.StatusNotFound)
 	// And lists her projects the same way: acting_projects_test.go covers a
 	// person who may.
-	c.call(appMachine, "GET", "/api/projects", "/api/projects?act_as_client=app&act_as_user=U01ANA", "", http.StatusForbidden)
-	c.call(acme, "GET", "/api/projects", "/api/projects?act_as_user=U01ANA", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/projects", "/api/projects?act_as_client=support&act_as_user=U01ANA", "", http.StatusNotFound)
-	c.call(acme, "PUT", "/api/clients/{id}", "/api/clients/support", `{"name":"Support","surface":"slack","identity":{"app_id":"A01CONTRACT","team":"T01ABCDEF"},"default_agent":"helper","agents":["*"],"slack":{"sessions":true},"enabled":false}`, http.StatusOK)
+	c.call(appMachine, "GET", "/api/v1/projects", "/api/v1/projects?act_as_client=app&act_as_user=U01ANA", "", http.StatusForbidden)
+	c.call(acme, "GET", "/api/v1/projects", "/api/v1/projects?act_as_user=U01ANA", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/projects", "/api/v1/projects?act_as_client=support&act_as_user=U01ANA", "", http.StatusNotFound)
+	c.call(acme, "PUT", "/api/v1/clients/{id}", "/api/v1/clients/support", `{"name":"Support","surface":"slack","identity":{"app_id":"A01CONTRACT","team":"T01ABCDEF"},"default_agent":"helper","agents":["*"],"slack":{"sessions":true},"enabled":false}`, http.StatusOK)
 
 	// Channels, experts and shared threads. A person posts; a credential
 	// posts only for a person it acts for. From here Ana signs in as a
@@ -2436,11 +2536,11 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(acme, "PUT", channel, "/api/projects/Field/channels/renewals", `{"version":2,"title":"Renewals","purpose":"Renewals and pricing","default":"helper","slack":{"client":"app","channel":"C01RENEW"}}`, http.StatusOK)
 	c.call(acme, "PUT", channel, "/api/projects/Field/channels/general", `{"version":0,"slack":{"client":"app","channel":"C01RENEW"}}`, http.StatusConflict)
 	c.call(acme, "PUT", channel, "/api/projects/Field/channels/general", `{"version":0,"slack":{"client":"ghost","channel":"C01GEN"}}`, http.StatusBadRequest)
-	bindings := c.call(acme, "GET", "/api/clients/{id}/bindings", "/api/clients/app/bindings", "", http.StatusOK)
+	bindings := c.call(acme, "GET", "/api/v1/clients/{id}/bindings", "/api/v1/clients/app/bindings", "", http.StatusOK)
 	if b := sliceOf(bindings.field("bindings")); len(b) != 1 || obj(b[0])["channel"] != "renewals" || obj(b[0])["bound_at"] == "" || obj(b[0])["bound_at"] == nil {
 		t.Errorf("the app's bindings are %s, each saying when it was bound", bindings.raw)
 	}
-	c.call(globex, "GET", "/api/clients/{id}/bindings", "/api/clients/app/bindings", "", http.StatusNotFound)
+	c.call(globex, "GET", "/api/v1/clients/{id}/bindings", "/api/v1/clients/app/bindings", "", http.StatusNotFound)
 	// Who linked a Slack account in the app's team, for its administrators.
 	if _, err := f.p.Accounts.Link("acme", accounts.Account{Surface: accounts.Slack, ID: "U01ANA", Team: "T01ABCDEF", Login: "Ana", Subject: "00u-ana", At: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
@@ -2450,12 +2550,12 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	}
 	// A tab that began no link ends a consent by its state; the answer is
 	// the same whether one was ended.
-	c.call(acme, "POST", "/api/connections/consents/end", "/api/connections/consents/end", `{"state":"unknown"}`, http.StatusNoContent)
-	linked := c.call(acme, "GET", "/api/clients/{id}/accounts", "/api/clients/app/accounts", "", http.StatusOK)
+	c.call(acme, "POST", "/api/v1/connections/consents/end", "/api/v1/connections/consents/end", `{"state":"unknown"}`, http.StatusNoContent)
+	linked := c.call(acme, "GET", "/api/v1/clients/{id}/accounts", "/api/v1/clients/app/accounts", "", http.StatusOK)
 	if a := sliceOf(linked.field("accounts")); len(a) != 1 || obj(a[0])["id"] != "U01ANA" || obj(a[0])["subject"] != "00u-ana" {
 		t.Errorf("the app's linked accounts are %s, only its own team's", linked.raw)
 	}
-	c.call(globex, "GET", "/api/clients/{id}/accounts", "/api/clients/app/accounts", "", http.StatusNotFound)
+	c.call(globex, "GET", "/api/v1/clients/{id}/accounts", "/api/v1/clients/app/accounts", "", http.StatusNotFound)
 	// An administrator unlinks one; a viewer may not, and another tenant
 	// finds no such client.
 	unlink := "/api/clients/{id}/accounts/{account}"
@@ -2469,7 +2569,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(globex, "DELETE", unlink, "/api/clients/app/accounts/U01ANA", "", http.StatusNotFound)
 	c.call(acme, "DELETE", unlink, "/api/clients/app/accounts/U01ANA", "", http.StatusNoContent)
 	c.call(acme, "DELETE", unlink, "/api/clients/app/accounts/U01ANA", "", http.StatusNotFound)
-	c.call(acme, "POST", "/api/projects", "/api/projects", `{"name":"Crowded"}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/projects", "/api/v1/projects", `{"name":"Crowded"}`, http.StatusCreated)
 	for i := range projects.MaxChannels - 1 {
 		c.call(acme, "POST", channels, "/api/projects/Crowded/channels", fmt.Sprintf(`{"name":"c%d"}`, i), http.StatusCreated)
 	}
@@ -2483,8 +2583,8 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(acme, "PUT", experts, "/api/projects/Field/experts", fmt.Sprintf(`{"version":%d,"experts":[{"who":"00u-vic","topics":["Not a topic"]}]}`, expertsAt+1), http.StatusBadRequest)
 	// The knowledge sources a project names ground every run filed there
 	// and below; each must be one the workspace has.
-	c.call(acme, "GET", "/api/projects/{name}/context", "/api/projects/Field/context?agent=helper", "", http.StatusOK)
-	c.call(acme, "GET", "/api/projects/{name}/context", "/api/projects/Field/context", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/projects/{name}/context", "/api/v1/projects/Field/context?agent=helper", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/projects/{name}/context", "/api/v1/projects/Field/context", "", http.StatusBadRequest)
 	know := "/api/projects/{name}/knowledge"
 	got = c.call(acme, "GET", know, "/api/projects/Field/knowledge", "", http.StatusOK)
 	knownAt := version(got)
@@ -2508,7 +2608,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(acme, "PUT", cor, "/api/projects/Field/corpora", fmt.Sprintf(`{"version":%d,"corpora":["ghost"]}`, corporaAt+1), http.StatusBadRequest)
 	c.call(acme, "PUT", cor, "/api/projects/Field/corpora", fmt.Sprintf(`{"version":%d}`, corporaAt+1), http.StatusBadRequest)
 	c.call(acme, "GET", cor, "/api/projects/Ghost/corpora", "", http.StatusNotFound)
-	if pv := c.call(acme, "GET", "/api/projects/{name}", "/api/projects/Field", "", http.StatusOK); !strings.Contains(string(pv.raw), `"context":{"corpora":["policies"]}`) {
+	if pv := c.call(acme, "GET", "/api/v1/projects/{name}", "/api/v1/projects/Field", "", http.StatusOK); !strings.Contains(string(pv.raw), `"context":{"corpora":["policies"]}`) {
 		t.Errorf("Field's view does not carry its context: %s", pv.raw)
 	}
 	// The skills a project declares are what a message posted there and
@@ -2525,12 +2625,12 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(acme, "PUT", sk, "/api/projects/Field/skills", fmt.Sprintf(`{"version":%d,"skills":[]}`, skillsAt), http.StatusConflict)
 	c.call(acme, "PUT", sk, "/api/projects/Field/skills", fmt.Sprintf(`{"version":%d,"skills":[%s,%s]}`, skillsAt+1, review, review), http.StatusBadRequest)
 	c.call(acme, "PUT", sk, "/api/projects/Field/skills", fmt.Sprintf(`{"version":%d}`, skillsAt+1), http.StatusBadRequest)
-	got = c.call(acme, "GET", "/api/skills", "/api/skills?project=Field", "", http.StatusOK)
+	got = c.call(acme, "GET", "/api/v1/skills", "/api/v1/skills?project=Field", "", http.StatusOK)
 	if l := sliceOf(got.field("skills")); len(l) != 2 || obj(l[0])["instructions"] != nil || obj(l[1])["name"] != "library-brief" {
 		t.Errorf("the skills in Field are %s", got.raw)
 	}
-	c.call(acme, "GET", "/api/skills", "/api/skills", "", http.StatusOK)
-	c.call(acme, "GET", "/api/skills", "/api/skills?project=Nowhere", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/skills", "/api/v1/skills", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/skills", "/api/v1/skills?project=Nowhere", "", http.StatusNotFound)
 	// Skill suggestions are a person's opt-in: off, a draft gets none. The
 	// draft is in the body.
 	sug := "/api/skills/suggestions"
@@ -2541,38 +2641,38 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(acme, "POST", sug, sug, fmt.Sprintf(`{"project":"Field","text":%q}`, strings.Repeat("a", 4001)), http.StatusBadRequest)
 	c.call(acme, "POST", sug, sug, `{"project":"Nowhere","text":"review"}`, http.StatusNotFound)
 	c.call(acme, "POST", sug, sug, `{"project":"Field","thread":"th-0000000000000404","text":"review"}`, http.StatusNotFound)
-	got = c.call(acme, "GET", "/api/mentions", "/api/mentions?project=Field", "", http.StatusOK)
+	got = c.call(acme, "GET", "/api/v1/mentions", "/api/v1/mentions?project=Field", "", http.StatusOK)
 	if k := sliceOf(got.field("kinds")); len(k) != 1 || obj(k[0])["kind"] != "skill" {
 		t.Errorf("the mention kinds are %s", got.raw)
 	}
-	got = c.call(acme, "GET", "/api/mentions", "/api/mentions?project=Field&kind=skill&q=rev", "", http.StatusOK)
+	got = c.call(acme, "GET", "/api/v1/mentions", "/api/v1/mentions?project=Field&kind=skill&q=rev", "", http.StatusOK)
 	if i := sliceOf(got.field("items")); len(i) != 1 || obj(i[0])["name"] != "review" {
 		t.Errorf("completing skill:rev is %s", got.raw)
 	}
-	c.call(acme, "GET", "/api/mentions", "/api/mentions?project=Field&kind=team", "", http.StatusNotFound)
-	c.call(acme, "GET", "/api/mentions", "/api/mentions?project=Field&q=rev", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/mentions", "/api/v1/mentions?project=Field&kind=team", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/mentions", "/api/v1/mentions?project=Field&q=rev", "", http.StatusBadRequest)
 	// A message that names a skill nobody declares is refused.
-	c.call(ana, "POST", "/api/threads", "/api/threads", `{"project":"Field","visibility":"private","text":"$ghost please"}`, http.StatusBadRequest)
+	c.call(ana, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"project":"Field","visibility":"private","text":"$ghost please"}`, http.StatusBadRequest)
 
-	c.call(acme, "POST", "/api/threads", "/api/threads", `{"project":"Field","visibility":"shared","text":"hi"}`, http.StatusForbidden)
+	c.call(acme, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"project":"Field","visibility":"shared","text":"hi"}`, http.StatusForbidden)
 	// A conversation the console starts is private, and an untagged
 	// message in it starts nothing.
-	draft := c.call(ana, "POST", "/api/threads", "/api/threads", `{"project":"Field","text":"hi"}`, http.StatusCreated)
+	draft := c.call(ana, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"project":"Field","text":"hi"}`, http.StatusCreated)
 	if th := obj(draft.field("thread")); th["visibility"] != "private" || draft.str("rule") != "untagged" || len(sliceOf(draft.field("runs"))) != 0 {
 		t.Errorf("a conversation started with no visibility is %s", draft.raw)
 	}
-	c.call(ana, "POST", "/api/threads", "/api/threads", `{"project":"Field","visibility":"private","text":"hi"}`, http.StatusCreated)
-	c.call(auditAdmin, "GET", "/api/threads/{id}", "/api/threads/"+obj(draft.field("thread"))["id"].(string), "", http.StatusOK)
-	auditRows := c.call(auditAdmin, "GET", "/api/read-audit", "/api/read-audit", "", http.StatusOK)
-	c.call(auditAdmin, "GET", "/api/audit", "/api/audit", "", http.StatusOK)
-	c.call(auditAdmin, "GET", "/api/me/notifications", "/api/me/notifications", "", http.StatusOK)
-	c.call(auditAdmin, "GET", "/api/audit", "/api/audit?limit=501", "", http.StatusBadRequest)
+	c.call(ana, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"project":"Field","visibility":"private","text":"hi"}`, http.StatusCreated)
+	c.call(auditAdmin, "GET", "/api/v1/sessions/{id}", "/api/v1/sessions/"+obj(draft.field("thread"))["id"].(string)+"?view=thread", "", http.StatusOK)
+	auditRows := c.call(auditAdmin, "GET", "/api/v1/read-audit", "/api/v1/read-audit", "", http.StatusOK)
+	c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit", "", http.StatusOK)
+	c.call(auditAdmin, "GET", "/api/v1/me/notifications", "/api/v1/me/notifications", "", http.StatusOK)
+	c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit?limit=501", "", http.StatusBadRequest)
 	if len(sliceOf(auditRows.field("records"))) == 0 {
 		t.Fatal("governance-only private read was not in the audit")
 	}
 
-	c.call(ana, "GET", "/api/find-help", "/api/find-help?q=renewal", "", http.StatusOK)
-	c.call(ana, "GET", "/api/find-help", "/api/find-help", "", http.StatusBadRequest)
+	c.call(ana, "GET", "/api/v1/help-suggestions", "/api/v1/help-suggestions?q=renewal", "", http.StatusOK)
+	c.call(ana, "GET", "/api/v1/help-suggestions", "/api/v1/help-suggestions", "", http.StatusBadRequest)
 	placementRoute := "/api/threads/{id}/placement"
 	draftID := obj(draft.field("thread"))["id"].(string)
 	previewed := c.call(ana, "GET", placementRoute, "/api/threads/"+draftID+"/placement?project=Field&channel=renewals", "", http.StatusOK)
@@ -2586,7 +2686,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(ana, "POST", publicationRoute, publicationPath, `{"project":"Field","summary":"","placement_token":"stale"}`, http.StatusConflict)
 	c.call(ana, "POST", publicationRoute, publicationPath, fmt.Sprintf(`{"project":"Field","channel":"renewals","summary":"","placement_token":%q}`, previewed.str("token")), http.StatusBadRequest)
 	c.call(ana, "GET", placementRoute, "/api/threads/"+draftID+"/placement", "", http.StatusBadRequest)
-	activeDraft := c.call(ana, "POST", "/api/threads", "/api/threads", `{"project":"Field","text":"preview only"}`, http.StatusCreated)
+	activeDraft := c.call(ana, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"project":"Field","text":"preview only"}`, http.StatusCreated)
 	activeID := obj(activeDraft.field("thread"))["id"].(string)
 	activeTag := wire.NewEvent(wire.Raise{ID: "placement-active", Tenant: "acme", Agent: "helper", Origin: runs.OriginAPI, Text: "active", Context: map[string]string{runs.MetaProject: "Field", runs.MetaThread: activeID}, At: time.Now()})
 	if err := c.f.p.Runs.Record(runtime.RunID("acme", activeTag.ID), activeTag, 1); err != nil {
@@ -2599,37 +2699,37 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(ana, "GET", "/api/discovery", "/api/discovery?limit=51", "", http.StatusBadRequest)
 	c.call(ana, "GET", "/api/discovery", "/api/discovery?kinds=unknown", "", http.StatusBadRequest)
 	c.call(ana, "GET", "/api/discovery", "/api/discovery?project=UnknownProject", "", http.StatusNotFound)
-	c.call(ana, "GET", "/api/projects/{name}/rollup", "/api/projects/Field/rollup", "", http.StatusOK)
-	templates := c.call(ana, "GET", "/api/project-templates", "/api/project-templates", "", http.StatusOK)
+	c.call(ana, "GET", "/api/v1/projects/{name}/rollup", "/api/v1/projects/Field/rollup", "", http.StatusOK)
+	templates := c.call(ana, "GET", "/api/v1/project-templates", "/api/v1/project-templates", "", http.StatusOK)
 	if len(sliceOf(templates.field("templates"))) != 3 {
 		t.Fatalf("template catalog: %s", templates.raw)
 	}
-	createdInitiative := c.call(ana, "POST", "/api/projects", "/api/projects", `{"name":"Strategy","template":"initiative"}`, http.StatusCreated)
+	createdInitiative := c.call(ana, "POST", "/api/v1/projects", "/api/v1/projects", `{"name":"Strategy","template":"initiative"}`, http.StatusCreated)
 	if createdInitiative.field("initiative") != true || createdInitiative.str("template") != "initiative" {
 		t.Fatalf("initiative marker missing: %s", createdInitiative.raw)
 	}
-	c.call(ana, "POST", "/api/projects", "/api/projects", `{"name":"UnknownTemplate","template":"ghost"}`, http.StatusBadRequest)
-	copiedProject := c.call(ana, "POST", "/api/projects/{name}/fork", "/api/projects/Field/fork", `{"name":"Forked"}`, http.StatusAccepted)
+	c.call(ana, "POST", "/api/v1/projects", "/api/v1/projects", `{"name":"UnknownTemplate","template":"ghost"}`, http.StatusBadRequest)
+	copiedProject := c.call(ana, "POST", "/api/v1/projects/{name}/fork", "/api/v1/projects/Field/fork", `{"name":"Forked"}`, http.StatusAccepted)
 	if copiedProject.str("state") != "ready" {
 		t.Fatalf("project fork did not publish: %s", copiedProject.raw)
 	}
-	c.call(ana, "GET", "/api/project-forks/{name}", "/api/project-forks/Forked", "", http.StatusOK)
-	c.call(auditAdmin, "GET", "/api/project-forks/{name}", "/api/project-forks/Forked", "", http.StatusNotFound)
-	c.call(ana, "POST", "/api/projects/{name}/fork", "/api/projects/Field/fork", `{"name":"Launch"}`, http.StatusConflict)
-	c.call(ana, "POST", "/api/projects/{name}/fork", "/api/projects/Field/fork", `{"name":""}`, http.StatusBadRequest)
+	c.call(ana, "GET", "/api/v1/projects/{name}/fork", "/api/v1/projects/Forked/fork", "", http.StatusOK)
+	c.call(auditAdmin, "GET", "/api/v1/projects/{name}/fork", "/api/v1/projects/Forked/fork", "", http.StatusNotFound)
+	c.call(ana, "POST", "/api/v1/projects/{name}/fork", "/api/v1/projects/Field/fork", `{"name":"Launch"}`, http.StatusConflict)
+	c.call(ana, "POST", "/api/v1/projects/{name}/fork", "/api/v1/projects/Field/fork", `{"name":""}`, http.StatusBadRequest)
 	forkPath := "/api/threads/" + obj(draft.field("thread"))["id"].(string) + "/fork"
-	forked := c.call(ana, "POST", "/api/threads/{id}/fork", forkPath, `{"through":"m-1","title":"Alternative"}`, http.StatusCreated)
-	c.call(ana, "POST", "/api/threads/{id}/fork", forkPath, `{"through":"m-999"}`, http.StatusNotFound)
-	listed := c.call(ana, "GET", "/api/threads/{id}/forks", forkPath+"s", "", http.StatusOK)
+	forked := c.call(ana, "POST", "/api/v1/sessions/{id}/forks", forkPath, `{"through":"m-1","title":"Alternative"}`, http.StatusCreated)
+	c.call(ana, "POST", "/api/v1/sessions/{id}/forks", forkPath, `{"through":"m-999"}`, http.StatusNotFound)
+	listed := c.call(ana, "GET", "/api/v1/sessions/{id}/forks", forkPath+"s", "", http.StatusOK)
 	if forks := sliceOf(listed.field("forks")); len(forks) != 1 || obj(forks[0])["id"] != forked.str("id") || obj(forks[0])["title"] != "Alternative" {
 		t.Fatalf("forks of the draft: %s", listed.raw)
 	}
-	c.call(ana, "GET", "/api/threads/{id}/forks", "/api/threads/th-0000000000000000/forks", "", http.StatusNotFound)
-	c.call(ana, "POST", "/api/threads/{id}/bring-back", "/api/threads/"+forked.str("id")+"/bring-back", `{"run":"r00000000000000000000000000000000"}`, http.StatusNotFound)
-	forkAnswer := c.call(ana, "POST", "/api/threads/{id}/messages", "/api/threads/"+forked.str("id")+"/messages", `{"text":"@helper alternative"}`, http.StatusCreated)
+	c.call(ana, "GET", "/api/v1/sessions/{id}/forks", "/api/v1/sessions/th-0000000000000000/forks", "", http.StatusNotFound)
+	c.call(ana, "POST", "/api/v1/sessions/{id}/bring-back", "/api/v1/sessions/"+forked.str("id")+"/bring-back", `{"run":"r00000000000000000000000000000000"}`, http.StatusNotFound)
+	forkAnswer := c.call(ana, "POST", "/api/v1/sessions/{id}/messages", "/api/v1/sessions/"+forked.str("id")+"/messages"+"?view=thread", `{"text":"@helper alternative"}`, http.StatusCreated)
 	forkRun := obj(sliceOf(forkAnswer.field("runs"))[0])["id"].(string)
 	c.settled(ana, forkRun)
-	c.call(ana, "POST", "/api/threads/{id}/bring-back", "/api/threads/"+forked.str("id")+"/bring-back", `{"run":"`+forkRun+`","text":"Alternative result"}`, http.StatusCreated)
+	c.call(ana, "POST", "/api/v1/sessions/{id}/bring-back", "/api/v1/sessions/"+forked.str("id")+"/bring-back", `{"run":"`+forkRun+`","text":"Alternative result"}`, http.StatusCreated)
 
 	share, draftPath := "/api/threads/{id}/share", "/api/threads/"+obj(draft.field("thread"))["id"].(string)+"/share"
 	c.call(ana, "POST", share, draftPath, `{"add":["nobody"]}`, http.StatusBadRequest)
@@ -2638,22 +2738,22 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 		t.Errorf("shared, the conversation is %s", sharedDraft.raw)
 	}
 	c.call(acme, "POST", share, draftPath, `{}`, http.StatusForbidden)
-	c.call(ana, "POST", "/api/threads", "/api/threads", `{"project":"Ghost","visibility":"shared","text":"hi"}`, http.StatusNotFound)
+	c.call(ana, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"project":"Ghost","visibility":"shared","text":"hi"}`, http.StatusNotFound)
 	// The app's machine posts a Slack person's message from a bound channel,
 	// as that person, who must hold runs:write themselves: here the policy
 	// grants ana nothing by subject (platform tests post as one who may).
 	surface := `{"text":"<@UAPP> who has the PO?","act_as":{"client":"app","user":"U01ANA"},"surface":{"client":"app","channel":"C01RENEW","ts":"1700000000.000200","app_user":"UAPP"}}`
-	c.call(appMachine, "POST", "/api/threads", "/api/threads", surface, http.StatusForbidden)
-	c.call(ana, "POST", "/api/threads", "/api/threads", surface, http.StatusNotFound)
-	c.call(appMachine, "POST", "/api/threads", "/api/threads", strings.Replace(surface, `"surface"`, `"project":"Field","surface"`, 1), http.StatusBadRequest)
+	c.call(appMachine, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", surface, http.StatusForbidden)
+	c.call(ana, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", surface, http.StatusNotFound)
+	c.call(appMachine, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", strings.Replace(surface, `"surface"`, `"project":"Field","surface"`, 1), http.StatusBadRequest)
 	// A message that addressed nobody, sent where no thread is listening,
 	// starts nothing and is not kept.
-	c.call(appMachine, "POST", "/api/threads", "/api/threads", `{"text":"anyone around?","listen":true,"act_as":{"client":"app","user":"U01ANA"},"surface":{"client":"app","channel":"C01RENEW","ts":"1700000000.000900","message":"1700000000.000950","app_user":"UAPP"}}`, http.StatusConflict)
+	c.call(appMachine, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"text":"anyone around?","listen":true,"act_as":{"client":"app","user":"U01ANA"},"surface":{"client":"app","channel":"C01RENEW","ts":"1700000000.000900","message":"1700000000.000950","app_user":"UAPP"}}`, http.StatusConflict)
 	// A reply under the post of an announcement since withdrawn starts
 	// nothing, in a Slack channel bound to the announcement's project.
 	c.call(appMachine, "PUT", deliveries, "/api/inbox/"+news.str("id")+"/deliveries/app", `{"channel":"C01RENEW","ts":"1700000000.000300"}`, http.StatusNoContent)
-	c.call(appMachine, "POST", "/api/threads", "/api/threads", `{"text":"<@UAPP> still on?","act_as":{"client":"app","user":"U01ANA"},"surface":{"client":"app","channel":"C01RENEW","ts":"1700000000.000300","message":"1700000000.000400","app_user":"UAPP"}}`, http.StatusGone)
-	started := c.call(ana, "POST", "/api/threads", "/api/threads", `{"project":"Field","channel":"renewals","visibility":"shared","title":"Globex renewal","text":"@helper when does Globex renew? @vic @sme:billing"}`, http.StatusCreated)
+	c.call(appMachine, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"text":"<@UAPP> still on?","act_as":{"client":"app","user":"U01ANA"},"surface":{"client":"app","channel":"C01RENEW","ts":"1700000000.000300","message":"1700000000.000400","app_user":"UAPP"}}`, http.StatusGone)
+	started := c.call(ana, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"project":"Field","channel":"renewals","visibility":"shared","title":"Globex renewal","text":"@helper when does Globex renew? @vic @sme:billing"}`, http.StatusCreated)
 	tid, _ := obj(started.field("thread"))["id"].(string)
 	if started.str("rule") != "tagged" || len(sliceOf(started.field("runs"))) != 1 || len(sliceOf(started.field("notified"))) != 1 {
 		t.Errorf("the first message did %s", started.raw)
@@ -2688,23 +2788,23 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(ana, "POST", actionAssign, actionRoot+"/missing/assign", `{"agent":"helper"}`, http.StatusNotFound)
 	// A conversation that has runs stays in its project.
 	c.call(ana, "POST", share, threadPath+"/share", `{"project":"~"}`, http.StatusConflict)
-	c.call(acme, "GET", "/api/threads", "/api/threads?project=Field&channel=renewals", "", http.StatusOK)
-	c.call(acme, "GET", "/api/threads", "/api/threads?channel=Not+A+Slug", "", http.StatusBadRequest)
-	turnPage := c.call(acme, "GET", "/api/threads/{id}", threadPath+"?limit=1", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/sessions", "/api/v1/sessions?view=thread&project=Field&channel=renewals", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/sessions", "/api/v1/sessions?view=thread&channel=Not+A+Slug", "", http.StatusBadRequest)
+	turnPage := c.call(acme, "GET", "/api/v1/sessions/{id}", threadPath+"?view=thread&limit=1", "", http.StatusOK)
 	if cur, _ := turnPage.field("next").(string); cur == "" {
 		t.Errorf("a page of one turn of two has no cursor: %s", turnPage.raw)
 	} else {
-		c.call(acme, "GET", "/api/threads/{id}", threadPath+"?before="+cur, "", http.StatusOK)
+		c.call(acme, "GET", "/api/v1/sessions/{id}", threadPath+"?view=thread&before="+cur, "", http.StatusOK)
 	}
-	c.call(acme, "GET", "/api/threads/{id}", threadPath+"?before=nonsense", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/sessions/{id}", threadPath+"?view=thread&before=nonsense", "", http.StatusBadRequest)
 	messages := "/api/threads/{id}/messages"
 	c.call(acme, "POST", messages, threadPath+"/messages", `{"text":"as myself"}`, http.StatusForbidden)
 	c.call(ana, "POST", messages, threadPath+"/messages", `{"text":"noted","post_only":true}`, http.StatusCreated)
 	c.call(ana, "POST", messages, threadPath+"/messages", `{"text":"x","after":"m-99"}`, http.StatusBadRequest)
 	c.call(ana, "POST", messages, "/api/threads/th-0000000000000000/messages", `{"text":"x"}`, http.StatusNotFound)
-	c.call(ana, "PUT", "/api/threads/{id}", threadPath, `{"version":1,"title":"Globex renewal","visibility":"shared","default":"helper"}`, http.StatusOK)
-	c.call(ana, "PUT", "/api/threads/{id}", threadPath, `{"version":1,"title":"stale"}`, http.StatusConflict)
-	c.call(ana, "PUT", "/api/threads/{id}", threadPath, `{"version":2,"default":"ghost"}`, http.StatusBadRequest)
+	c.call(ana, "PATCH", "/api/v1/sessions/{id}", threadPath, `{"version":1,"title":"Globex renewal","visibility":"shared","default":"helper"}`, http.StatusOK)
+	c.call(ana, "PATCH", "/api/v1/sessions/{id}", threadPath, `{"version":1,"title":"stale"}`, http.StatusConflict)
+	c.call(ana, "PATCH", "/api/v1/sessions/{id}", threadPath, `{"version":2,"default":"ghost"}`, http.StatusBadRequest)
 	participants := "/api/threads/{id}/participants"
 	c.call(ana, "PUT", participants, threadPath+"/participants", `{"version":2,"add":[{"kind":"person","name":"vic","at":"2026-01-01T00:00:00Z"}]}`, http.StatusOK)
 	c.call(ana, "PUT", participants, threadPath+"/participants", `{"version":2,"remove":["vic"]}`, http.StatusConflict)
@@ -2716,7 +2816,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 		c.call(quick, "POST", messages, threadPath+"/messages", `{"text":"again","post_only":true}`, http.StatusCreated)
 	}
 	c.call(quick, "POST", messages, threadPath+"/messages", `{"text":"once more","post_only":true}`, http.StatusTooManyRequests)
-	c.call(quick, "POST", "/api/threads", "/api/threads", `{"project":"Field","visibility":"shared","text":"a new one"}`, http.StatusTooManyRequests)
+	c.call(quick, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"project":"Field","visibility":"shared","text":"a new one"}`, http.StatusTooManyRequests)
 	// A mention, read by the person it tags: replied to, set aside, and
 	// refused to a viewer, who may read it but not act on it.
 	c.call(ana, "POST", messages, threadPath+"/messages", `{"text":"@bo one for you"}`, http.StatusCreated)
@@ -2725,14 +2825,14 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 		msg := obj(m)
 		return "/api/inbox/" + fmt.Sprint(msg["id"]) + "/parts/" + fmt.Sprint(obj(sliceOf(msg["parts"])[0])["id"]) + "/resolve"
 	}
-	if ms := sliceOf(c.call(bo, "GET", "/api/inbox", "/api/inbox?kind=mention", "", http.StatusOK).field("messages")); len(ms) != 2 {
+	if ms := sliceOf(c.call(bo, "GET", "/api/v1/inbox", "/api/v1/inbox?kind=mention", "", http.StatusOK).field("messages")); len(ms) != 2 {
 		t.Errorf("bo holds %d mentions, want 2", len(ms))
 	} else {
 		c.call(bo, "POST", resolve, partPath(ms[0]), `{"action":"reply","text":"On it."}`, http.StatusOK)
 		c.call(bo, "POST", resolve, partPath(ms[1]), `{"action":"done"}`, http.StatusOK)
 		c.call(bo, "POST", resolve, partPath(ms[1]), `{"action":"approve"}`, http.StatusBadRequest)
 	}
-	if ms := sliceOf(c.call(vic, "GET", "/api/inbox", "/api/inbox?kind=mention", "", http.StatusOK).field("messages")); len(ms) != 1 {
+	if ms := sliceOf(c.call(vic, "GET", "/api/v1/inbox", "/api/v1/inbox?kind=mention", "", http.StatusOK).field("messages")); len(ms) != 1 {
 		t.Errorf("vic holds %d mentions, want 1", len(ms))
 	} else {
 		c.call(vic, "POST", resolve, partPath(ms[0]), `{"action":"done"}`, http.StatusForbidden)
@@ -2752,16 +2852,16 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	}
 
 	// Settings and the caller's own preferences.
-	settings := c.call(acme, "GET", "/api/settings", "/api/settings", "", http.StatusOK)
-	c.call(acme, "PUT", "/api/settings", "/api/settings", string(settings.raw), http.StatusOK)
-	c.call(acme, "PUT", "/api/settings", "/api/settings", `{"baseline":"ghost","history":"recent","history_limit":10}`, http.StatusBadRequest)
+	settings := c.call(acme, "GET", "/api/v1/settings", "/api/v1/settings", "", http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/settings", "/api/v1/settings", string(settings.raw), http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/settings", "/api/v1/settings", `{"baseline":"ghost","history":"recent","history_limit":10}`, http.StatusBadRequest)
 	// Projects left settings for their own routes.
-	c.call(acme, "PUT", "/api/settings", "/api/settings", `{"history":"recent","history_limit":10,"projects":[]}`, http.StatusBadRequest)
-	c.call(acme, "GET", "/api/settings/events", "/api/settings/events", "", http.StatusOK)
-	c.call(acme, "GET", "/api/housekeeping/events", "/api/housekeeping/events", "", http.StatusOK)
-	c.call(acme, "GET", "/api/housekeeping/runs", "/api/housekeeping/runs?job=naming", "", http.StatusOK)
-	c.call(acme, "GET", "/api/housekeeping/runs", "/api/housekeeping/runs?job=nothing", "", http.StatusBadRequest)
-	c.call(acme, "POST", "/api/housekeeping/events/{id}/retry", "/api/housekeeping/events/event:call-held~9/retry", "", http.StatusNotFound)
+	c.call(acme, "PUT", "/api/v1/settings", "/api/v1/settings", `{"history":"recent","history_limit":10,"projects":[]}`, http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/settings/events", "/api/v1/settings/events", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/housekeeping/events", "/api/v1/housekeeping/events", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/housekeeping/runs", "/api/v1/housekeeping/runs?job=naming", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/housekeeping/runs", "/api/v1/housekeeping/runs?job=nothing", "", http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/housekeeping/events/{id}/retry", "/api/v1/housekeeping/events/event:call-held~9/retry", "", http.StatusNotFound)
 	// A held call with no question is handled at once; one about a run the
 	// index has never seen fails again and stays set aside.
 	for pos, e := range map[uint64]event.Envelope{
@@ -2772,12 +2872,12 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c.call(acme, "POST", "/api/housekeeping/events/{id}/retry", "/api/housekeeping/events/event:call-held~1/retry", "", http.StatusNoContent)
-	c.call(acme, "POST", "/api/housekeeping/events/{id}/retry", "/api/housekeeping/events/event:call-held~2/retry", "", http.StatusConflict)
-	c.call(acme, "PUT", "/api/settings/router", "/api/settings/router", `{"enabled":false,"provider":"","model":"tiny-1"}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/settings/router", "/api/settings/router", `{"enabled":true,"provider":"nowhere","model":"tiny-1"}`, http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/preferences", "/api/preferences", `{"display_name":"Service","theme":"dark","accent":"teal","onboarded":true}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/preferences", "/api/preferences", `{"theme":"neon"}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/housekeeping/events/{id}/retry", "/api/v1/housekeeping/events/event:call-held~1/retry", "", http.StatusNoContent)
+	c.call(acme, "POST", "/api/v1/housekeeping/events/{id}/retry", "/api/v1/housekeeping/events/event:call-held~2/retry", "", http.StatusConflict)
+	c.call(acme, "PUT", "/api/v1/settings/router", "/api/v1/settings/router", `{"enabled":false,"provider":"","model":"tiny-1"}`, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/settings/router", "/api/v1/settings/router", `{"enabled":true,"provider":"nowhere","model":"tiny-1"}`, http.StatusBadRequest)
+	c.call(acme, "PATCH", "/api/v1/preferences", "/api/v1/preferences", `{"display_name":"Service","theme":"dark","accent":"teal","onboarded":true}`, http.StatusOK)
+	c.call(acme, "PATCH", "/api/v1/preferences", "/api/v1/preferences", `{"theme":"neon"}`, http.StatusBadRequest)
 	// A restored consent record can outlive an operator's relay configuration.
 	// A stale form cannot undo that person's newer email choice.
 	emailPref := f.p.PreferencesOf("acme", "audit-admin").Personal
@@ -2789,38 +2889,38 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	emailPref.Email = false
 	emailPref.EmailVersion = 0
 	emailBody, _ := json.Marshal(map[string]any{"display_name": "Audit admin", "theme": "system", "accent": "purple", "personal": emailPref})
-	c.call(auditAdmin, "PUT", "/api/preferences", "/api/preferences", string(emailBody), http.StatusConflict)
+	c.call(auditAdmin, "PATCH", "/api/v1/preferences", "/api/v1/preferences", string(emailBody), http.StatusConflict)
 
-	c.call(acme, "PUT", "/api/preferences", "/api/preferences", `{"display_name":"Service","theme":"dark","accent":"teal","muted":["Launch"]}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/preferences", "/api/preferences", `{"display_name":"Service","theme":"dark","accent":"teal","muted":["~"]}`, http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/preferences", "/api/preferences", `{"display_name":"Service","theme":"dark","accent":"teal","muted":["Ghost"]}`, http.StatusNotFound)
-	c.call(acme, "PUT", "/api/preferences", "/api/preferences", `{"display_name":"Service","theme":"dark","accent":"teal","muted":[]}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/preferences", "/api/preferences", `{"display_name":"Service","theme":"dark","accent":"teal","pinned_projects":["Launch","~"]}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/preferences", "/api/preferences", `{"theme":"dark","accent":"teal","pinned_projects":["bad/path"]}`, http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/preferences", "/api/preferences", `{"theme":"dark","accent":"teal","pinned_projects":["Ghost"]}`, http.StatusNotFound)
-	c.call(acme, "GET", "/api/branding", "/api/branding", "", http.StatusOK)
-	if logo := c.call(acme, "GET", "/api/branding/logo", "/api/branding/logo", "", http.StatusOK); logo.header.Get("Content-Type") != "image/svg+xml" {
+	c.call(acme, "PATCH", "/api/v1/preferences", "/api/v1/preferences", `{"display_name":"Service","theme":"dark","accent":"teal","muted":["Launch"]}`, http.StatusOK)
+	c.call(acme, "PATCH", "/api/v1/preferences", "/api/v1/preferences", `{"display_name":"Service","theme":"dark","accent":"teal","muted":["~"]}`, http.StatusBadRequest)
+	c.call(acme, "PATCH", "/api/v1/preferences", "/api/v1/preferences", `{"display_name":"Service","theme":"dark","accent":"teal","muted":["Ghost"]}`, http.StatusNotFound)
+	c.call(acme, "PATCH", "/api/v1/preferences", "/api/v1/preferences", `{"display_name":"Service","theme":"dark","accent":"teal","muted":[]}`, http.StatusOK)
+	c.call(acme, "PATCH", "/api/v1/preferences", "/api/v1/preferences", `{"display_name":"Service","theme":"dark","accent":"teal","pinned_projects":["Launch","~"]}`, http.StatusOK)
+	c.call(acme, "PATCH", "/api/v1/preferences", "/api/v1/preferences", `{"theme":"dark","accent":"teal","pinned_projects":["bad/path"]}`, http.StatusBadRequest)
+	c.call(acme, "PATCH", "/api/v1/preferences", "/api/v1/preferences", `{"theme":"dark","accent":"teal","pinned_projects":["Ghost"]}`, http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/branding", "/api/v1/branding", "", http.StatusOK)
+	if logo := c.call(acme, "GET", "/api/v1/branding/logo", "/api/v1/branding/logo", "", http.StatusOK); logo.header.Get("Content-Type") != "image/svg+xml" {
 		t.Fatalf("logo type = %q", logo.header.Get("Content-Type"))
 	}
-	c.call(globex, "GET", "/api/branding/logo", "/api/branding/logo", "", http.StatusNotFound)
-	c.call(acme, "GET", "/api/branding/logo/dark", "/api/branding/logo/dark", "", http.StatusOK)
-	c.call(globex, "GET", "/api/branding/logo/dark", "/api/branding/logo/dark", "", http.StatusNotFound)
-	c.call(acme, "GET", "/api/branding/style.css", "/api/branding/style.css", "", http.StatusOK)
-	if font := c.call(acme, "GET", "/api/branding/fonts/{name}", "/api/branding/fonts/0.woff2", "", http.StatusOK); font.header.Get("Content-Type") != "font/woff2" {
+	c.call(globex, "GET", "/api/v1/branding/logo", "/api/v1/branding/logo", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/branding/logo/dark", "/api/v1/branding/logo/dark", "", http.StatusOK)
+	c.call(globex, "GET", "/api/v1/branding/logo/dark", "/api/v1/branding/logo/dark", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/branding/style.css", "/api/v1/branding/style.css", "", http.StatusOK)
+	if font := c.call(acme, "GET", "/api/v1/branding/fonts/{name}", "/api/v1/branding/fonts/0.woff2", "", http.StatusOK); font.header.Get("Content-Type") != "font/woff2" {
 		t.Fatalf("font type = %q", font.header.Get("Content-Type"))
 	}
-	c.call(acme, "GET", "/api/branding/fonts/{name}", "/api/branding/fonts/1.woff2", "", http.StatusNotFound)
-	c.call(acme, "GET", "/api/preferences/photo", "/api/preferences/photo", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/branding/fonts/{name}", "/api/v1/branding/fonts/1.woff2", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/preferences/photo", "/api/v1/preferences/photo", "", http.StatusNotFound)
 	png := "\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 32)
-	c.call(acme, "PUT", "/api/preferences/photo", "/api/preferences/photo", png, http.StatusOK)
-	if photo := c.call(acme, "GET", "/api/preferences/photo", "/api/preferences/photo", "", http.StatusOK); photo.header.Get("Content-Type") != "image/png" {
+	c.call(acme, "PUT", "/api/v1/preferences/photo", "/api/v1/preferences/photo", png, http.StatusOK)
+	if photo := c.call(acme, "GET", "/api/v1/preferences/photo", "/api/v1/preferences/photo", "", http.StatusOK); photo.header.Get("Content-Type") != "image/png" {
 		t.Errorf("the picture is served as %q", photo.header.Get("Content-Type"))
 	}
-	c.call(acme, "PUT", "/api/preferences/photo", "/api/preferences/photo", "not a picture", http.StatusBadRequest)
-	c.call(acme, "DELETE", "/api/preferences/photo", "/api/preferences/photo", "", http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/preferences/photo", "/api/v1/preferences/photo", "not a picture", http.StatusBadRequest)
+	c.call(acme, "DELETE", "/api/v1/preferences/photo", "/api/v1/preferences/photo", "", http.StatusOK)
 
 	// Authored outcomes become learning only after a current human review.
-	learningMe := c.call(auditAdmin, "GET", "/api/me", "/api/me", "", http.StatusOK)
+	learningMe := c.call(auditAdmin, "GET", "/api/v1/me", "/api/v1/me", "", http.StatusOK)
 	learningThread, _, err := f.p.Threads.Start("acme", threads.Thread{Channel: "general", Visibility: threads.Private}, threads.Message{By: learningMe.str("handle"), Text: "Review this decision"}, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -2834,18 +2934,18 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	learningEnd, _ := json.Marshal(wire.Lifecycle{Text: "The decision is ready."})
 	f.p.Runs.Observe(event.Envelope{Tenant: "acme", Run: learningID, Type: event.TypeCompleted, Data: wire.BodyOf(event.TypeCompleted, learningEnd), Time: time.Now()})
 	learningAt := "/api/runs/" + learningID
-	previewLearning := c.call(auditAdmin, "GET", "/api/runs/{id}/learning", learningAt+"/learning", "", http.StatusOK)
-	c.call(auditAdmin, "GET", "/api/runs/{id}/learning", learningAt+"/learning?scope=invalid", "", http.StatusBadRequest)
-	c.call(auditAdmin, "GET", "/api/runs/{id}/learning", "/api/runs/"+id+"/learning", "", http.StatusConflict)
-	c.call(acme, "GET", "/api/runs/{id}/learning", learningAt+"/learning", "", http.StatusNotFound)
+	previewLearning := c.call(auditAdmin, "GET", "/api/v1/runs/{id}/learning", learningAt+"/learning", "", http.StatusOK)
+	c.call(auditAdmin, "GET", "/api/v1/runs/{id}/learning", learningAt+"/learning?scope=invalid", "", http.StatusBadRequest)
+	c.call(auditAdmin, "GET", "/api/v1/runs/{id}/learning", "/api/v1/runs/"+id+"/learning", "", http.StatusConflict)
+	c.call(acme, "GET", "/api/v1/runs/{id}/learning", learningAt+"/learning", "", http.StatusNotFound)
 	learningSkillBody := `{"snapshot":"` + previewLearning.str("snapshot") + `","definition":{"name":"learned-contract","description":"Review the facts","instructions":"State the decision and owner","tools":[]}}`
-	c.call(auditAdmin, "POST", "/api/runs/{id}/skill-draft", learningAt+"/skill-draft", learningSkillBody, http.StatusCreated)
-	c.call(auditAdmin, "POST", "/api/runs/{id}/skill-draft", learningAt+"/skill-draft", strings.Replace(learningSkillBody, previewLearning.str("snapshot"), "stale", 1), http.StatusConflict)
-	c.call(auditAdmin, "POST", "/api/runs/{id}/skill-draft", learningAt+"/skill-draft", strings.Replace(learningSkillBody, `"tools":[]`, `"tools":["file_write"]`, 1), http.StatusBadRequest)
+	c.call(auditAdmin, "POST", "/api/v1/runs/{id}/skill-draft", learningAt+"/skill-draft", learningSkillBody, http.StatusCreated)
+	c.call(auditAdmin, "POST", "/api/v1/runs/{id}/skill-draft", learningAt+"/skill-draft", strings.Replace(learningSkillBody, previewLearning.str("snapshot"), "stale", 1), http.StatusConflict)
+	c.call(auditAdmin, "POST", "/api/v1/runs/{id}/skill-draft", learningAt+"/skill-draft", strings.Replace(learningSkillBody, `"tools":[]`, `"tools":["file_write"]`, 1), http.StatusBadRequest)
 	learningMemoryBody := `{"snapshot":"` + previewLearning.str("snapshot") + `","decision":0,"text":"Keep the Tuesday launch"}`
-	c.call(auditAdmin, "POST", "/api/runs/{id}/decision-memory", learningAt+"/decision-memory", strings.Replace(learningMemoryBody, previewLearning.str("snapshot"), "stale", 1), http.StatusConflict)
-	c.call(auditAdmin, "POST", "/api/runs/{id}/decision-memory", learningAt+"/decision-memory", strings.Replace(learningMemoryBody, `"decision":0`, `"decision":99`, 1), http.StatusBadRequest)
-	c.call(auditAdmin, "POST", "/api/runs/{id}/decision-memory", learningAt+"/decision-memory", learningMemoryBody, http.StatusCreated)
+	c.call(auditAdmin, "POST", "/api/v1/runs/{id}/decision-memory", learningAt+"/decision-memory", strings.Replace(learningMemoryBody, previewLearning.str("snapshot"), "stale", 1), http.StatusConflict)
+	c.call(auditAdmin, "POST", "/api/v1/runs/{id}/decision-memory", learningAt+"/decision-memory", strings.Replace(learningMemoryBody, `"decision":0`, `"decision":99`, 1), http.StatusBadRequest)
+	c.call(auditAdmin, "POST", "/api/v1/runs/{id}/decision-memory", learningAt+"/decision-memory", learningMemoryBody, http.StatusCreated)
 
 	// Published files.
 	if err := f.p.PutFile("acme", first.str("thread"), "notes.txt", "Refunds fell by a third."); err != nil {
@@ -2858,15 +2958,15 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	artifactPath := "/api/artifacts/" + published.ID
-	c.call(acme, "GET", "/api/artifacts", "/api/artifacts?thread="+first.str("thread")+"&limit=5", "", http.StatusOK)
-	c.call(acme, "GET", "/api/artifacts", "/api/artifacts?kind=nonsense", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/artifacts/{id}", artifactPath, "", http.StatusOK)
-	c.call(globex, "GET", "/api/artifacts/{id}", artifactPath, "", http.StatusNotFound)
-	c.call(acme, "GET", "/api/artifacts/{id}/versions", artifactPath+"/versions", "", http.StatusOK)
-	if file := c.call(acme, "GET", "/api/artifacts/{id}/content", artifactPath+"/content", "", http.StatusOK); file.header.Get("Content-Type") != "application/octet-stream" || string(file.raw) != "Refunds fell by a third." {
+	c.call(acme, "GET", "/api/v1/artifacts", "/api/v1/artifacts?thread="+first.str("thread")+"&limit=5", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/artifacts", "/api/v1/artifacts?kind=nonsense", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/artifacts/{id}", artifactPath, "", http.StatusOK)
+	c.call(globex, "GET", "/api/v1/artifacts/{id}", artifactPath, "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/artifacts/{id}/versions", artifactPath+"/versions", "", http.StatusOK)
+	if file := c.call(acme, "GET", "/api/v1/artifacts/{id}/content", artifactPath+"/content", "", http.StatusOK); file.header.Get("Content-Type") != "application/octet-stream" || string(file.raw) != "Refunds fell by a third." {
 		t.Errorf("the download is %q as %q", file.raw, file.header.Get("Content-Type"))
 	}
-	c.call(globex, "GET", "/api/artifacts/{id}/content", artifactPath+"/content", "", http.StatusNotFound)
+	c.call(globex, "GET", "/api/v1/artifacts/{id}/content", artifactPath+"/content", "", http.StatusNotFound)
 	native, err := nativefiles.Encode("brief.docx", `{"paragraphs":["An actual native brief."]}`)
 	if err != nil {
 		t.Fatal(err)
@@ -2878,9 +2978,9 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.call(acme, "GET", "/api/artifacts/{id}/pdf", "/api/artifacts/"+nativeArtifact.ID+"/pdf", "", http.StatusOK)
-	c.call(acme, "GET", "/api/artifacts/{id}/pdf", artifactPath+"/pdf", "", http.StatusBadRequest)
-	c.call(globex, "GET", "/api/artifacts/{id}/pdf", artifactPath+"/pdf", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/artifacts/{id}/pdf", "/api/v1/artifacts/"+nativeArtifact.ID+"/pdf", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/artifacts/{id}/pdf", artifactPath+"/pdf", "", http.StatusBadRequest)
+	c.call(globex, "GET", "/api/v1/artifacts/{id}/pdf", artifactPath+"/pdf", "", http.StatusNotFound)
 	promoter := auth.Principal{Subject: "accepted-reviewer", Tenant: "acme", Kind: auth.User, Roles: []auth.Role{auth.Admin}}
 	acceptedThread, err := f.p.StartThread(t.Context(), promoter, platform.ThreadInput{Project: "Launch", Visibility: threads.Shared, Text: "Accepted brief"})
 	if err != nil {
@@ -2900,40 +3000,40 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	promotionPath := "/api/artifacts/" + acceptedFile.ID + "/promote-knowledge"
-	c.call(acme, "POST", "/api/artifacts/{id}/promote-knowledge", promotionPath, `{"version":1,"source":"accepted-native","accepted":true}`, http.StatusCreated)
-	c.call(acme, "POST", "/api/artifacts/{id}/promote-knowledge", promotionPath, `{"version":2,"source":"accepted-native","accepted":true}`, http.StatusBadRequest)
-	c.call(globex, "POST", "/api/artifacts/{id}/promote-knowledge", promotionPath, `{"version":1,"source":"accepted-native","accepted":true}`, http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/artifacts/{id}/promote-knowledge", promotionPath, `{"version":1,"source":"accepted-native","accepted":true}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/artifacts/{id}/promote-knowledge", promotionPath, `{"version":2,"source":"accepted-native","accepted":true}`, http.StatusBadRequest)
+	c.call(globex, "POST", "/api/v1/artifacts/{id}/promote-knowledge", promotionPath, `{"version":1,"source":"accepted-native","accepted":true}`, http.StatusNotFound)
 
 	memoryPath := "/api/artifacts/" + acceptedFile.ID + "/promote-memory"
-	c.call(acme, "POST", "/api/artifacts/{id}/promote-memory", memoryPath, `{"version":1,"accepted":true}`, http.StatusCreated)
-	c.call(acme, "POST", "/api/artifacts/{id}/promote-memory", memoryPath, `{"version":2,"accepted":true}`, http.StatusBadRequest)
-	c.call(globex, "POST", "/api/artifacts/{id}/promote-memory", memoryPath, `{"version":1,"accepted":true}`, http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/artifacts/{id}/promote-memory", memoryPath, `{"version":1,"accepted":true}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/artifacts/{id}/promote-memory", memoryPath, `{"version":2,"accepted":true}`, http.StatusBadRequest)
+	c.call(globex, "POST", "/api/v1/artifacts/{id}/promote-memory", memoryPath, `{"version":1,"accepted":true}`, http.StatusNotFound)
 
 	c.call(auditAdmin, "GET", "/api/health", "/api/health", "", http.StatusOK)
 
 	setupPlanJSON := `{"spec":{"name":"reviewed-setup","provider":"openai","model":"gpt-4o-mini","system_prompt":"Help with reviewed company work."},"project":"Launch"}`
 	setupPlanJSON = strings.Replace(setupPlanJSON, `"project":"Launch"`, `"project":"Launch","skills":[{"id":"`+libraryID+`","version":1}]`, 1)
-	setupReply := c.call(auditAdmin, "POST", "/api/agent-setups", "/api/agent-setups", setupPlanJSON, http.StatusOK)
+	setupReply := c.call(auditAdmin, "POST", "/api/v1/agent-setups", "/api/v1/agent-setups", setupPlanJSON, http.StatusOK)
 	if setupReply.str("phase") != "configured" {
 		t.Fatalf("setup phase=%s", setupReply.raw)
 	}
 	setupPath := "/api/agent-setups/reviewed-setup"
-	c.call(auditAdmin, "GET", "/api/agent-setups/{name}", setupPath, "", http.StatusOK)
-	c.call(globex, "GET", "/api/agent-setups/{name}", setupPath, "", http.StatusNotFound)
-	c.call(auditAdmin, "POST", "/api/agent-setups/{name}/resume", setupPath+"/resume", "", http.StatusOK)
-	c.call(auditAdmin, "POST", "/api/agent-setups/{name}/activate", setupPath+"/activate", "", http.StatusBadRequest)
-	testedSetup := c.call(auditAdmin, "POST", "/api/agent-setups/{name}/test", setupPath+"/test", `{"text":"Answer a setup check."}`, http.StatusOK)
+	c.call(auditAdmin, "GET", "/api/v1/agent-setups/{name}", setupPath, "", http.StatusOK)
+	c.call(globex, "GET", "/api/v1/agent-setups/{name}", setupPath, "", http.StatusNotFound)
+	c.call(auditAdmin, "POST", "/api/v1/agent-setups/{name}/resume", setupPath+"/resume", "", http.StatusOK)
+	c.call(auditAdmin, "POST", "/api/v1/agent-setups/{name}/activate", setupPath+"/activate", "", http.StatusBadRequest)
+	testedSetup := c.call(auditAdmin, "POST", "/api/v1/agent-setups/{name}/test", setupPath+"/test", `{"text":"Answer a setup check."}`, http.StatusOK)
 	setupRunID := testedSetup.str("test_run")
 	c.settled(auditAdmin, setupRunID)
 
-	c.call(auditAdmin, "POST", "/api/agent-setups/{name}/activate", setupPath+"/activate", "", http.StatusOK)
-	c.call(auditAdmin, "POST", "/api/agent-setups", "/api/agent-setups", strings.Replace(setupPlanJSON, "Help with reviewed company work.", "Another definition.", 1), http.StatusConflict)
-	c.call(auditAdmin, "PUT", "/api/agents/{name}/home", "/api/agents/reviewed-setup/home", `{"project":"~"}`, http.StatusOK)
+	c.call(auditAdmin, "POST", "/api/v1/agent-setups/{name}/activate", setupPath+"/activate", "", http.StatusOK)
+	c.call(auditAdmin, "POST", "/api/v1/agent-setups", "/api/v1/agent-setups", strings.Replace(setupPlanJSON, "Help with reviewed company work.", "Another definition.", 1), http.StatusConflict)
+	c.call(auditAdmin, "PUT", "/api/v1/agents/{name}/home", "/api/v1/agents/reviewed-setup/home", `{"project":"~"}`, http.StatusOK)
 
-	c.call(auditAdmin, "POST", "/api/agent-setups", "/api/agent-setups", strings.Replace(setupPlanJSON, "Launch", "no-such-project", 1), http.StatusNotFound)
+	c.call(auditAdmin, "POST", "/api/v1/agent-setups", "/api/v1/agent-setups", strings.Replace(setupPlanJSON, "Launch", "no-such-project", 1), http.StatusNotFound)
 	changedPlan := strings.Replace(strings.Replace(setupPlanJSON, "reviewed-setup", "changed-setup", 1), "Launch", "~", 1)
-	c.call(auditAdmin, "POST", "/api/agent-setups", "/api/agent-setups", changedPlan, http.StatusOK)
-	changedTest := c.call(auditAdmin, "POST", "/api/agent-setups/{name}/test", "/api/agent-setups/changed-setup/test", `{"text":"Check this draft."}`, http.StatusOK)
+	c.call(auditAdmin, "POST", "/api/v1/agent-setups", "/api/v1/agent-setups", changedPlan, http.StatusOK)
+	changedTest := c.call(auditAdmin, "POST", "/api/v1/agent-setups/{name}/test", "/api/v1/agent-setups/changed-setup/test", `{"text":"Check this draft."}`, http.StatusOK)
 	changedID := changedTest.str("test_run")
 	c.settled(auditAdmin, changedID)
 
@@ -2946,28 +3046,28 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	if _, err := f.p.Agents.Revise(t.Context(), "acme", changedSpec, changedRev.Rev, setupReply.str("owner")); err != nil {
 		t.Fatal(err)
 	}
-	c.call(auditAdmin, "POST", "/api/agent-setups/{name}/activate", "/api/agent-setups/changed-setup/activate", "", http.StatusConflict)
+	c.call(auditAdmin, "POST", "/api/v1/agent-setups/{name}/activate", "/api/v1/agent-setups/changed-setup/activate", "", http.StatusConflict)
 
 	amendmentPlan := strings.Replace(strings.Replace(setupPlanJSON, "reviewed-setup", "amended-setup", 1), "Launch", "~", 1)
-	beforeAmend := c.call(auditAdmin, "POST", "/api/agent-setups", "/api/agent-setups", amendmentPlan, http.StatusOK)
+	beforeAmend := c.call(auditAdmin, "POST", "/api/v1/agent-setups", "/api/v1/agent-setups", amendmentPlan, http.StatusOK)
 	correctedPlan := strings.Replace(amendmentPlan, "gpt-4o-mini", "gpt-4o", 1)
 	amendBody := fmt.Sprintf(`{"version":%v,"plan":%s}`, beforeAmend.field("version"), correctedPlan)
-	c.call(auditAdmin, "PUT", "/api/agent-setups/{name}", "/api/agent-setups/amended-setup", amendBody, http.StatusOK)
-	c.call(auditAdmin, "PUT", "/api/agent-setups/{name}", "/api/agent-setups/amended-setup", amendBody, http.StatusConflict)
+	c.call(auditAdmin, "PUT", "/api/v1/agent-setups/{name}", "/api/v1/agent-setups/amended-setup", amendBody, http.StatusOK)
+	c.call(auditAdmin, "PUT", "/api/v1/agent-setups/{name}", "/api/v1/agent-setups/amended-setup", amendBody, http.StatusConflict)
 
-	c.call(acme, "GET", "/api/model-providers", "/api/model-providers", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/model-providers", "/api/v1/model-providers", "", http.StatusOK)
 	// The busy workspace, read end to end, then taken apart.
-	c.call(acme, "GET", "/api/analytics", "/api/analytics?window=24h&bucket=1h", "", http.StatusOK)
-	c.call(acme, "GET", "/api/analytics", "/api/analytics?since=2026-10-01T00:00:00Z&until=2026-10-02T00:00:00Z&bucket=24h", "", http.StatusOK)
-	c.call(acme, "GET", "/api/analytics", "/api/analytics?since=2026-10-01T00:00:00Z", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/analytics", "/api/analytics?window=9999h", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/journal", "/api/journal?run="+id+"&type=run.delta&limit=5", "", http.StatusOK)
-	c.call(acme, "GET", "/api/journal", "/api/journal?run="+id+"&kind=lifecycle&limit=5", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/analytics", "/api/v1/analytics?window=24h&bucket=1h", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/analytics", "/api/v1/analytics?since=2026-10-01T00:00:00Z&until=2026-10-02T00:00:00Z&bucket=24h", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/analytics", "/api/v1/analytics?since=2026-10-01T00:00:00Z", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/analytics", "/api/v1/analytics?window=9999h", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/journal", "/api/v1/journal?run="+id+"&type=run.delta&limit=5", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/journal", "/api/v1/journal?run="+id+"&kind=lifecycle&limit=5", "", http.StatusOK)
 	c.sweep(acme)
 
 	for _, op := range c.spec.ops {
 		// The vault checks the body after primary sign-in in exerciseVault.
-		if strings.HasPrefix(op.path, "/api/me/vault/") {
+		if strings.HasPrefix(op.path, "/api/v1/me/vault/") {
 			continue
 		}
 		// One that names an object is asked below, of an object made here.
@@ -2976,10 +3076,10 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 			continue
 		}
 		caller := acme
-		if strings.HasPrefix(op.path, "/api/sessions/") {
+		if strings.HasPrefix(op.path, "/api/v1/sessions/") {
 			caller = sessionContract["token"]
 		}
-		if strings.HasPrefix(op.path, "/api/me/memory") || strings.HasPrefix(op.path, "/api/agent-setups/") || strings.HasSuffix(op.path, "/skill-draft") || strings.HasSuffix(op.path, "/decision-memory") {
+		if strings.HasPrefix(op.path, "/api/v1/me/memory") || strings.HasPrefix(op.path, "/api/v1/agent-setups/") || strings.HasSuffix(op.path, "/skill-draft") || strings.HasSuffix(op.path, "/decision-memory") {
 			caller = auditAdmin
 		}
 		c.call(caller, op.method, op.path, op.path, `{"unknown_field":1}`, http.StatusBadRequest)
@@ -2995,17 +3095,17 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(acme, "POST", "/api/mcp", "/api/mcp", `{"jsonrpc":"2.0","method":"notifications/initialized"}`, http.StatusAccepted, "Content-Type", "application/json", "Accept", "application/json, text/event-stream")
 
 	// The rest, one by one.
-	c.call(acme, "DELETE", "/api/policies", "/api/policies?kind=nonsense", "", http.StatusNotFound)
-	c.call(acme, "GET", "/api/journal", "/api/journal?window=forever", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/knowledge/search", "/api/knowledge/search?q=refunds&source=ghost", "", http.StatusNotFound)
-	c.call(globex, "GET", "/api/join", "/api/join?q=anything", "", http.StatusOK)
-	c.call(acme, "POST", "/api/alert-rules", "/api/alert-rules", `{"name":"lost","kind":"run_failed","agent":"ghost","severity":"critical"}`, http.StatusNotFound)
-	c.call(acme, "POST", "/api/evals", "/api/evals", `{"name":"smoke","target":"agent","subject":"helper","cases":[{"id":"a","input":"hi","checks":[{"kind":"contains","value":"x"}]}]}`, http.StatusConflict)
-	c.call(globex, "PUT", "/api/policies", "/api/policies", `{"scope":{"kind":"tenant"},"period":"day","max_clients":1}`, http.StatusOK)
-	c.call(globex, "POST", "/api/clients", "/api/clients", slackBody("one", "A01ONE", ""), http.StatusCreated)
-	c.call(globex, "POST", "/api/clients", "/api/clients", slackBody("two", "A01TWO", ""), http.StatusTooManyRequests)
+	c.call(acme, "DELETE", "/api/v1/policies", "/api/v1/policies?kind=nonsense", "", http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/journal", "/api/v1/journal?window=forever", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/knowledge/search", "/api/v1/knowledge/search?q=refunds&source=ghost", "", http.StatusNotFound)
+	c.call(globex, "POST", "/api/v1/routing-previews", "/api/v1/routing-previews", `{"q":"anything"}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/alert-rules", "/api/v1/alert-rules", `{"name":"lost","kind":"run_failed","agent":"ghost","severity":"critical"}`, http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/evals", "/api/v1/evals", `{"name":"smoke","target":"agent","subject":"helper","cases":[{"id":"a","input":"hi","checks":[{"kind":"contains","value":"x"}]}]}`, http.StatusConflict)
+	c.call(globex, "PUT", "/api/v1/policies", "/api/v1/policies", `{"scope":{"kind":"tenant"},"period":"day","max_clients":1}`, http.StatusOK)
+	c.call(globex, "POST", "/api/v1/clients", "/api/v1/clients", slackBody("one", "A01ONE", ""), http.StatusCreated)
+	c.call(globex, "POST", "/api/v1/clients", "/api/v1/clients", slackBody("two", "A01TWO", ""), http.StatusTooManyRequests)
 	// A lease over the limit is a money limit, so it is refused with 402.
-	c.call(acme, "PUT", "/api/policies", "/api/policies", `{"scope":{"kind":"tenant"},"period":"day","max_runs":100,"max_concurrent":50,"max_lease":10}`, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/policies", "/api/v1/policies", `{"scope":{"kind":"tenant"},"period":"day","max_runs":100,"max_concurrent":50,"max_lease":10}`, http.StatusOK)
 	c.callFromLiveRun(acme, `{"key":"k402","agent":"helper","text":"hi","mode":"delegate","lease":1000}`, http.StatusPaymentRequired)
 	// A workspace that has spent its spend limit refuses a new run with 402.
 	// The offline provider prices nothing, so the spend is written to the
@@ -3013,13 +3113,13 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	// Hold this fixture's quota window steady even across UTC midnight.
 	quotaAt := time.Now()
 	quotaClock.Store(&quotaAt)
-	c.call(acme, "PUT", "/api/policies", "/api/policies", `{"scope":{"kind":"tenant"},"period":"day","max_runs":100,"max_concurrent":50,"spend_limit":5000}`, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/policies", "/api/v1/policies", `{"scope":{"kind":"tenant"},"period":"day","max_runs":100,"max_concurrent":50,"spend_limit":5000}`, http.StatusOK)
 	if _, err := c.f.p.Usage.Append(usage.Entry{Kind: usage.Spent, Tenant: "acme", Agent: "helper", RunID: "r-spent", Key: "r-spent/a1/1",
 		At: quotaAt, Spend: &usage.Spend{Micros: 5000, ModelCalls: 1, Tokens: 1000}}); err != nil {
 		t.Fatal(err)
 	}
-	c.call(acme, "POST", "/api/runs", "/api/runs", `{"agent":"helper","text":"hi"}`, http.StatusPaymentRequired)
-	c.call(acme, "PUT", "/api/policies", "/api/policies", `{"scope":{"kind":"tenant"},"period":"day","max_runs":100,"max_concurrent":50,"spend_limit":1000000}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"helper","text":"hi"}`, http.StatusPaymentRequired)
+	c.call(acme, "PUT", "/api/v1/policies", "/api/v1/policies", `{"scope":{"kind":"tenant"},"period":"day","max_runs":100,"max_concurrent":50,"spend_limit":1000000}`, http.StatusOK)
 	// With the agent at its day's limit, everything that would start it is
 	// told so. Seed a completed admission in this window: earlier contract
 	// requests may have run on the previous UTC day.
@@ -3028,10 +3128,10 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c.call(acme, "PUT", "/api/policies", "/api/policies", `{"scope":{"kind":"agent","name":"helper"},"period":"day","max_runs":1}`, http.StatusOK)
-	c.call(acme, "POST", "/api/schedules/{name}/run", "/api/schedules/nightly/run", "", http.StatusTooManyRequests)
+	c.call(acme, "PUT", "/api/v1/policies", "/api/v1/policies", `{"scope":{"kind":"agent","name":"helper"},"period":"day","max_runs":1}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/schedules/{name}/run", "/api/v1/schedules/nightly/run", "", http.StatusTooManyRequests)
 	c.callFromLiveRun(acme, `{"key":"k429","agent":"helper","text":"hi","mode":"delegate"}`, http.StatusTooManyRequests)
-	c.call(acme, "DELETE", "/api/policies", "/api/policies?kind=agent&name=helper", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/policies", "/api/v1/policies?kind=agent&name=helper", "", http.StatusNoContent)
 	quotaClock.Store(nil)
 
 	// Durable agent operations use the same contract and admission path.
@@ -3050,28 +3150,28 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 		c.call(acme, "PUT", pair[0], pair[1], `{"rules":{},"version":0}`, http.StatusConflict)
 	}
 	assignmentBody := `{"id":"contract-assignment","agent":"helper","project":"","owner":"svc-acme","goal":"Inspect queue","done_when":"Report items","state":"requested","version":0}`
-	c.call(acme, "POST", "/api/assignments", "/api/assignments", assignmentBody, http.StatusOK)
-	c.call(acme, "POST", "/api/assignments", "/api/assignments", assignmentBody, http.StatusConflict)
-	c.call(acme, "POST", "/api/assignments", "/api/assignments", strings.Replace(assignmentBody, `"helper"`, `"ghost"`, 1), http.StatusNotFound)
-	c.call(acme, "GET", "/api/assignments", "/api/assignments?limit=201", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/handoffs", "/api/handoffs?limit=201", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/assignments/{id}", "/api/assignments/contract-assignment", "", http.StatusOK)
-	c.call(acme, "PUT", "/api/assignments/{id}", "/api/assignments/contract-assignment", strings.Replace(assignmentBody, `"version":0`, `"version":1`, 1), http.StatusOK)
-	c.call(acme, "PUT", "/api/assignments/{id}", "/api/assignments/contract-assignment", assignmentBody, http.StatusConflict)
-	c.call(acme, "PUT", "/api/agents/{name}/control", "/api/agents/helper/control", `{"paused":true,"version":1}`, http.StatusOK)
-	c.call(auditAdmin, "POST", "/api/library/skills/{id}/versions/{version}/test", "/api/library/skills/"+libraryID+"/versions/1/test", `{"agent":"helper","project":"~","text":"Paused test"}`, http.StatusConflict)
+	c.call(acme, "POST", "/api/v1/assignments", "/api/v1/assignments", assignmentBody, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/assignments", "/api/v1/assignments", assignmentBody, http.StatusConflict)
+	c.call(acme, "POST", "/api/v1/assignments", "/api/v1/assignments", strings.Replace(assignmentBody, `"helper"`, `"ghost"`, 1), http.StatusNotFound)
+	c.call(acme, "GET", "/api/v1/assignments", "/api/v1/assignments?limit=201", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/handoffs", "/api/v1/handoffs?limit=201", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/assignments/{id}", "/api/v1/assignments/contract-assignment", "", http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/assignments/{id}", "/api/v1/assignments/contract-assignment", strings.Replace(assignmentBody, `"version":0`, `"version":1`, 1), http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/assignments/{id}", "/api/v1/assignments/contract-assignment", assignmentBody, http.StatusConflict)
+	c.call(acme, "PUT", "/api/v1/agents/{name}/control", "/api/v1/agents/helper/control", `{"paused":true,"version":1}`, http.StatusOK)
+	c.call(auditAdmin, "POST", "/api/v1/library/skills/{id}/versions/{version}/test", "/api/v1/library/skills/"+libraryID+"/versions/1/test", `{"agent":"helper","project":"~","text":"Paused test"}`, http.StatusConflict)
 
-	c.call(acme, "POST", "/api/assignments/{id}/run", "/api/assignments/contract-assignment/run", "", http.StatusConflict)
-	c.call(acme, "PUT", "/api/agents/{name}/control", "/api/agents/helper/control", `{"paused":false,"version":2}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/policies", "/api/policies", `{"scope":{"kind":"agent","name":"helper"},"period":"day","max_runs":1}`, http.StatusOK)
-	c.call(acme, "POST", "/api/assignments/{id}/run", "/api/assignments/contract-assignment/run", "", http.StatusTooManyRequests)
-	c.call(acme, "DELETE", "/api/policies", "/api/policies?kind=agent&name=helper", "", http.StatusNoContent)
-	c.call(acme, "PUT", "/api/policies", "/api/policies", `{"scope":{"kind":"tenant"},"period":"day","spend_limit":1}`, http.StatusOK)
-	c.call(acme, "POST", "/api/assignments/{id}/run", "/api/assignments/contract-assignment/run", "", http.StatusPaymentRequired)
-	c.call(acme, "PUT", "/api/policies", "/api/policies", `{"scope":{"kind":"tenant"},"period":"day","max_runs":100,"max_concurrent":50,"spend_limit":1000000}`, http.StatusOK)
-	c.call(acme, "POST", "/api/assignments/{id}/run", "/api/assignments/contract-assignment/run", "", http.StatusOK)
-	c.call(acme, "GET", "/api/handoffs", "/api/handoffs", "", http.StatusOK)
-	c.call(acme, "GET", "/api/agent-network", "/api/agent-network", "", http.StatusOK)
+	c.call(acme, "POST", "/api/v1/assignments/{id}/run", "/api/v1/assignments/contract-assignment/run", "", http.StatusConflict)
+	c.call(acme, "PUT", "/api/v1/agents/{name}/control", "/api/v1/agents/helper/control", `{"paused":false,"version":2}`, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/policies", "/api/v1/policies", `{"scope":{"kind":"agent","name":"helper"},"period":"day","max_runs":1}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/assignments/{id}/run", "/api/v1/assignments/contract-assignment/run", "", http.StatusTooManyRequests)
+	c.call(acme, "DELETE", "/api/v1/policies", "/api/v1/policies?kind=agent&name=helper", "", http.StatusNoContent)
+	c.call(acme, "PUT", "/api/v1/policies", "/api/v1/policies", `{"scope":{"kind":"tenant"},"period":"day","spend_limit":1}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/assignments/{id}/run", "/api/v1/assignments/contract-assignment/run", "", http.StatusPaymentRequired)
+	c.call(acme, "PUT", "/api/v1/policies", "/api/v1/policies", `{"scope":{"kind":"tenant"},"period":"day","max_runs":100,"max_concurrent":50,"spend_limit":1000000}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/assignments/{id}/run", "/api/v1/assignments/contract-assignment/run", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/handoffs", "/api/v1/handoffs", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/agent-network", "/api/v1/agent-network", "", http.StatusOK)
 
 	workspaceID := exerciseWorkspaceFileContract(t, c, auditAdmin, globex)
 	exerciseWorkspaceFileHistory(t, c.spec, c.seen, false)
@@ -3080,8 +3180,8 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	exerciseBangCommandContract(t, c)
 	padID := exerciseScratchpadContract(t, c, auditAdmin, globex, workspaceID)
 	exerciseSaveContract(t, c, auditAdmin, globex, workspaceID, padID)
-	c.call(auditAdmin, "GET", "/api/threads/{id}/usage", "/api/threads/"+workspaceID+"/usage", "", http.StatusOK)
-	c.call(globex, "GET", "/api/threads/{id}/usage", "/api/threads/"+workspaceID+"/usage", "", http.StatusNotFound)
+	c.call(auditAdmin, "GET", "/api/v1/sessions/{id}/usage", "/api/v1/sessions/"+workspaceID+"/usage", "", http.StatusOK)
+	c.call(globex, "GET", "/api/v1/sessions/{id}/usage", "/api/v1/sessions/"+workspaceID+"/usage", "", http.StatusNotFound)
 	// Two rules hold for every route that takes something: another
 	// workspace's object is not found, and a body with a field the route
 	// does not know is refused. Both are asked of every operation the spec
@@ -3089,13 +3189,13 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	ids := map[string]string{
 		"name": "helper", "id": "x", "part": parts["alert"], "variant": "lean", "handle": "dana-scully", "channel": "general",
 	}
-	freshAgentNote := c.call(acme, "POST", "/api/agents/{name}/memory", "/api/agents/helper/memory", `{"text":"Agent correction source"}`, http.StatusCreated)
-	c.call(acme, "PUT", "/api/agents/{name}/memory/{id}", "/api/agents/helper/memory/"+freshAgentNote.str("id"), `{"text":"Corrected agent note"}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/agents/{name}/memory/{id}", "/api/agents/helper/memory/"+freshAgentNote.str("id"), `{"text":""}`, http.StatusBadRequest)
-	freshProjectNote := c.call(acme, "POST", "/api/projects/{name}/memory", "/api/projects/Launch/memory", `{"text":"Project correction source"}`, http.StatusCreated)
-	c.call(acme, "PUT", "/api/projects/{name}/memory/{id}", "/api/projects/Launch/memory/"+freshProjectNote.str("id"), `{"text":"Corrected project note"}`, http.StatusOK)
-	c.call(acme, "PUT", "/api/projects/{name}/memory/{id}", "/api/projects/Launch/memory/"+freshProjectNote.str("id"), `{"text":""}`, http.StatusBadRequest)
-	freshPersonalNote := c.call(auditAdmin, "POST", "/api/me/memory", "/api/me/memory", `{"text":"Personal correction source"}`, http.StatusCreated)
+	freshAgentNote := c.call(acme, "POST", "/api/v1/agents/{name}/memory", "/api/v1/agents/helper/memory", `{"text":"Agent correction source"}`, http.StatusCreated)
+	c.call(acme, "PUT", "/api/v1/agents/{name}/memory/{id}", "/api/v1/agents/helper/memory/"+freshAgentNote.str("id"), `{"text":"Corrected agent note"}`, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/agents/{name}/memory/{id}", "/api/v1/agents/helper/memory/"+freshAgentNote.str("id"), `{"text":""}`, http.StatusBadRequest)
+	freshProjectNote := c.call(acme, "POST", "/api/v1/projects/{name}/memory", "/api/v1/projects/Launch/memory", `{"text":"Project correction source"}`, http.StatusCreated)
+	c.call(acme, "PUT", "/api/v1/projects/{name}/memory/{id}", "/api/v1/projects/Launch/memory/"+freshProjectNote.str("id"), `{"text":"Corrected project note"}`, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/projects/{name}/memory/{id}", "/api/v1/projects/Launch/memory/"+freshProjectNote.str("id"), `{"text":""}`, http.StatusBadRequest)
+	freshPersonalNote := c.call(auditAdmin, "POST", "/api/v1/me/memory", "/api/v1/me/memory", `{"text":"Personal correction source"}`, http.StatusCreated)
 	// A failed turn that acted for nobody: reported as a bug once, and asked again in its conversation.
 	failedThread, _, err := f.p.Threads.Start("acme", threads.Thread{Project: "Launch", Channel: "general", Visibility: threads.Shared}, threads.Message{By: "acme", Text: "Draft the note"}, time.Now())
 	if err != nil {
@@ -3107,11 +3207,11 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	}
 	f.p.Runs.End("acme", failedID, runs.Failed, "", "durable: max attempts exhausted: provider anthropic (model m, status 404): not found", time.Now())
 	failedAt := "/api/runs/" + failedID
-	c.call(acme, "POST", "/api/runs/{id}/report", failedAt+"/report", `{"summary":"Anthropic has no model named m.","note":"Every time."}`, http.StatusCreated)
-	c.call(acme, "POST", "/api/runs/{id}/report", failedAt+"/report", `{"summary":"Again."}`, http.StatusOK)
-	c.call(acme, "POST", "/api/projects/{name}/action-items/{run}/close", "/api/projects/Launch/action-items/"+failedID+"/close", "", http.StatusNoContent)
-	c.call(acme, "POST", "/api/runs/{id}/retry", "/api/runs/"+id+"/retry", "", http.StatusBadRequest)
-	c.call(acme, "POST", "/api/runs/{id}/retry", failedAt+"/retry", "", http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/runs/{id}/report", failedAt+"/report", `{"summary":"Anthropic has no model named m.","note":"Every time."}`, http.StatusCreated)
+	c.call(acme, "POST", "/api/v1/runs/{id}/report", failedAt+"/report", `{"summary":"Again."}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/projects/{name}/action-items/{run}/close", "/api/v1/projects/Launch/action-items/"+failedID+"/close", "", http.StatusNoContent)
+	c.call(acme, "POST", "/api/v1/runs/{id}/retry", "/api/v1/runs/"+id+"/retry", "", http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/runs/{id}/retry", failedAt+"/retry", "", http.StatusCreated)
 
 	real := map[string]map[string]string{
 		"/api/sessions/{id}":                                        {"id": sessionContract["id"]},
@@ -3280,7 +3380,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 		"/api/library/proposals/{id}/approve":  `{}`, "/api/library/proposals/{id}/decline": `{"reason":"No"}`,
 		"/api/library/skills/{id}/versions/{version}/propose": `{}`,
 	}
-	for _, op := range c.spec.ops {
+	for _, op := range legacyOps(c.spec) {
 		params := pathParams(op.path)
 		if !strings.HasPrefix(op.path, "/api/") || len(params) == 0 {
 			continue
@@ -3316,21 +3416,21 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 		}
 	}
 
-	c.call(acme, "DELETE", "/api/artifacts/{id}", artifactPath, "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/artifacts/{id}", artifactPath, "", http.StatusNotFound)
+	c.call(acme, "DELETE", "/api/v1/artifacts/{id}", artifactPath, "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/artifacts/{id}", artifactPath, "", http.StatusNotFound)
 	// A workspace's own model provider: set up, checked, in use, paused and removed.
-	c.call(acme, "PUT", "/api/model-providers/{name}", "/api/model-providers/house", `{"kind":"openai","base_url":"http://127.0.0.1:9/v1"}`, http.StatusOK)
-	c.call(acme, "POST", "/api/model-providers/{name}/check", "/api/model-providers/house/check", "", http.StatusOK)
-	c.call(acme, "GET", "/api/model-providers/{name}/native-tools", "/api/model-providers/house/native-tools?model=gpt-5", "", http.StatusOK)
-	c.call(acme, "GET", "/api/model-providers/{name}/native-tools", "/api/model-providers/house/native-tools", "", http.StatusBadRequest)
-	c.call(acme, "GET", "/api/model-providers/{name}/efforts", "/api/model-providers/house/efforts?model=gpt-5", "", http.StatusOK)
-	c.call(acme, "GET", "/api/model-providers/{name}/efforts", "/api/model-providers/house/efforts", "", http.StatusBadRequest)
-	c.call(acme, "POST", "/api/model-providers/{name}/check", "/api/model-providers/nowhere/check", "", http.StatusBadRequest)
-	c.call(acme, "POST", "/api/agents", "/api/agents", `{"name":"house-agent","provider":"house","model":"llama3.2","system_prompt":"Answer."}`, http.StatusCreated)
-	c.call(acme, "PATCH", "/api/model-providers/{name}", "/api/model-providers/house", `{"enabled":false}`, http.StatusConflict)
-	c.call(acme, "DELETE", "/api/model-providers/{name}", "/api/model-providers/house", "", http.StatusConflict)
-	c.call(acme, "DELETE", "/api/model-providers/{name}", "/api/model-providers/nowhere", "", http.StatusBadRequest)
-	c.call(acme, "PUT", "/api/model-providers/{name}", "/api/model-providers/spare", `{"kind":"openai","base_url":"http://127.0.0.1:9/v1"}`, http.StatusOK)
+	c.call(acme, "PUT", "/api/v1/model-providers/{name}", "/api/v1/model-providers/house", `{"kind":"openai","base_url":"http://127.0.0.1:9/v1"}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/model-providers/{name}/check", "/api/v1/model-providers/house/check", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/model-providers/{name}/native-tools", "/api/v1/model-providers/house/native-tools?model=gpt-5", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/model-providers/{name}/native-tools", "/api/v1/model-providers/house/native-tools", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/model-providers/{name}/efforts", "/api/v1/model-providers/house/efforts?model=gpt-5", "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/model-providers/{name}/efforts", "/api/v1/model-providers/house/efforts", "", http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/model-providers/{name}/check", "/api/v1/model-providers/nowhere/check", "", http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/agents", "/api/v1/agents", `{"name":"house-agent","provider":"house","model":"llama3.2","system_prompt":"Answer."}`, http.StatusCreated)
+	c.call(acme, "PATCH", "/api/v1/model-providers/{name}", "/api/v1/model-providers/house", `{"enabled":false}`, http.StatusConflict)
+	c.call(acme, "DELETE", "/api/v1/model-providers/{name}", "/api/v1/model-providers/house", "", http.StatusConflict)
+	c.call(acme, "DELETE", "/api/v1/model-providers/{name}", "/api/v1/model-providers/nowhere", "", http.StatusBadRequest)
+	c.call(acme, "PUT", "/api/v1/model-providers/{name}", "/api/v1/model-providers/spare", `{"kind":"openai","base_url":"http://127.0.0.1:9/v1"}`, http.StatusOK)
 	const providerPath = "/api/model-providers/{name}"
 	const spare = "/api/model-providers/spare"
 	c.call(acme, "PATCH", providerPath, spare, `{}`, http.StatusBadRequest)
@@ -3339,63 +3439,63 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	if off.field("disabled") != true || off.str("base_url") != "http://127.0.0.1:9/v1" {
 		t.Fatalf("turning off spare did not keep its setup: %s", off.raw)
 	}
-	c.call(acme, "POST", "/api/model-providers/{name}/check", spare+"/check", "", http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/model-providers/{name}/check", spare+"/check", "", http.StatusBadRequest)
 	on := c.call(acme, "PATCH", providerPath, spare, `{"enabled":true}`, http.StatusOK)
 	if on.field("disabled") == true {
 		t.Fatalf("spare was not turned back on: %s", on.raw)
 	}
-	c.call(acme, "DELETE", "/api/model-providers/{name}", "/api/model-providers/spare", "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/clients/{id}", "/api/clients/support", "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/clients/{id}", "/api/clients/support", "", http.StatusNotFound)
+	c.call(acme, "DELETE", "/api/v1/model-providers/{name}", "/api/v1/model-providers/spare", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/clients/{id}", "/api/v1/clients/support", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/clients/{id}", "/api/v1/clients/support", "", http.StatusNotFound)
 	// A reviewer accepts the candidate into a suite, or dismisses it. Either
 	// way it leaves the queue.
-	c.call(acme, "POST", "/api/eval-candidates/{id}/accept", "/api/eval-candidates/"+candidate+"/accept", `{"suite":"smoke","checks":[]}`, http.StatusBadRequest)
-	c.call(acme, "POST", "/api/eval-candidates/{id}/accept", "/api/eval-candidates/"+candidate+"/accept", `{"suite":"smoke","checks":[{"kind":"contains","value":"hello"}]}`, http.StatusOK)
-	c.call(acme, "POST", "/api/eval-candidates/{id}/accept", "/api/eval-candidates/"+candidate+"/accept", `{"suite":"smoke","checks":[{"kind":"contains","value":"hello"}]}`, http.StatusNotFound)
-	rated := c.call(acme, "POST", "/api/runs", "/api/runs", `{"agent":"helper","text":"Say it again"}`, http.StatusAccepted).str("id")
+	c.call(acme, "POST", "/api/v1/eval-candidates/{id}/accept", "/api/v1/eval-candidates/"+candidate+"/accept", `{"suite":"smoke","checks":[]}`, http.StatusBadRequest)
+	c.call(acme, "POST", "/api/v1/eval-candidates/{id}/accept", "/api/v1/eval-candidates/"+candidate+"/accept", `{"suite":"smoke","checks":[{"kind":"contains","value":"hello"}]}`, http.StatusOK)
+	c.call(acme, "POST", "/api/v1/eval-candidates/{id}/accept", "/api/v1/eval-candidates/"+candidate+"/accept", `{"suite":"smoke","checks":[{"kind":"contains","value":"hello"}]}`, http.StatusNotFound)
+	rated := c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"helper","text":"Say it again"}`, http.StatusAccepted).str("id")
 	c.settled(acme, rated)
-	c.call(acme, "PUT", "/api/runs/{id}/feedback", "/api/runs/"+rated+"/feedback", `{"rating":"down","reason":"slow"}`, http.StatusOK)
-	dismissed, _ := obj(sliceOf(c.call(acme, "GET", "/api/eval-candidates", "/api/eval-candidates?agent=helper", "", http.StatusOK).field("candidates"))[0])["id"].(string)
-	c.call(acme, "DELETE", "/api/eval-candidates/{id}", "/api/eval-candidates/"+dismissed, "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/eval-candidates/{id}", "/api/eval-candidates/"+dismissed, "", http.StatusNotFound)
-	c.call(acme, "DELETE", "/api/evals/{name}", "/api/evals/smoke", "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/corpora/{name}", "/api/corpora/policies?version=999999", "", http.StatusConflict)
-	c.call(acme, "DELETE", "/api/corpora/{name}", "/api/corpora/policies", "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/corpora/{name}", "/api/corpora/policies", "", http.StatusNotFound)
-	c.call(acme, "DELETE", "/api/knowledge/{name}/variants/{variant}", "/api/knowledge/handbook/variants/lean", "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/knowledge/{name}/documents/{id}", docPath, "", http.StatusNoContent)
+	c.call(acme, "PUT", "/api/v1/runs/{id}/feedback", "/api/v1/runs/"+rated+"/feedback", `{"rating":"down","reason":"slow"}`, http.StatusOK)
+	dismissed, _ := obj(sliceOf(c.call(acme, "GET", "/api/v1/eval-candidates", "/api/v1/eval-candidates?agent=helper", "", http.StatusOK).field("candidates"))[0])["id"].(string)
+	c.call(acme, "DELETE", "/api/v1/eval-candidates/{id}", "/api/v1/eval-candidates/"+dismissed, "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/eval-candidates/{id}", "/api/v1/eval-candidates/"+dismissed, "", http.StatusNotFound)
+	c.call(acme, "DELETE", "/api/v1/evals/{name}", "/api/v1/evals/smoke", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/corpora/{name}", "/api/v1/corpora/policies?version=999999", "", http.StatusConflict)
+	c.call(acme, "DELETE", "/api/v1/corpora/{name}", "/api/v1/corpora/policies", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/corpora/{name}", "/api/v1/corpora/policies", "", http.StatusNotFound)
+	c.call(acme, "DELETE", "/api/v1/knowledge/{name}/variants/{variant}", "/api/v1/knowledge/handbook/variants/lean", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/knowledge/{name}/documents/{id}", docPath, "", http.StatusNoContent)
 	// A source a project names is not deleted from under it: Field names
 	// handbook, so the delete is refused, naming Field, until Field drops it.
-	if inUse := c.call(acme, "DELETE", "/api/knowledge/{name}", "/api/knowledge/handbook", "", http.StatusConflict); !strings.Contains(inUse.str("error"), "Field") {
+	if inUse := c.call(acme, "DELETE", "/api/v1/knowledge/{name}", "/api/v1/knowledge/handbook", "", http.StatusConflict); !strings.Contains(inUse.str("error"), "Field") {
 		t.Errorf("the refusal does not name the project that names the source: %s", inUse.raw)
 	}
 	fieldKnows := c.call(acme, "GET", know, "/api/projects/Field/knowledge", "", http.StatusOK)
 	c.call(acme, "PUT", know, "/api/projects/Field/knowledge", fmt.Sprintf(`{"version":%d,"knowledge":[]}`, version(fieldKnows)), http.StatusOK)
-	c.call(acme, "DELETE", "/api/knowledge/{name}", "/api/knowledge/handbook", "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/alert-rules/{name}", "/api/alert-rules/any", "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/schedules/{name}", "/api/schedules/nightly", "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/schedules/{name}", "/api/schedules/nightly", "", http.StatusNotFound)
+	c.call(acme, "DELETE", "/api/v1/knowledge/{name}", "/api/v1/knowledge/handbook", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/alert-rules/{name}", "/api/v1/alert-rules/any", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/schedules/{name}", "/api/v1/schedules/nightly", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/schedules/{name}", "/api/v1/schedules/nightly", "", http.StatusNotFound)
 	// A project is deleted once nothing points at it: its limit goes first,
 	// and a delete never drops a limit itself. The app connection files its
 	// conversations in Launch, so it moves its home out first.
-	if inUse := c.call(acme, "DELETE", "/api/projects/{name}", "/api/projects/Launch", "", http.StatusConflict); !strings.Contains(inUse.str("error"), "its limits") || !strings.Contains(inUse.str("error"), "the connection app") {
+	if inUse := c.call(acme, "DELETE", "/api/v1/projects/{name}", "/api/v1/projects/Launch", "", http.StatusConflict); !strings.Contains(inUse.str("error"), "its limits") || !strings.Contains(inUse.str("error"), "the connection app") {
 		t.Errorf("the refusal does not name what points at the project: %s", inUse.raw)
 	}
-	c.call(acme, "DELETE", "/api/policies", "/api/policies?kind=project&name=Launch", "", http.StatusNoContent)
-	if inUse := c.call(acme, "DELETE", "/api/projects/{name}", "/api/projects/Launch", "", http.StatusConflict); !strings.Contains(inUse.str("error"), "the connection app, which files its conversations there (change its home first)") {
+	c.call(acme, "DELETE", "/api/v1/policies", "/api/v1/policies?kind=project&name=Launch", "", http.StatusNoContent)
+	if inUse := c.call(acme, "DELETE", "/api/v1/projects/{name}", "/api/v1/projects/Launch", "", http.StatusConflict); !strings.Contains(inUse.str("error"), "the connection app, which files its conversations there (change its home first)") {
 		t.Errorf("the refusal does not name the connection homed in the project: %s", inUse.raw)
 	}
-	c.call(acme, "PUT", "/api/clients/{id}", "/api/clients/app", strings.Replace(homed, `"home":{"project":"Launch"},`, "", 1), http.StatusOK)
-	c.call(acme, "DELETE", "/api/projects/{name}", "/api/projects/Launch", "", http.StatusNoContent)
-	c.call(acme, "DELETE", "/api/projects/{name}", "/api/projects/Launch", "", http.StatusNotFound)
+	c.call(acme, "PUT", "/api/v1/clients/{id}", "/api/v1/clients/app", strings.Replace(homed, `"home":{"project":"Launch"},`, "", 1), http.StatusOK)
+	c.call(acme, "DELETE", "/api/v1/projects/{name}", "/api/v1/projects/Launch", "", http.StatusNoContent)
+	c.call(acme, "DELETE", "/api/v1/projects/{name}", "/api/v1/projects/Launch", "", http.StatusNotFound)
 	// Its conversations are read, not continued.
-	c.call(acme, "POST", "/api/runs", "/api/runs", `{"agent":"helper","text":"more","after":"`+inLaunch+`"}`, http.StatusConflict)
-	c.call(acme, "DELETE", "/api/agents/{name}/memory/{id}", "/api/agents/ghost/memory/m1", "", http.StatusNotFound)
+	c.call(acme, "POST", "/api/v1/runs", "/api/v1/runs", `{"agent":"helper","text":"more","after":"`+inLaunch+`"}`, http.StatusConflict)
+	c.call(acme, "DELETE", "/api/v1/agents/{name}/memory/{id}", "/api/v1/agents/ghost/memory/m1", "", http.StatusNotFound)
 
 	// Every status code the contract documents was answered at least once,
 	// or is listed in unexercised with the reason it is not.
 	for key, op := range c.spec.ops {
-		if !strings.HasPrefix(op.path, "/api/") || op.path == "/api/events" {
+		if !strings.HasPrefix(op.path, "/api/") || op.path == "/api/v1/events" {
 			continue
 		}
 		perm, _ := op.raw["x-permission"].(string)
@@ -3420,7 +3520,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	// at least once above. An operation added to the spec has to be added
 	// here before this passes.
 	for key, op := range c.spec.ops {
-		if !strings.HasPrefix(op.path, "/api/") || op.path == "/api/events" {
+		if !strings.HasPrefix(op.path, "/api/") || op.path == "/api/v1/events" {
 			continue
 		}
 		if _, upgrade := op.schemas["101"]; upgrade {
@@ -3443,111 +3543,110 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 // it is documented anyway. Keep it short: an entry is a code the server can
 // send that is hard to provoke in a test, never a guess.
 var unexercised = map[string]string{
-	"POST /api/library/skills/{id}/versions/{version}/propose 429": "a project holds at most 3 open proposals and a workspace 50; TestProposalsAreCappedPerProject in pkg/library fills the cap",
-	"POST /api/files/shares 409":                                   "an opaque share ID collided during its atomic creation",
-	"DELETE /api/files/shares/{id} 409":                            "concurrent revocation lost the write after reading the grant",
-	"PUT /api/clients/{id}/repositories/{owner}/{repo} 429":        "a client's settings past its 1000th repository, covered by TestSettingsAreBounded in pkg/reposettings",
-	"POST /api/agents/{name}/slack-app 404":                        "an agent that does not exist, the same seenAgent and catalog read the GET covers",
-	"PUT /api/agents/{name}/home 409":                              "a home is refused only while the agent's default skills would not fit it; the guard is in platform.homeUsers",
-	"POST /api/sessions/{id}/messages 503":                         "a sandbox that cannot start an instance for a command, the same postCommand path POST /api/sessions answers 503 from (exerciseBangCommandContract)",
-	"POST /api/threads/{id}/messages 503":                          "a sandbox that cannot start an instance for a command, the same postCommand path POST /api/sessions answers 503 from (exerciseBangCommandContract)",
-	"POST /api/sessions 409":                                       "governed admission to a deleted project uses the same path tested by POST /api/runs deleted-project response",
-	"POST /api/sessions 200":                                       "a chat surface's reply landing in its existing root, covered by TestAChatServiceFindsOrStartsASlackThreadsRootSession",
-	"POST /api/messages/{id} 409":                                  "a full or moved conversation, the same PostMessage path POST /api/sessions/{id}/messages takes",
-	"POST /api/messages/{id}/feedback 409":                         "rating an unfinished run, the same putFeedback path the legacy feedback route exercises",
-	"POST /api/messages 409":                                       "a place nobody answers (no entry agent, no client default, no mention), covered by TestAPlaceNobodyAnswersIsRefusedSayingWhy",
-	"POST /api/sessions/{id}/messages 409":                         "deleted-project admission uses the same PostMessage path tested by thread/run responses",
-	"POST /api/sessions/{id}/people 409":                           "concurrent participant changes fail thread version CAS covered by participant race tests",
-	"POST /api/sessions/{id}/handoff 403":                          "someone in the session who did not start it, covered by TestASessionIsHandedToAnotherAgent",
-	"POST /api/sessions/{id}/handoff 409":                          "a handoff at a stale version fails the thread's CAS, covered by TestASessionIsHandedOffOnlyByHandOffAndTheTranscriptSaysSo",
-	"PUT /api/threads/{id}/who-answers 403":                        "someone who may not post in the conversation, covered by TestWhoAnswersASessionsUntaggedMessages",
-	"POST /api/sessions/{id}/alerts 409":                           "random alert identity collision fails CreateSession CAS; callers cannot supply the ID",
-	"POST /api/alerts/{id}/review 400":                             "a review session whose key another source alert holds, the same StartSession check POST /api/sessions makes",
-	"POST /api/alerts/{id}/review 409":                             "deleted-project admission, the same StartSession path POST /api/sessions takes",
-	"PUT /api/sessions/{id}/messages/{mid}/feedback 409":           "same putFeedback handler unfinished-run409 is exercised via legacy feedback route",
+	"POST /api/v1/library/skills/{id}/versions/{version}/propose 429": "a project holds at most 3 open proposals and a workspace 50; TestProposalsAreCappedPerProject in pkg/library fills the cap",
+	"POST /api/v1/files/shares 409":                                   "an opaque share ID collided during its atomic creation",
+	"DELETE /api/v1/files/shares/{id} 409":                            "concurrent revocation lost the write after reading the grant",
+	"PUT /api/v1/clients/{id}/repositories/{owner}/{repo} 429":        "a client's settings past its 1000th repository, covered by TestSettingsAreBounded in pkg/reposettings",
+	"POST /api/v1/agents/{name}/slack-app 404":                        "an agent that does not exist, the same seenAgent and catalog read the GET covers",
+	"PUT /api/v1/agents/{name}/home 409":                              "a home is refused only while the agent's default skills would not fit it; the guard is in platform.homeUsers",
+	"POST /api/v1/sessions/{id}/messages 503":                         "a sandbox that cannot start an instance for a command, the same postCommand path POST /api/sessions answers 503 from (exerciseBangCommandContract)",
+	"POST /api/v1/sessions 409":                                       "governed admission to a deleted project uses the same path tested by POST /api/runs deleted-project response",
+	"POST /api/v1/sessions 200":                                       "a chat surface's reply landing in its existing root, covered by TestAChatServiceFindsOrStartsASlackThreadsRootSession",
+	"POST /api/v1/messages/{id}/children 409":                         "a full or moved conversation, the same PostMessage path POST /api/sessions/{id}/messages takes",
+	"POST /api/v1/messages/{id}/feedback 409":                         "rating an unfinished run, the same putFeedback path the legacy feedback route exercises",
+	"POST /api/v1/messages 409":                                       "a place nobody answers (no entry agent, no client default, no mention), covered by TestAPlaceNobodyAnswersIsRefusedSayingWhy",
+	"POST /api/v1/sessions/{id}/messages 409":                         "deleted-project admission uses the same PostMessage path tested by thread/run responses",
+	"POST /api/v1/sessions/{id}/participants 409":                     "concurrent participant changes fail thread version CAS covered by participant race tests",
+	"POST /api/v1/sessions/{id}/handoff 403":                          "someone in the session who did not start it, covered by TestASessionIsHandedToAnotherAgent",
+	"POST /api/v1/sessions/{id}/handoff 409":                          "a handoff at a stale version fails the thread's CAS, covered by TestASessionIsHandedOffOnlyByHandOffAndTheTranscriptSaysSo",
+	"PUT /api/v1/sessions/{id}/who-answers 403":                       "someone who may not post in the conversation, covered by TestWhoAnswersASessionsUntaggedMessages",
+	"POST /api/v1/sessions/{id}/alerts 409":                           "random alert identity collision fails CreateSession CAS; callers cannot supply the ID",
+	"POST /api/v1/alerts/{id}/review 400":                             "a review session whose key another source alert holds, the same StartSession check POST /api/sessions makes",
+	"POST /api/v1/alerts/{id}/review 409":                             "deleted-project admission, the same StartSession path POST /api/sessions takes",
+	"PUT /api/v1/sessions/{id}/messages/{mid}/feedback 409":           "same putFeedback handler unfinished-run409 is exercised via legacy feedback route",
 
 	// Voice mode's refusals, each covered by its own test in voice_session_test.go.
-	"POST /api/sessions/{id}/voice/transcriptions 402": "a spend limit reached, covered by TestVoiceModeStopsAtTheSpendLimit",
-	"POST /api/sessions/{id}/voice/speech 402":         "a spend limit reached, covered by TestVoiceModeStopsAtTheSpendLimit",
-	"POST /api/sessions/{id}/voice/transcriptions 413": "a recording over the body cap, the same MaxBytesReader TestTheConsoleTranscribesARecording covers",
-	"POST /api/sessions/{id}/voice/transcriptions 422": "no words heard, covered by TestVoiceModeHearsAndSpeaksInASession",
-	"POST /api/sessions/{id}/voice/transcriptions 503": "a provider that fails, covered by TestVoiceModeHearsAndSpeaksInASession",
-	"POST /api/sessions/{id}/voice/speech 503":         "a provider that fails, covered by TestVoiceModeHearsAndSpeaksInASession",
-	"POST /api/runs/{id}/speech 402":                   "a spend limit reached, the same check TestVoiceModeStopsAtTheSpendLimit covers",
-	"POST /api/runs/{id}/speech 422":                   "an answer with no words, covered by TestAFinishedAnswerIsOneClip",
-	"POST /api/runs/{id}/speech 503":                   "a provider that fails, covered by TestAFinishedAnswerIsOneClip",
+	"POST /api/v1/sessions/{id}/voice/transcriptions 402": "a spend limit reached, covered by TestVoiceModeStopsAtTheSpendLimit",
+	"POST /api/v1/sessions/{id}/voice/speech 402":         "a spend limit reached, covered by TestVoiceModeStopsAtTheSpendLimit",
+	"POST /api/v1/sessions/{id}/voice/transcriptions 413": "a recording over the body cap, the same MaxBytesReader TestTheConsoleTranscribesARecording covers",
+	"POST /api/v1/sessions/{id}/voice/transcriptions 422": "no words heard, covered by TestVoiceModeHearsAndSpeaksInASession",
+	"POST /api/v1/sessions/{id}/voice/transcriptions 503": "a provider that fails, covered by TestVoiceModeHearsAndSpeaksInASession",
+	"POST /api/v1/sessions/{id}/voice/speech 503":         "a provider that fails, covered by TestVoiceModeHearsAndSpeaksInASession",
+	"POST /api/v1/runs/{id}/speech 402":                   "a spend limit reached, the same check TestVoiceModeStopsAtTheSpendLimit covers",
+	"POST /api/v1/runs/{id}/speech 422":                   "an answer with no words, covered by TestAFinishedAnswerIsOneClip",
+	"POST /api/v1/runs/{id}/speech 503":                   "a provider that fails, covered by TestAFinishedAnswerIsOneClip",
 
 	// Live voice, a WebSocket the contract's plain requests cannot open; voice_live_test.go covers each.
-	"GET /api/sessions/{id}/voice/live 101": "the upgrade, covered by TestLiveVoiceHearsPostsAndSpeaksTheAnswer",
-	"GET /api/sessions/{id}/voice/live 204": "asked without an upgrade when it would open, covered by TestLiveVoiceHearsPostsAndSpeaksTheAnswer",
-	"GET /api/sessions/{id}/voice/live 409": "no realtime provider, covered by TestLiveVoiceIsRefusedWhereItMayNotOpen",
-	"GET /api/sessions/{id}/voice/live 429": "the workspace's live conversations at their bound, covered by TestLiveVoiceIsRefusedWhereItMayNotOpen",
-	"GET /api/sessions/{id}/voice/live 402": "a spend limit reached, the same speechAllowed check TestVoiceModeStopsAtTheSpendLimit covers",
-	"GET /api/sessions/{id}/voice/live 503": "a provider that refuses the connection, covered by TestLiveVoiceSaysAProviderDidNotAnswer",
+	"GET /api/v1/sessions/{id}/voice/live 101": "the upgrade, covered by TestLiveVoiceHearsPostsAndSpeaksTheAnswer",
+	"GET /api/v1/sessions/{id}/voice/live 204": "asked without an upgrade when it would open, covered by TestLiveVoiceHearsPostsAndSpeaksTheAnswer",
+	"GET /api/v1/sessions/{id}/voice/live 409": "no realtime provider, covered by TestLiveVoiceIsRefusedWhereItMayNotOpen",
+	"GET /api/v1/sessions/{id}/voice/live 429": "the workspace's live conversations at their bound, covered by TestLiveVoiceIsRefusedWhereItMayNotOpen",
+	"GET /api/v1/sessions/{id}/voice/live 402": "a spend limit reached, the same speechAllowed check TestVoiceModeStopsAtTheSpendLimit covers",
+	"GET /api/v1/sessions/{id}/voice/live 503": "a provider that refuses the connection, covered by TestLiveVoiceSaysAProviderDidNotAnswer",
 
-	"POST /api/voice/transcriptions 404":            "a deployment with speech left out, covered by TestWithoutSpeechTheConsoleHasNoVoiceNotes",
-	"POST /api/catalog/connectors/{name}/crawl 409": "a crawl asked for while another of the same connector runs; the guard is in platform.crawl",
-	"POST /api/corpora/{name}/ontology/infer 409":   "the corpus changed between its owner check and the write; the store's version check, covered in pkg/corpora",
-	"POST /api/corpora/{name}/ontology/accept 409":  "the corpus changed between its owner check and the write; the store's version check, covered in pkg/corpora",
-	"POST /api/corpora/{name}/ontology/discard 409": "the corpus changed between its owner check and the write; the store's version check, covered in pkg/corpora",
-	"PUT /api/graph/nodes/{id}/owner 429":           "MaxDecisions owner decisions per workspace, a bound in pkg/graph",
-	"POST /api/corpora 429":                         "MaxCorpora per workspace, covered by TestTwoProcessesAgreeOnCorpora in pkg/corpora",
+	"POST /api/v1/voice/transcriptions 404":            "a deployment with speech left out, covered by TestWithoutSpeechTheConsoleHasNoVoiceNotes",
+	"POST /api/v1/catalog/connectors/{name}/crawl 409": "a crawl asked for while another of the same connector runs; the guard is in platform.crawl",
+	"POST /api/v1/corpora/{name}/ontology/infer 409":   "the corpus changed between its owner check and the write; the store's version check, covered in pkg/corpora",
+	"POST /api/v1/corpora/{name}/ontology/accept 409":  "the corpus changed between its owner check and the write; the store's version check, covered in pkg/corpora",
+	"POST /api/v1/corpora/{name}/ontology/discard 409": "the corpus changed between its owner check and the write; the store's version check, covered in pkg/corpora",
+	"POST /api/v1/graph/nodes/{id}/owner 429":          "MaxDecisions owner decisions per workspace, a bound in pkg/graph",
+	"POST /api/v1/corpora 429":                         "MaxCorpora per workspace, covered by TestTwoProcessesAgreeOnCorpora in pkg/corpora",
 	// The atomic source configuration race is covered by TestPromotionGuardAndProvenanceSurviveRestart.
-	"POST /api/artifacts/{id}/promote-knowledge 409":         "source audience changed concurrently",
-	"POST /api/projects/{name}/fork 429":                     "bounded private operation-plan capacity, covered by projectforks store tests",
-	"POST /api/threads/{id}/fork 429":                        "bounded workspace or project thread cap, covered by thread store tests",
-	"POST /api/knowledge/{name}/documents/{id}/continue 429": "bounded workspace or project thread cap, the same Threads.Create the fork route reaches",
-	"POST /api/threads/{id}/bring-back 429":                  "bounded per-person posting rate and thread message cap, covered by platform and thread store tests",
-	"POST /api/source-link-rules 409":                        "opaque random ID collision is rejected by store CAS; platform never accepts a caller ID",
-	"PUT /api/source-link-rules/{id} 409":                    "authorization snapshot CAS or immutable disabled fork copy; exercised in source-link store tests",
-	"DELETE /api/source-link-rules/{id} 409":                 "concurrent rule change is rejected by store snapshot test",
+	"POST /api/v1/artifacts/{id}/promote-knowledge 409":         "source audience changed concurrently",
+	"POST /api/v1/projects/{name}/fork 429":                     "bounded private operation-plan capacity, covered by projectforks store tests",
+	"POST /api/v1/sessions/{id}/forks 429":                      "bounded workspace or project thread cap, covered by thread store tests",
+	"POST /api/v1/knowledge/{name}/documents/{id}/continue 429": "bounded workspace or project thread cap, the same Threads.Create the fork route reaches",
+	"POST /api/v1/sessions/{id}/bring-back 429":                 "bounded per-person posting rate and thread message cap, covered by platform and thread store tests",
+	"POST /api/v1/source-link-rules 409":                        "opaque random ID collision is rejected by store CAS; platform never accepts a caller ID",
+	"PUT /api/v1/source-link-rules/{id} 409":                    "authorization snapshot CAS or immutable disabled fork copy; exercised in source-link store tests",
+	"DELETE /api/v1/source-link-rules/{id} 409":                 "concurrent rule change is rejected by store snapshot test",
 
-	"PUT /api/knowledge/{name}/attachment 429": "bounded relation store refuses new attachments at10000 records; cap exercised in source-link suggestion store tests",
+	"PUT /api/v1/knowledge/{name}/attachment 429": "bounded relation store refuses new attachments at10000 records; cap exercised in source-link suggestion store tests",
 
-	"POST /api/knowledge/{name}/documents 409": "source scope can change between authorization and insertion; atomic rejection is exercised by pkg/knowledge promotion and scope tests",
-	"POST /api/knowledge/{name}/imports 409":   "source scope can change between authorization and insertion, as for an ordinary add; the store's guard is the one AddForScope uses",
+	"POST /api/v1/knowledge/{name}/documents 409": "source scope can change between authorization and insertion; atomic rejection is exercised by pkg/knowledge promotion and scope tests",
+	"POST /api/v1/knowledge/{name}/imports 409":   "source scope can change between authorization and insertion, as for an ordinary add; the store's guard is the one AddForScope uses",
 	// A workspace holds at most 1,000 call policies, one per agent. Making
 	// that many agents here would only test a counter, which
 	// pkg/callpolicy's tests do.
-	"PUT /api/agents/{name}/call-policy 429": "call policy cap",
+	"PUT /api/v1/agents/{name}/call-policy 429": "call policy cap",
 	// The runtime here always has a bus to subscribe to and a ledger to
 	// record in, so it can always carry a stop. TestAStopTheRuntimeCannotCarryIsA503
 	// answers 503 from a server whose runtime cannot.
-	"POST /api/runs/{id}/stop 503": "stop unavailable",
+	"POST /api/v1/runs/{id}/stop 503": "stop unavailable",
 	// A client the server's configuration owns cannot be changed through the
 	// API. Making one needs HUMAGEN_SLACK_* in the environment, which
 	// pkg/clients and internal/platform test.
-	"PUT /api/clients/{id} 409":    "managed client",
-	"DELETE /api/clients/{id} 409": "managed client",
+	"PUT /api/v1/clients/{id} 409":    "managed client",
+	"DELETE /api/v1/clients/{id} 409": "managed client",
 	// Busy: a second start while the first eval is still running. Its timing
 	// depends on the offline provider's speed, so a test would be flaky.
-	"POST /api/evals/{name}/run 409": "suite already running",
+	"POST /api/v1/evals/{name}/run 409": "suite already running",
 	// retry needs a failed turn a person asked, and the offline provider
 	// never fails, so no test can raise one here.
-	"POST /api/inbox/{id}/parts/{part}/resolve 429": "retry refused by a limit",
-	"POST /api/inbox/{id}/parts/{part}/resolve 402": "retry refused by a limit",
-	"POST /api/inbox/{id}/parts/{part}/resolve 409": "retry of a turn whose project was deleted",
+	"POST /api/v1/inbox/{id}/parts/{part}/resolve 429": "retry refused by a limit",
+	"POST /api/v1/inbox/{id}/parts/{part}/resolve 402": "retry refused by a limit",
+	"POST /api/v1/inbox/{id}/parts/{part}/resolve 409": "retry of a turn whose project was deleted",
 	// A workspace remembers at most 1,000 deleted names. Filling that with
 	// names that all still hold conversations takes 2,000 calls and a
 	// conversation each, and would only test a counter, which pkg/projects'
 	// tests do.
-	"DELETE /api/projects/{name} 429": "tombstone cap",
+	"DELETE /api/v1/projects/{name} 429": "tombstone cap",
 	// A workspace holds at most 10,000 threads. Changing a conversation
 	// from before threads writes its record, which that cap can refuse;
 	// filling it here would only test a counter, which pkg/threads' tests do.
-	"PUT /api/threads/{id} 429":              "thread cap",
-	"PUT /api/threads/{id}/participants 429": "thread cap",
+	"PATCH /api/v1/sessions/{id} 429":              "thread cap",
+	"PATCH /api/v1/sessions/{id}/participants 429": "thread cap",
 	// Sharing into another project counts the thread there, against the
 	// 2,000 a project holds; pkg/threads' tests fill nothing so large.
-	"POST /api/threads/{id}/share 429": "thread cap",
+	"POST /api/v1/sessions/{id}/share 429": "thread cap",
 	// A spend refusal is the same answer through every route that starts a
 	// run. createRun's 402 is exercised; a schedule's run now goes through
 	// the same admission.
-	"POST /api/schedules/{name}/run 402": "spend refusal, exercised through createRun",
+	"POST /api/v1/schedules/{name}/run 402": "spend refusal, exercised through createRun",
 	// A person holds one credential per provider and at most 64, and a
 	// workspace lists at most 64 providers that take one. pkg/credentials
 	// tests the cap.
-	"PUT /api/me/credentials/{provider} 429": "credential cap",
+	"PUT /api/v1/me/credentials/{provider} 429": "credential cap",
 }
 
 // The event stream is server-sent events. Each message's data is validated
@@ -3648,7 +3747,7 @@ func TestEventStreamMatchesTheSpec(t *testing.T) {
 // struct fails TestResponsesMatchTheSpec.
 func TestClosedSchemasRejectUnknownProperties(t *testing.T) {
 	s := loadSpec(t)
-	me := s.ops["GET /api/me"].schemas["200"]
+	me := s.ops["GET /api/v1/me"].schemas["200"]
 	good := map[string]any{"principal": map[string]any{"subject": "a", "tenant": "t", "kind": "user"}, "permissions": nil, "first_admin": false}
 	if err := me.Validate(good); err != nil {
 		t.Fatalf("a valid answer is refused: %v", err)
@@ -3729,7 +3828,7 @@ func (contractSpeech) Transcribe(_ context.Context, audio io.Reader, _ string) (
 // asks for one on c's own deployment, which allows none.
 func exerciseImagesContract(t *testing.T, c *contract) {
 	t.Helper()
-	c.call(c.f.person(t, "acme", "ivy", "Ivy", "humagen-admins"), "POST", "/api/images", "/api/images", `{"name":"Agent","ref":"ghcr.io/acme/agent:1"}`, http.StatusConflict)
+	c.call(c.f.person(t, "acme", "ivy", "Ivy", "humagen-admins"), "POST", "/api/v1/images", "/api/v1/images", `{"name":"Agent","ref":"ghcr.io/acme/agent:1"}`, http.StatusConflict)
 	f, owner, _ := imagesFixture(t)
 	on := &contract{t: t, f: f, spec: c.spec, seen: c.seen}
 	img := on.call(owner, "POST", "/api/images", "/api/images", `{"name":"Agent","ref":"ghcr.io/acme/agent:1","credential":"bot:token"}`, http.StatusCreated)

@@ -152,7 +152,7 @@ The change is forward-only once one skill past the earlier bounds is drafted,
 by `humagenctl import skills` or through the API. A release before this one
 cannot read that skill's record, and fails the listing of its whole scope:
 
-- `GET /api/library/skills` for that scope answers 400 `library: invalid`, so
+- `GET /api/v1/library/skills` for that scope answers 400 `library: invalid`, so
   the console's Library page for that scope and `humagenctl import skills` into
   it fail.
 - Its skills drop out of what a message can complete in that scope. A
@@ -207,7 +207,7 @@ included, and nothing is posted in them, from then on. A source it deletes
 and makes again has no id either, and an empty id matches no continuation,
 so none is revived. To avoid losing continuations, keep knowledge writes off
 older replicas until every replica runs this release. Continuations are
-started through `POST /api/knowledge/{name}/documents/{id}/continue`, so a
+started through `POST /api/v1/knowledge/{name}/documents/{id}/continue`, so a
 deployment that has used that route has some to lose.
 
 ## The image

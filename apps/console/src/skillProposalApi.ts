@@ -12,8 +12,8 @@ import { call } from "./api.ts";
  * loads none of it.
  */
 
-const skillPath = (id: string) => `/api/library/skills/${encodeURIComponent(id)}`;
-const proposalPath = (id: string) => `/api/library/proposals/${encodeURIComponent(id)}`;
+const skillPath = (id: string) => `/api/v1/library/skills/${encodeURIComponent(id)}`;
+const proposalPath = (id: string) => `/api/v1/library/proposals/${encodeURIComponent(id)}`;
 
 export const skillProposalApi = {
   /** A skill's revisions and its uses in the last 13 weeks, by every revision. */
@@ -27,7 +27,7 @@ export const skillProposalApi = {
   propose: (id: string, version: number) =>
     call<SkillProposal>("POST", `${skillPath(id)}/versions/${version}/propose`, {}),
   list: () =>
-    call<{ proposals: SkillProposal[]; may_review: boolean }>("GET", "/api/library/proposals"),
+    call<{ proposals: SkillProposal[]; may_review: boolean }>("GET", "/api/v1/library/proposals"),
   get: (id: string) => call<SkillProposal>("GET", proposalPath(id)),
   approve: (id: string, allow: string[]) =>
     call<SkillProposal>("POST", `${proposalPath(id)}/approve`, { allow }),

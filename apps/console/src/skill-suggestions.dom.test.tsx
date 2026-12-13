@@ -32,7 +32,7 @@ test("a draft that names something, or is short, is not searched", () => {
 test("the skills that may fit are offered, and picking one hands its name to the bar", async () => {
   const asked: { project?: string; thread?: string; visibility?: string; text?: string }[] = [];
   net = stubFetch({
-    "POST /api/skills/suggestions": (body) => {
+    "POST /api/v1/skills/suggestions": (body) => {
       asked.push(body as { project?: string; thread?: string; visibility?: string; text?: string });
       return { enabled: true, skills: [secure] };
     },
@@ -57,7 +57,7 @@ test("the skills that may fit are offered, and picking one hands its name to the
 test("a person who has not turned suggestions on is asked once and shown nothing", async () => {
   let asked = 0;
   net = stubFetch({
-    "POST /api/skills/suggestions": () => {
+    "POST /api/v1/skills/suggestions": () => {
       asked++;
       return { enabled: false, skills: [] };
     },
@@ -81,7 +81,7 @@ test("a person who has not turned suggestions on is asked once and shown nothing
 
 test("a failed read shows nothing", async () => {
   net = stubFetch({
-    "POST /api/skills/suggestions": () => new Response("{}", { status: 500 }),
+    "POST /api/v1/skills/suggestions": () => new Response("{}", { status: 500 }),
   });
   const { container } = render(
     <SkillSuggestions visibility="private" project="" draft={draft} onPick={() => {}} />,
@@ -93,7 +93,7 @@ test("a failed read shows nothing", async () => {
 test("a draft in a conversation names the conversation, and not how a new one starts", async () => {
   const asked: unknown[] = [];
   net = stubFetch({
-    "POST /api/skills/suggestions": (body) => {
+    "POST /api/v1/skills/suggestions": (body) => {
       asked.push(body);
       return { enabled: true, skills: [secure] };
     },

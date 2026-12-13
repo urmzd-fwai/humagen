@@ -150,7 +150,7 @@ func TestReleaseNotesArePostedOnceAcrossRestartsOnPostgres(t *testing.T) {
 		addr, stop := serveUntil(t, o, "-f", write(on), "-addr", "127.0.0.1:0")
 		defer stop()
 		var p page
-		if err := json.Unmarshal([]byte(get(t, "http://"+addr+"/api/projects/~/inbox?kind=announcement&state=all")), &p); err != nil {
+		if err := json.Unmarshal([]byte(get(t, "http://"+addr+"/api/v1/projects/~/inbox?kind=announcement&state=all")), &p); err != nil {
 			t.Fatal(err)
 		}
 		return p

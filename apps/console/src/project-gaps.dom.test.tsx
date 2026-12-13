@@ -68,19 +68,19 @@ type Routes = Record<string, (body: unknown, query: URLSearchParams) => unknown>
 function page(detail: ProjectDetail, opts: { can?: string[]; routes?: Routes } = {}) {
   const address = detail.project.name === "" ? "~" : encodeURIComponent(detail.project.name);
   net = stubFetch({
-    [`GET /api/projects/${address}`]: () => detail,
-    "GET /api/sessions": () => ({ sessions: [], next: "" }),
-    [`GET /api/projects/${address}/corpora`]: () => ({
+    [`GET /api/v1/projects/${address}`]: () => detail,
+    "GET /api/v1/sessions": () => ({ sessions: [], next: "" }),
+    [`GET /api/v1/projects/${address}/corpora`]: () => ({
       version: detail.project.version,
       corpora: [],
       given: [],
     }),
-    "GET /api/corpora": () => ({ corpora: [{ name: "pricing" }] }),
-    [`GET /api/projects/${address}/memory`]: () => ({ notes: [] }),
-    "GET /api/schedules": () => ({ schedules: [] }),
-    [`GET /api/projects/${address}/channels`]: () => ({ channels: [] }),
-    "GET /api/clients": () => ({ clients: [], caps: { max: 10, max_per_surface: 5 } }),
-    "GET /api/memory/files": () => ({ entries: [], proposals: [], version: 0, can_write: true }),
+    "GET /api/v1/corpora": () => ({ corpora: [{ name: "pricing" }] }),
+    [`GET /api/v1/projects/${address}/memory`]: () => ({ notes: [] }),
+    "GET /api/v1/schedules": () => ({ schedules: [] }),
+    [`GET /api/v1/projects/${address}/channels`]: () => ({ channels: [] }),
+    "GET /api/v1/clients": () => ({ clients: [], caps: { max: 10, max_per_surface: 5 } }),
+    "GET /api/v1/memory/files": () => ({ entries: [], proposals: [], version: 0, can_write: true }),
     ...opts.routes,
   });
   const can = opts.can ?? everything;
@@ -142,8 +142,8 @@ test("New Project starts from Blank or a template the server offers, and a templ
     release = done;
   });
   net = stubFetch({
-    "GET /api/project-templates": () => read.then(() => ({ templates })),
-    "POST /api/projects": (body) => (posts.push(body), view("Globex", { kind: "account" })),
+    "GET /api/v1/project-templates": () => read.then(() => ({ templates })),
+    "POST /api/v1/projects": (body) => (posts.push(body), view("Globex", { kind: "account" })),
   });
   const root = {
     ...workspace,
@@ -179,8 +179,8 @@ test("New Project starts from Blank or a template the server offers, and a templ
 test("the composer's New Project is the same form, Private first, and Enter makes the project without sending the message", async () => {
   const posts: unknown[] = [];
   net = stubFetch({
-    "GET /api/project-templates": () => ({ templates }),
-    "POST /api/projects": (body) => (posts.push(body), view("Launch")),
+    "GET /api/v1/project-templates": () => ({ templates }),
+    "POST /api/v1/projects": (body) => (posts.push(body), view("Launch")),
   });
   const chosen: string[] = [];
   const created: string[] = [];
@@ -244,17 +244,17 @@ test("the composer's New Project goes back to the list with Back or Escape", asy
 
 test("People adds a member by name, email address or a person found in the directory, and the server keeps each by subject", async () => {
   net = stubFetch({
-    "GET /api/projects/Field/members": () => ({
+    "GET /api/v1/projects/Field/members": () => ({
       version: 3,
       members: [{ who: "maya.chen", role: "owner", name: "Maya Chen" }],
       inherited: [],
       owners: [{ who: "maya.chen", name: "Maya Chen", from: "Field" }],
     }),
-    "GET /api/people": (_, q) =>
+    "GET /api/v1/people": (_, q) =>
       q.get("q") === "Ana"
         ? { people: [{ subject: "oidc|00u1", name: "Ana Lima", handle: "ana", picture: null }] }
         : { people: [] },
-    "PUT /api/projects/Field/members": (body) => ({
+    "PUT /api/v1/projects/Field/members": (body) => ({
       ...(body as object),
       inherited: [],
       owners: [],
@@ -295,7 +295,7 @@ test("People adds a member by name, email address or a person found in the direc
     ],
   });
   assert.ok(
-    !net?.seen.some((s) => s.path.startsWith("/api/people") && s.path.includes("role")),
+    !net?.seen.some((s) => s.path.startsWith("/api/v1/people") && s.path.includes("role")),
     "a role is never searched for",
   );
 });
@@ -303,7 +303,7 @@ test("People adds a member by name, email address or a person found in the direc
 test("the access line says who owns the project, by name and never by subject", async () => {
   page(globexDetail, {
     routes: {
-      "GET /api/projects/Globex/members": () => ({
+      "GET /api/v1/projects/Globex/members": () => ({
         version: 4,
         members: [
           { who: "*", role: "viewer" },
@@ -331,8 +331,8 @@ test("Post Update and History open from the project's ⋯, each in a sheet", asy
   const posts: unknown[] = [];
   page(globexDetail, {
     routes: {
-      "POST /api/projects/Globex/announcements": (body) => (posts.push(body), { id: "m-1" }),
-      "GET /api/projects/Globex/history": () => ({
+      "POST /api/v1/projects/Globex/announcements": (body) => (posts.push(body), { id: "m-1" }),
+      "GET /api/v1/projects/Globex/history": () => ({
         changes: [
           {
             seq: "2",
@@ -382,7 +382,7 @@ test("Post Update is offered only to someone the project lets announce", async (
 });
 
 test("an empty Context sheet offers Add Source, which opens Knowledge, to someone who may add knowledge", async () => {
-  page(globexDetail, { routes: { "GET /api/corpora": () => ({ corpora: [] }) } });
+  page(globexDetail, { routes: { "GET /api/v1/corpora": () => ({ corpora: [] }) } });
   fireEvent.click(await within(await row("Context")).findByRole("button", { name: "Add Context" }));
   const sheet = await screen.findByRole("dialog", { name: "Context" });
   assert.ok(within(sheet).getByText("No corpora to attach"));
@@ -392,7 +392,7 @@ test("an empty Context sheet offers Add Source, which opens Knowledge, to someon
   net?.restore();
   page(globexDetail, {
     can: everything.filter((p) => p !== "knowledge:write"),
-    routes: { "GET /api/corpora": () => ({ corpora: [] }) },
+    routes: { "GET /api/v1/corpora": () => ({ corpora: [] }) },
   });
   fireEvent.click(await within(await row("Context")).findByRole("button", { name: "Add Context" }));
   const read = await screen.findByRole("dialog", { name: "Context" });
@@ -438,7 +438,7 @@ test("a project says how it stands in one line under its title, and a new one sa
 test("Files: the row counts the project's files, and its sheet lists them with Open Files", async () => {
   page(globexDetail, {
     routes: {
-      "GET /api/memory/files": (_, q) => {
+      "GET /api/v1/memory/files": (_, q) => {
         assert.equal(q.get("scope"), "project-files");
         assert.equal(q.get("project"), "Globex");
         return {
@@ -470,14 +470,14 @@ test("Files: the row counts the project's files, and its sheet lists them with O
 test("the workspace and a reader who may not read runs are shown no Files row, and nothing is read for one", async () => {
   page({ project: workspace, ancestors: [], children: [], limits: [] });
   await screen.findByRole("heading", { level: 1, name: "Acme" });
-  await waitFor(() => assert.ok(net?.seen.some((r) => r.path.startsWith("/api/schedules"))));
+  await waitFor(() => assert.ok(net?.seen.some((r) => r.path.startsWith("/api/v1/schedules"))));
   assert.ok(!document.querySelector('[data-setup="files"]'));
-  assert.ok(!net?.seen.some((r) => r.path.startsWith("/api/memory/files")));
+  assert.ok(!net?.seen.some((r) => r.path.startsWith("/api/v1/memory/files")));
   cleanup();
   net?.restore();
   page(globexDetail, { can: everything.filter((p) => p !== "runs:read") });
   await screen.findByRole("heading", { level: 1, name: "Globex" });
-  await waitFor(() => assert.ok(net?.seen.some((r) => r.path.startsWith("/api/schedules"))));
+  await waitFor(() => assert.ok(net?.seen.some((r) => r.path.startsWith("/api/v1/schedules"))));
   assert.ok(!document.querySelector('[data-setup="files"]'));
-  assert.ok(!net?.seen.some((r) => r.path.startsWith("/api/memory/files")));
+  assert.ok(!net?.seen.some((r) => r.path.startsWith("/api/v1/memory/files")));
 });

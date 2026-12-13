@@ -92,8 +92,8 @@ const page = (opened: string[] = [], back: string[] = []) => (
 
 test("the workspace graph shows its health and each document with its owner, staleness and corpora, and nothing to decide", async () => {
   net = stubFetch({
-    "GET /api/graph": () => graph,
-    "GET /api/corpora": () => corpora,
+    "GET /api/v1/graph": () => graph,
+    "GET /api/v1/corpora": () => corpora,
   });
   const opened: string[] = [];
   render(page(opened));
@@ -125,19 +125,19 @@ test("the workspace graph shows its health and each document with its owner, sta
   assert.equal(screen.queryByRole("listitem", { name: "Ada" }), null);
   assert.ok(screen.getByText(gw.more));
   assert.deepEqual(net.seen.map((r) => `${r.method} ${r.path}`).sort(), [
-    "GET /api/corpora",
-    "GET /api/graph",
+    "GET /api/v1/corpora",
+    "GET /api/v1/graph",
   ]);
 });
 
 test("a workspace with no graph yet says how one gets built and leads back to Knowledge", async () => {
   net = stubFetch({
-    "GET /api/graph": () => ({
+    "GET /api/v1/graph": () => ({
       nodes: [],
       edges: [],
       health: { nodes: 0, edges: 0, by_type: {}, unowned: 0, stale: 0 },
     }),
-    "GET /api/corpora": () => ({ corpora: [] }),
+    "GET /api/v1/corpora": () => ({ corpora: [] }),
   });
   const back: string[] = [];
   render(page([], back));
@@ -152,9 +152,9 @@ test("a workspace with no graph yet says how one gets built and leads back to Kn
 test("a graph that fails to load says so, shows no empty state, and loads on Retry", async () => {
   let fail = true;
   net = stubFetch({
-    "GET /api/graph": () =>
+    "GET /api/v1/graph": () =>
       fail ? new Response(JSON.stringify({ error: "boom" }), { status: 500 }) : graph,
-    "GET /api/corpora": () => corpora,
+    "GET /api/v1/corpora": () => corpora,
   });
   render(page());
   const alert = await screen.findByRole("alert");

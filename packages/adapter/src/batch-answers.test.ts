@@ -39,7 +39,7 @@ test("a batch answers exactly the calls its action carries, never every call tha
   assert.equal(batchOfAction({ id: ActionId.approve, payload: { turnId: "r1", target: "q-a" } }), null);
   assert.equal(batchOfAction({ id: ActionId.deny, payload: { turnId: "r1", target: "q-a" } }), null);
   assert.equal(answerOfAction(click(ActionId.deny, { selection: ["q-a"] })), null);
-  assert.equal(batchPath({ run: "r 1", body: { action: "approve", questions: ["q"] } }), "/api/runs/r%201/answers");
+  assert.equal(batchPath({ run: "r 1", body: { action: "approve", questions: ["q"] } }), "/api/v1/runs/r%201/answers");
 });
 
 const write = (id: string, path: string) => ({

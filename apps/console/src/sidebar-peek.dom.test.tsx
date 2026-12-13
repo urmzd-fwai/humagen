@@ -72,8 +72,8 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test("resting the pointer on a row previews its whole title and how long ago it moved", async () => {
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/threads": () => ({ threads: [row], next: null }),
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [row], next: null }),
   });
   render(<Bar />);
   const button = await screen.findByRole("link", { name: /^Vendor contract/ });
@@ -91,8 +91,8 @@ test("resting the pointer on a row previews its whole title and how long ago it 
 
 test("a long press previews a row and does not open it", async () => {
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/threads": () => ({ threads: [row], next: null }),
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [row], next: null }),
   });
   let opened = 0;
   render(<Bar go={() => opened++} />);
@@ -119,8 +119,8 @@ const reason = "Failed: provider: rate limited (429)";
 
 test("a long press says in words why a row failed", async () => {
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/threads": () => ({ threads: [broke], next: null }),
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [broke], next: null }),
   });
   render(<Bar />);
   const link = await screen.findByRole("link", { name: /^Check my repos/ });
@@ -140,8 +140,8 @@ test("a long press says in words why a row failed", async () => {
 
 test("keyboard focus previews a row with its status, and leaving puts it away", async () => {
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/threads": () => ({ threads: [broke, row], next: null }),
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [broke, row], next: null }),
   });
   let opened = 0;
   render(<Bar go={() => opened++} />);

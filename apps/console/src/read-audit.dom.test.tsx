@@ -16,13 +16,13 @@ afterEach(() => {
 });
 test("recorded reads show the reader, place and route", async () => {
   net = stubFetch({
-    "GET /api/read-audit": () => ({
+    "GET /api/v1/read-audit": () => ({
       records: [
         {
           subject: "ana",
           project: "Account",
           thread: "private-1",
-          route: "GET /api/threads/{id}",
+          route: "GET /api/v1/sessions/{id}?view=thread",
           at: "2026-10-22T10:00:00Z",
         },
       ],
@@ -31,22 +31,22 @@ test("recorded reads show the reader, place and route", async () => {
   render(<ReadAudit />);
   await screen.findByText("ana");
   assert.ok(screen.getByText("Account / private-1"));
-  assert.ok(screen.getByText("GET /api/threads/{id}"));
+  assert.ok(screen.getByText("GET /api/v1/sessions/{id}?view=thread"));
 });
 test("the audit names an empty window", async () => {
-  net = stubFetch({ "GET /api/read-audit": () => ({ records: [] }) });
+  net = stubFetch({ "GET /api/v1/read-audit": () => ({ records: [] }) });
   render(<ReadAudit />);
   await screen.findByText(defaultCopy.readAudit.empty);
 });
 
 test("Audit loads break-glass records only when authorized", async () => {
   net = stubFetch({
-    "GET /api/audit": () => ({ records: [] }),
-    "GET /api/read-audit": () => ({ records: [] }),
+    "GET /api/v1/audit": () => ({ records: [] }),
+    "GET /api/v1/read-audit": () => ({ records: [] }),
   });
   render(<Audit />);
   await screen.findByText(defaultCopy.audit.empty);
-  assert.ok(!net.seen.some((request) => request.path === "/api/read-audit"));
+  assert.ok(!net.seen.some((request) => request.path === "/api/v1/read-audit"));
   assert.equal(screen.queryByRole("heading", { name: defaultCopy.readAudit.title }), null);
 
   cleanup();
@@ -62,7 +62,7 @@ test("Audit loads break-glass records only when authorized", async () => {
 test("a section as long as the server's cap says so and is not counted", async () => {
   const at = Date.parse("2026-10-22T10:00:00Z");
   net = stubFetch({
-    "GET /api/audit": () => ({
+    "GET /api/v1/audit": () => ({
       records: Array.from({ length: 100 }, (_, n) => ({
         id: `audit-${n}`,
         actor: "ana",
@@ -74,11 +74,11 @@ test("a section as long as the server's cap says so and is not counted", async (
         outcome: "succeeded",
       })),
     }),
-    "GET /api/read-audit": () => ({
+    "GET /api/v1/read-audit": () => ({
       records: Array.from({ length: 100 }, (_, n) => ({
         subject: "governor",
         project: "Secret",
-        route: "GET /api/projects/{name}",
+        route: "GET /api/v1/projects/{name}",
         at: new Date(at - n * 60_000).toISOString(),
       })),
     }),
@@ -93,7 +93,7 @@ test("a section as long as the server's cap says so and is not counted", async (
 const governorRead = {
   subject: "governor",
   project: "Secret",
-  route: "GET /api/projects/{name}",
+  route: "GET /api/v1/projects/{name}",
   at: "2026-10-22T10:00:00Z",
 };
 const changesWithTheRead = [
@@ -106,7 +106,7 @@ const changesWithTheRead = [
     resource_id: "Secret",
     scope: "project",
     project: "Secret",
-    route: "GET /api/projects/{name}",
+    route: "GET /api/v1/projects/{name}",
     rule: "projects:govern",
     outcome: "succeeded",
   },
@@ -125,15 +125,15 @@ const changesWithTheRead = [
 
 test("a break-glass read is listed once when both sections show", async () => {
   net = stubFetch({
-    "GET /api/audit": () => ({ records: changesWithTheRead }),
-    "GET /api/read-audit": () => ({ records: [governorRead] }),
+    "GET /api/v1/audit": () => ({ records: changesWithTheRead }),
+    "GET /api/v1/read-audit": () => ({ records: [governorRead] }),
   });
   render(<Audit reads />);
   await screen.findByText("Project created");
   await waitFor(() => assert.equal(screen.queryByText("Project break glass read"), null));
   // The reader is named by the reads section alone, and the changes hold the one change.
   assert.equal(screen.getAllByText("governor").length, 1);
-  assert.equal(screen.getAllByText("GET /api/projects/{name}").length, 1);
+  assert.equal(screen.getAllByText("GET /api/v1/projects/{name}").length, 1);
   // Each heading carries its own count, read after a pause: "Workspace changes, 1".
   assert.ok(screen.getByRole("heading", { name: `${defaultCopy.readAudit.title} , 1` }));
   assert.ok(screen.getByRole("heading", { name: `${defaultCopy.audit.changes} , 1` }));
@@ -143,8 +143,8 @@ test("a break-glass read is listed once when both sections show", async () => {
 
 test("a break-glass read the reads section does not list stays among the changes", async () => {
   net = stubFetch({
-    "GET /api/audit": () => ({ records: changesWithTheRead }),
-    "GET /api/read-audit": () => ({ records: [] }),
+    "GET /api/v1/audit": () => ({ records: changesWithTheRead }),
+    "GET /api/v1/read-audit": () => ({ records: [] }),
   });
   render(<Audit reads />);
   await screen.findByText(defaultCopy.readAudit.empty);
@@ -162,11 +162,11 @@ test("when the server's 100 records are all reads listed above, the page does no
   const reads = Array.from({ length: 100 }, (_, n) => ({
     subject: "governor",
     project: "Secret",
-    route: "GET /api/projects/{name}",
+    route: "GET /api/v1/projects/{name}",
     at: new Date(at - n * 60_000).toISOString(),
   }));
   net = stubFetch({
-    "GET /api/audit": () => ({
+    "GET /api/v1/audit": () => ({
       records: reads.map((read, n) => ({
         id: `read-${n}`,
         actor: read.subject,
@@ -181,7 +181,7 @@ test("when the server's 100 records are all reads listed above, the page does no
         outcome: "succeeded",
       })),
     }),
-    "GET /api/read-audit": () => ({ records: reads }),
+    "GET /api/v1/read-audit": () => ({ records: reads }),
   });
   render(<Audit reads />);
   await screen.findByText(defaultCopy.audit.hiddenByReads);
@@ -197,11 +197,11 @@ test("a capped list shortened by reads says why it is short", async () => {
   const reads = Array.from({ length: 97 }, (_, n) => ({
     subject: "governor",
     project: "Secret",
-    route: "GET /api/projects/{name}",
+    route: "GET /api/v1/projects/{name}",
     at: new Date(at - n * 60_000).toISOString(),
   }));
   net = stubFetch({
-    "GET /api/audit": () => ({
+    "GET /api/v1/audit": () => ({
       records: [
         ...reads.map((read, n) => ({
           id: `read-${n}`,
@@ -228,7 +228,7 @@ test("a capped list shortened by reads says why it is short", async () => {
         })),
       ],
     }),
-    "GET /api/read-audit": () => ({ records: reads }),
+    "GET /api/v1/read-audit": () => ({ records: reads }),
   });
   render(<Audit reads />);
   const changes = await screen.findByRole("region", { name: defaultCopy.audit.changes });
@@ -242,7 +242,7 @@ test("with Projects chosen the capped lines do not send a person to choose a dom
   const reads = Array.from({ length: 100 }, (_, n) => ({
     subject: "governor",
     project: "Secret",
-    route: "GET /api/projects/{name}",
+    route: "GET /api/v1/projects/{name}",
     at: new Date(at - n * 60_000).toISOString(),
   }));
   const asChanges = reads.map((read, n) => ({
@@ -271,8 +271,8 @@ test("with Projects chosen the capped lines do not send a person to choose a dom
   };
   let records = [...asChanges.slice(0, 99), created];
   net = stubFetch({
-    "GET /api/audit": () => ({ records }),
-    "GET /api/read-audit": () => ({ records: reads }),
+    "GET /api/v1/audit": () => ({ records }),
+    "GET /api/v1/read-audit": () => ({ records: reads }),
   });
   render(<Audit reads />);
   const copy = defaultCopy.audit;
@@ -295,7 +295,7 @@ test("with Projects chosen the capped lines do not send a person to choose a dom
 test("Filter unfolds the same fields, says how many were applied and takes focus back", async () => {
   const queries: URLSearchParams[] = [];
   net = stubFetch({
-    "GET /api/audit": (_body, query) => {
+    "GET /api/v1/audit": (_body, query) => {
       queries.push(query);
       return { records: [] };
     },
@@ -367,7 +367,7 @@ test("the filters fold in a phone's window or a narrow column, and not beside th
 });
 
 test("folded, Refresh and Export CSV are under More", async () => {
-  net = stubFetch({ "GET /api/audit": () => ({ records: [] }) });
+  net = stubFetch({ "GET /api/v1/audit": () => ({ records: [] }) });
   render(<Audit />);
   const copy = defaultCopy.audit;
   await screen.findByText(copy.empty);
@@ -387,30 +387,30 @@ test("folded, Refresh and Export CSV are under More", async () => {
   assert.equal(exportRow.disabled, true);
   fireEvent.click(within(menu).getByRole("menuitem", { name: copy.refresh }));
   await waitFor(() =>
-    assert.equal(net?.seen.filter((request) => request.path.startsWith("/api/audit")).length, 2),
+    assert.equal(net?.seen.filter((request) => request.path.startsWith("/api/v1/audit")).length, 2),
   );
   assert.equal(screen.queryByRole("menu"), null);
 });
 
 test("Refresh reads the break-glass reads again with the changes", async () => {
   net = stubFetch({
-    "GET /api/audit": () => ({ records: changesWithTheRead }),
-    "GET /api/read-audit": () => ({ records: [governorRead] }),
+    "GET /api/v1/audit": () => ({ records: changesWithTheRead }),
+    "GET /api/v1/read-audit": () => ({ records: [governorRead] }),
   });
   render(<Audit reads />);
   await screen.findByText("Project created");
   const count = (path: string) => net?.seen.filter((request) => request.path === path).length;
-  assert.equal(count("/api/read-audit"), 1);
+  assert.equal(count("/api/v1/read-audit"), 1);
   fireEvent.click(screen.getByRole("button", { name: defaultCopy.audit.refresh }));
-  await waitFor(() => assert.equal(count("/api/read-audit"), 2));
-  await waitFor(() => assert.equal(count("/api/audit"), 2));
+  await waitFor(() => assert.equal(count("/api/v1/read-audit"), 2));
+  await waitFor(() => assert.equal(count("/api/v1/audit"), 2));
 });
 
 test("a failed refresh of the reads says so and stops leaving them out of the changes", async () => {
   let refuse = false;
   net = stubFetch({
-    "GET /api/audit": () => ({ records: changesWithTheRead }),
-    "GET /api/read-audit": () =>
+    "GET /api/v1/audit": () => ({ records: changesWithTheRead }),
+    "GET /api/v1/read-audit": () =>
       refuse ? new Response(null, { status: 500 }) : { records: [governorRead] },
   });
   render(<Audit reads />);
@@ -435,7 +435,7 @@ test("a failed read says the audit could not load", async () => {
 test("Audit applies local calendar times as ISO filters only on submission", async () => {
   const queries: URLSearchParams[] = [];
   net = stubFetch({
-    "GET /api/audit": (_body, query) => {
+    "GET /api/v1/audit": (_body, query) => {
       queries.push(query);
       return { records: [] };
     },
@@ -471,7 +471,7 @@ test("Audit applies local calendar times as ISO filters only on submission", asy
 });
 
 test("Audit rejects reversed or overlong windows without fetching", async () => {
-  net = stubFetch({ "GET /api/audit": () => ({ records: [] }) });
+  net = stubFetch({ "GET /api/v1/audit": () => ({ records: [] }) });
   render(<Audit />);
   await screen.findByText(defaultCopy.audit.empty);
   fireEvent.click(screen.getByRole("button", { name: defaultCopy.audit.dateRange }));
@@ -495,7 +495,7 @@ test("Audit rejects reversed or overlong windows without fetching", async () => 
 test("Audit retains event evidence and disables export after a refused refresh", async () => {
   let refuse = false;
   net = stubFetch({
-    "GET /api/audit": () =>
+    "GET /api/v1/audit": () =>
       refuse
         ? new Response(null, { status: 403 })
         : {

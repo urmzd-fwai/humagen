@@ -127,8 +127,8 @@ const surferSpec = `{"name":"surfer","model":"offline","provider":"offline","sys
 func exerciseBrowserContract(t *testing.T, c *contract, token string) {
 	t.Helper()
 	const route = "/api/sessions/{id}/browser"
-	c.call(token, "POST", "/api/agents", "/api/agents", surferSpec, 201)
-	s := c.call(token, "POST", "/api/sessions", "/api/sessions", `{"agent":"surfer","project":"~","text":"Open the page"}`, 201)
+	c.call(token, "POST", "/api/v1/agents", "/api/v1/agents", surferSpec, 201)
+	s := c.call(token, "POST", "/api/v1/sessions", "/api/v1/sessions", `{"agent":"surfer","project":"~","text":"Open the page"}`, 201)
 	path := "/api/sessions/" + s.str("id") + "/browser"
 	view := c.call(token, "POST", route, path, `{"action":"look"}`, 200)
 	if view.str("title") != "Fixture page" || obj(view.field("screenshot"))["media_type"] != "image/png" {

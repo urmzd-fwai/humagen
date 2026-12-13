@@ -42,8 +42,8 @@ test("an exact immutable UTF-8 version becomes a uniquely named workspace file w
   const write = calls[1];
   assert.ok(read);
   assert.ok(write);
-  assert.equal(read.path, "/api/artifacts/immutable-artifact%401/content");
-  assert.equal(write.path, "/api/threads/thread%2Fone/files/content");
+  assert.equal(read.path, "/api/v1/artifacts/immutable-artifact%401/content");
+  assert.equal(write.path, "/api/v1/sessions/thread%2Fone/files/content");
   assert.equal(read.init?.credentials, "same-origin");
   assert.equal(write.init?.credentials, "same-origin");
   assert.equal(write.init?.method, "PUT");

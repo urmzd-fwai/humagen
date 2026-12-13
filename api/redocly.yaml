@@ -35,8 +35,19 @@ rules:
     subject:
       type: Paths
     assertions:
-      notPattern: '/^\/api\/(get|list|create|update|delete|remove|add|set|find|search|fetch|join|leave|send|start|stop|run|do|make|submit|check|validate|sync|login|logout)(-[a-z0-9-]+)?(\/|$)/'
+      notPattern: '/^\/api\/(v1\/)?(get|list|create|update|delete|remove|add|set|find|search|fetch|join|leave|send|start|stop|run|do|make|submit|check|validate|sync|login|logout)(-[a-z0-9-]+)?(\/|$)/'
     message: The segment under /api/ is a noun; the HTTP method says what to do.
+    severity: error
+
+  # Every route is under /api/v1, or is a stable route a caller outside
+  # Humagen holds, or is outside /api (RFC 0022, rule 27). The legacy /api
+  # routes are deprecated aliases and are not in the contract.
+  rule/version-prefix:
+    subject:
+      type: Paths
+    assertions:
+      pattern: '/^\/(api\/v1\/|api\/(a2a|mcp|discovery|health)$|api\/connections\/\{provider\}\/callback$|auth\/|healthz$|readyz$|\.well-known\/|go\/|branding\/|agent-marks\/)/'
+    message: Every route is under /api/v1, or is a listed stable route (RFC 0022).
     severity: error
 
   # A deep path is hard to read and usually hides a resource of its own.
@@ -44,8 +55,8 @@ rules:
     subject:
       type: Paths
     assertions:
-      notPattern: '/^(\/[^\/]+){8,}$/'
-    message: The path is deeper than 7 segments.
+      notPattern: '/^\/api\/v1(\/[^\/]+){7,}$/'
+    message: The path is deeper than 6 segments after /api/v1 (RFC 0022, rule 4).
     severity: warn
 
   # An error with no body gives a client nothing to act on.

@@ -122,7 +122,7 @@ func TestTheConsoleIsServedBranded(t *testing.T) {
 
 func TestAThemedLogoIsListedOnlyWhenSet(t *testing.T) {
 	h, _ := brandedServer(t, "default")
-	if _, body := brandGet(t, h, "/api/branding"); !strings.Contains(body, `"logo_dark":"/api/branding/logo/dark"`) {
+	if _, body := brandGet(t, h, "/api/branding"); !strings.Contains(body, `"logo_dark":"/api/v1/branding/logo/dark"`) {
 		t.Fatalf("the deployment's dark logo: %s", body)
 	}
 	if _, body := brandGet(t, h, "/api/branding/logo/dark"); body != brandingDarkSVG {
@@ -155,7 +155,7 @@ func TestAWorkspaceSeesItsOwnBranding(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &v); err != nil {
 		t.Fatal(err)
 	}
-	if v["name"] != "North" || v["title"] != "North" || v["wordmark"] != "North" || v["logo"] != "/api/branding/logo" || v["logo_alt"] != "North logo" || v["style"] != "/api/branding/style.css" {
+	if v["name"] != "North" || v["title"] != "North" || v["wordmark"] != "North" || v["logo"] != "/api/v1/branding/logo" || v["logo_alt"] != "North logo" || v["style"] != "/api/v1/branding/style.css" {
 		t.Fatalf("branding = %v", v)
 	}
 	if st, _ := v["starters"].([]any); len(st) != 1 || v["copy"].(map[string]any)["navigation.agents"] != "Assistants" {

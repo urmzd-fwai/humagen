@@ -362,6 +362,28 @@ var SystemOperations = []string{
 	"getSettings", "updateSettings",
 }
 
+// mergedOperation is a system operation that /api/v1 merged into another
+// (RFC 0022): it is called as the operation it went into, in one view, and
+// keeps its name, its words and the arguments that view takes.
+type mergedOperation struct {
+	into, view           string
+	args, required       []string
+	summary, description string
+}
+
+// mergedOperations are the system operations v1 merged, by the operationId
+// each had.
+var mergedOperations = map[string]mergedOperation{
+	"listThreads": {into: "listSessions", view: "thread",
+		args:        []string{"limit", "before", "agent", "origin", "standing", "project", "within", "channel"},
+		summary:     "Page conversations, most recently active first",
+		description: "`next` is the cursor for the page after this one, or null at the end. Pass it back as `before`. A cursor is opaque and belongs to the server that issued it."},
+	"listMessages": {into: "listSessions", view: "message",
+		args: []string{"roots", "limit", "after"}, required: []string{"roots"},
+		summary:     "List root messages",
+		description: "The root sessions the caller may read, each as its first message: its place (parent), who started it, the agent that owns it, its status (that of the runs beneath it), how many children it has and when anything beneath it last changed. Newest first by latest_at. roots is required and true, the one listing this route answers. Page with after, the next of the previous page."},
+}
+
 // MaxSystemToolOutput bounds what one call returns to its caller.
 const MaxSystemToolOutput = 64 << 10
 
@@ -375,6 +397,8 @@ type contractTool struct {
 	params []string
 	query  []string
 	body   bool
+	// view is the view= every call sends: a merged operation's.
+	view string
 }
 
 var contractTools = sync.OnceValues(func() ([]contractTool, error) {
@@ -404,6 +428,9 @@ func (p *Platform) callOperation(ctx context.Context, op contractTool, who auth.
 		path = strings.Replace(path, "{"+name+"}", url.PathEscape(v), 1)
 	}
 	q := url.Values{}
+	if op.view != "" {
+		q.Set("view", op.view)
+	}
 	for _, name := range op.query {
 		switch v := args[name].(type) {
 		case nil:
@@ -466,10 +493,14 @@ func loadContractTools(contract []byte, ops []string) ([]contractTool, error) {
 				continue
 			}
 			id, _ := op["operationId"].(string)
-			if !slices.Contains(ops, id) {
-				continue
+			if slices.Contains(ops, id) {
+				byID[id] = contractToolOf(id, strings.ToUpper(method), path, op, components)
 			}
-			byID[id] = contractToolOf(id, strings.ToUpper(method), path, op, components)
+			for name, m := range mergedOperations {
+				if m.into == id && slices.Contains(ops, name) {
+					byID[name] = mergedToolOf(name, m, contractToolOf(name, strings.ToUpper(method), path, op, components))
+				}
+			}
 		}
 	}
 	out := make([]contractTool, 0, len(ops))
@@ -566,6 +597,31 @@ func contractToolOf(id, method, path string, op, components map[string]any) cont
 	// An operation is called by a signed-in person's own client, as them.
 	t.def.Approval = ToolApproval{Mode: ApprovalNone}
 	t.def.Exposure = ExposeMCP
+	return t
+}
+
+// mergedToolOf narrows the tool of the operation m went into to m's view:
+// only the arguments it takes, and its own words.
+func mergedToolOf(name string, m mergedOperation, t contractTool) contractTool {
+	t.view = m.view
+	t.query = slices.DeleteFunc(t.query, func(q string) bool { return !slices.Contains(m.args, q) })
+	props := map[string]any{}
+	for key, v := range t.def.Input["properties"].(map[string]any) {
+		if slices.Contains(m.args, key) || slices.Contains(t.params, key) || key == "body" {
+			props[key] = v
+		}
+	}
+	input := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if len(m.required) > 0 {
+		input["required"] = slices.Clone(m.required)
+	}
+	t.def.Input = input
+	t.def.Name = snake(name)
+	t.def.Title = m.summary
+	t.def.Description = m.summary + ".\n\n" + m.description
+	if t.def.Permission != "" {
+		t.def.Description += "\n\nNeeds " + string(t.def.Permission) + "."
+	}
 	return t
 }
 

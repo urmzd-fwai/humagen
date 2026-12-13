@@ -1,7 +1,7 @@
 #!/bin/sh
 # Put text files into a conversation's working directory, and fetch what an
 # agent wrote there, through the files API (PUT and GET
-# /api/threads/{id}/files/content). The records, finance-exports and
+# /api/v1/sessions/{id}/files/content). The records, finance-exports and
 # travel-refund examples use it. The API takes UTF-8 text only, at most 2 MiB
 # a file; a conversation holds at most 200 files and 20 MiB.
 #
@@ -39,7 +39,7 @@ case "$command" in
   new)
     title=${1:-Files}
     python3 -I -c 'import json, sys; print(json.dumps({"title": sys.argv[1], "text": "Files for this conversation.", "post_only": True}))' "$title" |
-      call POST /api/threads --data-binary @- |
+      call POST "/api/v1/sessions?view=thread" --data-binary @- |
       python3 -I -c 'import json, sys; print(json.load(sys.stdin)["thread"]["id"])'
     ;;
   put)
@@ -50,7 +50,7 @@ case "$command" in
       python3 -I -c 'import json, os, sys
 with open(sys.argv[1], encoding="utf-8") as f:
     print(json.dumps({"path": os.path.basename(sys.argv[1]), "content": f.read()}))' "$file" |
-        call PUT "/api/threads/$thread/files/content" --data-binary @- >/dev/null
+        call PUT "/api/v1/sessions/$thread/files/content" --data-binary @- >/dev/null
       printf 'put %s\n' "$(basename "$file")"
     done
     ;;
@@ -62,7 +62,7 @@ with open(sys.argv[1], encoding="utf-8") as f:
     for path in "$@"; do
       mkdir -p "$dir/$(dirname "$path")"
       query=$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$path")
-      call GET "/api/threads/$thread/files/content?path=$query" |
+      call GET "/api/v1/sessions/$thread/files/content?path=$query" |
         python3 -I -c 'import json, sys
 sys.stdout.write(json.load(sys.stdin)["content"])' >"$dir/$path"
       printf 'got %s\n' "$path"

@@ -4,7 +4,7 @@ import { call, type ScheduleView } from "./api.ts";
 /*
  * The schedules a person makes with one press (RFC 0019), in the server's
  * words: a project's Weekly Update, or the reader's own Weekly Brief. Each is
- * a whole schedule that POST /api/schedules takes as it is, made only when
+ * a whole schedule that POST /api/v1/schedules takes as it is, made only when
  * the person presses Create Schedule. Only the pages that offer them read
  * this, so Home does not load it.
  */
@@ -22,8 +22,8 @@ export function scheduleList(
 ): Promise<{ schedules: ScheduleView[]; presets: SchedulePreset[] }> {
   const path =
     project === undefined
-      ? "/api/schedules"
-      : `/api/schedules?${new URLSearchParams({ project: project === "" ? "~" : project })}`;
+      ? "/api/v1/schedules"
+      : `/api/v1/schedules?${new URLSearchParams({ project: project === "" ? "~" : project })}`;
   return call<{ schedules: ScheduleView[]; presets?: SchedulePreset[] }>("GET", path).then((r) => ({
     schedules:
       project === undefined

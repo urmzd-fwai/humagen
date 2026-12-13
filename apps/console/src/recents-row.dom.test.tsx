@@ -39,8 +39,8 @@ test("a session opened at its address asks nothing while the list is being read,
 
 test("an agent's session the list does not hold is shown as its root's row, found once the list is read", async () => {
   const server = stubFetch({
-    "GET /api/sessions/s_child": () => ({ id: "s_child", parent: "s_root" }),
-    "GET /api/sessions/s_root": () => ({ id: "s_root", parent: "" }),
+    "GET /api/v1/sessions/s_child": () => ({ id: "s_child", parent: "s_root" }),
+    "GET /api/v1/sessions/s_root": () => ({ id: "s_root", parent: "" }),
   });
   net = server;
   const { result, rerender } = renderHook(
@@ -53,7 +53,7 @@ test("an agent's session the list does not hold is shown as its root's row, foun
   await waitFor(() => assert.equal(result.current, "s_root"));
   assert.deepEqual(
     server.seen.map((s) => s.path),
-    ["/api/sessions/s_child", "/api/sessions/s_root"],
+    ["/api/v1/sessions/s_child", "/api/v1/sessions/s_root"],
   );
 });
 

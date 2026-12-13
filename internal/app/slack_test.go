@@ -205,7 +205,7 @@ spec:
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(b)
 	}
-	status, body := call("/api/me", token)
+	status, body := call("/api/v1/me", token)
 	if status != 200 {
 		t.Fatalf("the app's own token: %d %s", status, body)
 	}
@@ -222,15 +222,15 @@ spec:
 	if !slices.Equal(slices.Sorted(slices.Values(me.Permissions)), slices.Sorted(slices.Values(slackMachineScopes))) {
 		t.Errorf("the app may %v, want exactly %v", me.Permissions, slackMachineScopes)
 	}
-	if status, _ := call("/api/agents", token); status != 200 {
+	if status, _ := call("/api/v1/agents", token); status != 200 {
 		t.Errorf("the app reading agents: %d", status)
 	}
 	for name, got := range map[string]int{
-		"no credential":          first(call("/api/me", "")),
-		"a wrong token":          first(call("/api/me", strings.Repeat("A", len(token)))),
-		"a token and a login":    first(call("/api/me", token, "Tailscale-User-Login", "alice@example.com")),
-		"a token and a name":     first(call("/api/me", token, "Tailscale-User-Name", "Alice")),
-		"a route it never calls": first(call("/api/audit", token)),
+		"no credential":          first(call("/api/v1/me", "")),
+		"a wrong token":          first(call("/api/v1/me", strings.Repeat("A", len(token)))),
+		"a token and a login":    first(call("/api/v1/me", token, "Tailscale-User-Login", "alice@example.com")),
+		"a token and a name":     first(call("/api/v1/me", token, "Tailscale-User-Name", "Alice")),
+		"a route it never calls": first(call("/api/v1/audit", token)),
 	} {
 		want := 401
 		if name == "a route it never calls" {
@@ -300,7 +300,7 @@ func TestTheServerMintsOneCredentialForEachSlackApp(t *testing.T) {
 		if !slices.Contains(env, "HUMAGEN_TOKEN="+app.token) {
 			t.Errorf("%s: the app's environment has no token", app.tenant)
 		}
-		r := httptest.NewRequest("GET", "http://127.0.0.1:8080/api/me", nil)
+		r := httptest.NewRequest("GET", "http://127.0.0.1:8080/api/v1/me", nil)
 		r.RemoteAddr = "127.0.0.1:2345"
 		r.Header.Set("Authorization", "Bearer "+app.token)
 		var who auth.Principal
@@ -368,7 +368,7 @@ spec:
 		t.Fatal("the Slack app neither started nor gave up")
 	}
 	// serveFor fails the test if serve returned; the API still answers.
-	get(t, "http://"+addr+"/api/agents")
+	get(t, "http://"+addr+"/api/v1/agents")
 }
 
 // A flag can choose a sign-in the file's Slack surface has no credential
@@ -487,7 +487,7 @@ func slackStandIn(t *testing.T, file string) (addr, token, client string) {
 			if addr == served || addr == parts[2] {
 				t.Fatalf("the app was told to call %q, the listener at %q", parts[2], served)
 			}
-			req, err := http.NewRequest("GET", "http://"+served+"/api/me", nil)
+			req, err := http.NewRequest("GET", "http://"+served+"/api/v1/me", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -559,7 +559,7 @@ func TestTheSlackAppTheServerStartsActsForThePeopleTheFileMaps(t *testing.T) {
 		return resp.StatusCode, out
 	}
 	// The app reads its own record, as it does every half minute.
-	status, record := call("GET", "/api/clients/"+client, "")
+	status, record := call("GET", "/api/v1/clients/"+client, "")
 	slackOpts, _ := record["slack"].(map[string]any)
 	people, _ := slackOpts["people"].(map[string]any)
 	identity, _ := record["identity"].(map[string]any)
@@ -572,31 +572,31 @@ func TestTheSlackAppTheServerStartsActsForThePeopleTheFileMaps(t *testing.T) {
 		t.Fatalf("the record routes to default %v and %v", record["default_agent"], record["agents"])
 	}
 	// A mapped Slack user is that person; anyone else is nobody. The app reads
-	// a person's inbox as it does for Home (GET /api/inbox).
+	// a person's inbox as it does for Home (GET /api/v1/inbox).
 	as := func(user string) string { return "?act_as_client=" + client + "&act_as_user=" + user }
-	if status, out := call("GET", "/api/inbox"+as("U0123ANA"), ""); status != 200 {
+	if status, out := call("GET", "/api/v1/inbox"+as("U0123ANA"), ""); status != 200 {
 		t.Fatalf("reading for a mapped person: %d %v", status, out)
 	}
-	if status, out := call("GET", "/api/inbox"+as("U0123EVE"), ""); status != 403 {
+	if status, out := call("GET", "/api/v1/inbox"+as("U0123EVE"), ""); status != 403 {
 		t.Fatalf("reading for an unmapped person: %d %v", status, out)
 	}
-	if status, out := call("GET", "/api/inbox?act_as_client=slack-app-t0999none&act_as_user=U0123ANA", ""); status != 404 {
+	if status, out := call("GET", "/api/v1/inbox?act_as_client=slack-app-t0999none&act_as_user=U0123ANA", ""); status != 404 {
 		t.Fatalf("reading through a client that is not there: %d %v", status, out)
 	}
-	if status, out := call("POST", "/api/runs", `{"text":"hello","act_as":{"client":"`+client+`","user":"U0123EVE"}}`); status != 403 {
+	if status, out := call("POST", "/api/v1/runs", `{"text":"hello","act_as":{"client":"`+client+`","user":"U0123EVE"}}`); status != 403 {
 		t.Fatalf("a run for an unmapped person: %d %v", status, out)
 	}
 	// The app starts nothing as itself, whatever the app asks.
-	if status, out := call("POST", "/api/runs", `{"text":"hello"}`); status != 403 {
+	if status, out := call("POST", "/api/v1/runs", `{"text":"hello"}`); status != 403 {
 		t.Fatalf("the app's own run: %d %v", status, out)
 	}
 	// An unnamed message, for a mapped person and for nobody at their
 	// asking, has one answerer.
-	status, own := call("POST", "/api/runs", `{"text":"hello","asked_by":{"client":"`+client+`","user":"U0123ANA"}}`)
+	status, own := call("POST", "/api/v1/runs", `{"text":"hello","asked_by":{"client":"`+client+`","user":"U0123ANA"}}`)
 	if status != 202 {
 		t.Fatalf("the app's unnamed run at ana's asking: %d %v", status, own)
 	}
-	status, theirs := call("POST", "/api/runs", `{"text":"hello","act_as":{"client":"`+client+`","user":"U0123ANA"}}`)
+	status, theirs := call("POST", "/api/v1/runs", `{"text":"hello","act_as":{"client":"`+client+`","user":"U0123ANA"}}`)
 	if status != 202 {
 		t.Fatalf("an unnamed run for a mapped person: %d %v", status, theirs)
 	}
@@ -610,7 +610,7 @@ func TestTheSlackAppTheServerStartsActsForThePeopleTheFileMaps(t *testing.T) {
 		"a direct message": `{"text":"hello","act_as":{"client":"` + client + `","user":"U0123ANA"},"surface":{"client":"` + client + `","channel":"D0123ANA","ts":"1700000000.000100","message":"1700000000.000100","app_user":"U0APP"}}`,
 		"a mention":        `{"text":"<@U0APP> hello","act_as":{"client":"` + client + `","user":"U0123ANA"},"surface":{"client":"` + client + `","channel":"C0123ROOM","ts":"1700000000.000200","message":"1700000000.000200","app_user":"U0APP"}}`,
 	} {
-		status, posted := call("POST", "/api/threads", body)
+		status, posted := call("POST", "/api/v1/sessions?view=thread", body)
 		started, _ := posted["runs"].([]any)
 		if status != 201 || len(started) != 1 {
 			t.Fatalf("%s from a mapped person: %d %v", where, status, posted)
@@ -620,7 +620,7 @@ func TestTheSlackAppTheServerStartsActsForThePeopleTheFileMaps(t *testing.T) {
 			t.Fatalf("%s is answered by %v, posted by %v", where, run["agent"], message["by"])
 		}
 	}
-	if status, out := call("POST", "/api/threads", `{"text":"hello","act_as":{"client":"`+client+`","user":"U0123EVE"},"surface":{"client":"`+client+`","channel":"D0123EVE","ts":"1700000000.000300","message":"1700000000.000300","app_user":"U0APP"}}`); status != 403 {
+	if status, out := call("POST", "/api/v1/sessions?view=thread", `{"text":"hello","act_as":{"client":"`+client+`","user":"U0123EVE"},"surface":{"client":"`+client+`","channel":"D0123EVE","ts":"1700000000.000300","message":"1700000000.000300","app_user":"U0APP"}}`); status != 403 {
 		t.Fatalf("a message posted for an unmapped person: %d %v", status, out)
 	}
 }
@@ -633,7 +633,7 @@ func TestASlackAppThatMapsNobodyActsForNobodyUntilPeopleLink(t *testing.T) {
 	if client != "slack-app-t0123acme" {
 		t.Fatalf("the app was told it is the client %q", client)
 	}
-	req, err := http.NewRequest("POST", "http://"+addr+"/api/runs", strings.NewReader(`{"text":"hello","act_as":{"client":"`+client+`","user":"U0123ANA"}}`))
+	req, err := http.NewRequest("POST", "http://"+addr+"/api/v1/runs", strings.NewReader(`{"text":"hello","act_as":{"client":"`+client+`","user":"U0123ANA"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}

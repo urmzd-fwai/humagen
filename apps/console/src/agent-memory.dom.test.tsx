@@ -39,7 +39,7 @@ function Host({ start, reads }: { start: Note[]; reads?: { n: number } }) {
 
 test("an edit saves when the line is left, and Escape puts the line back and saves nothing", async () => {
   net = stubFetch({
-    "PUT /api/agents/lead/memory/n1": (b) => note("n1", (b as { text: string }).text),
+    "PUT /api/v1/agents/lead/memory/n1": (b) => note("n1", (b as { text: string }).text),
   });
   render(<Host start={[note("n1", "Ships on Fridays")]} />);
   const box = screen.getByDisplayValue("Ships on Fridays") as HTMLTextAreaElement;
@@ -64,7 +64,7 @@ test("an edit saves when the line is left, and Escape puts the line back and sav
 
 test("a refused edit says why, and the line goes back to what is kept", async () => {
   const reads = { n: 0 };
-  net = stubFetch({ "PUT /api/agents/lead/memory/n1": refuse(409, "version conflict") });
+  net = stubFetch({ "PUT /api/v1/agents/lead/memory/n1": refuse(409, "version conflict") });
   render(<Host start={[note("n1", "Ships on Fridays")]} reads={reads} />);
   const box = screen.getByDisplayValue("Ships on Fridays") as HTMLTextAreaElement;
   box.focus();
@@ -79,7 +79,7 @@ test("a refused edit says why, and the line goes back to what is kept", async ()
 test("a new note is cleared from its line once it is kept, and a refused one stays to try again", async () => {
   let refusing = true;
   net = stubFetch({
-    "POST /api/agents/lead/memory": (b) =>
+    "POST /api/v1/agents/lead/memory": (b) =>
       refusing ? refuse(400, "too many notes")() : note("n2", (b as { text: string }).text),
   });
   render(<Host start={[]} />);

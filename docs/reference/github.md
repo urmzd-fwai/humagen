@@ -633,7 +633,7 @@ Evidence that is a permalink to lines at a full commit SHA
 (`https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<a>-L<b>`) reads as
 `path:a-b`. In the console it opens the cited lines in place, with three lines
 of context, line numbers and a link to GitHub. The lines come from
-`GET /api/github/source` (`runs:read`), which reads the file at that commit
+`GET /api/v1/github/source` (`runs:read`), which reads the file at that commit
 through a GitHub client of the caller's workspace, so the client's token never
 reaches the browser. A client reads repositories its owners include, its
 installation covers, or its `read_repositories` name; any other repository, another workspace's, or a file
@@ -771,10 +771,10 @@ client and repository, at most 1,000 per client. Set them in the console under
 
 | Route | Permission |
 |---|---|
-| `GET /api/clients/{id}/repositories` | `clients:read` |
-| `GET /api/clients/{id}/repositories/{owner}/{repo}` | `clients:read` |
-| `PUT /api/clients/{id}/repositories/{owner}/{repo}` | `clients:write` |
-| `DELETE /api/clients/{id}/repositories/{owner}/{repo}?version=N` | `clients:write` |
+| `GET /api/v1/clients/{id}/repositories` | `clients:read` |
+| `GET /api/v1/clients/{id}/repositories/{owner}/{repo}` | `clients:read` |
+| `PUT /api/v1/clients/{id}/repositories/{owner}/{repo}` | `clients:write` |
+| `DELETE /api/v1/clients/{id}/repositories/{owner}/{repo}?version=N` | `clients:write` |
 
 The list shows the repositories the installation covers, those the client
 names (`read_repositories`, `action_repositories`, `auto_review.repositories`,
@@ -1008,8 +1008,8 @@ related concepts, and native feedback instructions. It is not a repository revie
 ## Event automations
 
 An event automation starts a session when GitHub sends a matching event. It
-is configured on the installation with `GET /api/clients` and
-`PUT /api/clients/{id}` (`github.automations`); it is not a schedule, so the
+is configured on the installation with `GET /api/v1/clients` and
+`PUT /api/v1/clients/{id}` (`github.automations`); it is not a schedule, so the
 console's Scheduled page does not list it. The same client read/write
 permissions, tenant boundary and agent visibility rules apply. A rule is:
 

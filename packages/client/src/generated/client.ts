@@ -16,6 +16,7 @@ import type {
   AgentMemorySettingsInput,
   AgentNetwork,
   AgentSession,
+  AgentSessionPage,
   AgentSetup,
   AgentSetupPlan,
   AgentSetupTest,
@@ -107,7 +108,6 @@ import type {
   GetInboxMessageResponse,
   GetLibrarySkillResponse,
   GetMessageContextBody,
-  GetProjectAgentHuesResponse,
   GetProjectInboxResponse,
   GetRunTraceResponse,
   GetUsageResponse,
@@ -182,14 +182,12 @@ import type {
   ListRunEventsResponse,
   ListRunFeedbackResponse,
   ListSchedulesResponse,
-  ListSessionsResponse,
   ListSettingsEventsResponse,
   ListSkillProposalsResponse,
   ListSkillsResponse,
   ListSourceLinkSuggestionsResponse,
   ListStorePackagesResponse,
   ListThreadForksResponse,
-  ListThreadsResponse,
   ListUsageNoticesResponse,
   Manifest,
   MarkInboxMessagesBody,
@@ -277,6 +275,7 @@ import type {
   Revision,
   RootMessagePage,
   RouterSettings,
+  RoutingPreviewInput,
   Run,
   RunFeedback,
   RunList,
@@ -339,6 +338,7 @@ import type {
   ThreadPosted,
   ThreadShare,
   ThreadShared,
+  ThreadSummaryPage,
   ThreadUpdate,
   ThreadUsage,
   ToolCredential,
@@ -694,39 +694,6 @@ export class ApiClient {
     return response.data;
   }
 
-  /** The root sessions the caller may read, each as its first message: its
-place (parent), who started it, the agent that owns it, its status
-(that of the runs beneath it), how many children it has and when
-anything beneath it last changed. Newest first by latest_at. roots
-is required and true, the one listing this route answers. Page with
-after, the next of the previous page.
- */
-  async listMessages(roots: boolean, limit?: number, after?: string, options?: RequestOptions): Promise<RootMessagePage> {
-    let path = "/api/messages";
-    const _q = new URLSearchParams();
-    if (roots !== undefined && roots !== null) _q.set("roots", String(roots));
-    if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
-    if (after !== undefined && after !== null) _q.set("after", String(after));
-    const _qs = _q.toString();
-    if (_qs) path += `?${_qs}`;
-    return this.request<RootMessagePage>("GET", path, {
-      ...options,
-    });
-  }
-
-  async listMessagesRaw(roots: boolean, limit?: number, after?: string, options?: RequestOptions): Promise<ApiResponse<RootMessagePage>> {
-    let path = "/api/messages";
-    const _q = new URLSearchParams();
-    if (roots !== undefined && roots !== null) _q.set("roots", String(roots));
-    if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
-    if (after !== undefined && after !== null) _q.set("after", String(after));
-    const _qs = _q.toString();
-    if (_qs) path += `?${_qs}`;
-    return this.rawRequest<RootMessagePage>("GET", path, {
-      ...options,
-    });
-  }
-
   /** People's messages from one origin, under the root session of the
 origin's place: found by its address, or started on its first message
 and owned by the entry agent, so work asked for in a place is picked
@@ -741,7 +708,7 @@ nothing. Callers send role user; the platform writes the agents'
 messages. 201 when the root was started, 200 otherwise.
  */
   async sendMessages(body: MessagesInput, options?: RequestOptions): Promise<MessageCreated> {
-    const path = "/api/messages";
+    const path = "/api/v1/messages";
     return this.request<MessageCreated>("POST", path, {
       body,
       contentType: "application/json",
@@ -750,7 +717,166 @@ messages. 201 when the root was started, 200 otherwise.
   }
 
   async sendMessagesRaw(body: MessagesInput, options?: RequestOptions): Promise<ApiResponse<MessageCreated>> {
-    const path = "/api/messages";
+    const path = "/api/v1/messages";
+    return this.rawRequest<MessageCreated>("POST", path, {
+      body,
+      contentType: "application/json",
+      ...options,
+    });
+  }
+
+  /** This route merged the session, thread and message listings (RFC
+0022). `view` picks the shape until the consolidation picks one:
+left out, sessions; `thread`, the thread listing, which takes
+`before`, `origin`, `standing`, `within` and `channel`; `message`,
+the roots as their first messages, which takes `roots=true`.
+ */
+  async listSessions(roots?: boolean, mine?: boolean, status?: string, agent?: string, project?: string, parent?: string, after?: string, limit?: number, before?: string, origin?: string, standing?: "running" | "failed", within?: string, channel?: string, view?: "thread" | "message", options?: RequestOptions): Promise<AgentSessionPage | ThreadSummaryPage | RootMessagePage> {
+    let path = "/api/v1/sessions";
+    const _q = new URLSearchParams();
+    if (roots !== undefined && roots !== null) _q.set("roots", String(roots));
+    if (mine !== undefined && mine !== null) _q.set("mine", String(mine));
+    if (status !== undefined && status !== null) _q.set("status", String(status));
+    if (agent !== undefined && agent !== null) _q.set("agent", String(agent));
+    if (project !== undefined && project !== null) _q.set("project", String(project));
+    if (parent !== undefined && parent !== null) _q.set("parent", String(parent));
+    if (after !== undefined && after !== null) _q.set("after", String(after));
+    if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
+    if (before !== undefined && before !== null) _q.set("before", String(before));
+    if (origin !== undefined && origin !== null) _q.set("origin", String(origin));
+    if (standing !== undefined && standing !== null) _q.set("standing", String(standing));
+    if (within !== undefined && within !== null) _q.set("within", String(within));
+    if (channel !== undefined && channel !== null) _q.set("channel", String(channel));
+    if (view !== undefined && view !== null) _q.set("view", String(view));
+    const _qs = _q.toString();
+    if (_qs) path += `?${_qs}`;
+    return this.request<AgentSessionPage | ThreadSummaryPage | RootMessagePage>("GET", path, {
+      ...options,
+    });
+  }
+
+  async listSessionsRaw(roots?: boolean, mine?: boolean, status?: string, agent?: string, project?: string, parent?: string, after?: string, limit?: number, before?: string, origin?: string, standing?: "running" | "failed", within?: string, channel?: string, view?: "thread" | "message", options?: RequestOptions): Promise<ApiResponse<AgentSessionPage | ThreadSummaryPage | RootMessagePage>> {
+    let path = "/api/v1/sessions";
+    const _q = new URLSearchParams();
+    if (roots !== undefined && roots !== null) _q.set("roots", String(roots));
+    if (mine !== undefined && mine !== null) _q.set("mine", String(mine));
+    if (status !== undefined && status !== null) _q.set("status", String(status));
+    if (agent !== undefined && agent !== null) _q.set("agent", String(agent));
+    if (project !== undefined && project !== null) _q.set("project", String(project));
+    if (parent !== undefined && parent !== null) _q.set("parent", String(parent));
+    if (after !== undefined && after !== null) _q.set("after", String(after));
+    if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
+    if (before !== undefined && before !== null) _q.set("before", String(before));
+    if (origin !== undefined && origin !== null) _q.set("origin", String(origin));
+    if (standing !== undefined && standing !== null) _q.set("standing", String(standing));
+    if (within !== undefined && within !== null) _q.set("within", String(within));
+    if (channel !== undefined && channel !== null) _q.set("channel", String(channel));
+    if (view !== undefined && view !== null) _q.set("view", String(view));
+    const _qs = _q.toString();
+    if (_qs) path += `?${_qs}`;
+    return this.rawRequest<AgentSessionPage | ThreadSummaryPage | RootMessagePage>("GET", path, {
+      ...options,
+    });
+  }
+
+  /** This route merged starting a session and starting a thread (RFC
+0022). Left out, `view` starts a session from a `SessionInput`.
+`view=thread` starts a conversation in a project's channel from a
+`ThreadInput` and answers what it posted (`ThreadPosted`), as below.
+
+The message is posted as the caller, or as the person `act_as` names
+through a client that maps them; no field names an author, and a
+credential acting for nobody is refused (403). What the message
+starts follows the tag rules: every agent it tags answers, each
+bounded by budgets and admission like any run,
+and a `$skill` with no agent tagged asks the agents; tagging only
+people or experts notifies them; posted only, nothing answers. A
+message a person posts as themselves, as the console does, that tags
+no agent in a thread with selected agents (`agents`, `mode`) is
+answered by them (rule `routed`): the best fit among them, or each
+of them; a `$skill` with no agent goes to them too. With none
+selected, such a message runs only the agents it tags: untagged, it
+starts nothing (rule `untagged`), whatever the thread's, channel's
+or project's default. Otherwise,
+for a message a client posts, the default the thread inherits
+answers. `visibility` left out, by a person posting as themselves,
+is `private`: the conversation is its starter's alone until they
+share it (`shareThread`). A client posting with `act_as` and no
+`surface` names it (400). Each run
+it starts acts for the person the message is posted as, never for
+anyone else in the thread, so a tool that acts as a person uses that
+person's own credential; the run is sent the room up to the message,
+what others said there, ahead of it. A `private` thread is read by
+its participants alone, the person who starts it first; tagging a
+person in it invites them. A `default` must be able to answer in the
+project (400). Starting a thread takes a member of the project: the
+caller, or the person `act_as` names, as their own role there says;
+a viewer is 403.
+
+A workspace holds at most 10,000 threads and a project 2,000, a
+conversation from before threads counting once its record is written
+(429). A person posts at most 30 messages a minute, here and in
+`postThreadMessage`, and a project takes at most 120 (429). One
+message notifies at most 20 people and roles; a tag it reaches nobody
+for is in `refused`.
+
+With `surface`, a client's machine posts a person's message from a
+Slack thread: into the thread that surface already is, or into a new
+one the platform files from the binding (see SurfaceRef). Posting
+the same message ts again changes nothing. To any other caller the
+client is not found (404); a client's home that is gone is 404 too.
+An agent the client may not route to is refused, never swapped.
+
+A Slack thread under an announcement the client posted, at the
+channel and ts its receipt records (`recordInboxDelivery`), is that
+announcement's: the new thread names it in `announcement` and its
+turns start with it, from whoever posted it, ahead of the reply,
+which is the person's own message. It is seeded only where the
+Slack channel's binding files it in the announcement's project, and
+there a reply to one that was withdrawn, or to a draft, starts
+nothing (410). Filed anywhere else, after the Slack channel was bound
+to another project or unbound, it starts as any other thread.
+ */
+  async startSession(body: SessionInput | ThreadInput, view?: "thread", options?: RequestOptions): Promise<AgentSession> {
+    let path = "/api/v1/sessions";
+    const _q = new URLSearchParams();
+    if (view !== undefined && view !== null) _q.set("view", String(view));
+    const _qs = _q.toString();
+    if (_qs) path += `?${_qs}`;
+    return this.request<AgentSession>("POST", path, {
+      body,
+      contentType: "application/json",
+      ...options,
+    });
+  }
+
+  async startSessionRaw(body: SessionInput | ThreadInput, view?: "thread", options?: RequestOptions): Promise<ApiResponse<AgentSession>> {
+    let path = "/api/v1/sessions";
+    const _q = new URLSearchParams();
+    if (view !== undefined && view !== null) _q.set("view", String(view));
+    const _qs = _q.toString();
+    if (_qs) path += `?${_qs}`;
+    return this.rawRequest<AgentSession>("POST", path, {
+      body,
+      contentType: "application/json",
+      ...options,
+    });
+  }
+
+  /** People's messages beneath a message or its session, as a follow-up in that conversation. id is a session id, or a message id (session:message). */
+  async sendMessagesUnder(id: string, body: MessagesInput, options?: RequestOptions): Promise<MessageCreated> {
+    let path = "/api/v1/messages/{id}/children";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    return this.request<MessageCreated>("POST", path, {
+      body,
+      contentType: "application/json",
+      ...options,
+    });
+  }
+
+  async sendMessagesUnderRaw(id: string, body: MessagesInput, options?: RequestOptions): Promise<ApiResponse<MessageCreated>> {
+    let path = "/api/v1/messages/{id}/children";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<MessageCreated>("POST", path, {
       body,
       contentType: "application/json",
@@ -767,7 +893,7 @@ as the session's first message, and that message's own id reads the
 same. id is a session id, or a message id (session:message).
  */
   async getMessage(id: string, since?: string, before?: string, around?: string, summary?: boolean, depth?: number, options?: RequestOptions): Promise<AgentSession | MessageNode> {
-    let path = "/api/messages/{id}";
+    let path = "/api/v1/messages/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (since !== undefined && since !== null) _q.set("since", String(since));
@@ -783,7 +909,7 @@ same. id is a session id, or a message id (session:message).
   }
 
   async getMessageRaw(id: string, since?: string, before?: string, around?: string, summary?: boolean, depth?: number, options?: RequestOptions): Promise<ApiResponse<AgentSession | MessageNode>> {
-    let path = "/api/messages/{id}";
+    let path = "/api/v1/messages/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (since !== undefined && since !== null) _q.set("since", String(since));
@@ -798,30 +924,9 @@ same. id is a session id, or a message id (session:message).
     });
   }
 
-  /** People's messages beneath a message or its session, as a follow-up in that conversation. id is a session id, or a message id (session:message). */
-  async sendMessagesUnder(id: string, body: MessagesInput, options?: RequestOptions): Promise<MessageCreated> {
-    let path = "/api/messages/{id}";
-    path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.request<MessageCreated>("POST", path, {
-      body,
-      contentType: "application/json",
-      ...options,
-    });
-  }
-
-  async sendMessagesUnderRaw(id: string, body: MessagesInput, options?: RequestOptions): Promise<ApiResponse<MessageCreated>> {
-    let path = "/api/messages/{id}";
-    path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.rawRequest<MessageCreated>("POST", path, {
-      body,
-      contentType: "application/json",
-      ...options,
-    });
-  }
-
   /** Rates an agent's message (id is session:run): up or down with an optional note, one rating per person per message, saved again in place. Surfaces send reactions and buttons here. */
   async rateMessage(id: string, body: MessageFeedbackInput, options?: RequestOptions): Promise<RunFeedback> {
-    let path = "/api/messages/{id}/feedback";
+    let path = "/api/v1/messages/{id}/feedback";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<RunFeedback>("POST", path, {
       body,
@@ -831,7 +936,7 @@ same. id is a session id, or a message id (session:message).
   }
 
   async rateMessageRaw(id: string, body: MessageFeedbackInput, options?: RequestOptions): Promise<ApiResponse<RunFeedback>> {
-    let path = "/api/messages/{id}/feedback";
+    let path = "/api/v1/messages/{id}/feedback";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<RunFeedback>("POST", path, {
       body,
@@ -842,7 +947,7 @@ same. id is a session id, or a message id (session:message).
 
   /** Stops the work beneath a message's session; with children, its child sessions' work too. */
   async stopMessage(id: string, body: StopMessageBody, options?: RequestOptions): Promise<void> {
-    let path = "/api/messages/{id}/stop";
+    let path = "/api/v1/messages/{id}/stop";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("POST", path, {
       body,
@@ -852,7 +957,7 @@ same. id is a session id, or a message id (session:message).
   }
 
   async stopMessageRaw(id: string, body: StopMessageBody, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/messages/{id}/stop";
+    let path = "/api/v1/messages/{id}/stop";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("POST", path, {
       body,
@@ -871,7 +976,7 @@ conversation, one the caller may not read, or one nothing waited on
 is 404.
  */
   async answerToolUse(id: string, body: AnswerToolUseBody, options?: RequestOptions): Promise<InboxMessage> {
-    let path = "/api/messages/{id}/answer";
+    let path = "/api/v1/messages/{id}/answer";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<InboxMessage>("POST", path, {
       body,
@@ -881,7 +986,7 @@ is 404.
   }
 
   async answerToolUseRaw(id: string, body: AnswerToolUseBody, options?: RequestOptions): Promise<ApiResponse<InboxMessage>> {
-    let path = "/api/messages/{id}/answer";
+    let path = "/api/v1/messages/{id}/answer";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<InboxMessage>("POST", path, {
       body,
@@ -902,7 +1007,7 @@ kept within the bounds, one JSON object a line (`by`, `agent`,
 nothing could.
  */
   async getMessageContext(id: string, body: GetMessageContextBody, options?: RequestOptions): Promise<ContextResult> {
-    let path = "/api/messages/{id}/context";
+    let path = "/api/v1/messages/{id}/context";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<ContextResult>("POST", path, {
       body,
@@ -912,7 +1017,7 @@ nothing could.
   }
 
   async getMessageContextRaw(id: string, body: GetMessageContextBody, options?: RequestOptions): Promise<ApiResponse<ContextResult>> {
-    let path = "/api/messages/{id}/context";
+    let path = "/api/v1/messages/{id}/context";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<ContextResult>("POST", path, {
       body,
@@ -921,9 +1026,9 @@ nothing could.
     });
   }
 
-  /** What happens beneath a message: its session's snapshots and run events, as GET /api/sessions/{id}/stream. Resume with Last-Event-ID. */
+  /** What happens beneath a message: its session's snapshots and run events, as GET /api/v1/sessions/{id}/stream. Resume with Last-Event-ID. */
   async *streamMessage(id: string, lastEventId?: string, options?: SSEOptions): AsyncGenerator<SSEEvent<string>> {
-    let path = "/api/messages/{id}/stream";
+    let path = "/api/v1/messages/{id}/stream";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     let url = `${this.baseUrl}${path}`;
     const _hdr: Record<string, string> = {};
@@ -949,7 +1054,7 @@ when a bound cut it. id is a session id, or a message id
 (session:message).
  */
   async traceMessage(id: string, options?: RequestOptions): Promise<MessageTrace> {
-    let path = "/api/messages/{id}/trace";
+    let path = "/api/v1/messages/{id}/trace";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<MessageTrace>("GET", path, {
       ...options,
@@ -957,7 +1062,7 @@ when a bound cut it. id is a session id, or a message id
   }
 
   async traceMessageRaw(id: string, options?: RequestOptions): Promise<ApiResponse<MessageTrace>> {
-    let path = "/api/messages/{id}/trace";
+    let path = "/api/v1/messages/{id}/trace";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<MessageTrace>("GET", path, {
       ...options,
@@ -970,7 +1075,7 @@ when the bounded cursor compacts. Clear transient deltas and reload
 visible older history pages on reset.
  */
   async *streamSession(id: string, lastEventId?: string, options?: SSEOptions): AsyncGenerator<SSEEvent<string>> {
-    let path = "/api/sessions/{id}/stream";
+    let path = "/api/v1/sessions/{id}/stream";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     let url = `${this.baseUrl}${path}`;
     const _hdr: Record<string, string> = {};
@@ -985,7 +1090,7 @@ visible older history pages on reset.
 
   /** Save session feedback */
   async saveSessionFeedback(id: string, mid: string, body: SaveSessionFeedbackBody, options?: RequestOptions): Promise<RunFeedback> {
-    let path = "/api/sessions/{id}/messages/{mid}/feedback";
+    let path = "/api/v1/sessions/{id}/messages/{mid}/feedback";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{mid}", encodeURIComponent(String(mid)));
     return this.request<RunFeedback>("PUT", path, {
@@ -996,7 +1101,7 @@ visible older history pages on reset.
   }
 
   async saveSessionFeedbackRaw(id: string, mid: string, body: SaveSessionFeedbackBody, options?: RequestOptions): Promise<ApiResponse<RunFeedback>> {
-    let path = "/api/sessions/{id}/messages/{mid}/feedback";
+    let path = "/api/v1/sessions/{id}/messages/{mid}/feedback";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{mid}", encodeURIComponent(String(mid)));
     return this.rawRequest<RunFeedback>("PUT", path, {
@@ -1008,7 +1113,7 @@ visible older history pages on reset.
 
   /** Delete session feedback */
   async deleteSessionFeedback(id: string, mid: string, findingId?: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/sessions/{id}/messages/{mid}/feedback";
+    let path = "/api/v1/sessions/{id}/messages/{mid}/feedback";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{mid}", encodeURIComponent(String(mid)));
     const _q = new URLSearchParams();
@@ -1021,7 +1126,7 @@ visible older history pages on reset.
   }
 
   async deleteSessionFeedbackRaw(id: string, mid: string, findingId?: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/sessions/{id}/messages/{mid}/feedback";
+    let path = "/api/v1/sessions/{id}/messages/{mid}/feedback";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{mid}", encodeURIComponent(String(mid)));
     const _q = new URLSearchParams();
@@ -1035,7 +1140,7 @@ visible older history pages on reset.
 
   /** Link session */
   async linkSession(id: string, body: LinkSessionBody, options?: RequestOptions): Promise<void> {
-    let path = "/api/sessions/{id}/links";
+    let path = "/api/v1/sessions/{id}/links";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("POST", path, {
       body,
@@ -1045,7 +1150,7 @@ visible older history pages on reset.
   }
 
   async linkSessionRaw(id: string, body: LinkSessionBody, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/sessions/{id}/links";
+    let path = "/api/v1/sessions/{id}/links";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("POST", path, {
       body,
@@ -1056,7 +1161,7 @@ visible older history pages on reset.
 
   /** What every agent answering in the session is sent beside it. Readable by whoever reads the session. */
   async listSessionMemory(id: string, options?: RequestOptions): Promise<SessionNoteList> {
-    let path = "/api/sessions/{id}/memory";
+    let path = "/api/v1/sessions/{id}/memory";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<SessionNoteList>("GET", path, {
       ...options,
@@ -1064,7 +1169,7 @@ visible older history pages on reset.
   }
 
   async listSessionMemoryRaw(id: string, options?: RequestOptions): Promise<ApiResponse<SessionNoteList>> {
-    let path = "/api/sessions/{id}/memory";
+    let path = "/api/v1/sessions/{id}/memory";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<SessionNoteList>("GET", path, {
       ...options,
@@ -1073,7 +1178,7 @@ visible older history pages on reset.
 
   /** A note a person writes is in use at once. Takes posting in the session. */
   async addSessionMemory(id: string, body: NoteInput, options?: RequestOptions): Promise<Note> {
-    let path = "/api/sessions/{id}/memory";
+    let path = "/api/v1/sessions/{id}/memory";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Note>("POST", path, {
       body,
@@ -1083,7 +1188,7 @@ visible older history pages on reset.
   }
 
   async addSessionMemoryRaw(id: string, body: NoteInput, options?: RequestOptions): Promise<ApiResponse<Note>> {
-    let path = "/api/sessions/{id}/memory";
+    let path = "/api/v1/sessions/{id}/memory";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Note>("POST", path, {
       body,
@@ -1094,7 +1199,7 @@ visible older history pages on reset.
 
   /** Approve proposed notes of a session's memory */
   async approveSessionMemory(id: string, body: NoteSelection, options?: RequestOptions): Promise<Approved> {
-    let path = "/api/sessions/{id}/memory/approve";
+    let path = "/api/v1/sessions/{id}/memory/approve";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Approved>("POST", path, {
       body,
@@ -1104,7 +1209,7 @@ visible older history pages on reset.
   }
 
   async approveSessionMemoryRaw(id: string, body: NoteSelection, options?: RequestOptions): Promise<ApiResponse<Approved>> {
-    let path = "/api/sessions/{id}/memory/approve";
+    let path = "/api/v1/sessions/{id}/memory/approve";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Approved>("POST", path, {
       body,
@@ -1115,7 +1220,7 @@ visible older history pages on reset.
 
   /** Remove a note or a proposal from a session's memory */
   async forgetSessionMemory(id: string, note: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/sessions/{id}/memory/{note}";
+    let path = "/api/v1/sessions/{id}/memory/{note}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{note}", encodeURIComponent(String(note)));
     await this.request<void>("DELETE", path, {
@@ -1124,7 +1229,7 @@ visible older history pages on reset.
   }
 
   async forgetSessionMemoryRaw(id: string, note: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/sessions/{id}/memory/{note}";
+    let path = "/api/v1/sessions/{id}/memory/{note}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{note}", encodeURIComponent(String(note)));
     return this.rawRequest<void>("DELETE", path, {
@@ -1134,7 +1239,7 @@ visible older history pages on reset.
 
   /** Invite session person */
   async inviteSessionPerson(id: string, body: InviteSessionPersonBody, options?: RequestOptions): Promise<AgentSession> {
-    let path = "/api/sessions/{id}/people";
+    let path = "/api/v1/sessions/{id}/participants";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<AgentSession>("POST", path, {
       body,
@@ -1144,9 +1249,41 @@ visible older history pages on reset.
   }
 
   async inviteSessionPersonRaw(id: string, body: InviteSessionPersonBody, options?: RequestOptions): Promise<ApiResponse<AgentSession>> {
-    let path = "/api/sessions/{id}/people";
+    let path = "/api/v1/sessions/{id}/participants";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<AgentSession>("POST", path, {
+      body,
+      contentType: "application/json",
+      ...options,
+    });
+  }
+
+  /** At most 50 added and removed together, and a change that adds leaves
+at most 50 participants, counting the ones the caller is shown: an
+agent they were not shown is kept, and counts toward neither. People
+who post and agents who answer join on their own past 50, and a
+thread holds at most 100 in all. An agent added must be available in the thread's
+project, and a person, named by handle, must be in the workspace's
+directory (400). The person who started the thread stays in it.
+Adding takes posting there: a member of the thread's project, and in
+a private thread a participant. Removing anyone but oneself takes
+whoever started the thread or an owner of its project (403).
+`version` is the one the caller read.
+ */
+  async updateThreadParticipants(id: string, body: ThreadParticipantsUpdate, options?: RequestOptions): Promise<Thread> {
+    let path = "/api/v1/sessions/{id}/participants";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    return this.request<Thread>("PATCH", path, {
+      body,
+      contentType: "application/json",
+      ...options,
+    });
+  }
+
+  async updateThreadParticipantsRaw(id: string, body: ThreadParticipantsUpdate, options?: RequestOptions): Promise<ApiResponse<Thread>> {
+    let path = "/api/v1/sessions/{id}/participants";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    return this.rawRequest<Thread>("PATCH", path, {
       body,
       contentType: "application/json",
       ...options,
@@ -1164,7 +1301,7 @@ agent the caller reads, available where the session is filed, that
 everyone reading the session may read and its surface may route to.
  */
   async handOffSession(id: string, body: HandOffSessionBody, options?: RequestOptions): Promise<AgentSession> {
-    let path = "/api/sessions/{id}/handoff";
+    let path = "/api/v1/sessions/{id}/handoff";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<AgentSession>("POST", path, {
       body,
@@ -1174,7 +1311,7 @@ everyone reading the session may read and its surface may route to.
   }
 
   async handOffSessionRaw(id: string, body: HandOffSessionBody, options?: RequestOptions): Promise<ApiResponse<AgentSession>> {
-    let path = "/api/sessions/{id}/handoff";
+    let path = "/api/v1/sessions/{id}/handoff";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<AgentSession>("POST", path, {
       body,
@@ -1185,7 +1322,7 @@ everyone reading the session may read and its surface may route to.
 
   /** Stop session */
   async stopSession(id: string, body: StopSessionBody, options?: RequestOptions): Promise<void> {
-    let path = "/api/sessions/{id}/stop";
+    let path = "/api/v1/sessions/{id}/stop";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("POST", path, {
       body,
@@ -1195,7 +1332,7 @@ everyone reading the session may read and its surface may route to.
   }
 
   async stopSessionRaw(id: string, body: StopSessionBody, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/sessions/{id}/stop";
+    let path = "/api/v1/sessions/{id}/stop";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("POST", path, {
       body,
@@ -1213,14 +1350,14 @@ deduplicated, sorted, at most 100. A session may choose any
 repository they cover, including one past the first 100.
  */
   async getSessionOptions(options?: RequestOptions): Promise<SessionOptions> {
-    const path = "/api/sessions/options";
+    const path = "/api/v1/sessions/options";
     return this.request<SessionOptions>("GET", path, {
       ...options,
     });
   }
 
   async getSessionOptionsRaw(options?: RequestOptions): Promise<ApiResponse<SessionOptions>> {
-    const path = "/api/sessions/options";
+    const path = "/api/v1/sessions/options";
     return this.rawRequest<SessionOptions>("GET", path, {
       ...options,
     });
@@ -1231,14 +1368,14 @@ first, and the registries it may add them from. Empty in a deployment
 that runs only its default image.
  */
   async listImages(options?: RequestOptions): Promise<WorkspaceImages> {
-    const path = "/api/images";
+    const path = "/api/v1/images";
     return this.request<WorkspaceImages>("GET", path, {
       ...options,
     });
   }
 
   async listImagesRaw(options?: RequestOptions): Promise<ApiResponse<WorkspaceImages>> {
-    const path = "/api/images";
+    const path = "/api/v1/images";
     return this.rawRequest<WorkspaceImages>("GET", path, {
       ...options,
     });
@@ -1246,11 +1383,11 @@ that runs only its default image.
 
   /** Keeps the image, checking, and checks it in the background: pulls it
 through the sandbox's Docker daemon, pins it to its digest, and runs
-sh in it as the sandbox's user. Poll GET /api/images for the outcome.
+sh in it as the sandbox's user. Poll GET /api/v1/images for the outcome.
 A workspace keeps at most 20.
  */
   async addImage(body: ImageInput, options?: RequestOptions): Promise<WorkspaceImage> {
-    const path = "/api/images";
+    const path = "/api/v1/images";
     return this.request<WorkspaceImage>("POST", path, {
       body,
       contentType: "application/json",
@@ -1259,7 +1396,7 @@ A workspace keeps at most 20.
   }
 
   async addImageRaw(body: ImageInput, options?: RequestOptions): Promise<ApiResponse<WorkspaceImage>> {
-    const path = "/api/images";
+    const path = "/api/v1/images";
     return this.rawRequest<WorkspaceImage>("POST", path, {
       body,
       contentType: "application/json",
@@ -1269,7 +1406,7 @@ A workspace keeps at most 20.
 
   /** A session started in it is refused a sandbox from then on. */
   async removeImage(id: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/images/{id}";
+    let path = "/api/v1/images/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -1277,7 +1414,7 @@ A workspace keeps at most 20.
   }
 
   async removeImageRaw(id: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/images/{id}";
+    let path = "/api/v1/images/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
@@ -1286,7 +1423,7 @@ A workspace keeps at most 20.
 
   /** Edit environment details or check for an image update */
   async changeImage(id: string, body: ImageChange, options?: RequestOptions): Promise<WorkspaceImage> {
-    let path = "/api/images/{id}";
+    let path = "/api/v1/images/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<WorkspaceImage>("PATCH", path, {
       body,
@@ -1296,7 +1433,7 @@ A workspace keeps at most 20.
   }
 
   async changeImageRaw(id: string, body: ImageChange, options?: RequestOptions): Promise<ApiResponse<WorkspaceImage>> {
-    let path = "/api/images/{id}";
+    let path = "/api/v1/images/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<WorkspaceImage>("PATCH", path, {
       body,
@@ -1309,7 +1446,7 @@ A workspace keeps at most 20.
 browser provider. Otherwise `reason` says why.
  */
   async getSessionBrowser(id: string, options?: RequestOptions): Promise<BrowserAvailability> {
-    let path = "/api/sessions/{id}/browser";
+    let path = "/api/v1/sessions/{id}/browser";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<BrowserAvailability>("GET", path, {
       ...options,
@@ -1317,7 +1454,7 @@ browser provider. Otherwise `reason` says why.
   }
 
   async getSessionBrowserRaw(id: string, options?: RequestOptions): Promise<ApiResponse<BrowserAvailability>> {
-    let path = "/api/sessions/{id}/browser";
+    let path = "/api/v1/sessions/{id}/browser";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<BrowserAvailability>("GET", path, {
       ...options,
@@ -1334,7 +1471,7 @@ but `look` is audited, without what was typed. The answer is the page
 afterwards. Nothing is sent to the agent.
  */
   async actOnSessionBrowser(id: string, body: BrowserAction, options?: RequestOptions): Promise<BrowserView> {
-    let path = "/api/sessions/{id}/browser";
+    let path = "/api/v1/sessions/{id}/browser";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<BrowserView>("POST", path, {
       body,
@@ -1344,7 +1481,7 @@ afterwards. Nothing is sent to the agent.
   }
 
   async actOnSessionBrowserRaw(id: string, body: BrowserAction, options?: RequestOptions): Promise<ApiResponse<BrowserView>> {
-    let path = "/api/sessions/{id}/browser";
+    let path = "/api/v1/sessions/{id}/browser";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<BrowserView>("POST", path, {
       body,
@@ -1353,30 +1490,67 @@ afterwards. Nothing is sent to the agent.
     });
   }
 
-  /** Post session message */
-  async postSessionMessage(id: string, body: SessionPostInput, options?: RequestOptions): Promise<AgentSession> {
-    let path = "/api/sessions/{id}/messages";
+  /** This route merged posting in a session and posting in a thread (RFC
+0022). Left out, `view` posts a `SessionPostInput` and answers the
+session. `view=thread` posts a `ThreadMessageInput` and answers what
+it posted (`ThreadPosted`), as below.
+
+Posted as the caller, or as the person `act_as` names through a
+client that maps them, as for `startThread`, and each run it starts
+acts for that person. What it starts follows the tag rules of
+`startThread`: posted as the caller themselves, as the console
+does, it runs the agents it tags, else the thread's selected agents,
+and with none selected, untagged, it starts nothing; each run is
+sent the conversation up to it. `after` is the
+turn it follows: a message of
+the thread, a run answering one, or in a conversation from before
+threads one of its runs; left out, it follows the latest. `answers`
+records the message as a question's answer, which resumes the run
+parked on it; who may answer is checked as on every other path, and
+a refused answer posts nothing. An answer, like a reply, is not
+answered by the thread's default; the agents it tags answer it, as
+for any message. An answer is posted only when it is the one the run
+was given: a question already answered, or whose run stopped, is 409
+and posts nothing. Posting takes a member of the thread's project,
+and in a private thread a participant, as starting a thread does,
+except an answer or a reply that tags no one: a viewer may answer
+what a run asked them, or reply to a message that tagged them, but
+tagging an agent, a person or `@sme` takes a member (403 for
+anything else). A thread holds at most 5,000 messages: past that,
+409 "start a new thread". The rates and caps of `startThread` hold
+here too (429).
+ */
+  async postSessionMessage(id: string, body: SessionPostInput | ThreadMessageInput, view?: "thread", options?: RequestOptions): Promise<AgentSession | ThreadPosted> {
+    let path = "/api/v1/sessions/{id}/messages";
     path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.request<AgentSession>("POST", path, {
+    const _q = new URLSearchParams();
+    if (view !== undefined && view !== null) _q.set("view", String(view));
+    const _qs = _q.toString();
+    if (_qs) path += `?${_qs}`;
+    return this.request<AgentSession | ThreadPosted>("POST", path, {
       body,
       contentType: "application/json",
       ...options,
     });
   }
 
-  async postSessionMessageRaw(id: string, body: SessionPostInput, options?: RequestOptions): Promise<ApiResponse<AgentSession>> {
-    let path = "/api/sessions/{id}/messages";
+  async postSessionMessageRaw(id: string, body: SessionPostInput | ThreadMessageInput, view?: "thread", options?: RequestOptions): Promise<ApiResponse<AgentSession | ThreadPosted>> {
+    let path = "/api/v1/sessions/{id}/messages";
     path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.rawRequest<AgentSession>("POST", path, {
+    const _q = new URLSearchParams();
+    if (view !== undefined && view !== null) _q.set("view", String(view));
+    const _qs = _q.toString();
+    if (_qs) path += `?${_qs}`;
+    return this.rawRequest<AgentSession | ThreadPosted>("POST", path, {
       body,
       contentType: "application/json",
       ...options,
     });
   }
 
-  /** Opens a side thread from a session the caller reads and posts in: a private session of the caller's alone with one agent (`agent`, the session's own when it is empty), seeded with the session's history up to now as passive context (`thread.fork`), and posts `text` there as its first message. Only a person opens one. The session shows nothing of it: no message, child, link, usage or notification reaches its other readers, and the side thread answers them 404. It refuses tags of people, experts, roles and other agents, and refuses sharing, invitations and child sessions (400). Post an answer back to the session with POST /api/threads/{id}/bring-back on the side thread. */
+  /** Opens a side thread from a session the caller reads and posts in: a private session of the caller's alone with one agent (`agent`, the session's own when it is empty), seeded with the session's history up to now as passive context (`thread.fork`), and posts `text` there as its first message. Only a person opens one. The session shows nothing of it: no message, child, link, usage or notification reaches its other readers, and the side thread answers them 404. It refuses tags of people, experts, roles and other agents, and refuses sharing, invitations and child sessions (400). Post an answer back to the session with POST /api/v1/sessions/{id}/bring-back on the side thread. */
   async openSideThread(id: string, body: SideThreadInput, options?: RequestOptions): Promise<AgentSession> {
-    let path = "/api/sessions/{id}/side";
+    let path = "/api/v1/sessions/{id}/side";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<AgentSession>("POST", path, {
       body,
@@ -1386,7 +1560,7 @@ afterwards. Nothing is sent to the agent.
   }
 
   async openSideThreadRaw(id: string, body: SideThreadInput, options?: RequestOptions): Promise<ApiResponse<AgentSession>> {
-    let path = "/api/sessions/{id}/side";
+    let path = "/api/v1/sessions/{id}/side";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<AgentSession>("POST", path, {
       body,
@@ -1395,87 +1569,88 @@ afterwards. Nothing is sent to the agent.
     });
   }
 
-  /** Get session */
-  async getSession(id: string, since?: string, before?: string, around?: string, summary?: boolean, options?: RequestOptions): Promise<AgentSession> {
-    let path = "/api/sessions/{id}";
+  /** This route merged reading a session and reading a thread (RFC 0022).
+Left out, `view` reads the session. `view=thread` reads the thread
+and one page of its turns (`ThreadPage`), as below, and takes
+`before` and `limit`.
+
+A thread's turns are its people's messages and its agents' runs, in
+the order they were made, oldest first. A run that answers a message
+names it in `message`; runs answering one message answer it side by
+side and are not branches. A thread started from an announcement
+starts with it, as it stands when it is read. A conversation from
+before threads reads as shared, in `general` of its project, at
+version 0, and its id is the id of the run that started it.
+
+The first page is the newest 200 turns, or `limit`. `next` is the
+cursor for the turns before them, or null at the start: pass it back
+as `before`. `answers` is who answers an untagged message a client
+posts here, from Slack or GitHub; a message a person posts as
+themselves, as the console does, runs only the agents it tags. A run
+turn whose run is parked on a question a person answers carries
+`ask`: whether the reader may answer it, and whom it is for, so a
+surface offers the answer only to the people it is for.
+ */
+  async getSession(id: string, since?: string, before?: string, around?: string, summary?: boolean, limit?: number, view?: "thread", options?: RequestOptions): Promise<AgentSession | ThreadPage> {
+    let path = "/api/v1/sessions/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (since !== undefined && since !== null) _q.set("since", String(since));
     if (before !== undefined && before !== null) _q.set("before", String(before));
     if (around !== undefined && around !== null) _q.set("around", String(around));
     if (summary !== undefined && summary !== null) _q.set("summary", String(summary));
+    if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
+    if (view !== undefined && view !== null) _q.set("view", String(view));
     const _qs = _q.toString();
     if (_qs) path += `?${_qs}`;
-    return this.request<AgentSession>("GET", path, {
+    return this.request<AgentSession | ThreadPage>("GET", path, {
       ...options,
     });
   }
 
-  async getSessionRaw(id: string, since?: string, before?: string, around?: string, summary?: boolean, options?: RequestOptions): Promise<ApiResponse<AgentSession>> {
-    let path = "/api/sessions/{id}";
+  async getSessionRaw(id: string, since?: string, before?: string, around?: string, summary?: boolean, limit?: number, view?: "thread", options?: RequestOptions): Promise<ApiResponse<AgentSession | ThreadPage>> {
+    let path = "/api/v1/sessions/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (since !== undefined && since !== null) _q.set("since", String(since));
     if (before !== undefined && before !== null) _q.set("before", String(before));
     if (around !== undefined && around !== null) _q.set("around", String(around));
     if (summary !== undefined && summary !== null) _q.set("summary", String(summary));
-    const _qs = _q.toString();
-    if (_qs) path += `?${_qs}`;
-    return this.rawRequest<AgentSession>("GET", path, {
-      ...options,
-    });
-  }
-
-  /** List sessions */
-  async listSessions(roots?: boolean, mine?: boolean, status?: string, agent?: string, project?: string, parent?: string, after?: string, limit?: number, options?: RequestOptions): Promise<ListSessionsResponse> {
-    let path = "/api/sessions";
-    const _q = new URLSearchParams();
-    if (roots !== undefined && roots !== null) _q.set("roots", String(roots));
-    if (mine !== undefined && mine !== null) _q.set("mine", String(mine));
-    if (status !== undefined && status !== null) _q.set("status", String(status));
-    if (agent !== undefined && agent !== null) _q.set("agent", String(agent));
-    if (project !== undefined && project !== null) _q.set("project", String(project));
-    if (parent !== undefined && parent !== null) _q.set("parent", String(parent));
-    if (after !== undefined && after !== null) _q.set("after", String(after));
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
+    if (view !== undefined && view !== null) _q.set("view", String(view));
     const _qs = _q.toString();
     if (_qs) path += `?${_qs}`;
-    return this.request<ListSessionsResponse>("GET", path, {
+    return this.rawRequest<AgentSession | ThreadPage>("GET", path, {
       ...options,
     });
   }
 
-  async listSessionsRaw(roots?: boolean, mine?: boolean, status?: string, agent?: string, project?: string, parent?: string, after?: string, limit?: number, options?: RequestOptions): Promise<ApiResponse<ListSessionsResponse>> {
-    let path = "/api/sessions";
-    const _q = new URLSearchParams();
-    if (roots !== undefined && roots !== null) _q.set("roots", String(roots));
-    if (mine !== undefined && mine !== null) _q.set("mine", String(mine));
-    if (status !== undefined && status !== null) _q.set("status", String(status));
-    if (agent !== undefined && agent !== null) _q.set("agent", String(agent));
-    if (project !== undefined && project !== null) _q.set("project", String(project));
-    if (parent !== undefined && parent !== null) _q.set("parent", String(parent));
-    if (after !== undefined && after !== null) _q.set("after", String(after));
-    if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
-    const _qs = _q.toString();
-    if (_qs) path += `?${_qs}`;
-    return this.rawRequest<ListSessionsResponse>("GET", path, {
-      ...options,
-    });
-  }
-
-  /** Start session */
-  async startSession(body: SessionInput, options?: RequestOptions): Promise<AgentSession> {
-    const path = "/api/sessions";
-    return this.request<AgentSession>("POST", path, {
+  /** The body replaces those three as a whole: one left out is cleared.
+`version` is the one the caller read (0 for a conversation from
+before threads, whose record this writes), so a change made since
+answers 409. Made `private`, the thread is read by its participants
+alone. A `default` must be able to answer in the thread's project
+(400). Whoever started the thread, while a member of its project, or
+an owner of its project, changes it (403 for anyone else, and for a
+starter who is now only a viewer, since its default answers
+everyone's untagged messages there); a conversation from before
+threads that no person asked in is changed first by a member, who
+then owns it.
+ */
+  async updateThread(id: string, body: ThreadUpdate, options?: RequestOptions): Promise<Thread> {
+    let path = "/api/v1/sessions/{id}";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    return this.request<Thread>("PATCH", path, {
       body,
       contentType: "application/json",
       ...options,
     });
   }
 
-  async startSessionRaw(body: SessionInput, options?: RequestOptions): Promise<ApiResponse<AgentSession>> {
-    const path = "/api/sessions";
-    return this.rawRequest<AgentSession>("POST", path, {
+  async updateThreadRaw(id: string, body: ThreadUpdate, options?: RequestOptions): Promise<ApiResponse<Thread>> {
+    let path = "/api/v1/sessions/{id}";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    return this.rawRequest<Thread>("PATCH", path, {
       body,
       contentType: "application/json",
       ...options,
@@ -1484,7 +1659,7 @@ afterwards. Nothing is sent to the agent.
 
   /** Up to 100 reviews from the newest 1000 runs in the last 30 days. */
   async reviewedPulls(q?: string, repo?: string, agent?: string, status?: "running" | "waiting" | "done", options?: RequestOptions): Promise<ReviewedPullsResponse> {
-    let path = "/api/pull-requests";
+    let path = "/api/v1/pull-requests";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     if (repo !== undefined && repo !== null) _q.set("repo", String(repo));
@@ -1498,7 +1673,7 @@ afterwards. Nothing is sent to the agent.
   }
 
   async reviewedPullsRaw(q?: string, repo?: string, agent?: string, status?: "running" | "waiting" | "done", options?: RequestOptions): Promise<ApiResponse<ReviewedPullsResponse>> {
-    let path = "/api/pull-requests";
+    let path = "/api/v1/pull-requests";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     if (repo !== undefined && repo !== null) _q.set("repo", String(repo));
@@ -1513,7 +1688,7 @@ afterwards. Nothing is sent to the agent.
 
   /** Read this installation's actual event and action inventory */
   async getClientCapabilities(id: string, options?: RequestOptions): Promise<InstallationCapabilities> {
-    let path = "/api/clients/{id}/capabilities";
+    let path = "/api/v1/clients/{id}/capabilities";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<InstallationCapabilities>("GET", path, {
       ...options,
@@ -1521,7 +1696,7 @@ afterwards. Nothing is sent to the agent.
   }
 
   async getClientCapabilitiesRaw(id: string, options?: RequestOptions): Promise<ApiResponse<InstallationCapabilities>> {
-    let path = "/api/clients/{id}/capabilities";
+    let path = "/api/v1/clients/{id}/capabilities";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<InstallationCapabilities>("GET", path, {
       ...options,
@@ -1530,7 +1705,7 @@ afterwards. Nothing is sent to the agent.
 
   /** Explicit empty lists deny every event or action. These controls add no provider scopes, agent tool grants or approval rights. Existing managed installations keep their file-defined settings. */
   async putClientCapabilities(id: string, body: ClientCapabilityPolicy & PutClientCapabilitiesBodyPart2, options?: RequestOptions): Promise<InstallationCapabilities> {
-    let path = "/api/clients/{id}/capabilities";
+    let path = "/api/v1/clients/{id}/capabilities";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<InstallationCapabilities>("PUT", path, {
       body,
@@ -1540,7 +1715,7 @@ afterwards. Nothing is sent to the agent.
   }
 
   async putClientCapabilitiesRaw(id: string, body: ClientCapabilityPolicy & PutClientCapabilitiesBodyPart2, options?: RequestOptions): Promise<ApiResponse<InstallationCapabilities>> {
-    let path = "/api/clients/{id}/capabilities";
+    let path = "/api/v1/clients/{id}/capabilities";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<InstallationCapabilities>("PUT", path, {
       body,
@@ -1556,7 +1731,7 @@ repository's settings, else the client's defaults. A client on another
 surface, or of another workspace, is not found.
  */
   async listGitHubRepositories(id: string, options?: RequestOptions): Promise<GitHubRepositories> {
-    let path = "/api/clients/{id}/repositories";
+    let path = "/api/v1/clients/{id}/repositories";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<GitHubRepositories>("GET", path, {
       ...options,
@@ -1564,7 +1739,7 @@ surface, or of another workspace, is not found.
   }
 
   async listGitHubRepositoriesRaw(id: string, options?: RequestOptions): Promise<ApiResponse<GitHubRepositories>> {
-    let path = "/api/clients/{id}/repositories";
+    let path = "/api/v1/clients/{id}/repositories";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<GitHubRepositories>("GET", path, {
       ...options,
@@ -1573,7 +1748,7 @@ surface, or of another workspace, is not found.
 
   /** A repository the client does not cover is not found. */
   async getGitHubRepository(id: string, owner: string, repo: string, options?: RequestOptions): Promise<GitHubRepository> {
-    let path = "/api/clients/{id}/repositories/{owner}/{repo}";
+    let path = "/api/v1/clients/{id}/repositories/{owner}/{repo}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{owner}", encodeURIComponent(String(owner)));
     path = path.replace("{repo}", encodeURIComponent(String(repo)));
@@ -1583,7 +1758,7 @@ surface, or of another workspace, is not found.
   }
 
   async getGitHubRepositoryRaw(id: string, owner: string, repo: string, options?: RequestOptions): Promise<ApiResponse<GitHubRepository>> {
-    let path = "/api/clients/{id}/repositories/{owner}/{repo}";
+    let path = "/api/v1/clients/{id}/repositories/{owner}/{repo}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{owner}", encodeURIComponent(String(owner)));
     path = path.replace("{repo}", encodeURIComponent(String(repo)));
@@ -1599,7 +1774,7 @@ its client, and a write over a change made since is a conflict. The
 agent must be one the client may route to.
  */
   async putGitHubRepository(id: string, owner: string, repo: string, body: GitHubRepositoryInput, options?: RequestOptions): Promise<GitHubRepository> {
-    let path = "/api/clients/{id}/repositories/{owner}/{repo}";
+    let path = "/api/v1/clients/{id}/repositories/{owner}/{repo}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{owner}", encodeURIComponent(String(owner)));
     path = path.replace("{repo}", encodeURIComponent(String(repo)));
@@ -1611,7 +1786,7 @@ agent must be one the client may route to.
   }
 
   async putGitHubRepositoryRaw(id: string, owner: string, repo: string, body: GitHubRepositoryInput, options?: RequestOptions): Promise<ApiResponse<GitHubRepository>> {
-    let path = "/api/clients/{id}/repositories/{owner}/{repo}";
+    let path = "/api/v1/clients/{id}/repositories/{owner}/{repo}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{owner}", encodeURIComponent(String(owner)));
     path = path.replace("{repo}", encodeURIComponent(String(repo)));
@@ -1624,7 +1799,7 @@ agent must be one the client may route to.
 
   /** Return one repository to its client's defaults */
   async resetGitHubRepository(id: string, owner: string, repo: string, version: number, options?: RequestOptions): Promise<GitHubRepository> {
-    let path = "/api/clients/{id}/repositories/{owner}/{repo}";
+    let path = "/api/v1/clients/{id}/repositories/{owner}/{repo}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{owner}", encodeURIComponent(String(owner)));
     path = path.replace("{repo}", encodeURIComponent(String(repo)));
@@ -1638,7 +1813,7 @@ agent must be one the client may route to.
   }
 
   async resetGitHubRepositoryRaw(id: string, owner: string, repo: string, version: number, options?: RequestOptions): Promise<ApiResponse<GitHubRepository>> {
-    let path = "/api/clients/{id}/repositories/{owner}/{repo}";
+    let path = "/api/v1/clients/{id}/repositories/{owner}/{repo}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{owner}", encodeURIComponent(String(owner)));
     path = path.replace("{repo}", encodeURIComponent(String(repo)));
@@ -1653,7 +1828,7 @@ agent must be one the client may route to.
 
   /** Returns metadata only. An off policy returns no files. An uncovered or cross-surface restricted repository is not found. */
   async getGitHubRepositoryContext(id: string, owner: string, repo: string, options?: RequestOptions): Promise<GitHubRepositoryContextPreview> {
-    let path = "/api/clients/{id}/repositories/{owner}/{repo}/context";
+    let path = "/api/v1/clients/{id}/repositories/{owner}/{repo}/context";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{owner}", encodeURIComponent(String(owner)));
     path = path.replace("{repo}", encodeURIComponent(String(repo)));
@@ -1663,7 +1838,7 @@ agent must be one the client may route to.
   }
 
   async getGitHubRepositoryContextRaw(id: string, owner: string, repo: string, options?: RequestOptions): Promise<ApiResponse<GitHubRepositoryContextPreview>> {
-    let path = "/api/clients/{id}/repositories/{owner}/{repo}/context";
+    let path = "/api/v1/clients/{id}/repositories/{owner}/{repo}/context";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{owner}", encodeURIComponent(String(owner)));
     path = path.replace("{repo}", encodeURIComponent(String(repo)));
@@ -1672,13 +1847,12 @@ agent must be one the client may route to.
     });
   }
 
-  /** Copy a previewed repository skill into the library as a new draft */
-  async importGitHubRepositorySkill(id: string, owner: string, repo: string, name: string, body: RepositorySkillImport, options?: RequestOptions): Promise<LibrarySkill> {
-    let path = "/api/clients/{id}/repositories/{owner}/{repo}/context/skills/{name}/import";
+  /** The body names the skill (`name`), which the legacy route named in its path. */
+  async importGitHubRepositorySkill(id: string, owner: string, repo: string, body: RepositorySkillImport, options?: RequestOptions): Promise<LibrarySkill> {
+    let path = "/api/v1/clients/{id}/repositories/{owner}/{repo}/skill-imports";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{owner}", encodeURIComponent(String(owner)));
     path = path.replace("{repo}", encodeURIComponent(String(repo)));
-    path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<LibrarySkill>("POST", path, {
       body,
       contentType: "application/json",
@@ -1686,12 +1860,11 @@ agent must be one the client may route to.
     });
   }
 
-  async importGitHubRepositorySkillRaw(id: string, owner: string, repo: string, name: string, body: RepositorySkillImport, options?: RequestOptions): Promise<ApiResponse<LibrarySkill>> {
-    let path = "/api/clients/{id}/repositories/{owner}/{repo}/context/skills/{name}/import";
+  async importGitHubRepositorySkillRaw(id: string, owner: string, repo: string, body: RepositorySkillImport, options?: RequestOptions): Promise<ApiResponse<LibrarySkill>> {
+    let path = "/api/v1/clients/{id}/repositories/{owner}/{repo}/skill-imports";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{owner}", encodeURIComponent(String(owner)));
     path = path.replace("{repo}", encodeURIComponent(String(repo)));
-    path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<LibrarySkill>("POST", path, {
       body,
       contentType: "application/json",
@@ -1701,7 +1874,7 @@ agent must be one the client may route to.
 
   /** Recheck a native host's current permission to deliver this visible run */
   async clientBridgeDelivery(id: string, run: string, channel: string, ts?: string, options?: RequestOptions): Promise<ClientBridgeDeliveryResponse> {
-    let path = "/api/clients/{id}/delivery";
+    let path = "/api/v1/clients/{id}/delivery";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (run !== undefined && run !== null) _q.set("run", String(run));
@@ -1715,7 +1888,7 @@ agent must be one the client may route to.
   }
 
   async clientBridgeDeliveryRaw(id: string, run: string, channel: string, ts?: string, options?: RequestOptions): Promise<ApiResponse<ClientBridgeDeliveryResponse>> {
-    let path = "/api/clients/{id}/delivery";
+    let path = "/api/v1/clients/{id}/delivery";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (run !== undefined && run !== null) _q.set("run", String(run));
@@ -1730,7 +1903,7 @@ agent must be one the client may route to.
 
   /** Copies only the selected approved unexpired text, kind and expiry. The new note is pending and attributed to the copier. Private original provenance is never copied. */
   async promoteMemory(body: PromoteMemoryBody, options?: RequestOptions): Promise<Note> {
-    const path = "/api/memory/promote";
+    const path = "/api/v1/memory/promote";
     return this.request<Note>("POST", path, {
       body,
       contentType: "application/json",
@@ -1739,7 +1912,7 @@ agent must be one the client may route to.
   }
 
   async promoteMemoryRaw(body: PromoteMemoryBody, options?: RequestOptions): Promise<ApiResponse<Note>> {
-    const path = "/api/memory/promote";
+    const path = "/api/v1/memory/promote";
     return this.rawRequest<Note>("POST", path, {
       body,
       contentType: "application/json",
@@ -1749,14 +1922,14 @@ agent must be one the client may route to.
 
   /** A bounded authenticated delivery worker discovers at most 500 current inbox references, releases immediate or hourly digest deliveries outside quiet hours, and rechecks every item with the current identity. It never changes authoritative inbox history. */
   async listNativeNotifications(options?: RequestOptions): Promise<ListNativeNotificationsResponse> {
-    const path = "/api/me/notifications";
+    const path = "/api/v1/me/notifications";
     return this.request<ListNativeNotificationsResponse>("GET", path, {
       ...options,
     });
   }
 
   async listNativeNotificationsRaw(options?: RequestOptions): Promise<ApiResponse<ListNativeNotificationsResponse>> {
-    const path = "/api/me/notifications";
+    const path = "/api/v1/me/notifications";
     return this.rawRequest<ListNativeNotificationsResponse>("GET", path, {
       ...options,
     });
@@ -1764,7 +1937,7 @@ agent must be one the client may route to.
 
   /** Dismiss your own visible native notification */
   async acknowledgeNativeNotification(id: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/me/notifications/{id}/ack";
+    let path = "/api/v1/me/notifications/{id}/ack";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("POST", path, {
       ...options,
@@ -1772,7 +1945,7 @@ agent must be one the client may route to.
   }
 
   async acknowledgeNativeNotificationRaw(id: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/me/notifications/{id}/ack";
+    let path = "/api/v1/me/notifications/{id}/ack";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("POST", path, {
       ...options,
@@ -1781,7 +1954,7 @@ agent must be one the client may route to.
 
   /** Checks each native read permission before exposing owners or counts. Returns at most two personal/company folders plus limit project and limit agent folders, and one exact selected owner. Agent discovery scans at most 1000 directory entries. Search narrows folder metadata, never private note text. */
   async listMemoryFolders(q?: string, selected?: string, limit?: number, options?: RequestOptions): Promise<ListMemoryFoldersResponse> {
-    let path = "/api/library/memory";
+    let path = "/api/v1/library/memory";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     if (selected !== undefined && selected !== null) _q.set("selected", String(selected));
@@ -1794,7 +1967,7 @@ agent must be one the client may route to.
   }
 
   async listMemoryFoldersRaw(q?: string, selected?: string, limit?: number, options?: RequestOptions): Promise<ApiResponse<ListMemoryFoldersResponse>> {
-    let path = "/api/library/memory";
+    let path = "/api/v1/library/memory";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     if (selected !== undefined && selected !== null) _q.set("selected", String(selected));
@@ -1808,7 +1981,7 @@ agent must be one the client may route to.
 
   /** List the latest skill revisions in a visible scope */
   async listLibrarySkills(scope?: "workspace" | "project" | "personal", project?: string, options?: RequestOptions): Promise<ListLibrarySkillsResponse> {
-    let path = "/api/library/skills";
+    let path = "/api/v1/library/skills";
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -1820,7 +1993,7 @@ agent must be one the client may route to.
   }
 
   async listLibrarySkillsRaw(scope?: "workspace" | "project" | "personal", project?: string, options?: RequestOptions): Promise<ApiResponse<ListLibrarySkillsResponse>> {
-    let path = "/api/library/skills";
+    let path = "/api/v1/library/skills";
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -1833,7 +2006,7 @@ agent must be one the client may route to.
 
   /** Create an immutable skill draft revision */
   async draftLibrarySkill(body: DraftLibrarySkillBody, options?: RequestOptions): Promise<LibrarySkill> {
-    const path = "/api/library/skills";
+    const path = "/api/v1/library/skills";
     return this.request<LibrarySkill>("POST", path, {
       body,
       contentType: "application/json",
@@ -1842,7 +2015,7 @@ agent must be one the client may route to.
   }
 
   async draftLibrarySkillRaw(body: DraftLibrarySkillBody, options?: RequestOptions): Promise<ApiResponse<LibrarySkill>> {
-    const path = "/api/library/skills";
+    const path = "/api/v1/library/skills";
     return this.rawRequest<LibrarySkill>("POST", path, {
       body,
       contentType: "application/json",
@@ -1852,7 +2025,7 @@ agent must be one the client may route to.
 
   /** Read visible immutable skill revisions */
   async getLibrarySkill(id: string, options?: RequestOptions): Promise<GetLibrarySkillResponse> {
-    let path = "/api/library/skills/{id}";
+    let path = "/api/v1/library/skills/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<GetLibrarySkillResponse>("GET", path, {
       ...options,
@@ -1860,7 +2033,7 @@ agent must be one the client may route to.
   }
 
   async getLibrarySkillRaw(id: string, options?: RequestOptions): Promise<ApiResponse<GetLibrarySkillResponse>> {
-    let path = "/api/library/skills/{id}";
+    let path = "/api/v1/library/skills/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<GetLibrarySkillResponse>("GET", path, {
       ...options,
@@ -1869,7 +2042,7 @@ agent must be one the client may route to.
 
   /** List readable agents bound to this exact published skill revision */
   async listSkillAgents(id: string, version: number, limit?: number, options?: RequestOptions): Promise<SkillUsage> {
-    let path = "/api/library/skills/{id}/versions/{version}/agents";
+    let path = "/api/v1/library/skills/{id}/versions/{version}/agents";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{version}", encodeURIComponent(String(version)));
     const _q = new URLSearchParams();
@@ -1882,7 +2055,7 @@ agent must be one the client may route to.
   }
 
   async listSkillAgentsRaw(id: string, version: number, limit?: number, options?: RequestOptions): Promise<ApiResponse<SkillUsage>> {
-    let path = "/api/library/skills/{id}/versions/{version}/agents";
+    let path = "/api/v1/library/skills/{id}/versions/{version}/agents";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{version}", encodeURIComponent(String(version)));
     const _q = new URLSearchParams();
@@ -1896,7 +2069,7 @@ agent must be one the client may route to.
 
   /** Run the exact revision with every permitted action requiring approval */
   async testLibrarySkill(id: string, version: number, body: TestLibrarySkillBody, options?: RequestOptions): Promise<Run> {
-    let path = "/api/library/skills/{id}/versions/{version}/test";
+    let path = "/api/v1/library/skills/{id}/versions/{version}/test";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{version}", encodeURIComponent(String(version)));
     return this.request<Run>("POST", path, {
@@ -1907,7 +2080,7 @@ agent must be one the client may route to.
   }
 
   async testLibrarySkillRaw(id: string, version: number, body: TestLibrarySkillBody, options?: RequestOptions): Promise<ApiResponse<Run>> {
-    let path = "/api/library/skills/{id}/versions/{version}/test";
+    let path = "/api/v1/library/skills/{id}/versions/{version}/test";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{version}", encodeURIComponent(String(version)));
     return this.rawRequest<Run>("POST", path, {
@@ -1919,7 +2092,7 @@ agent must be one the client may route to.
 
   /** A revision is published when a test of it the caller may read passed (see `test_results`). Otherwise the answer is 409, naming why the last finished test did not pass. */
   async publishLibrarySkill(id: string, version: number, options?: RequestOptions): Promise<LibrarySkill> {
-    let path = "/api/library/skills/{id}/versions/{version}/publish";
+    let path = "/api/v1/library/skills/{id}/versions/{version}/publish";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{version}", encodeURIComponent(String(version)));
     return this.request<LibrarySkill>("POST", path, {
@@ -1928,7 +2101,7 @@ agent must be one the client may route to.
   }
 
   async publishLibrarySkillRaw(id: string, version: number, options?: RequestOptions): Promise<ApiResponse<LibrarySkill>> {
-    let path = "/api/library/skills/{id}/versions/{version}/publish";
+    let path = "/api/v1/library/skills/{id}/versions/{version}/publish";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{version}", encodeURIComponent(String(version)));
     return this.rawRequest<LibrarySkill>("POST", path, {
@@ -1938,7 +2111,7 @@ agent must be one the client may route to.
 
   /** Copy a published revision into a new scoped draft */
   async promoteLibrarySkill(id: string, version: number, body: PromoteLibrarySkillBody, options?: RequestOptions): Promise<LibrarySkill> {
-    let path = "/api/library/skills/{id}/versions/{version}/promote";
+    let path = "/api/v1/library/skills/{id}/versions/{version}/promote";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{version}", encodeURIComponent(String(version)));
     return this.request<LibrarySkill>("POST", path, {
@@ -1949,7 +2122,7 @@ agent must be one the client may route to.
   }
 
   async promoteLibrarySkillRaw(id: string, version: number, body: PromoteLibrarySkillBody, options?: RequestOptions): Promise<ApiResponse<LibrarySkill>> {
-    let path = "/api/library/skills/{id}/versions/{version}/promote";
+    let path = "/api/v1/library/skills/{id}/versions/{version}/promote";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{version}", encodeURIComponent(String(version)));
     return this.rawRequest<LibrarySkill>("POST", path, {
@@ -1978,7 +2151,7 @@ proposal is 409. A project holds at most 3 open proposals and a
 workspace 50 (429).
  */
   async proposeLibrarySkill(id: string, version: number, body: ProposeLibrarySkillBody, options?: RequestOptions): Promise<SkillProposalCheck> {
-    let path = "/api/library/skills/{id}/versions/{version}/propose";
+    let path = "/api/v1/library/skills/{id}/versions/{version}/propose";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{version}", encodeURIComponent(String(version)));
     return this.request<SkillProposalCheck>("POST", path, {
@@ -1989,7 +2162,7 @@ workspace 50 (429).
   }
 
   async proposeLibrarySkillRaw(id: string, version: number, body: ProposeLibrarySkillBody, options?: RequestOptions): Promise<ApiResponse<SkillProposalCheck>> {
-    let path = "/api/library/skills/{id}/versions/{version}/propose";
+    let path = "/api/v1/library/skills/{id}/versions/{version}/propose";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{version}", encodeURIComponent(String(version)));
     return this.rawRequest<SkillProposalCheck>("POST", path, {
@@ -2001,14 +2174,14 @@ workspace 50 (429).
 
   /** A person who may write the workspace library (an owner of the root project) reads every proposal; anyone else their own. The open ones come first, the oldest first, then the decided ones, the newest first. A decided proposal is kept 90 days. At most 50. */
   async listSkillProposals(options?: RequestOptions): Promise<ListSkillProposalsResponse> {
-    const path = "/api/library/proposals";
+    const path = "/api/v1/library/proposals";
     return this.request<ListSkillProposalsResponse>("GET", path, {
       ...options,
     });
   }
 
   async listSkillProposalsRaw(options?: RequestOptions): Promise<ApiResponse<ListSkillProposalsResponse>> {
-    const path = "/api/library/proposals";
+    const path = "/api/v1/library/proposals";
     return this.rawRequest<ListSkillProposalsResponse>("GET", path, {
       ...options,
     });
@@ -2016,7 +2189,7 @@ workspace 50 (429).
 
   /** Read one skill proposal, with the proposed revision's text */
   async getSkillProposal(id: string, options?: RequestOptions): Promise<SkillProposal> {
-    let path = "/api/library/proposals/{id}";
+    let path = "/api/v1/library/proposals/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<SkillProposal>("GET", path, {
       ...options,
@@ -2024,7 +2197,7 @@ workspace 50 (429).
   }
 
   async getSkillProposalRaw(id: string, options?: RequestOptions): Promise<ApiResponse<SkillProposal>> {
-    let path = "/api/library/proposals/{id}";
+    let path = "/api/v1/library/proposals/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<SkillProposal>("GET", path, {
       ...options,
@@ -2043,7 +2216,7 @@ draft with the skill's own routes. Anyone else who may read it is
 403; a proposal decided already is 409.
  */
   async approveSkillProposal(id: string, body: ApproveSkillProposalBody, options?: RequestOptions): Promise<SkillProposal> {
-    let path = "/api/library/proposals/{id}/approve";
+    let path = "/api/v1/library/proposals/{id}/approve";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<SkillProposal>("POST", path, {
       body,
@@ -2053,7 +2226,7 @@ draft with the skill's own routes. Anyone else who may read it is
   }
 
   async approveSkillProposalRaw(id: string, body: ApproveSkillProposalBody, options?: RequestOptions): Promise<ApiResponse<SkillProposal>> {
-    let path = "/api/library/proposals/{id}/approve";
+    let path = "/api/v1/library/proposals/{id}/approve";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<SkillProposal>("POST", path, {
       body,
@@ -2064,7 +2237,7 @@ draft with the skill's own routes. Anyone else who may read it is
 
   /** A person who may write the workspace library declines an open proposal with a reason of 1 to 300 characters. The proposer gets one inbox message with it. A declined proposal takes no revision of the workspace skill, and is kept 90 days. Anyone else who may read it is 403; a proposal decided already is 409. */
   async declineSkillProposal(id: string, body: DeclineSkillProposalBody, options?: RequestOptions): Promise<SkillProposal> {
-    let path = "/api/library/proposals/{id}/decline";
+    let path = "/api/v1/library/proposals/{id}/decline";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<SkillProposal>("POST", path, {
       body,
@@ -2074,7 +2247,7 @@ draft with the skill's own routes. Anyone else who may read it is
   }
 
   async declineSkillProposalRaw(id: string, body: DeclineSkillProposalBody, options?: RequestOptions): Promise<ApiResponse<SkillProposal>> {
-    let path = "/api/library/proposals/{id}/decline";
+    let path = "/api/v1/library/proposals/{id}/decline";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<SkillProposal>("POST", path, {
       body,
@@ -2085,7 +2258,7 @@ draft with the skill's own routes. Anyone else who may read it is
 
   /** Workspace administrators read at most 500 visible, redacted change attempts in a window of at most 31 days. Personal changes remain their owner's alone. */
   async listAudit(actor?: string, resource?: string, from?: string, to?: string, limit?: number, options?: RequestOptions): Promise<ListAuditResponse> {
-    let path = "/api/audit";
+    let path = "/api/v1/audit";
     const _q = new URLSearchParams();
     if (actor !== undefined && actor !== null) _q.set("actor", String(actor));
     if (resource !== undefined && resource !== null) _q.set("resource", String(resource));
@@ -2100,7 +2273,7 @@ draft with the skill's own routes. Anyone else who may read it is
   }
 
   async listAuditRaw(actor?: string, resource?: string, from?: string, to?: string, limit?: number, options?: RequestOptions): Promise<ApiResponse<ListAuditResponse>> {
-    let path = "/api/audit";
+    let path = "/api/v1/audit";
     const _q = new URLSearchParams();
     if (actor !== undefined && actor !== null) _q.set("actor", String(actor));
     if (resource !== undefined && resource !== null) _q.set("resource", String(resource));
@@ -2116,7 +2289,7 @@ draft with the skill's own routes. Anyone else who may read it is
 
   /** Workspace administrators read at most 500 records from a window of at most 31 days. The end defaults to now and the start to 24 hours before the end. */
   async listReadAudit(from?: string, to?: string, limit?: number, options?: RequestOptions): Promise<ListReadAuditResponse> {
-    let path = "/api/read-audit";
+    let path = "/api/v1/read-audit";
     const _q = new URLSearchParams();
     if (from !== undefined && from !== null) _q.set("from", String(from));
     if (to !== undefined && to !== null) _q.set("to", String(to));
@@ -2129,7 +2302,7 @@ draft with the skill's own routes. Anyone else who may read it is
   }
 
   async listReadAuditRaw(from?: string, to?: string, limit?: number, options?: RequestOptions): Promise<ApiResponse<ListReadAuditResponse>> {
-    let path = "/api/read-audit";
+    let path = "/api/v1/read-audit";
     const _q = new URLSearchParams();
     if (from !== undefined && from !== null) _q.set("from", String(from));
     if (to !== undefined && to !== null) _q.set("to", String(to));
@@ -2393,14 +2566,14 @@ forgotten; that answer is 503, and the session ends at its time.
 
   /** The caller and what they may do */
   async getMe(options?: RequestOptions): Promise<Me> {
-    const path = "/api/me";
+    const path = "/api/v1/me";
     return this.request<Me>("GET", path, {
       ...options,
     });
   }
 
   async getMeRaw(options?: RequestOptions): Promise<ApiResponse<Me>> {
-    const path = "/api/me";
+    const path = "/api/v1/me";
     return this.rawRequest<Me>("GET", path, {
       ...options,
     });
@@ -2408,21 +2581,21 @@ forgotten; that answer is 503, and the session ends at its time.
 
   /** Raises one workspace alert (kind `workspace`, Normal) to `role:admin`,
 saying why the caller's agents cannot answer, as `ready` on
-`GET /api/me` says it, and opening the page that fixes it. While it is
+`GET /api/v1/me` says it, and opening the page that fixes it. While it is
 open it is the one alert, whoever asks, and it resolves itself once
 agents can answer. One person asks at most once a day: a second ask
 within the day raises nothing and answers when they asked. A
 workspace whose agents can answer has nothing to tell: 409.
  */
   async tellAdmin(options?: RequestOptions): Promise<AdminsTold> {
-    const path = "/api/me/tell-admin";
+    const path = "/api/v1/me/tell-admin";
     return this.request<AdminsTold>("POST", path, {
       ...options,
     });
   }
 
   async tellAdminRaw(options?: RequestOptions): Promise<ApiResponse<AdminsTold>> {
-    const path = "/api/me/tell-admin";
+    const path = "/api/v1/me/tell-admin";
     return this.rawRequest<AdminsTold>("POST", path, {
       ...options,
     });
@@ -2495,7 +2668,7 @@ address with the caller's bearer token.
 
   /** Decides one permission for the caller and says why: the rule that decided, the role it reached them through, and the grant that gave that role when the sign-in kept it. It is only ever about the caller; there is no way to name another person. */
   async explainAccess(permission: string, options?: RequestOptions): Promise<AccessDecision> {
-    let path = "/api/access/explain";
+    let path = "/api/v1/me/access";
     const _q = new URLSearchParams();
     if (permission !== undefined && permission !== null) _q.set("permission", String(permission));
     const _qs = _q.toString();
@@ -2506,7 +2679,7 @@ address with the caller's bearer token.
   }
 
   async explainAccessRaw(permission: string, options?: RequestOptions): Promise<ApiResponse<AccessDecision>> {
-    let path = "/api/access/explain";
+    let path = "/api/v1/me/access";
     const _q = new URLSearchParams();
     if (permission !== undefined && permission !== null) _q.set("permission", String(permission));
     const _qs = _q.toString();
@@ -2518,7 +2691,7 @@ address with the caller's bearer token.
 
   /** Preview a personal server's tools before approval */
   async reviewPersonTools(body: PersonToolServer, options?: RequestOptions): Promise<PersonToolServer> {
-    const path = "/api/me/tool-servers/review";
+    const path = "/api/v1/me/tool-servers/review";
     return this.request<PersonToolServer>("POST", path, {
       body,
       contentType: "application/json",
@@ -2527,7 +2700,7 @@ address with the caller's bearer token.
   }
 
   async reviewPersonToolsRaw(body: PersonToolServer, options?: RequestOptions): Promise<ApiResponse<PersonToolServer>> {
-    const path = "/api/me/tool-servers/review";
+    const path = "/api/v1/me/tool-servers/review";
     return this.rawRequest<PersonToolServer>("POST", path, {
       body,
       contentType: "application/json",
@@ -2537,7 +2710,7 @@ address with the caller's bearer token.
 
   /** Preview a personal server's tools with a selected credential */
   async reviewPersonToolsWithCredential(credentialId: string, body: PersonToolServer, options?: RequestOptions): Promise<PersonToolServer> {
-    let path = "/api/me/tool-servers/review/{credential_id}";
+    let path = "/api/v1/me/tool-servers/review/{credential_id}";
     path = path.replace("{credential_id}", encodeURIComponent(String(credentialId)));
     return this.request<PersonToolServer>("POST", path, {
       body,
@@ -2547,7 +2720,7 @@ address with the caller's bearer token.
   }
 
   async reviewPersonToolsWithCredentialRaw(credentialId: string, body: PersonToolServer, options?: RequestOptions): Promise<ApiResponse<PersonToolServer>> {
-    let path = "/api/me/tool-servers/review/{credential_id}";
+    let path = "/api/v1/me/tool-servers/review/{credential_id}";
     path = path.replace("{credential_id}", encodeURIComponent(String(credentialId)));
     return this.rawRequest<PersonToolServer>("POST", path, {
       body,
@@ -2558,7 +2731,7 @@ address with the caller's bearer token.
 
   /** Store a device-encrypted value for the signed-in person */
   async storeVaultRow(body: VaultWrite, options?: RequestOptions): Promise<void> {
-    const path = "/api/me/vault/rows";
+    const path = "/api/v1/me/vault/rows";
     await this.request<void>("POST", path, {
       body,
       contentType: "application/json",
@@ -2567,7 +2740,7 @@ address with the caller's bearer token.
   }
 
   async storeVaultRowRaw(body: VaultWrite, options?: RequestOptions): Promise<ApiResponse<void>> {
-    const path = "/api/me/vault/rows";
+    const path = "/api/v1/me/vault/rows";
     return this.rawRequest<void>("POST", path, {
       body,
       contentType: "application/json",
@@ -2577,7 +2750,7 @@ address with the caller's bearer token.
 
   /** Read a device-encrypted value for the signed-in person */
   async lookupVaultRow(body: VaultSelector, options?: RequestOptions): Promise<VaultCiphertext> {
-    const path = "/api/me/vault/lookup";
+    const path = "/api/v1/me/vault/lookup";
     return this.request<VaultCiphertext>("POST", path, {
       body,
       contentType: "application/json",
@@ -2586,7 +2759,7 @@ address with the caller's bearer token.
   }
 
   async lookupVaultRowRaw(body: VaultSelector, options?: RequestOptions): Promise<ApiResponse<VaultCiphertext>> {
-    const path = "/api/me/vault/lookup";
+    const path = "/api/v1/me/vault/lookup";
     return this.rawRequest<VaultCiphertext>("POST", path, {
       body,
       contentType: "application/json",
@@ -2596,14 +2769,14 @@ address with the caller's bearer token.
 
   /** The caller's own run settings, the tool servers they added for themselves and the memory volume that is theirs. A person who has written nothing has version 0. A machine has none (403). */
   async getPersonContext(options?: RequestOptions): Promise<PersonContext> {
-    const path = "/api/me/context";
+    const path = "/api/v1/me/context";
     return this.request<PersonContext>("GET", path, {
       ...options,
     });
   }
 
   async getPersonContextRaw(options?: RequestOptions): Promise<ApiResponse<PersonContext>> {
-    const path = "/api/me/context";
+    const path = "/api/v1/me/context";
     return this.rawRequest<PersonContext>("GET", path, {
       ...options,
     });
@@ -2611,7 +2784,7 @@ address with the caller's bearer token.
 
   /** Replaces the caller's run settings and tool servers. It only narrows: ceilings tighten the workspace's and the project's, preferences choose within them, and a tool server reaches a run only on a host the run's ceilings list. A tool server's credential is a reference under one of the caller's own starts, never a value. `version` is the one read (409 when it changed). Runs already admitted keep the context they were admitted with. */
   async putPersonContext(body: PersonContextInput, options?: RequestOptions): Promise<PersonContext> {
-    const path = "/api/me/context";
+    const path = "/api/v1/me/context";
     return this.request<PersonContext>("PUT", path, {
       body,
       contentType: "application/json",
@@ -2620,7 +2793,7 @@ address with the caller's bearer token.
   }
 
   async putPersonContextRaw(body: PersonContextInput, options?: RequestOptions): Promise<ApiResponse<PersonContext>> {
-    const path = "/api/me/context";
+    const path = "/api/v1/me/context";
     return this.rawRequest<PersonContext>("PUT", path, {
       body,
       contentType: "application/json",
@@ -2630,14 +2803,14 @@ address with the caller's bearer token.
 
   /** Lists the caller's own watches, goals and tasks: what is still running, newest first, then what ended in the last 30 days, most recent first, at most 100 in all. A machine has none. */
   async listBackground(options?: RequestOptions): Promise<BackgroundList> {
-    const path = "/api/me/background";
+    const path = "/api/v1/me/background";
     return this.request<BackgroundList>("GET", path, {
       ...options,
     });
   }
 
   async listBackgroundRaw(options?: RequestOptions): Promise<ApiResponse<BackgroundList>> {
-    const path = "/api/me/background";
+    const path = "/api/v1/me/background";
     return this.rawRequest<BackgroundList>("GET", path, {
       ...options,
     });
@@ -2645,7 +2818,7 @@ address with the caller's bearer token.
 
   /** Stops a watch, goal or task the caller owns. A run in flight finishes, and what it finds is not sent. Stopping one that already ended answers it as it is. Another person's is not found. */
   async stopBackground(id: string, options?: RequestOptions): Promise<BackgroundTask> {
-    let path = "/api/me/background/{id}/stop";
+    let path = "/api/v1/me/background/{id}/stop";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<BackgroundTask>("POST", path, {
       ...options,
@@ -2653,7 +2826,7 @@ address with the caller's bearer token.
   }
 
   async stopBackgroundRaw(id: string, options?: RequestOptions): Promise<ApiResponse<BackgroundTask>> {
-    let path = "/api/me/background/{id}/stop";
+    let path = "/api/v1/me/background/{id}/stop";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<BackgroundTask>("POST", path, {
       ...options,
@@ -2662,7 +2835,7 @@ address with the caller's bearer token.
 
   /** Lists the workspace's person-scoped tool providers, at most 64, with whether the caller has connected a credential for each and how it is held. A value is never shown. A machine holds no credentials, so it sees every provider unconnected. */
   async listToolCredentials(actAsClient?: string, actAsUser?: string, options?: RequestOptions): Promise<ToolCredentials> {
-    let path = "/api/me/credentials";
+    let path = "/api/v1/me/credentials";
     const _q = new URLSearchParams();
     if (actAsClient !== undefined && actAsClient !== null) _q.set("act_as_client", String(actAsClient));
     if (actAsUser !== undefined && actAsUser !== null) _q.set("act_as_user", String(actAsUser));
@@ -2674,7 +2847,7 @@ address with the caller's bearer token.
   }
 
   async listToolCredentialsRaw(actAsClient?: string, actAsUser?: string, options?: RequestOptions): Promise<ApiResponse<ToolCredentials>> {
-    let path = "/api/me/credentials";
+    let path = "/api/v1/me/credentials";
     const _q = new URLSearchParams();
     if (actAsClient !== undefined && actAsClient !== null) _q.set("act_as_client", String(actAsClient));
     if (actAsUser !== undefined && actAsUser !== null) _q.set("act_as_user", String(actAsUser));
@@ -2687,7 +2860,7 @@ address with the caller's bearer token.
 
   /** Sets the caller's credential for a person-scoped provider, in place of the one they had. A reference must start with one of the starts the operator listed for the workspace, and is not read here; any reason it cannot be used is answered with one message. A value is accepted only where the workspace keeps them (403 otherwise), and is stored; a reference that replaces a value forgets it. A provider the workspace reaches with its own credential is 400, and a machine is 403: each person connects their own. */
   async putToolCredential(provider: string, body: ToolCredentialInput, actAsClient?: string, actAsUser?: string, options?: RequestOptions): Promise<ToolCredential> {
-    let path = "/api/me/credentials/{provider}";
+    let path = "/api/v1/me/credentials/{provider}";
     path = path.replace("{provider}", encodeURIComponent(String(provider)));
     const _q = new URLSearchParams();
     if (actAsClient !== undefined && actAsClient !== null) _q.set("act_as_client", String(actAsClient));
@@ -2702,7 +2875,7 @@ address with the caller's bearer token.
   }
 
   async putToolCredentialRaw(provider: string, body: ToolCredentialInput, actAsClient?: string, actAsUser?: string, options?: RequestOptions): Promise<ApiResponse<ToolCredential>> {
-    let path = "/api/me/credentials/{provider}";
+    let path = "/api/v1/me/credentials/{provider}";
     path = path.replace("{provider}", encodeURIComponent(String(provider)));
     const _q = new URLSearchParams();
     if (actAsClient !== undefined && actAsClient !== null) _q.set("act_as_client", String(actAsClient));
@@ -2718,7 +2891,7 @@ address with the caller's bearer token.
 
   /** Removes it, and the value if it was one. The caller's runs then get no tools from the provider. */
   async deleteToolCredential(provider: string, actAsClient?: string, actAsUser?: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/me/credentials/{provider}";
+    let path = "/api/v1/me/credentials/{provider}";
     path = path.replace("{provider}", encodeURIComponent(String(provider)));
     const _q = new URLSearchParams();
     if (actAsClient !== undefined && actAsClient !== null) _q.set("act_as_client", String(actAsClient));
@@ -2731,7 +2904,7 @@ address with the caller's bearer token.
   }
 
   async deleteToolCredentialRaw(provider: string, actAsClient?: string, actAsUser?: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/me/credentials/{provider}";
+    let path = "/api/v1/me/credentials/{provider}";
     path = path.replace("{provider}", encodeURIComponent(String(provider)));
     const _q = new URLSearchParams();
     if (actAsClient !== undefined && actAsClient !== null) _q.set("act_as_client", String(actAsClient));
@@ -2764,9 +2937,9 @@ model provider set up, a `provider:none` component is down.
     });
   }
 
-  /** Requires runs:read. Hidden and missing agents are both omitted. Never enumerates names. */
+  /** Requires runs:read or projects:read. Hidden and missing agents are both omitted. Never enumerates names. */
   async getAgentHues(names: string, options?: RequestOptions): Promise<GetAgentHuesResponse> {
-    let path = "/api/agent-hues";
+    let path = "/api/v1/agent-hues";
     const _q = new URLSearchParams();
     if (names !== undefined && names !== null) _q.set("names", String(names));
     const _qs = _q.toString();
@@ -2777,7 +2950,7 @@ model provider set up, a `provider:none` component is down.
   }
 
   async getAgentHuesRaw(names: string, options?: RequestOptions): Promise<ApiResponse<GetAgentHuesResponse>> {
-    let path = "/api/agent-hues";
+    let path = "/api/v1/agent-hues";
     const _q = new URLSearchParams();
     if (names !== undefined && names !== null) _q.set("names", String(names));
     const _qs = _q.toString();
@@ -2787,32 +2960,9 @@ model provider set up, a `provider:none` component is down.
     });
   }
 
-  /** Requires projects:read. Hidden and missing agents are both omitted. Never enumerates names. */
-  async getProjectAgentHues(names: string, options?: RequestOptions): Promise<GetProjectAgentHuesResponse> {
-    let path = "/api/project-agent-hues";
-    const _q = new URLSearchParams();
-    if (names !== undefined && names !== null) _q.set("names", String(names));
-    const _qs = _q.toString();
-    if (_qs) path += `?${_qs}`;
-    return this.request<GetProjectAgentHuesResponse>("GET", path, {
-      ...options,
-    });
-  }
-
-  async getProjectAgentHuesRaw(names: string, options?: RequestOptions): Promise<ApiResponse<GetProjectAgentHuesResponse>> {
-    let path = "/api/project-agent-hues";
-    const _q = new URLSearchParams();
-    if (names !== undefined && names !== null) _q.set("names", String(names));
-    const _qs = _q.toString();
-    if (_qs) path += `?${_qs}`;
-    return this.rawRequest<GetProjectAgentHuesResponse>("GET", path, {
-      ...options,
-    });
-  }
-
   /** Save an inactive agent setup */
   async createAgentSetup(body: AgentSetupPlan, options?: RequestOptions): Promise<AgentSetup> {
-    const path = "/api/agent-setups";
+    const path = "/api/v1/agent-setups";
     return this.request<AgentSetup>("POST", path, {
       body,
       contentType: "application/json",
@@ -2821,7 +2971,7 @@ model provider set up, a `provider:none` component is down.
   }
 
   async createAgentSetupRaw(body: AgentSetupPlan, options?: RequestOptions): Promise<ApiResponse<AgentSetup>> {
-    const path = "/api/agent-setups";
+    const path = "/api/v1/agent-setups";
     return this.rawRequest<AgentSetup>("POST", path, {
       body,
       contentType: "application/json",
@@ -2831,7 +2981,7 @@ model provider set up, a `provider:none` component is down.
 
   /** Read your saved agent setup */
   async getAgentSetup(name: string, options?: RequestOptions): Promise<AgentSetup> {
-    let path = "/api/agent-setups/{name}";
+    let path = "/api/v1/agent-setups/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentSetup>("GET", path, {
       ...options,
@@ -2839,7 +2989,7 @@ model provider set up, a `provider:none` component is down.
   }
 
   async getAgentSetupRaw(name: string, options?: RequestOptions): Promise<ApiResponse<AgentSetup>> {
-    let path = "/api/agent-setups/{name}";
+    let path = "/api/v1/agent-setups/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentSetup>("GET", path, {
       ...options,
@@ -2848,7 +2998,7 @@ model provider set up, a `provider:none` component is down.
 
   /** Only the setup owner may amend its exact saved version. The agent name and all non-specification plan choices stay fixed. An active or uncertain test must settle first. The corrected specification must pass a fresh real dry run before activation. */
   async amendAgentSetup(name: string, body: AmendAgentSetupBody, options?: RequestOptions): Promise<AgentSetup> {
-    let path = "/api/agent-setups/{name}";
+    let path = "/api/v1/agent-setups/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentSetup>("PUT", path, {
       body,
@@ -2858,7 +3008,7 @@ model provider set up, a `provider:none` component is down.
   }
 
   async amendAgentSetupRaw(name: string, body: AmendAgentSetupBody, options?: RequestOptions): Promise<ApiResponse<AgentSetup>> {
-    let path = "/api/agent-setups/{name}";
+    let path = "/api/v1/agent-setups/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentSetup>("PUT", path, {
       body,
@@ -2869,7 +3019,7 @@ model provider set up, a `provider:none` component is down.
 
   /** Resume incomplete setup without duplicating the agent */
   async resumeAgentSetup(name: string, options?: RequestOptions): Promise<AgentSetup> {
-    let path = "/api/agent-setups/{name}/resume";
+    let path = "/api/v1/agent-setups/{name}/resume";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentSetup>("POST", path, {
       ...options,
@@ -2877,7 +3027,7 @@ model provider set up, a `provider:none` component is down.
   }
 
   async resumeAgentSetupRaw(name: string, options?: RequestOptions): Promise<ApiResponse<AgentSetup>> {
-    let path = "/api/agent-setups/{name}/resume";
+    let path = "/api/v1/agent-setups/{name}/resume";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentSetup>("POST", path, {
       ...options,
@@ -2886,7 +3036,7 @@ model provider set up, a `provider:none` component is down.
 
   /** Test the exact inactive revision through the real runtime */
   async testAgentSetup(name: string, body: AgentSetupTest, options?: RequestOptions): Promise<AgentSetup> {
-    let path = "/api/agent-setups/{name}/test";
+    let path = "/api/v1/agent-setups/{name}/test";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentSetup>("POST", path, {
       body,
@@ -2896,7 +3046,7 @@ model provider set up, a `provider:none` component is down.
   }
 
   async testAgentSetupRaw(name: string, body: AgentSetupTest, options?: RequestOptions): Promise<ApiResponse<AgentSetup>> {
-    let path = "/api/agent-setups/{name}/test";
+    let path = "/api/v1/agent-setups/{name}/test";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentSetup>("POST", path, {
       body,
@@ -2907,7 +3057,7 @@ model provider set up, a `provider:none` component is down.
 
   /** Activate a reviewed setup after its completed dry run */
   async activateAgentSetup(name: string, options?: RequestOptions): Promise<AgentSetup> {
-    let path = "/api/agent-setups/{name}/activate";
+    let path = "/api/v1/agent-setups/{name}/activate";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentSetup>("POST", path, {
       ...options,
@@ -2915,7 +3065,7 @@ model provider set up, a `provider:none` component is down.
   }
 
   async activateAgentSetupRaw(name: string, options?: RequestOptions): Promise<ApiResponse<AgentSetup>> {
-    let path = "/api/agent-setups/{name}/activate";
+    let path = "/api/v1/agent-setups/{name}/activate";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentSetup>("POST", path, {
       ...options,
@@ -2931,14 +3081,14 @@ providers (clients:write) also reads how each of its own is set up,
 with no key, including those they turned off.
  */
   async listModelProviders(options?: RequestOptions): Promise<ListModelProvidersResponse> {
-    const path = "/api/model-providers";
+    const path = "/api/v1/model-providers";
     return this.request<ListModelProvidersResponse>("GET", path, {
       ...options,
     });
   }
 
   async listModelProvidersRaw(options?: RequestOptions): Promise<ApiResponse<ListModelProvidersResponse>> {
-    const path = "/api/model-providers";
+    const path = "/api/v1/model-providers";
     return this.rawRequest<ListModelProvidersResponse>("GET", path, {
       ...options,
     });
@@ -2953,7 +3103,7 @@ credentials. A name the deployment declares, `policy`, `offline` and
 names starting `ws-` are refused.
  */
   async setModelProvider(name: string, body: SetModelProviderBody, options?: RequestOptions): Promise<ModelProvider> {
-    let path = "/api/model-providers/{name}";
+    let path = "/api/v1/model-providers/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ModelProvider>("PUT", path, {
       body,
@@ -2963,7 +3113,7 @@ names starting `ws-` are refused.
   }
 
   async setModelProviderRaw(name: string, body: SetModelProviderBody, options?: RequestOptions): Promise<ApiResponse<ModelProvider>> {
-    let path = "/api/model-providers/{name}";
+    let path = "/api/v1/model-providers/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ModelProvider>("PUT", path, {
       body,
@@ -2974,7 +3124,7 @@ names starting `ws-` are refused.
 
   /** Refused (409) while an agent, a model policy or routing runs on it; the refusal names each. */
   async deleteModelProvider(name: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/model-providers/{name}";
+    let path = "/api/v1/model-providers/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -2982,7 +3132,7 @@ names starting `ws-` are refused.
   }
 
   async deleteModelProviderRaw(name: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/model-providers/{name}";
+    let path = "/api/v1/model-providers/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
@@ -2994,7 +3144,7 @@ A provider explicitly assigned to an agent or a model policy cannot be
 turned off until those assignments are moved.
  */
   async setModelProviderEnabled(name: string, body: SetModelProviderEnabledBody, options?: RequestOptions): Promise<ModelProvider> {
-    let path = "/api/model-providers/{name}";
+    let path = "/api/v1/model-providers/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ModelProvider>("PATCH", path, {
       body,
@@ -3004,7 +3154,7 @@ turned off until those assignments are moved.
   }
 
   async setModelProviderEnabledRaw(name: string, body: SetModelProviderEnabledBody, options?: RequestOptions): Promise<ApiResponse<ModelProvider>> {
-    let path = "/api/model-providers/{name}";
+    let path = "/api/v1/model-providers/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ModelProvider>("PATCH", path, {
       body,
@@ -3021,7 +3171,7 @@ model alone uses for an agent granted the tool of the same name; a
 turn whose fallback cannot run one keeps Humagen's own tool.
  */
   async getModelNativeTools(name: string, model: string, options?: RequestOptions): Promise<ModelNativeTools> {
-    let path = "/api/model-providers/{name}/native-tools";
+    let path = "/api/v1/model-providers/{name}/native-tools";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (model !== undefined && model !== null) _q.set("model", String(model));
@@ -3033,7 +3183,7 @@ turn whose fallback cannot run one keeps Humagen's own tool.
   }
 
   async getModelNativeToolsRaw(name: string, model: string, options?: RequestOptions): Promise<ApiResponse<ModelNativeTools>> {
-    let path = "/api/model-providers/{name}/native-tools";
+    let path = "/api/v1/model-providers/{name}/native-tools";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (model !== undefined && model !== null) _q.set("model", String(model));
@@ -3049,7 +3199,7 @@ offers each model in its chain only the efforts it takes. An effort a
 model does not take runs it at its default.
  */
   async getModelEfforts(name: string, model: string, options?: RequestOptions): Promise<ModelEfforts> {
-    let path = "/api/model-providers/{name}/efforts";
+    let path = "/api/v1/model-providers/{name}/efforts";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (model !== undefined && model !== null) _q.set("model", String(model));
@@ -3061,7 +3211,7 @@ model does not take runs it at its default.
   }
 
   async getModelEffortsRaw(name: string, model: string, options?: RequestOptions): Promise<ApiResponse<ModelEfforts>> {
-    let path = "/api/model-providers/{name}/efforts";
+    let path = "/api/v1/model-providers/{name}/efforts";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (model !== undefined && model !== null) _q.set("model", String(model));
@@ -3074,7 +3224,7 @@ model does not take runs it at its default.
 
   /** Lists the provider's models, spending no tokens. Vertex AI has no check. */
   async checkModelProvider(name: string, options?: RequestOptions): Promise<HealthComponent> {
-    let path = "/api/model-providers/{name}/check";
+    let path = "/api/v1/model-providers/{name}/check";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<HealthComponent>("POST", path, {
       ...options,
@@ -3082,7 +3232,7 @@ model does not take runs it at its default.
   }
 
   async checkModelProviderRaw(name: string, options?: RequestOptions): Promise<ApiResponse<HealthComponent>> {
-    let path = "/api/model-providers/{name}/check";
+    let path = "/api/v1/model-providers/{name}/check";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<HealthComponent>("POST", path, {
       ...options,
@@ -3094,14 +3244,14 @@ read: one that lives in a project they may not read is left out, and
 so is every agent it names in another's spec. Not paged.
  */
   async listAgents(options?: RequestOptions): Promise<ListAgentsResponse> {
-    const path = "/api/agents";
+    const path = "/api/v1/agents";
     return this.request<ListAgentsResponse>("GET", path, {
       ...options,
     });
   }
 
   async listAgentsRaw(options?: RequestOptions): Promise<ApiResponse<ListAgentsResponse>> {
-    const path = "/api/agents";
+    const path = "/api/v1/agents";
     return this.rawRequest<ListAgentsResponse>("GET", path, {
       ...options,
     });
@@ -3113,7 +3263,7 @@ person in the workspace goes by ("a person goes by @dana"), nor
 exist and be one the caller may read (400).
  */
   async createAgent(body: AgentSpec, options?: RequestOptions): Promise<Revision> {
-    const path = "/api/agents";
+    const path = "/api/v1/agents";
     return this.request<Revision>("POST", path, {
       body,
       contentType: "application/json",
@@ -3122,7 +3272,7 @@ exist and be one the caller may read (400).
   }
 
   async createAgentRaw(body: AgentSpec, options?: RequestOptions): Promise<ApiResponse<Revision>> {
-    const path = "/api/agents";
+    const path = "/api/v1/agents";
     return this.rawRequest<Revision>("POST", path, {
       body,
       contentType: "application/json",
@@ -3137,7 +3287,7 @@ read, or one it already names that they are shown (400); the agents
 they were not shown, and the approvals of calls to them, are kept.
  */
   async reviseAgent(name: string, body: ReviseAgentBody, options?: RequestOptions): Promise<Revision> {
-    let path = "/api/agents/{name}";
+    let path = "/api/v1/agents/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<Revision>("PUT", path, {
       body,
@@ -3147,7 +3297,7 @@ they were not shown, and the approvals of calls to them, are kept.
   }
 
   async reviseAgentRaw(name: string, body: ReviseAgentBody, options?: RequestOptions): Promise<ApiResponse<Revision>> {
-    let path = "/api/agents/{name}";
+    let path = "/api/v1/agents/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<Revision>("PUT", path, {
       body,
@@ -3162,14 +3312,14 @@ are paused (they run again only once they ask another agent, and
 Run Now or Resume before that is 409), and its name stays taken, so
 a create with it is 409 and nothing it left keyed by its name (its
 memory, schedules, action policies, Slack app, look and home) passes
-to a new agent. Pausing it (`PUT /api/agents/{name}/control`) keeps
+to a new agent. Pausing it (`PUT /api/v1/agents/{name}/control`) keeps
 it instead. `rev`, when given, is the revision the caller read; one
 written since is 409. The platform's own agents, a Store package's
 and the platform file's are never retired by a person (409). The
 builder's `retire_agent` tool does the same after approval.
  */
   async retireAgent(name: string, rev?: number, options?: RequestOptions): Promise<void> {
-    let path = "/api/agents/{name}";
+    let path = "/api/v1/agents/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (rev !== undefined && rev !== null) _q.set("rev", String(rev));
@@ -3181,7 +3331,7 @@ builder's `retire_agent` tool does the same after approval.
   }
 
   async retireAgentRaw(name: string, rev?: number, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/agents/{name}";
+    let path = "/api/v1/agents/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (rev !== undefined && rev !== null) _q.set("rev", String(rev));
@@ -3194,7 +3344,7 @@ builder's `retire_agent` tool does the same after approval.
 
   /** Reset a package agent to its current package specification */
   async resetAgent(name: string, body: ResetAgentBody, options?: RequestOptions): Promise<Revision> {
-    let path = "/api/agents/{name}/reset";
+    let path = "/api/v1/agents/{name}/reset";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<Revision>("POST", path, {
       body,
@@ -3204,7 +3354,7 @@ builder's `retire_agent` tool does the same after approval.
   }
 
   async resetAgentRaw(name: string, body: ResetAgentBody, options?: RequestOptions): Promise<ApiResponse<Revision>> {
-    let path = "/api/agents/{name}/reset";
+    let path = "/api/v1/agents/{name}/reset";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<Revision>("POST", path, {
       body,
@@ -3231,14 +3381,14 @@ the same for every workspace. The store's packages are built in and
 few, so the listing is not paged.
  */
   async listStorePackages(options?: RequestOptions): Promise<ListStorePackagesResponse> {
-    const path = "/api/store/packages";
+    const path = "/api/v1/store/packages";
     return this.request<ListStorePackagesResponse>("GET", path, {
       ...options,
     });
   }
 
   async listStorePackagesRaw(options?: RequestOptions): Promise<ApiResponse<ListStorePackagesResponse>> {
-    const path = "/api/store/packages";
+    const path = "/api/v1/store/packages";
     return this.rawRequest<ListStorePackagesResponse>("GET", path, {
       ...options,
     });
@@ -3255,7 +3405,7 @@ workspace's own agents (not based on the package) holds one of its
 names; the message names it.
  */
   async installStorePackage(name: string, options?: RequestOptions): Promise<StoreInstall> {
-    let path = "/api/store/packages/{name}/install";
+    let path = "/api/v1/store/packages/{name}/install";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<StoreInstall>("POST", path, {
       ...options,
@@ -3263,7 +3413,7 @@ names; the message names it.
   }
 
   async installStorePackageRaw(name: string, options?: RequestOptions): Promise<ApiResponse<StoreInstall>> {
-    let path = "/api/store/packages/{name}/install";
+    let path = "/api/v1/store/packages/{name}/install";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<StoreInstall>("POST", path, {
       ...options,
@@ -3281,7 +3431,7 @@ those agents, and nothing is retired. Removing a package that is not
 installed retires nothing.
  */
   async removeStorePackage(name: string, force?: boolean, options?: RequestOptions): Promise<StoreRemoval> {
-    let path = "/api/store/packages/{name}";
+    let path = "/api/v1/store/packages/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (force !== undefined && force !== null) _q.set("force", String(force));
@@ -3293,7 +3443,7 @@ installed retires nothing.
   }
 
   async removeStorePackageRaw(name: string, force?: boolean, options?: RequestOptions): Promise<ApiResponse<StoreRemoval>> {
-    let path = "/api/store/packages/{name}";
+    let path = "/api/v1/store/packages/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (force !== undefined && force !== null) _q.set("force", String(force));
@@ -3318,7 +3468,7 @@ company project needs `projects:govern`. The platform's own agents
 are the workspace's (400).
  */
   async setAgentHome(name: string, body: SetAgentHomeBody, options?: RequestOptions): Promise<AgentHome> {
-    let path = "/api/agents/{name}/home";
+    let path = "/api/v1/agents/{name}/home";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentHome>("PUT", path, {
       body,
@@ -3328,7 +3478,7 @@ are the workspace's (400).
   }
 
   async setAgentHomeRaw(name: string, body: SetAgentHomeBody, options?: RequestOptions): Promise<ApiResponse<AgentHome>> {
-    let path = "/api/agents/{name}/home";
+    let path = "/api/v1/agents/{name}/home";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentHome>("PUT", path, {
       body,
@@ -3342,7 +3492,7 @@ hue, the hues other agents hold, and every choice a picker offers. An
 empty field of the look is the default the platform draws.
  */
   async getAgentLook(name: string, options?: RequestOptions): Promise<AgentLookView> {
-    let path = "/api/agents/{name}/look";
+    let path = "/api/v1/agents/{name}/look";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentLookView>("GET", path, {
       ...options,
@@ -3350,7 +3500,7 @@ empty field of the look is the default the platform draws.
   }
 
   async getAgentLookRaw(name: string, options?: RequestOptions): Promise<ApiResponse<AgentLookView>> {
-    let path = "/api/agents/{name}/look";
+    let path = "/api/v1/agents/{name}/look";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentLookView>("GET", path, {
       ...options,
@@ -3366,7 +3516,7 @@ Takes the ownership changing the agent takes. The platform's own
 agents take a look too.
  */
   async setAgentLook(name: string, body: SetAgentLookBody, options?: RequestOptions): Promise<AgentLookView> {
-    let path = "/api/agents/{name}/look";
+    let path = "/api/v1/agents/{name}/look";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentLookView>("PUT", path, {
       body,
@@ -3376,7 +3526,7 @@ agents take a look too.
   }
 
   async setAgentLookRaw(name: string, body: SetAgentLookBody, options?: RequestOptions): Promise<ApiResponse<AgentLookView>> {
-    let path = "/api/agents/{name}/look";
+    let path = "/api/v1/agents/{name}/look";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentLookView>("PUT", path, {
       body,
@@ -3392,7 +3542,7 @@ at the look's `image_url`; the picture it replaces is deleted. At
 most 256 KiB. Takes the ownership changing the agent takes.
  */
   async setAgentMark(name: string, body: Blob, options?: RequestOptions): Promise<AgentLookView> {
-    let path = "/api/agents/{name}/mark";
+    let path = "/api/v1/agents/{name}/mark";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentLookView>("PUT", path, {
       body,
@@ -3402,7 +3552,7 @@ most 256 KiB. Takes the ownership changing the agent takes.
   }
 
   async setAgentMarkRaw(name: string, body: Blob, options?: RequestOptions): Promise<ApiResponse<AgentLookView>> {
-    let path = "/api/agents/{name}/mark";
+    let path = "/api/v1/agents/{name}/mark";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentLookView>("PUT", path, {
       body,
@@ -3418,7 +3568,7 @@ manifest filled in; and the client it is linked as, when it is. Slack
 takes no icon in a manifest: upload the agent's picture.
  */
   async getAgentSlackApp(name: string, options?: RequestOptions): Promise<AgentSlackApp> {
-    let path = "/api/agents/{name}/slack-app";
+    let path = "/api/v1/agents/{name}/slack-app";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentSlackApp>("GET", path, {
       ...options,
@@ -3426,7 +3576,7 @@ takes no icon in a manifest: upload the agent's picture.
   }
 
   async getAgentSlackAppRaw(name: string, options?: RequestOptions): Promise<ApiResponse<AgentSlackApp>> {
-    let path = "/api/agents/{name}/slack-app";
+    let path = "/api/v1/agents/{name}/slack-app";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentSlackApp>("GET", path, {
       ...options,
@@ -3444,7 +3594,7 @@ connected is 409. Takes clients:write and the ownership changing the
 agent takes.
  */
   async linkAgentSlackApp(name: string, body: LinkAgentSlackAppBody, options?: RequestOptions): Promise<AgentSlackApp> {
-    let path = "/api/agents/{name}/slack-app";
+    let path = "/api/v1/agents/{name}/slack-app";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentSlackApp>("POST", path, {
       body,
@@ -3454,7 +3604,7 @@ agent takes.
   }
 
   async linkAgentSlackAppRaw(name: string, body: LinkAgentSlackAppBody, options?: RequestOptions): Promise<ApiResponse<AgentSlackApp>> {
-    let path = "/api/agents/{name}/slack-app";
+    let path = "/api/v1/agents/{name}/slack-app";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentSlackApp>("POST", path, {
       body,
@@ -3465,7 +3615,7 @@ agent takes.
 
   /** List an agent's revisions, newest first */
   async listAgentRevisions(name: string, options?: RequestOptions): Promise<ListAgentRevisionsResponse> {
-    let path = "/api/agents/{name}/history";
+    let path = "/api/v1/agents/{name}/history";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ListAgentRevisionsResponse>("GET", path, {
       ...options,
@@ -3473,7 +3623,7 @@ agent takes.
   }
 
   async listAgentRevisionsRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ListAgentRevisionsResponse>> {
-    let path = "/api/agents/{name}/history";
+    let path = "/api/v1/agents/{name}/history";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ListAgentRevisionsResponse>("GET", path, {
       ...options,
@@ -3482,7 +3632,7 @@ agent takes.
 
   /** Read exact published default skill revisions */
   async getAgentSkillDefaults(name: string, options?: RequestOptions): Promise<AgentSkillDefaults> {
-    let path = "/api/agents/{name}/skills";
+    let path = "/api/v1/agents/{name}/skills";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentSkillDefaults>("GET", path, {
       ...options,
@@ -3490,7 +3640,7 @@ agent takes.
   }
 
   async getAgentSkillDefaultsRaw(name: string, options?: RequestOptions): Promise<ApiResponse<AgentSkillDefaults>> {
-    let path = "/api/agents/{name}/skills";
+    let path = "/api/v1/agents/{name}/skills";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentSkillDefaults>("GET", path, {
       ...options,
@@ -3499,7 +3649,7 @@ agent takes.
 
   /** Bind exact published skills to the current agent revision */
   async setAgentSkillDefaults(name: string, body: AgentSkillDefaultsUpdate, options?: RequestOptions): Promise<AgentSkillDefaults> {
-    let path = "/api/agents/{name}/skills";
+    let path = "/api/v1/agents/{name}/skills";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentSkillDefaults>("PUT", path, {
       body,
@@ -3509,7 +3659,7 @@ agent takes.
   }
 
   async setAgentSkillDefaultsRaw(name: string, body: AgentSkillDefaultsUpdate, options?: RequestOptions): Promise<ApiResponse<AgentSkillDefaults>> {
-    let path = "/api/agents/{name}/skills";
+    let path = "/api/v1/agents/{name}/skills";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentSkillDefaults>("PUT", path, {
       body,
@@ -3525,7 +3675,7 @@ that lives in a project the caller may not read is left out of
 `allow` and `trusted`.
  */
   async getCallPolicy(name: string, options?: RequestOptions): Promise<CallPolicy> {
-    let path = "/api/agents/{name}/call-policy";
+    let path = "/api/v1/agents/{name}/call-policy";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<CallPolicy>("GET", path, {
       ...options,
@@ -3533,7 +3683,7 @@ that lives in a project the caller may not read is left out of
   }
 
   async getCallPolicyRaw(name: string, options?: RequestOptions): Promise<ApiResponse<CallPolicy>> {
-    let path = "/api/agents/{name}/call-policy";
+    let path = "/api/v1/agents/{name}/call-policy";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<CallPolicy>("GET", path, {
       ...options,
@@ -3551,7 +3701,7 @@ in `allow` while `callers` is `listed`, and in `trusted` while
 project's to change: without owning its home it is 403.
  */
   async putCallPolicy(name: string, body: CallPolicyInput, options?: RequestOptions): Promise<CallPolicy> {
-    let path = "/api/agents/{name}/call-policy";
+    let path = "/api/v1/agents/{name}/call-policy";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<CallPolicy>("PUT", path, {
       body,
@@ -3561,7 +3711,7 @@ project's to change: without owning its home it is 403.
   }
 
   async putCallPolicyRaw(name: string, body: CallPolicyInput, options?: RequestOptions): Promise<ApiResponse<CallPolicy>> {
-    let path = "/api/agents/{name}/call-policy";
+    let path = "/api/v1/agents/{name}/call-policy";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<CallPolicy>("PUT", path, {
       body,
@@ -3576,7 +3726,7 @@ caller's spec lists it, and whether a call needs a person's approval.
 At most 500 agents; `truncated` says there are more.
  */
   async listReachableAgents(name: string, options?: RequestOptions): Promise<ListReachableAgentsResponse> {
-    let path = "/api/agents/{name}/reachable";
+    let path = "/api/v1/agents/{name}/reachable";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ListReachableAgentsResponse>("GET", path, {
       ...options,
@@ -3584,7 +3734,7 @@ At most 500 agents; `truncated` says there are more.
   }
 
   async listReachableAgentsRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ListReachableAgentsResponse>> {
-    let path = "/api/agents/{name}/reachable";
+    let path = "/api/v1/agents/{name}/reachable";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ListReachableAgentsResponse>("GET", path, {
       ...options,
@@ -3597,7 +3747,7 @@ project's memory owner such as `project:News` among them, is 404 here
 and on every agent memory route.
  */
   async listAgentMemory(name: string, project?: string, options?: RequestOptions): Promise<NoteList> {
-    let path = "/api/agents/{name}/memory";
+    let path = "/api/v1/agents/{name}/memory";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -3609,7 +3759,7 @@ and on every agent memory route.
   }
 
   async listAgentMemoryRaw(name: string, project?: string, options?: RequestOptions): Promise<ApiResponse<NoteList>> {
-    let path = "/api/agents/{name}/memory";
+    let path = "/api/v1/agents/{name}/memory";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -3627,7 +3777,7 @@ approving and removing its notes. A name that is a project's memory
 owner is no agent's, and answers 404.
  */
   async addAgentMemory(name: string, body: NoteInput, project?: string, options?: RequestOptions): Promise<Note> {
-    let path = "/api/agents/{name}/memory";
+    let path = "/api/v1/agents/{name}/memory";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -3641,7 +3791,7 @@ owner is no agent's, and answers 404.
   }
 
   async addAgentMemoryRaw(name: string, body: NoteInput, project?: string, options?: RequestOptions): Promise<ApiResponse<Note>> {
-    let path = "/api/agents/{name}/memory";
+    let path = "/api/v1/agents/{name}/memory";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -3658,7 +3808,7 @@ owner is no agent's, and answers 404.
 Whether its memory is on is left as it is.
  */
   async forgetAllAgentMemory(name: string, project?: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/agents/{name}/memory";
+    let path = "/api/v1/agents/{name}/memory";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -3670,7 +3820,7 @@ Whether its memory is on is left as it is.
   }
 
   async forgetAllAgentMemoryRaw(name: string, project?: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/agents/{name}/memory";
+    let path = "/api/v1/agents/{name}/memory";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -3690,7 +3840,7 @@ minutes. No memory agent, one that may not answer here, housekeeping
 held, or a run that failed is 409.
  */
   async askAgentMemory(name: string, body: MemoryRequest, project?: string, options?: RequestOptions): Promise<MemoryAnswer> {
-    let path = "/api/agents/{name}/memory/ask";
+    let path = "/api/v1/agents/{name}/memory/ask";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -3704,7 +3854,7 @@ held, or a run that failed is 409.
   }
 
   async askAgentMemoryRaw(name: string, body: MemoryRequest, project?: string, options?: RequestOptions): Promise<ApiResponse<MemoryAnswer>> {
-    let path = "/api/agents/{name}/memory/ask";
+    let path = "/api/v1/agents/{name}/memory/ask";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -3719,7 +3869,7 @@ held, or a run that failed is 409.
 
   /** Read how an agent's memory is kept */
   async getAgentMemorySettings(name: string, options?: RequestOptions): Promise<AgentMemorySettings> {
-    let path = "/api/agents/{name}/memory/settings";
+    let path = "/api/v1/agents/{name}/memory/settings";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentMemorySettings>("GET", path, {
       ...options,
@@ -3727,7 +3877,7 @@ held, or a run that failed is 409.
   }
 
   async getAgentMemorySettingsRaw(name: string, options?: RequestOptions): Promise<ApiResponse<AgentMemorySettings>> {
-    let path = "/api/agents/{name}/memory/settings";
+    let path = "/api/v1/agents/{name}/memory/settings";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentMemorySettings>("GET", path, {
       ...options,
@@ -3740,7 +3890,7 @@ proposed for it after a turn. A project's own notes are not
 affected.
  */
   async putAgentMemorySettings(name: string, body: AgentMemorySettingsInput, options?: RequestOptions): Promise<AgentMemorySettings> {
-    let path = "/api/agents/{name}/memory/settings";
+    let path = "/api/v1/agents/{name}/memory/settings";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentMemorySettings>("PUT", path, {
       body,
@@ -3750,7 +3900,7 @@ affected.
   }
 
   async putAgentMemorySettingsRaw(name: string, body: AgentMemorySettingsInput, options?: RequestOptions): Promise<ApiResponse<AgentMemorySettings>> {
-    let path = "/api/agents/{name}/memory/settings";
+    let path = "/api/v1/agents/{name}/memory/settings";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentMemorySettings>("PUT", path, {
       body,
@@ -3761,7 +3911,7 @@ affected.
 
   /** Keeps the proposals named. The rest stay pending. */
   async approveAgentMemory(name: string, body: NoteSelection, project?: string, options?: RequestOptions): Promise<Approved> {
-    let path = "/api/agents/{name}/memory/approve";
+    let path = "/api/v1/agents/{name}/memory/approve";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -3775,7 +3925,7 @@ affected.
   }
 
   async approveAgentMemoryRaw(name: string, body: NoteSelection, project?: string, options?: RequestOptions): Promise<ApiResponse<Approved>> {
-    let path = "/api/agents/{name}/memory/approve";
+    let path = "/api/v1/agents/{name}/memory/approve";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -3790,7 +3940,7 @@ affected.
 
   /** Correct an agent's memory, keeping its provenance */
   async editAgentMemory(id: string, name: string, body: NoteInput, project?: string, options?: RequestOptions): Promise<Note> {
-    let path = "/api/agents/{name}/memory/{id}";
+    let path = "/api/v1/agents/{name}/memory/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
@@ -3805,7 +3955,7 @@ affected.
   }
 
   async editAgentMemoryRaw(id: string, name: string, body: NoteInput, project?: string, options?: RequestOptions): Promise<ApiResponse<Note>> {
-    let path = "/api/agents/{name}/memory/{id}";
+    let path = "/api/v1/agents/{name}/memory/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
@@ -3821,7 +3971,7 @@ affected.
 
   /** An agent that does not exist, or a note that is not its own, is 404. */
   async removeAgentMemory(name: string, id: string, project?: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/agents/{name}/memory/{id}";
+    let path = "/api/v1/agents/{name}/memory/{id}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
@@ -3834,7 +3984,7 @@ affected.
   }
 
   async removeAgentMemoryRaw(name: string, id: string, project?: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/agents/{name}/memory/{id}";
+    let path = "/api/v1/agents/{name}/memory/{id}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
@@ -3848,14 +3998,14 @@ affected.
 
   /** Read your private memory */
   async listPersonalMemory(options?: RequestOptions): Promise<NoteList> {
-    const path = "/api/me/memory";
+    const path = "/api/v1/me/memory";
     return this.request<NoteList>("GET", path, {
       ...options,
     });
   }
 
   async listPersonalMemoryRaw(options?: RequestOptions): Promise<ApiResponse<NoteList>> {
-    const path = "/api/me/memory";
+    const path = "/api/v1/me/memory";
     return this.rawRequest<NoteList>("GET", path, {
       ...options,
     });
@@ -3863,7 +4013,7 @@ affected.
 
   /** Remember a private note */
   async addPersonalMemory(body: NoteInput, options?: RequestOptions): Promise<Note> {
-    const path = "/api/me/memory";
+    const path = "/api/v1/me/memory";
     return this.request<Note>("POST", path, {
       body,
       contentType: "application/json",
@@ -3872,7 +4022,7 @@ affected.
   }
 
   async addPersonalMemoryRaw(body: NoteInput, options?: RequestOptions): Promise<ApiResponse<Note>> {
-    const path = "/api/me/memory";
+    const path = "/api/v1/me/memory";
     return this.rawRequest<Note>("POST", path, {
       body,
       contentType: "application/json",
@@ -3882,14 +4032,14 @@ affected.
 
   /** Deletes every note and proposal of your private memory, history included. Whether Humagen remembers is left as it is, in your preferences. */
   async forgetAllPersonalMemory(options?: RequestOptions): Promise<void> {
-    const path = "/api/me/memory";
+    const path = "/api/v1/me/memory";
     await this.request<void>("DELETE", path, {
       ...options,
     });
   }
 
   async forgetAllPersonalMemoryRaw(options?: RequestOptions): Promise<ApiResponse<void>> {
-    const path = "/api/me/memory";
+    const path = "/api/v1/me/memory";
     return this.rawRequest<void>("DELETE", path, {
       ...options,
     });
@@ -3899,7 +4049,7 @@ affected.
 filed in your personal project, which only you read.
  */
   async askPersonalMemory(body: MemoryRequest, options?: RequestOptions): Promise<MemoryAnswer> {
-    const path = "/api/me/memory/ask";
+    const path = "/api/v1/me/memory/ask";
     return this.request<MemoryAnswer>("POST", path, {
       body,
       contentType: "application/json",
@@ -3908,7 +4058,7 @@ filed in your personal project, which only you read.
   }
 
   async askPersonalMemoryRaw(body: MemoryRequest, options?: RequestOptions): Promise<ApiResponse<MemoryAnswer>> {
-    const path = "/api/me/memory/ask";
+    const path = "/api/v1/me/memory/ask";
     return this.rawRequest<MemoryAnswer>("POST", path, {
       body,
       contentType: "application/json",
@@ -3918,7 +4068,7 @@ filed in your personal project, which only you read.
 
   /** Review your proposed private memory */
   async approvePersonalMemory(body: NoteSelection, options?: RequestOptions): Promise<Approved> {
-    const path = "/api/me/memory/approve";
+    const path = "/api/v1/me/memory/approve";
     return this.request<Approved>("POST", path, {
       body,
       contentType: "application/json",
@@ -3927,7 +4077,7 @@ filed in your personal project, which only you read.
   }
 
   async approvePersonalMemoryRaw(body: NoteSelection, options?: RequestOptions): Promise<ApiResponse<Approved>> {
-    const path = "/api/me/memory/approve";
+    const path = "/api/v1/me/memory/approve";
     return this.rawRequest<Approved>("POST", path, {
       body,
       contentType: "application/json",
@@ -3937,7 +4087,7 @@ filed in your personal project, which only you read.
 
   /** Correct your own memory, keeping its provenance */
   async editPersonalMemory(id: string, body: NoteInput, options?: RequestOptions): Promise<Note> {
-    let path = "/api/me/memory/{id}";
+    let path = "/api/v1/me/memory/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Note>("PUT", path, {
       body,
@@ -3947,7 +4097,7 @@ filed in your personal project, which only you read.
   }
 
   async editPersonalMemoryRaw(id: string, body: NoteInput, options?: RequestOptions): Promise<ApiResponse<Note>> {
-    let path = "/api/me/memory/{id}";
+    let path = "/api/v1/me/memory/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Note>("PUT", path, {
       body,
@@ -3958,7 +4108,7 @@ filed in your personal project, which only you read.
 
   /** Immediately forget a private note */
   async forgetPersonalMemory(id: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/me/memory/{id}";
+    let path = "/api/v1/me/memory/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -3966,7 +4116,7 @@ filed in your personal project, which only you read.
   }
 
   async forgetPersonalMemoryRaw(id: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/me/memory/{id}";
+    let path = "/api/v1/me/memory/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
@@ -3975,14 +4125,14 @@ filed in your personal project, which only you read.
 
   /** List every proposed note waiting for approval */
   async listPendingMemory(options?: RequestOptions): Promise<ListPendingMemoryResponse> {
-    const path = "/api/memory/pending";
+    const path = "/api/v1/memory/pending";
     return this.request<ListPendingMemoryResponse>("GET", path, {
       ...options,
     });
   }
 
   async listPendingMemoryRaw(options?: RequestOptions): Promise<ApiResponse<ListPendingMemoryResponse>> {
-    const path = "/api/memory/pending";
+    const path = "/api/v1/memory/pending";
     return this.rawRequest<ListPendingMemoryResponse>("GET", path, {
       ...options,
     });
@@ -3990,7 +4140,7 @@ filed in your personal project, which only you read.
 
   /** Download a saved file version */
   async readSavedFile(scope: "my-files" | "project-files", file: string, project?: string, version?: number, inline?: "1", options?: RequestOptions): Promise<Blob> {
-    let path = "/api/files/raw";
+    let path = "/api/v1/files/raw";
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -4005,7 +4155,7 @@ filed in your personal project, which only you read.
   }
 
   async readSavedFileRaw(scope: "my-files" | "project-files", file: string, project?: string, version?: number, inline?: "1", options?: RequestOptions): Promise<ApiResponse<Blob>> {
-    let path = "/api/files/raw";
+    let path = "/api/v1/files/raw";
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -4021,7 +4171,7 @@ filed in your personal project, which only you read.
 
   /** Upload a saved file */
   async uploadSavedFile(scope: "my-files" | "project-files", file: string, baseVersion: number, body: Blob, project?: string, options?: RequestOptions): Promise<MemoryFiles> {
-    let path = "/api/files/raw";
+    let path = "/api/v1/files/raw";
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -4037,7 +4187,7 @@ filed in your personal project, which only you read.
   }
 
   async uploadSavedFileRaw(scope: "my-files" | "project-files", file: string, baseVersion: number, body: Blob, project?: string, options?: RequestOptions): Promise<ApiResponse<MemoryFiles>> {
-    let path = "/api/files/raw";
+    let path = "/api/v1/files/raw";
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -4054,7 +4204,7 @@ filed in your personal project, which only you read.
 
   /** Copy an exact source revision to a drive */
   async copySavedFile(body: SavedFileCopyInput, options?: RequestOptions): Promise<MemoryFiles> {
-    const path = "/api/files/copy";
+    const path = "/api/v1/files/copy";
     return this.request<MemoryFiles>("POST", path, {
       body,
       contentType: "application/json",
@@ -4063,7 +4213,7 @@ filed in your personal project, which only you read.
   }
 
   async copySavedFileRaw(body: SavedFileCopyInput, options?: RequestOptions): Promise<ApiResponse<MemoryFiles>> {
-    const path = "/api/files/copy";
+    const path = "/api/v1/files/copy";
     return this.rawRequest<MemoryFiles>("POST", path, {
       body,
       contentType: "application/json",
@@ -4073,7 +4223,7 @@ filed in your personal project, which only you read.
 
   /** List file shares */
   async listFileShares(outgoing?: "1", after?: string, options?: RequestOptions): Promise<FileShareList> {
-    let path = "/api/files/shares";
+    let path = "/api/v1/files/shares";
     const _q = new URLSearchParams();
     if (outgoing !== undefined && outgoing !== null) _q.set("outgoing", String(outgoing));
     if (after !== undefined && after !== null) _q.set("after", String(after));
@@ -4085,7 +4235,7 @@ filed in your personal project, which only you read.
   }
 
   async listFileSharesRaw(outgoing?: "1", after?: string, options?: RequestOptions): Promise<ApiResponse<FileShareList>> {
-    let path = "/api/files/shares";
+    let path = "/api/v1/files/shares";
     const _q = new URLSearchParams();
     if (outgoing !== undefined && outgoing !== null) _q.set("outgoing", String(outgoing));
     if (after !== undefined && after !== null) _q.set("after", String(after));
@@ -4098,7 +4248,7 @@ filed in your personal project, which only you read.
 
   /** Share one saved file version with a person */
   async shareSavedFile(body: FileShareInput, options?: RequestOptions): Promise<FileShare> {
-    const path = "/api/files/shares";
+    const path = "/api/v1/files/shares";
     return this.request<FileShare>("POST", path, {
       body,
       contentType: "application/json",
@@ -4107,7 +4257,7 @@ filed in your personal project, which only you read.
   }
 
   async shareSavedFileRaw(body: FileShareInput, options?: RequestOptions): Promise<ApiResponse<FileShare>> {
-    const path = "/api/files/shares";
+    const path = "/api/v1/files/shares";
     return this.rawRequest<FileShare>("POST", path, {
       body,
       contentType: "application/json",
@@ -4117,7 +4267,7 @@ filed in your personal project, which only you read.
 
   /** Revoke a file share */
   async revokeFileShare(id: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/files/shares/{id}";
+    let path = "/api/v1/files/shares/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -4125,7 +4275,7 @@ filed in your personal project, which only you read.
   }
 
   async revokeFileShareRaw(id: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/files/shares/{id}";
+    let path = "/api/v1/files/shares/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
@@ -4134,7 +4284,7 @@ filed in your personal project, which only you read.
 
   /** Download the shared file version */
   async readFileShare(id: string, inline?: "1", options?: RequestOptions): Promise<Blob> {
-    let path = "/api/files/shares/{id}/raw";
+    let path = "/api/v1/files/shares/{id}/raw";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (inline !== undefined && inline !== null) _q.set("inline", String(inline));
@@ -4146,7 +4296,7 @@ filed in your personal project, which only you read.
   }
 
   async readFileShareRaw(id: string, inline?: "1", options?: RequestOptions): Promise<ApiResponse<Blob>> {
-    let path = "/api/files/shares/{id}/raw";
+    let path = "/api/v1/files/shares/{id}/raw";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (inline !== undefined && inline !== null) _q.set("inline", String(inline));
@@ -4159,7 +4309,7 @@ filed in your personal project, which only you read.
 
   /** Memory is files. A version is a whole manifest: each file's path, content hash and size. Your own tree is yours alone; a project's or an agent's is read where you see it. A tree you may not read is 404. */
   async listMemoryFiles(scope: "me" | "project" | "agent" | "my-files" | "project-files", project?: string, agent?: string, version?: number, options?: RequestOptions): Promise<MemoryFiles> {
-    let path = "/api/memory/files";
+    let path = "/api/v1/memory/files";
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -4173,7 +4323,7 @@ filed in your personal project, which only you read.
   }
 
   async listMemoryFilesRaw(scope: "me" | "project" | "agent" | "my-files" | "project-files", project?: string, agent?: string, version?: number, options?: RequestOptions): Promise<ApiResponse<MemoryFiles>> {
-    let path = "/api/memory/files";
+    let path = "/api/v1/memory/files";
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -4188,7 +4338,7 @@ filed in your personal project, which only you read.
 
   /** Read one memory file */
   async readMemoryFile(scope: "me" | "project" | "agent" | "my-files" | "project-files", file: string, project?: string, agent?: string, version?: number, options?: RequestOptions): Promise<MemoryFile> {
-    let path = "/api/memory/files/content";
+    let path = "/api/v1/memory/files/content";
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -4203,7 +4353,7 @@ filed in your personal project, which only you read.
   }
 
   async readMemoryFileRaw(scope: "me" | "project" | "agent" | "my-files" | "project-files", file: string, project?: string, agent?: string, version?: number, options?: RequestOptions): Promise<ApiResponse<MemoryFile>> {
-    let path = "/api/memory/files/content";
+    let path = "/api/v1/memory/files/content";
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -4219,7 +4369,7 @@ filed in your personal project, which only you read.
 
   /** The file's new text becomes a new version of the tree; the history is kept. `base_version` is the tree version the file was read at: if the file changed since, the answer is 409 and nothing is written. Only whoever may write the tree directly is answered, which `can_write` on the tree says: your own tree you write yourself; a project's takes whoever may change its notes; an agent's takes agents:write and, for an agent that lives in a project, owning that project. Nothing is proposed here. Content is text of at most 1 MiB. */
   async writeMemoryFile(body: MemoryWriteInput, options?: RequestOptions): Promise<MemoryFiles> {
-    const path = "/api/memory/files/content";
+    const path = "/api/v1/memory/files/content";
     return this.request<MemoryFiles>("PUT", path, {
       body,
       contentType: "application/json",
@@ -4228,7 +4378,7 @@ filed in your personal project, which only you read.
   }
 
   async writeMemoryFileRaw(body: MemoryWriteInput, options?: RequestOptions): Promise<ApiResponse<MemoryFiles>> {
-    const path = "/api/memory/files/content";
+    const path = "/api/v1/memory/files/content";
     return this.rawRequest<MemoryFiles>("PUT", path, {
       body,
       contentType: "application/json",
@@ -4238,7 +4388,7 @@ filed in your personal project, which only you read.
 
   /** The tree without the file becomes a new version; the history is kept, so an earlier version still holds it. `base_version` is the tree version the file was read at: if the file changed since, the answer is 409 and nothing is removed. Only whoever may write the tree directly is answered, by the rule a write follows, which `can_write` on the tree says. A file the tree does not hold is 404. */
   async deleteMemoryFile(scope: "me" | "project" | "agent" | "my-files" | "project-files", file: string, baseVersion: number, project?: string, agent?: string, options?: RequestOptions): Promise<MemoryFiles> {
-    let path = "/api/memory/files/content";
+    let path = "/api/v1/memory/files/content";
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -4253,7 +4403,7 @@ filed in your personal project, which only you read.
   }
 
   async deleteMemoryFileRaw(scope: "me" | "project" | "agent" | "my-files" | "project-files", file: string, baseVersion: number, project?: string, agent?: string, options?: RequestOptions): Promise<ApiResponse<MemoryFiles>> {
-    let path = "/api/memory/files/content";
+    let path = "/api/v1/memory/files/content";
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -4269,7 +4419,7 @@ filed in your personal project, which only you read.
 
   /** A tree keeps its last 200 versions. With `file`, the answer is only the versions in which that file changed (written, rewritten or removed), each carrying that file's entry alone in `entries`, which is empty where the file was removed. `before` is a place in the versions either way. */
   async listMemoryHistory(scope: "me" | "project" | "agent" | "my-files" | "project-files", project?: string, agent?: string, before?: number, limit?: number, file?: string, options?: RequestOptions): Promise<ListMemoryHistoryResponse> {
-    let path = "/api/memory/files/history";
+    let path = "/api/v1/memory/files/history";
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -4285,7 +4435,7 @@ filed in your personal project, which only you read.
   }
 
   async listMemoryHistoryRaw(scope: "me" | "project" | "agent" | "my-files" | "project-files", project?: string, agent?: string, before?: number, limit?: number, file?: string, options?: RequestOptions): Promise<ApiResponse<ListMemoryHistoryResponse>> {
-    let path = "/api/memory/files/history";
+    let path = "/api/v1/memory/files/history";
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -4302,7 +4452,7 @@ filed in your personal project, which only you read.
 
   /** The earlier version becomes the newest; the history is kept. Your own tree you restore yourself; a project's takes whoever may change its notes, an agent's agents:write. */
   async restoreMemoryFiles(body: MemoryRestoreInput, options?: RequestOptions): Promise<MemoryFiles> {
-    const path = "/api/memory/files/restore";
+    const path = "/api/v1/memory/files/restore";
     return this.request<MemoryFiles>("POST", path, {
       body,
       contentType: "application/json",
@@ -4311,7 +4461,7 @@ filed in your personal project, which only you read.
   }
 
   async restoreMemoryFilesRaw(body: MemoryRestoreInput, options?: RequestOptions): Promise<ApiResponse<MemoryFiles>> {
-    const path = "/api/memory/files/restore";
+    const path = "/api/v1/memory/files/restore";
     return this.rawRequest<MemoryFiles>("POST", path, {
       body,
       contentType: "application/json",
@@ -4321,7 +4471,7 @@ filed in your personal project, which only you read.
 
   /** What a run changed in memory it may only propose to waits here. Approving applies it to the newest version, checked against the version it was proposed on, and takes the same right as restoring. */
   async decideMemoryProposal(id: string, body: MemoryDecisionInput, options?: RequestOptions): Promise<MemoryFiles> {
-    let path = "/api/memory/files/proposals/{id}";
+    let path = "/api/v1/memory/files/proposals/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<MemoryFiles>("POST", path, {
       body,
@@ -4331,7 +4481,7 @@ filed in your personal project, which only you read.
   }
 
   async decideMemoryProposalRaw(id: string, body: MemoryDecisionInput, options?: RequestOptions): Promise<ApiResponse<MemoryFiles>> {
-    let path = "/api/memory/files/proposals/{id}";
+    let path = "/api/v1/memory/files/proposals/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<MemoryFiles>("POST", path, {
       body,
@@ -4342,7 +4492,7 @@ filed in your personal project, which only you read.
 
   /** Your own memory first, then every project's and agent's you see, at most 50 trees. Ranked by how many of the query's words a file holds. */
   async searchMemory(q: string, limit?: number, options?: RequestOptions): Promise<SearchMemoryResponse> {
-    let path = "/api/memory/search";
+    let path = "/api/v1/memory/search";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -4354,7 +4504,7 @@ filed in your personal project, which only you read.
   }
 
   async searchMemoryRaw(q: string, limit?: number, options?: RequestOptions): Promise<ApiResponse<SearchMemoryResponse>> {
-    let path = "/api/memory/search";
+    let path = "/api/v1/memory/search";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -4372,7 +4522,7 @@ the deployment has an embedder; without it, listed by connector and
 path. Seeing an entry never grants reading the object.
  */
   async getCatalog(q?: string, limit?: number, options?: RequestOptions): Promise<CatalogPage> {
-    let path = "/api/catalog";
+    let path = "/api/v1/catalog";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -4384,7 +4534,7 @@ path. Seeing an entry never grants reading the object.
   }
 
   async getCatalogRaw(q?: string, limit?: number, options?: RequestOptions): Promise<ApiResponse<CatalogPage>> {
-    let path = "/api/catalog";
+    let path = "/api/v1/catalog";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -4397,7 +4547,7 @@ path. Seeing an entry never grants reading the object.
 
   /** Only the connector's owner publishes. Who published and when are recorded. */
   async publishConnector(name: string, options?: RequestOptions): Promise<CatalogConnector> {
-    let path = "/api/catalog/connectors/{name}/publish";
+    let path = "/api/v1/catalog/connectors/{name}/publish";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<CatalogConnector>("POST", path, {
       ...options,
@@ -4405,7 +4555,7 @@ path. Seeing an entry never grants reading the object.
   }
 
   async publishConnectorRaw(name: string, options?: RequestOptions): Promise<ApiResponse<CatalogConnector>> {
-    let path = "/api/catalog/connectors/{name}/publish";
+    let path = "/api/v1/catalog/connectors/{name}/publish";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<CatalogConnector>("POST", path, {
       ...options,
@@ -4414,7 +4564,7 @@ path. Seeing an entry never grants reading the object.
 
   /** Hides them from everyone but the owner at once. The owner withdraws, and so may whoever governs the workspace. Who withdrew and when are recorded. */
   async withdrawConnector(name: string, options?: RequestOptions): Promise<CatalogConnector> {
-    let path = "/api/catalog/connectors/{name}/publish";
+    let path = "/api/v1/catalog/connectors/{name}/publish";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<CatalogConnector>("DELETE", path, {
       ...options,
@@ -4422,7 +4572,7 @@ path. Seeing an entry never grants reading the object.
   }
 
   async withdrawConnectorRaw(name: string, options?: RequestOptions): Promise<ApiResponse<CatalogConnector>> {
-    let path = "/api/catalog/connectors/{name}/publish";
+    let path = "/api/v1/catalog/connectors/{name}/publish";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<CatalogConnector>("DELETE", path, {
       ...options,
@@ -4432,10 +4582,10 @@ path. Seeing an entry never grants reading the object.
   /** It holds no credential. Its owner's own login crawls the schema (tables,
 views, columns and comments, never rows); every query runs with the
 reader's own login, so Snowflake's grants, row access and masking apply.
-Each person gives their login with PUT /api/catalog/connectors/{name}/login.
+Each person gives their login with PUT /api/v1/catalog/connectors/{name}/login.
  */
   async createSnowflakeConnector(body: SnowflakeSetupInput, options?: RequestOptions): Promise<CatalogConnector> {
-    const path = "/api/catalog/connectors/snowflake";
+    const path = "/api/v1/catalog/connectors/snowflake";
     return this.request<CatalogConnector>("POST", path, {
       body,
       contentType: "application/json",
@@ -4444,7 +4594,7 @@ Each person gives their login with PUT /api/catalog/connectors/{name}/login.
   }
 
   async createSnowflakeConnectorRaw(body: SnowflakeSetupInput, options?: RequestOptions): Promise<ApiResponse<CatalogConnector>> {
-    const path = "/api/catalog/connectors/snowflake";
+    const path = "/api/v1/catalog/connectors/snowflake";
     return this.rawRequest<CatalogConnector>("POST", path, {
       body,
       contentType: "application/json",
@@ -4458,7 +4608,7 @@ the workspace lets people keep values. Warehouses signed in with OAuth,
 such as BigQuery, use your connection instead and refuse this (400).
  */
   async putCatalogLogin(name: string, body: CatalogLoginInput, options?: RequestOptions): Promise<void> {
-    let path = "/api/catalog/connectors/{name}/login";
+    let path = "/api/v1/catalog/connectors/{name}/login";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     await this.request<void>("PUT", path, {
       body,
@@ -4468,7 +4618,7 @@ such as BigQuery, use your connection instead and refuse this (400).
   }
 
   async putCatalogLoginRaw(name: string, body: CatalogLoginInput, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/catalog/connectors/{name}/login";
+    let path = "/api/v1/catalog/connectors/{name}/login";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<void>("PUT", path, {
       body,
@@ -4479,7 +4629,7 @@ such as BigQuery, use your connection instead and refuse this (400).
 
   /** Forget your own login to a warehouse */
   async deleteCatalogLogin(name: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/catalog/connectors/{name}/login";
+    let path = "/api/v1/catalog/connectors/{name}/login";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -4487,7 +4637,7 @@ such as BigQuery, use your connection instead and refuse this (400).
   }
 
   async deleteCatalogLoginRaw(name: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/catalog/connectors/{name}/login";
+    let path = "/api/v1/catalog/connectors/{name}/login";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
@@ -4496,7 +4646,7 @@ such as BigQuery, use your connection instead and refuse this (400).
 
   /** Lists the connected system again and replaces the connector's entries whole. Only its owner asks. A crawl that fails keeps the entries before it. */
   async crawlConnector(name: string, options?: RequestOptions): Promise<CatalogConnector> {
-    let path = "/api/catalog/connectors/{name}/crawl";
+    let path = "/api/v1/catalog/connectors/{name}/crawl";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<CatalogConnector>("POST", path, {
       ...options,
@@ -4504,7 +4654,7 @@ such as BigQuery, use your connection instead and refuse this (400).
   }
 
   async crawlConnectorRaw(name: string, options?: RequestOptions): Promise<ApiResponse<CatalogConnector>> {
-    let path = "/api/catalog/connectors/{name}/crawl";
+    let path = "/api/v1/catalog/connectors/{name}/crawl";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<CatalogConnector>("POST", path, {
       ...options,
@@ -4521,40 +4671,34 @@ Asking spends, so only a caller who also holds `runs:write` has the
 router asked; anyone else gets what search found, with nothing
 asked. Agents the caller may not read are left out.
  */
-  async previewJoin(q: string, project?: string, options?: RequestOptions): Promise<PreviewJoinResponse> {
-    let path = "/api/join";
-    const _q = new URLSearchParams();
-    if (q !== undefined && q !== null) _q.set("q", String(q));
-    if (project !== undefined && project !== null) _q.set("project", String(project));
-    const _qs = _q.toString();
-    if (_qs) path += `?${_qs}`;
-    return this.request<PreviewJoinResponse>("GET", path, {
+  async previewJoin(body: RoutingPreviewInput, options?: RequestOptions): Promise<PreviewJoinResponse> {
+    const path = "/api/v1/routing-previews";
+    return this.request<PreviewJoinResponse>("POST", path, {
+      body,
+      contentType: "application/json",
       ...options,
     });
   }
 
-  async previewJoinRaw(q: string, project?: string, options?: RequestOptions): Promise<ApiResponse<PreviewJoinResponse>> {
-    let path = "/api/join";
-    const _q = new URLSearchParams();
-    if (q !== undefined && q !== null) _q.set("q", String(q));
-    if (project !== undefined && project !== null) _q.set("project", String(project));
-    const _qs = _q.toString();
-    if (_qs) path += `?${_qs}`;
-    return this.rawRequest<PreviewJoinResponse>("GET", path, {
+  async previewJoinRaw(body: RoutingPreviewInput, options?: RequestOptions): Promise<ApiResponse<PreviewJoinResponse>> {
+    const path = "/api/v1/routing-previews";
+    return this.rawRequest<PreviewJoinResponse>("POST", path, {
+      body,
+      contentType: "application/json",
       ...options,
     });
   }
 
   /** The 200 most recent runs in the workspace, newest first. Not paged. */
   async listRuns(options?: RequestOptions): Promise<RunList> {
-    const path = "/api/runs";
+    const path = "/api/v1/runs";
     return this.request<RunList>("GET", path, {
       ...options,
     });
   }
 
   async listRunsRaw(options?: RequestOptions): Promise<ApiResponse<RunList>> {
-    const path = "/api/runs";
+    const path = "/api/v1/runs";
     return this.rawRequest<RunList>("GET", path, {
       ...options,
     });
@@ -4562,7 +4706,7 @@ asked. Agents the caller may not read are left out.
 
   /** Starts a conversation, or continues one when `after` names a turn.
 The run is accepted, not finished: follow it on the event stream at
-`/api/events?run=<id>`, or poll `getRun`.
+`/api/v1/events?run=<id>`, or poll `getRun`.
 
 Send `Idempotency-Key` to make a retry safe. The run's `tag_id` is
 then `api-<length of subject in bytes>-<subject>-<key>`, its `id` is
@@ -4620,7 +4764,7 @@ follow with who asks them, and the follow-up is part of the room the
 agents answering the next message are sent.
  */
   async createRun(body: CreateRunRequest, idempotencyKey?: string, options?: RequestOptions): Promise<Run> {
-    const path = "/api/runs";
+    const path = "/api/v1/runs";
     const _hdr: Record<string, string> = {};
     for (const [k, v] of Object.entries({ "Idempotency-Key": idempotencyKey })) {
       if (v !== undefined && v !== null) _hdr[k] = String(v);
@@ -4636,7 +4780,7 @@ agents answering the next message are sent.
   }
 
   async createRunRaw(body: CreateRunRequest, idempotencyKey?: string, options?: RequestOptions): Promise<ApiResponse<Run>> {
-    const path = "/api/runs";
+    const path = "/api/v1/runs";
     const _hdr: Record<string, string> = {};
     for (const [k, v] of Object.entries({ "Idempotency-Key": idempotencyKey })) {
       if (v !== undefined && v !== null) _hdr[k] = String(v);
@@ -4653,7 +4797,7 @@ agents answering the next message are sent.
 
   /** Preview a confined authored outcome for reviewed learning */
   async previewOutcomeLearning(id: string, scope?: "personal" | "project", options?: RequestOptions): Promise<OutcomeLearningPreview> {
-    let path = "/api/runs/{id}/learning";
+    let path = "/api/v1/runs/{id}/learning";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
@@ -4665,7 +4809,7 @@ agents answering the next message are sent.
   }
 
   async previewOutcomeLearningRaw(id: string, scope?: "personal" | "project", options?: RequestOptions): Promise<ApiResponse<OutcomeLearningPreview>> {
-    let path = "/api/runs/{id}/learning";
+    let path = "/api/v1/runs/{id}/learning";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (scope !== undefined && scope !== null) _q.set("scope", String(scope));
@@ -4678,7 +4822,7 @@ agents answering the next message are sent.
 
   /** Save a reviewed authored outcome as a new tool-free skill draft */
   async draftSkillFromOutcome(id: string, body: DraftSkillFromOutcomeBody, options?: RequestOptions): Promise<LibrarySkill> {
-    let path = "/api/runs/{id}/skill-draft";
+    let path = "/api/v1/runs/{id}/skill-draft";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<LibrarySkill>("POST", path, {
       body,
@@ -4688,7 +4832,7 @@ agents answering the next message are sent.
   }
 
   async draftSkillFromOutcomeRaw(id: string, body: DraftSkillFromOutcomeBody, options?: RequestOptions): Promise<ApiResponse<LibrarySkill>> {
-    let path = "/api/runs/{id}/skill-draft";
+    let path = "/api/v1/runs/{id}/skill-draft";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<LibrarySkill>("POST", path, {
       body,
@@ -4699,7 +4843,7 @@ agents answering the next message are sent.
 
   /** Approve an explicitly human-reviewed authored decision as memory */
   async rememberOutcomeDecision(id: string, body: RememberOutcomeDecisionBody, options?: RequestOptions): Promise<Note> {
-    let path = "/api/runs/{id}/decision-memory";
+    let path = "/api/v1/runs/{id}/decision-memory";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Note>("POST", path, {
       body,
@@ -4709,7 +4853,7 @@ agents answering the next message are sent.
   }
 
   async rememberOutcomeDecisionRaw(id: string, body: RememberOutcomeDecisionBody, options?: RequestOptions): Promise<ApiResponse<Note>> {
-    let path = "/api/runs/{id}/decision-memory";
+    let path = "/api/v1/runs/{id}/decision-memory";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Note>("POST", path, {
       body,
@@ -4720,7 +4864,7 @@ agents answering the next message are sent.
 
   /** Read a GitHub pull through a workspace client */
   async getGitHubPull(repo: string, number: number, page?: number, options?: RequestOptions): Promise<GitHubPull> {
-    let path = "/api/github/pull";
+    let path = "/api/v1/github/pull";
     const _q = new URLSearchParams();
     if (repo !== undefined && repo !== null) _q.set("repo", String(repo));
     if (number !== undefined && number !== null) _q.set("number", String(number));
@@ -4733,7 +4877,7 @@ agents answering the next message are sent.
   }
 
   async getGitHubPullRaw(repo: string, number: number, page?: number, options?: RequestOptions): Promise<ApiResponse<GitHubPull>> {
-    let path = "/api/github/pull";
+    let path = "/api/v1/github/pull";
     const _q = new URLSearchParams();
     if (repo !== undefined && repo !== null) _q.set("repo", String(repo));
     if (number !== undefined && number !== null) _q.set("number", String(number));
@@ -4747,7 +4891,7 @@ agents answering the next message are sent.
 
   /** Read a GitHub issue through a workspace client */
   async getGitHubIssue(repo: string, number: number, page?: number, options?: RequestOptions): Promise<GitHubIssue> {
-    let path = "/api/github/issue";
+    let path = "/api/v1/github/issue";
     const _q = new URLSearchParams();
     if (repo !== undefined && repo !== null) _q.set("repo", String(repo));
     if (number !== undefined && number !== null) _q.set("number", String(number));
@@ -4760,7 +4904,7 @@ agents answering the next message are sent.
   }
 
   async getGitHubIssueRaw(repo: string, number: number, page?: number, options?: RequestOptions): Promise<ApiResponse<GitHubIssue>> {
-    let path = "/api/github/issue";
+    let path = "/api/v1/github/issue";
     const _q = new URLSearchParams();
     if (repo !== undefined && repo !== null) _q.set("repo", String(repo));
     if (number !== undefined && number !== null) _q.set("number", String(number));
@@ -4774,7 +4918,7 @@ agents answering the next message are sent.
 
   /** The lines an evidence permalink points at, with context around them, read through a GitHub client of the caller's workspace so its token stays on the server. A client may read repositories its owners include, its GitHub App installation covers, or its read_repositories name. Any other file, or one GitHub does not give, answers 404. All four of repo, sha, file and start are required. */
   async getGitHubSource(file: string, repo?: string, sha?: string, start?: number, end?: number, context?: number, options?: RequestOptions): Promise<SourceExcerpt> {
-    let path = "/api/github/source";
+    let path = "/api/v1/github/source";
     const _q = new URLSearchParams();
     if (repo !== undefined && repo !== null) _q.set("repo", String(repo));
     if (sha !== undefined && sha !== null) _q.set("sha", String(sha));
@@ -4790,7 +4934,7 @@ agents answering the next message are sent.
   }
 
   async getGitHubSourceRaw(file: string, repo?: string, sha?: string, start?: number, end?: number, context?: number, options?: RequestOptions): Promise<ApiResponse<SourceExcerpt>> {
-    let path = "/api/github/source";
+    let path = "/api/v1/github/source";
     const _q = new URLSearchParams();
     if (repo !== undefined && repo !== null) _q.set("repo", String(repo));
     if (sha !== undefined && sha !== null) _q.set("sha", String(sha));
@@ -4807,7 +4951,7 @@ agents answering the next message are sent.
 
   /** Get a run */
   async getRun(id: string, actAsClient?: string, actAsUser?: string, options?: RequestOptions): Promise<Run> {
-    let path = "/api/runs/{id}";
+    let path = "/api/v1/runs/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (actAsClient !== undefined && actAsClient !== null) _q.set("act_as_client", String(actAsClient));
@@ -4820,7 +4964,7 @@ agents answering the next message are sent.
   }
 
   async getRunRaw(id: string, actAsClient?: string, actAsUser?: string, options?: RequestOptions): Promise<ApiResponse<Run>> {
-    let path = "/api/runs/{id}";
+    let path = "/api/v1/runs/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (actAsClient !== undefined && actAsClient !== null) _q.set("act_as_client", String(actAsClient));
@@ -4834,7 +4978,7 @@ agents answering the next message are sent.
 
   /** Collect feedback for a visible run, at most 200 records per page */
   async listRunFeedback(id: string, after?: string, options?: RequestOptions): Promise<ListRunFeedbackResponse> {
-    let path = "/api/runs/{id}/feedback";
+    let path = "/api/v1/runs/{id}/feedback";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (after !== undefined && after !== null) _q.set("after", String(after));
@@ -4846,7 +4990,7 @@ agents answering the next message are sent.
   }
 
   async listRunFeedbackRaw(id: string, after?: string, options?: RequestOptions): Promise<ApiResponse<ListRunFeedbackResponse>> {
-    let path = "/api/runs/{id}/feedback";
+    let path = "/api/v1/runs/{id}/feedback";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (after !== undefined && after !== null) _q.set("after", String(after));
@@ -4859,7 +5003,7 @@ agents answering the next message are sent.
 
   /** Save a rating and optional reason and comment linked to a run */
   async saveRunFeedback(id: string, body: SaveRunFeedbackBody, options?: RequestOptions): Promise<RunFeedback> {
-    let path = "/api/runs/{id}/feedback";
+    let path = "/api/v1/runs/{id}/feedback";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<RunFeedback>("PUT", path, {
       body,
@@ -4869,7 +5013,7 @@ agents answering the next message are sent.
   }
 
   async saveRunFeedbackRaw(id: string, body: SaveRunFeedbackBody, options?: RequestOptions): Promise<ApiResponse<RunFeedback>> {
-    let path = "/api/runs/{id}/feedback";
+    let path = "/api/v1/runs/{id}/feedback";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<RunFeedback>("PUT", path, {
       body,
@@ -4880,7 +5024,7 @@ agents answering the next message are sent.
 
   /** Delete run feedback */
   async deleteRunFeedback(id: string, findingId?: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/runs/{id}/feedback";
+    let path = "/api/v1/runs/{id}/feedback";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (findingId !== undefined && findingId !== null) _q.set("finding_id", String(findingId));
@@ -4892,7 +5036,7 @@ agents answering the next message are sent.
   }
 
   async deleteRunFeedbackRaw(id: string, findingId?: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/runs/{id}/feedback";
+    let path = "/api/v1/runs/{id}/feedback";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (findingId !== undefined && findingId !== null) _q.set("finding_id", String(findingId));
@@ -4905,7 +5049,7 @@ agents answering the next message are sent.
 
   /** Get a run and every run under the same root */
   async getRunTree(id: string, options?: RequestOptions): Promise<RunList> {
-    let path = "/api/runs/{id}/tree";
+    let path = "/api/v1/runs/{id}/tree";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<RunList>("GET", path, {
       ...options,
@@ -4913,7 +5057,7 @@ agents answering the next message are sent.
   }
 
   async getRunTreeRaw(id: string, options?: RequestOptions): Promise<ApiResponse<RunList>> {
-    let path = "/api/runs/{id}/tree";
+    let path = "/api/v1/runs/{id}/tree";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<RunList>("GET", path, {
       ...options,
@@ -4930,7 +5074,7 @@ a member of the run's project, and in a private thread a participant
 (403); a viewer starts nothing.
  */
   async createCall(id: string, body: CreateCallRequest, options?: RequestOptions): Promise<Run> {
-    let path = "/api/runs/{id}/calls";
+    let path = "/api/v1/runs/{id}/calls";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Run>("POST", path, {
       body,
@@ -4940,7 +5084,7 @@ a member of the run's project, and in a private thread a participant
   }
 
   async createCallRaw(id: string, body: CreateCallRequest, options?: RequestOptions): Promise<ApiResponse<Run>> {
-    let path = "/api/runs/{id}/calls";
+    let path = "/api/v1/runs/{id}/calls";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Run>("POST", path, {
       body,
@@ -4959,7 +5103,7 @@ ledger and on the run's session. 409 while the run works or with no
 voice provider, 402 at a spend limit, 422 for an answer with no words.
  */
   async speakAnswer(id: string, options?: RequestOptions): Promise<SpokenAnswer> {
-    let path = "/api/runs/{id}/speech";
+    let path = "/api/v1/runs/{id}/speech";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<SpokenAnswer>("POST", path, {
       ...options,
@@ -4967,7 +5111,7 @@ voice provider, 402 at a spend limit, 422 for an answer with no words.
   }
 
   async speakAnswerRaw(id: string, options?: RequestOptions): Promise<ApiResponse<SpokenAnswer>> {
-    let path = "/api/runs/{id}/speech";
+    let path = "/api/v1/runs/{id}/speech";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<SpokenAnswer>("POST", path, {
       ...options,
@@ -4983,7 +5127,7 @@ the failure and the alerts it opened are settled. Only a failed turn
 a person asked is asked again (400).
  */
   async retryRun(id: string, options?: RequestOptions): Promise<Run> {
-    let path = "/api/runs/{id}/retry";
+    let path = "/api/v1/runs/{id}/retry";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Run>("POST", path, {
       ...options,
@@ -4991,7 +5135,7 @@ a person asked is asked again (400).
   }
 
   async retryRunRaw(id: string, options?: RequestOptions): Promise<ApiResponse<Run>> {
-    let path = "/api/runs/{id}/retry";
+    let path = "/api/v1/runs/{id}/retry";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Run>("POST", path, {
       ...options,
@@ -4999,14 +5143,14 @@ a person asked is asked again (400).
   }
 
   /** Files the failed run as an action item of kind `bug` in its project,
-listed by `GET /api/projects/{name}/action-items` to the people who
+listed by `GET /api/v1/projects/{name}/action-items` to the people who
 may read its conversation. The report is kept on the run's record
 (`report`) and never leaves the workspace. A run is reported once: a
 second report answers 200 with the first. Only a failed turn in a
 conversation is reported (400).
  */
   async reportRun(id: string, body: ReportRunBody, options?: RequestOptions): Promise<ProjectActionItem> {
-    let path = "/api/runs/{id}/report";
+    let path = "/api/v1/runs/{id}/report";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<ProjectActionItem>("POST", path, {
       body,
@@ -5016,7 +5160,7 @@ conversation is reported (400).
   }
 
   async reportRunRaw(id: string, body: ReportRunBody, options?: RequestOptions): Promise<ApiResponse<ProjectActionItem>> {
-    let path = "/api/runs/{id}/report";
+    let path = "/api/v1/runs/{id}/report";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<ProjectActionItem>("POST", path, {
       body,
@@ -5044,7 +5188,7 @@ raised it, or a member of the run's project (in a private thread a
 participant). A viewer of the project stops nobody else's run (403).
  */
   async stopRun(id: string, options?: RequestOptions): Promise<Run> {
-    let path = "/api/runs/{id}/stop";
+    let path = "/api/v1/runs/{id}/stop";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Run>("POST", path, {
       ...options,
@@ -5052,7 +5196,7 @@ participant). A viewer of the project stops nobody else's run (403).
   }
 
   async stopRunRaw(id: string, options?: RequestOptions): Promise<ApiResponse<Run>> {
-    let path = "/api/runs/{id}/stop";
+    let path = "/api/v1/runs/{id}/stop";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Run>("POST", path, {
       ...options,
@@ -5090,7 +5234,7 @@ the question expired or its run was stopped, answers 200 with the
 message showing what was recorded. Another workspace's run is 404.
  */
   async answerQuestion(id: string, question: string, body: QuestionAnswer, options?: RequestOptions): Promise<InboxMessage> {
-    let path = "/api/runs/{id}/questions/{question}/answer";
+    let path = "/api/v1/runs/{id}/questions/{question}/answer";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{question}", encodeURIComponent(String(question)));
     return this.request<InboxMessage>("POST", path, {
@@ -5101,7 +5245,7 @@ message showing what was recorded. Another workspace's run is 404.
   }
 
   async answerQuestionRaw(id: string, question: string, body: QuestionAnswer, options?: RequestOptions): Promise<ApiResponse<InboxMessage>> {
-    let path = "/api/runs/{id}/questions/{question}/answer";
+    let path = "/api/v1/runs/{id}/questions/{question}/answer";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{question}", encodeURIComponent(String(question)));
     return this.rawRequest<InboxMessage>("POST", path, {
@@ -5130,7 +5274,7 @@ plain words, `not_found` when the run does not wait on it, and
 workspace's run is 404.
  */
   async answerQuestions(id: string, body: AnswerQuestionsBody, options?: RequestOptions): Promise<AnswerQuestionsResponse> {
-    let path = "/api/runs/{id}/answers";
+    let path = "/api/v1/runs/{id}/answers";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<AnswerQuestionsResponse>("POST", path, {
       body,
@@ -5140,7 +5284,7 @@ workspace's run is 404.
   }
 
   async answerQuestionsRaw(id: string, body: AnswerQuestionsBody, options?: RequestOptions): Promise<ApiResponse<AnswerQuestionsResponse>> {
-    let path = "/api/runs/{id}/answers";
+    let path = "/api/v1/runs/{id}/answers";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<AnswerQuestionsResponse>("POST", path, {
       body,
@@ -5151,7 +5295,7 @@ workspace's run is 404.
 
   /** Get a run's tree with the spans inside each run */
   async getRunTrace(id: string, options?: RequestOptions): Promise<GetRunTraceResponse> {
-    let path = "/api/runs/{id}/trace";
+    let path = "/api/v1/runs/{id}/trace";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<GetRunTraceResponse>("GET", path, {
       ...options,
@@ -5159,7 +5303,7 @@ workspace's run is 404.
   }
 
   async getRunTraceRaw(id: string, options?: RequestOptions): Promise<ApiResponse<GetRunTraceResponse>> {
-    let path = "/api/runs/{id}/trace";
+    let path = "/api/v1/runs/{id}/trace";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<GetRunTraceResponse>("GET", path, {
       ...options,
@@ -5171,7 +5315,7 @@ run that is no longer streaming. `complete` is false when the journal
 no longer holds the run's first event.
  */
   async listRunEvents(id: string, options?: RequestOptions): Promise<ListRunEventsResponse> {
-    let path = "/api/runs/{id}/events";
+    let path = "/api/v1/runs/{id}/events";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<ListRunEventsResponse>("GET", path, {
       ...options,
@@ -5179,7 +5323,7 @@ no longer holds the run's first event.
   }
 
   async listRunEventsRaw(id: string, options?: RequestOptions): Promise<ApiResponse<ListRunEventsResponse>> {
-    let path = "/api/runs/{id}/events";
+    let path = "/api/v1/runs/{id}/events";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<ListRunEventsResponse>("GET", path, {
       ...options,
@@ -5193,7 +5337,7 @@ connection closes after two minutes and can be reopened for a fresh
 snapshot. This observer does not start, answer, or cancel runs.
  */
   async *observeRunAgui(id: string, options?: SSEOptions): AsyncGenerator<SSEEvent<AguiRunEvent>> {
-    let path = "/api/runs/{id}/ag-ui";
+    let path = "/api/v1/runs/{id}/ag-ui";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     let url = `${this.baseUrl}${path}`;
     yield* streamSse<AguiRunEvent>(url, {
@@ -5204,7 +5348,7 @@ snapshot. This observer does not start, answer, or cancel runs.
 
   /** Export everything recorded about a run and the runs under it */
   async getRunManifest(id: string, options?: RequestOptions): Promise<Manifest> {
-    let path = "/api/runs/{id}/manifest";
+    let path = "/api/v1/runs/{id}/manifest";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Manifest>("GET", path, {
       ...options,
@@ -5212,202 +5356,16 @@ snapshot. This observer does not start, answer, or cancel runs.
   }
 
   async getRunManifestRaw(id: string, options?: RequestOptions): Promise<ApiResponse<Manifest>> {
-    let path = "/api/runs/{id}/manifest";
+    let path = "/api/v1/runs/{id}/manifest";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Manifest>("GET", path, {
       ...options,
     });
   }
 
-  /** `next` is the cursor for the page after this one, or null at the end.
-Pass it back as `before`. A cursor is opaque and belongs to the server
-that issued it.
- */
-  async listThreads(limit?: number, before?: string, agent?: string, origin?: string, standing?: "running" | "failed", project?: string, within?: string, channel?: string, options?: RequestOptions): Promise<ListThreadsResponse> {
-    let path = "/api/threads";
-    const _q = new URLSearchParams();
-    if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
-    if (before !== undefined && before !== null) _q.set("before", String(before));
-    if (agent !== undefined && agent !== null) _q.set("agent", String(agent));
-    if (origin !== undefined && origin !== null) _q.set("origin", String(origin));
-    if (standing !== undefined && standing !== null) _q.set("standing", String(standing));
-    if (project !== undefined && project !== null) _q.set("project", String(project));
-    if (within !== undefined && within !== null) _q.set("within", String(within));
-    if (channel !== undefined && channel !== null) _q.set("channel", String(channel));
-    const _qs = _q.toString();
-    if (_qs) path += `?${_qs}`;
-    return this.request<ListThreadsResponse>("GET", path, {
-      ...options,
-    });
-  }
-
-  async listThreadsRaw(limit?: number, before?: string, agent?: string, origin?: string, standing?: "running" | "failed", project?: string, within?: string, channel?: string, options?: RequestOptions): Promise<ApiResponse<ListThreadsResponse>> {
-    let path = "/api/threads";
-    const _q = new URLSearchParams();
-    if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
-    if (before !== undefined && before !== null) _q.set("before", String(before));
-    if (agent !== undefined && agent !== null) _q.set("agent", String(agent));
-    if (origin !== undefined && origin !== null) _q.set("origin", String(origin));
-    if (standing !== undefined && standing !== null) _q.set("standing", String(standing));
-    if (project !== undefined && project !== null) _q.set("project", String(project));
-    if (within !== undefined && within !== null) _q.set("within", String(within));
-    if (channel !== undefined && channel !== null) _q.set("channel", String(channel));
-    const _qs = _q.toString();
-    if (_qs) path += `?${_qs}`;
-    return this.rawRequest<ListThreadsResponse>("GET", path, {
-      ...options,
-    });
-  }
-
-  /** The message is posted as the caller, or as the person `act_as` names
-through a client that maps them; no field names an author, and a
-credential acting for nobody is refused (403). What the message
-starts follows the tag rules: every agent it tags answers, each
-bounded by budgets and admission like any run,
-and a `$skill` with no agent tagged asks the agents; tagging only
-people or experts notifies them; posted only, nothing answers. A
-message a person posts as themselves, as the console does, that tags
-no agent in a thread with selected agents (`agents`, `mode`) is
-answered by them (rule `routed`): the best fit among them, or each
-of them; a `$skill` with no agent goes to them too. With none
-selected, such a message runs only the agents it tags: untagged, it
-starts nothing (rule `untagged`), whatever the thread's, channel's
-or project's default. Otherwise,
-for a message a client posts, the default the thread inherits
-answers. `visibility` left out, by a person posting as themselves,
-is `private`: the conversation is its starter's alone until they
-share it (`shareThread`). A client posting with `act_as` and no
-`surface` names it (400). Each run
-it starts acts for the person the message is posted as, never for
-anyone else in the thread, so a tool that acts as a person uses that
-person's own credential; the run is sent the room up to the message,
-what others said there, ahead of it. A `private` thread is read by
-its participants alone, the person who starts it first; tagging a
-person in it invites them. A `default` must be able to answer in the
-project (400). Starting a thread takes a member of the project: the
-caller, or the person `act_as` names, as their own role there says;
-a viewer is 403.
-
-A workspace holds at most 10,000 threads and a project 2,000, a
-conversation from before threads counting once its record is written
-(429). A person posts at most 30 messages a minute, here and in
-`postThreadMessage`, and a project takes at most 120 (429). One
-message notifies at most 20 people and roles; a tag it reaches nobody
-for is in `refused`.
-
-With `surface`, a client's machine posts a person's message from a
-Slack thread: into the thread that surface already is, or into a new
-one the platform files from the binding (see SurfaceRef). Posting
-the same message ts again changes nothing. To any other caller the
-client is not found (404); a client's home that is gone is 404 too.
-An agent the client may not route to is refused, never swapped.
-
-A Slack thread under an announcement the client posted, at the
-channel and ts its receipt records (`recordInboxDelivery`), is that
-announcement's: the new thread names it in `announcement` and its
-turns start with it, from whoever posted it, ahead of the reply,
-which is the person's own message. It is seeded only where the
-Slack channel's binding files it in the announcement's project, and
-there a reply to one that was withdrawn, or to a draft, starts
-nothing (410). Filed anywhere else, after the Slack channel was bound
-to another project or unbound, it starts as any other thread.
- */
-  async startThread(body: ThreadInput, options?: RequestOptions): Promise<ThreadPosted> {
-    const path = "/api/threads";
-    return this.request<ThreadPosted>("POST", path, {
-      body,
-      contentType: "application/json",
-      ...options,
-    });
-  }
-
-  async startThreadRaw(body: ThreadInput, options?: RequestOptions): Promise<ApiResponse<ThreadPosted>> {
-    const path = "/api/threads";
-    return this.rawRequest<ThreadPosted>("POST", path, {
-      body,
-      contentType: "application/json",
-      ...options,
-    });
-  }
-
-  /** A thread's turns are its people's messages and its agents' runs, in
-the order they were made, oldest first. A run that answers a message
-names it in `message`; runs answering one message answer it side by
-side and are not branches. A thread started from an announcement
-starts with it, as it stands when it is read. A conversation from
-before threads reads as shared, in `general` of its project, at
-version 0, and its id is the id of the run that started it.
-
-The first page is the newest 200 turns, or `limit`. `next` is the
-cursor for the turns before them, or null at the start: pass it back
-as `before`. `answers` is who answers an untagged message a client
-posts here, from Slack or GitHub; a message a person posts as
-themselves, as the console does, runs only the agents it tags. A run
-turn whose run is parked on a question a person answers carries
-`ask`: whether the reader may answer it, and whom it is for, so a
-surface offers the answer only to the people it is for.
- */
-  async getThread(id: string, before?: string, limit?: number, options?: RequestOptions): Promise<ThreadPage> {
-    let path = "/api/threads/{id}";
-    path = path.replace("{id}", encodeURIComponent(String(id)));
-    const _q = new URLSearchParams();
-    if (before !== undefined && before !== null) _q.set("before", String(before));
-    if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
-    const _qs = _q.toString();
-    if (_qs) path += `?${_qs}`;
-    return this.request<ThreadPage>("GET", path, {
-      ...options,
-    });
-  }
-
-  async getThreadRaw(id: string, before?: string, limit?: number, options?: RequestOptions): Promise<ApiResponse<ThreadPage>> {
-    let path = "/api/threads/{id}";
-    path = path.replace("{id}", encodeURIComponent(String(id)));
-    const _q = new URLSearchParams();
-    if (before !== undefined && before !== null) _q.set("before", String(before));
-    if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
-    const _qs = _q.toString();
-    if (_qs) path += `?${_qs}`;
-    return this.rawRequest<ThreadPage>("GET", path, {
-      ...options,
-    });
-  }
-
-  /** The body replaces those three as a whole: one left out is cleared.
-`version` is the one the caller read (0 for a conversation from
-before threads, whose record this writes), so a change made since
-answers 409. Made `private`, the thread is read by its participants
-alone. A `default` must be able to answer in the thread's project
-(400). Whoever started the thread, while a member of its project, or
-an owner of its project, changes it (403 for anyone else, and for a
-starter who is now only a viewer, since its default answers
-everyone's untagged messages there); a conversation from before
-threads that no person asked in is changed first by a member, who
-then owns it.
- */
-  async updateThread(id: string, body: ThreadUpdate, options?: RequestOptions): Promise<Thread> {
-    let path = "/api/threads/{id}";
-    path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.request<Thread>("PUT", path, {
-      body,
-      contentType: "application/json",
-      ...options,
-    });
-  }
-
-  async updateThreadRaw(id: string, body: ThreadUpdate, options?: RequestOptions): Promise<ApiResponse<Thread>> {
-    let path = "/api/threads/{id}";
-    path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.rawRequest<Thread>("PUT", path, {
-      body,
-      contentType: "application/json",
-      ...options,
-    });
-  }
-
   /** Read reactions on visible turns in a thread */
   async getMessageReactions(id: string, turn?: string[], options?: RequestOptions): Promise<Record<string, MessageReaction[]>> {
-    let path = "/api/threads/{id}/reactions";
+    let path = "/api/v1/sessions/{id}/reactions";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (turn !== undefined && turn !== null) { for (const _v of turn) _q.append("turn", String(_v)); }
@@ -5419,7 +5377,7 @@ then owns it.
   }
 
   async getMessageReactionsRaw(id: string, turn?: string[], options?: RequestOptions): Promise<ApiResponse<Record<string, MessageReaction[]>>> {
-    let path = "/api/threads/{id}/reactions";
+    let path = "/api/v1/sessions/{id}/reactions";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (turn !== undefined && turn !== null) { for (const _v of turn) _q.append("turn", String(_v)); }
@@ -5432,7 +5390,7 @@ then owns it.
 
   /** Add or remove your reaction on a turn */
   async putMessageReaction(id: string, body: PutMessageReactionBody, options?: RequestOptions): Promise<void> {
-    let path = "/api/threads/{id}/reactions";
+    let path = "/api/v1/sessions/{id}/reactions";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("PUT", path, {
       body,
@@ -5442,7 +5400,7 @@ then owns it.
   }
 
   async putMessageReactionRaw(id: string, body: PutMessageReactionBody, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/threads/{id}/reactions";
+    let path = "/api/v1/sessions/{id}/reactions";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("PUT", path, {
       body,
@@ -5451,54 +5409,9 @@ then owns it.
     });
   }
 
-  /** Posted as the caller, or as the person `act_as` names through a
-client that maps them, as for `startThread`, and each run it starts
-acts for that person. What it starts follows the tag rules of
-`startThread`: posted as the caller themselves, as the console
-does, it runs the agents it tags, else the thread's selected agents,
-and with none selected, untagged, it starts nothing; each run is
-sent the conversation up to it. `after` is the
-turn it follows: a message of
-the thread, a run answering one, or in a conversation from before
-threads one of its runs; left out, it follows the latest. `answers`
-records the message as a question's answer, which resumes the run
-parked on it; who may answer is checked as on every other path, and
-a refused answer posts nothing. An answer, like a reply, is not
-answered by the thread's default; the agents it tags answer it, as
-for any message. An answer is posted only when it is the one the run
-was given: a question already answered, or whose run stopped, is 409
-and posts nothing. Posting takes a member of the thread's project,
-and in a private thread a participant, as starting a thread does,
-except an answer or a reply that tags no one: a viewer may answer
-what a run asked them, or reply to a message that tagged them, but
-tagging an agent, a person or `@sme` takes a member (403 for
-anything else). A thread holds at most 5,000 messages: past that,
-409 "start a new thread". The rates and caps of `startThread` hold
-here too (429).
- */
-  async postThreadMessage(id: string, body: ThreadMessageInput, options?: RequestOptions): Promise<ThreadPosted> {
-    let path = "/api/threads/{id}/messages";
-    path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.request<ThreadPosted>("POST", path, {
-      body,
-      contentType: "application/json",
-      ...options,
-    });
-  }
-
-  async postThreadMessageRaw(id: string, body: ThreadMessageInput, options?: RequestOptions): Promise<ApiResponse<ThreadPosted>> {
-    let path = "/api/threads/{id}/messages";
-    path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.rawRequest<ThreadPosted>("POST", path, {
-      body,
-      contentType: "application/json",
-      ...options,
-    });
-  }
-
   /** Each page scans the next 24 project threads. Duplicate next actions in a thread share one assignment. Use the returned cursor even when the current page has no items. */
   async listProjectActionItems(name: string, before?: string, options?: RequestOptions): Promise<ProjectActionItems> {
-    let path = "/api/projects/{name}/action-items";
+    let path = "/api/v1/projects/{name}/action-items";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (before !== undefined && before !== null) _q.set("before", String(before));
@@ -5510,7 +5423,7 @@ here too (429).
   }
 
   async listProjectActionItemsRaw(name: string, before?: string, options?: RequestOptions): Promise<ApiResponse<ProjectActionItems>> {
-    let path = "/api/projects/{name}/action-items";
+    let path = "/api/v1/projects/{name}/action-items";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (before !== undefined && before !== null) _q.set("before", String(before));
@@ -5523,7 +5436,7 @@ here too (429).
 
   /** Mark a reported bug done in its source project */
   async closeProjectBug(name: string, run: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/projects/{name}/action-items/{run}/close";
+    let path = "/api/v1/projects/{name}/action-items/{run}/close";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{run}", encodeURIComponent(String(run)));
     await this.request<void>("POST", path, {
@@ -5532,7 +5445,7 @@ here too (429).
   }
 
   async closeProjectBugRaw(name: string, run: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/projects/{name}/action-items/{run}/close";
+    let path = "/api/v1/projects/{name}/action-items/{run}/close";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{run}", encodeURIComponent(String(run)));
     return this.rawRequest<void>("POST", path, {
@@ -5542,7 +5455,7 @@ here too (429).
 
   /** Send a recorded next action to an eligible agent in its source thread */
   async assignProjectActionItem(name: string, run: string, body: AssignProjectActionItemBody, options?: RequestOptions): Promise<ProjectActionItem> {
-    let path = "/api/projects/{name}/action-items/{run}/assign";
+    let path = "/api/v1/projects/{name}/action-items/{run}/assign";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{run}", encodeURIComponent(String(run)));
     return this.request<ProjectActionItem>("POST", path, {
@@ -5553,7 +5466,7 @@ here too (429).
   }
 
   async assignProjectActionItemRaw(name: string, run: string, body: AssignProjectActionItemBody, options?: RequestOptions): Promise<ApiResponse<ProjectActionItem>> {
-    let path = "/api/projects/{name}/action-items/{run}/assign";
+    let path = "/api/v1/projects/{name}/action-items/{run}/assign";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{run}", encodeURIComponent(String(run)));
     return this.rawRequest<ProjectActionItem>("POST", path, {
@@ -5565,7 +5478,7 @@ here too (429).
 
   /** Only readable current project placements contribute. Confirmed unexpired typed decisions and risks are projected without private provenance. Rows are capped at 100 projects, 100 notes and 50 needs. Runs are counted over the preceding 30 days and require runs:read. No child work is executed by an initiative. */
   async getProjectRollup(name: string, options?: RequestOptions): Promise<ProjectRollup> {
-    let path = "/api/projects/{name}/rollup";
+    let path = "/api/v1/projects/{name}/rollup";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectRollup>("GET", path, {
       ...options,
@@ -5573,7 +5486,7 @@ here too (429).
   }
 
   async getProjectRollupRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ProjectRollup>> {
-    let path = "/api/projects/{name}/rollup";
+    let path = "/api/v1/projects/{name}/rollup";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectRollup>("GET", path, {
       ...options,
@@ -5615,17 +5528,17 @@ here too (429).
 tools, look and starters a new agent made from it begins with, and
 the model chain it starts on (the entry agent's). A template is a
 starting point: the agent made from one is an ordinary agent, created
-with `POST /api/agents` and styled with `PUT /api/agents/{name}/look`.
+with `POST /api/v1/agents` and styled with `PUT /api/v1/agents/{name}/look`.
  */
   async listAgentTemplates(options?: RequestOptions): Promise<AgentTemplateCatalog> {
-    const path = "/api/agent-templates";
+    const path = "/api/v1/agent-templates";
     return this.request<AgentTemplateCatalog>("GET", path, {
       ...options,
     });
   }
 
   async listAgentTemplatesRaw(options?: RequestOptions): Promise<ApiResponse<AgentTemplateCatalog>> {
-    const path = "/api/agent-templates";
+    const path = "/api/v1/agent-templates";
     return this.rawRequest<AgentTemplateCatalog>("GET", path, {
       ...options,
     });
@@ -5633,22 +5546,39 @@ with `POST /api/agents` and styled with `PUT /api/agents/{name}/look`.
 
   /** List bounded project templates supplied by the server */
   async listProjectTemplates(options?: RequestOptions): Promise<ListProjectTemplatesResponse> {
-    const path = "/api/project-templates";
+    const path = "/api/v1/project-templates";
     return this.request<ListProjectTemplatesResponse>("GET", path, {
       ...options,
     });
   }
 
   async listProjectTemplatesRaw(options?: RequestOptions): Promise<ApiResponse<ListProjectTemplatesResponse>> {
-    const path = "/api/project-templates";
+    const path = "/api/v1/project-templates";
     return this.rawRequest<ListProjectTemplatesResponse>("GET", path, {
+      ...options,
+    });
+  }
+
+  /** Only the exact human creator can read a workflow, including before its staged resources become visible. Source access remains required to resume a copy. Another creator's operation answers like a missing one. */
+  async getProjectFork(name: string, options?: RequestOptions): Promise<ProjectForkOperation> {
+    let path = "/api/v1/projects/{name}/fork";
+    path = path.replace("{name}", encodeURIComponent(String(name)));
+    return this.request<ProjectForkOperation>("GET", path, {
+      ...options,
+    });
+  }
+
+  async getProjectForkRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ProjectForkOperation>> {
+    let path = "/api/v1/projects/{name}/fork";
+    path = path.replace("{name}", encodeURIComponent(String(name)));
+    return this.rawRequest<ProjectForkOperation>("GET", path, {
       ...options,
     });
   }
 
   /** Copies at most 20 visible projects and 20 agents. New projects stay invisible and cannot run until all selected configuration is copied and one durable publication gate opens. Copies no conversations, schedules or approvals. Select confirmed memory explicitly. Live bindings are detached and copied integration rules stay disabled. Repeating the same source, destination and parent resumes the creator's saved operation. */
   async forkProject(name: string, body: ForkProjectBody, options?: RequestOptions): Promise<ProjectForkOperation> {
-    let path = "/api/projects/{name}/fork";
+    let path = "/api/v1/projects/{name}/fork";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectForkOperation>("POST", path, {
       body,
@@ -5658,7 +5588,7 @@ with `POST /api/agents` and styled with `PUT /api/agents/{name}/look`.
   }
 
   async forkProjectRaw(name: string, body: ForkProjectBody, options?: RequestOptions): Promise<ApiResponse<ProjectForkOperation>> {
-    let path = "/api/projects/{name}/fork";
+    let path = "/api/v1/projects/{name}/fork";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectForkOperation>("POST", path, {
       body,
@@ -5667,26 +5597,26 @@ with `POST /api/agents` and styled with `PUT /api/agents/{name}/look`.
     });
   }
 
-  /** Only the exact human creator can read a workflow, including before its staged resources become visible. Source access remains required to resume a copy. Another creator's operation answers like a missing one. */
-  async getProjectFork(name: string, options?: RequestOptions): Promise<ProjectForkOperation> {
-    let path = "/api/project-forks/{name}";
-    path = path.replace("{name}", encodeURIComponent(String(name)));
-    return this.request<ProjectForkOperation>("GET", path, {
+  /** The most recently active first, at most 50. A fork is private to whoever started it, so this is the caller's way back to their own. An archived fork and a read-only archive are left out. A fork's saved history is not included; read the fork for it. */
+  async listThreadForks(id: string, options?: RequestOptions): Promise<ListThreadForksResponse> {
+    let path = "/api/v1/sessions/{id}/forks";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    return this.request<ListThreadForksResponse>("GET", path, {
       ...options,
     });
   }
 
-  async getProjectForkRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ProjectForkOperation>> {
-    let path = "/api/project-forks/{name}";
-    path = path.replace("{name}", encodeURIComponent(String(name)));
-    return this.rawRequest<ProjectForkOperation>("GET", path, {
+  async listThreadForksRaw(id: string, options?: RequestOptions): Promise<ApiResponse<ListThreadForksResponse>> {
+    let path = "/api/v1/sessions/{id}/forks";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    return this.rawRequest<ListThreadForksResponse>("GET", path, {
       ...options,
     });
   }
 
   /** Copies bounded passive context through a message or completed run. No action, approval or run is copied. The fork stays in the source project. Every read still requires access to its source chain. */
   async forkThread(id: string, body: ForkThreadBody, options?: RequestOptions): Promise<Thread> {
-    let path = "/api/threads/{id}/fork";
+    let path = "/api/v1/sessions/{id}/forks";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Thread>("POST", path, {
       body,
@@ -5696,7 +5626,7 @@ with `POST /api/agents` and styled with `PUT /api/agents/{name}/look`.
   }
 
   async forkThreadRaw(id: string, body: ForkThreadBody, options?: RequestOptions): Promise<ApiResponse<Thread>> {
-    let path = "/api/threads/{id}/fork";
+    let path = "/api/v1/sessions/{id}/forks";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Thread>("POST", path, {
       body,
@@ -5705,26 +5635,9 @@ with `POST /api/agents` and styled with `PUT /api/agents/{name}/look`.
     });
   }
 
-  /** The most recently active first, at most 50. A fork is private to whoever started it, so this is the caller's way back to their own. An archived fork and a read-only archive are left out. A fork's saved history is not included; read the fork for it. */
-  async listThreadForks(id: string, options?: RequestOptions): Promise<ListThreadForksResponse> {
-    let path = "/api/threads/{id}/forks";
-    path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.request<ListThreadForksResponse>("GET", path, {
-      ...options,
-    });
-  }
-
-  async listThreadForksRaw(id: string, options?: RequestOptions): Promise<ApiResponse<ListThreadForksResponse>> {
-    let path = "/api/threads/{id}/forks";
-    path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.rawRequest<ListThreadForksResponse>("GET", path, {
-      ...options,
-    });
-  }
-
   /** The caller explicitly posts a completed result as their own passive message. Requires posting access to the parent and read access to both conversations. Tags are plain text, not routing or notification instructions. From a side thread the message reads "From a side thread with <agent>:" and names neither the side thread nor its run. */
   async bringBackThreadResult(id: string, body: BringBackThreadResultBody, options?: RequestOptions): Promise<ThreadMessage> {
-    let path = "/api/threads/{id}/bring-back";
+    let path = "/api/v1/sessions/{id}/bring-back";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<ThreadMessage>("POST", path, {
       body,
@@ -5734,7 +5647,7 @@ with `POST /api/agents` and styled with `PUT /api/agents/{name}/look`.
   }
 
   async bringBackThreadResultRaw(id: string, body: BringBackThreadResultBody, options?: RequestOptions): Promise<ApiResponse<ThreadMessage>> {
-    let path = "/api/threads/{id}/bring-back";
+    let path = "/api/v1/sessions/{id}/bring-back";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<ThreadMessage>("POST", path, {
       body,
@@ -5745,7 +5658,7 @@ with `POST /api/agents` and styled with `PUT /api/agents/{name}/look`.
 
   /** Hides the conversation from every list. It joins the admin deletion queue 30 days later, or at once with `delete_now`. Nothing is deleted until an admin approves it. Takes what changing the thread takes. */
   async archiveThread(id: string, body?: ArchiveThreadBody, options?: RequestOptions): Promise<Thread> {
-    let path = "/api/threads/{id}/archive";
+    let path = "/api/v1/sessions/{id}/archive";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Thread>("POST", path, {
       body,
@@ -5755,7 +5668,7 @@ with `POST /api/agents` and styled with `PUT /api/agents/{name}/look`.
   }
 
   async archiveThreadRaw(id: string, body?: ArchiveThreadBody, options?: RequestOptions): Promise<ApiResponse<Thread>> {
-    let path = "/api/threads/{id}/archive";
+    let path = "/api/v1/sessions/{id}/archive";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Thread>("POST", path, {
       body,
@@ -5766,7 +5679,7 @@ with `POST /api/agents` and styled with `PUT /api/agents/{name}/look`.
 
   /** Bring an archived conversation back and cancel its deletion */
   async unarchiveThread(id: string, options?: RequestOptions): Promise<Thread> {
-    let path = "/api/threads/{id}/archive";
+    let path = "/api/v1/sessions/{id}/archive";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Thread>("DELETE", path, {
       ...options,
@@ -5774,7 +5687,7 @@ with `POST /api/agents` and styled with `PUT /api/agents/{name}/look`.
   }
 
   async unarchiveThreadRaw(id: string, options?: RequestOptions): Promise<ApiResponse<Thread>> {
-    let path = "/api/threads/{id}/archive";
+    let path = "/api/v1/sessions/{id}/archive";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Thread>("DELETE", path, {
       ...options,
@@ -5783,7 +5696,7 @@ with `POST /api/agents` and styled with `PUT /api/agents/{name}/look`.
 
   /** Each field left out is left as it is. `read` marks it read at the server's time. A conversation the caller cannot read is not found. */
   async markThread(id: string, body: MarkThreadBody, options?: RequestOptions): Promise<Marks> {
-    let path = "/api/threads/{id}/marks";
+    let path = "/api/v1/sessions/{id}/marks";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Marks>("PATCH", path, {
       body,
@@ -5793,7 +5706,7 @@ with `POST /api/agents` and styled with `PUT /api/agents/{name}/look`.
   }
 
   async markThreadRaw(id: string, body: MarkThreadBody, options?: RequestOptions): Promise<ApiResponse<Marks>> {
-    let path = "/api/threads/{id}/marks";
+    let path = "/api/v1/sessions/{id}/marks";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Marks>("PATCH", path, {
       body,
@@ -5804,14 +5717,14 @@ with `POST /api/agents` and styled with `PUT /api/agents/{name}/look`.
 
   /** Get what the caller marked on the conversations they read */
   async getMarks(options?: RequestOptions): Promise<Marks> {
-    const path = "/api/marks";
+    const path = "/api/v1/marks";
     return this.request<Marks>("GET", path, {
       ...options,
     });
   }
 
   async getMarksRaw(options?: RequestOptions): Promise<ApiResponse<Marks>> {
-    const path = "/api/marks";
+    const path = "/api/v1/marks";
     return this.rawRequest<Marks>("GET", path, {
       ...options,
     });
@@ -5822,7 +5735,7 @@ conversation proposes one that shows. The caller keeps the last 50;
 past that the oldest is forgotten.
  */
   async dismissStep(body: DismissStepBody, options?: RequestOptions): Promise<Marks> {
-    const path = "/api/marks/steps";
+    const path = "/api/v1/marks/steps";
     return this.request<Marks>("POST", path, {
       body,
       contentType: "application/json",
@@ -5831,7 +5744,7 @@ past that the oldest is forgotten.
   }
 
   async dismissStepRaw(body: DismissStepBody, options?: RequestOptions): Promise<ApiResponse<Marks>> {
-    const path = "/api/marks/steps";
+    const path = "/api/v1/marks/steps";
     return this.rawRequest<Marks>("POST", path, {
       body,
       contentType: "application/json",
@@ -5841,7 +5754,7 @@ past that the oldest is forgotten.
 
   /** Dismiss a one-time tip for the caller */
   async dismissTip(body: DismissTipBody, options?: RequestOptions): Promise<Marks> {
-    const path = "/api/marks/tips";
+    const path = "/api/v1/marks/tips";
     return this.request<Marks>("POST", path, {
       body,
       contentType: "application/json",
@@ -5850,7 +5763,7 @@ past that the oldest is forgotten.
   }
 
   async dismissTipRaw(body: DismissTipBody, options?: RequestOptions): Promise<ApiResponse<Marks>> {
-    const path = "/api/marks/tips";
+    const path = "/api/v1/marks/tips";
     return this.rawRequest<Marks>("POST", path, {
       body,
       contentType: "application/json",
@@ -5866,7 +5779,7 @@ in them. A value past its bound is cut to the bound. A server with
 no metrics takes the report and keeps nothing.
  */
   async reportVitals(body: Vitals, options?: RequestOptions): Promise<void> {
-    const path = "/api/vitals";
+    const path = "/api/v1/vitals";
     await this.request<void>("POST", path, {
       body,
       contentType: "application/json",
@@ -5875,7 +5788,7 @@ no metrics takes the report and keeps nothing.
   }
 
   async reportVitalsRaw(body: Vitals, options?: RequestOptions): Promise<ApiResponse<void>> {
-    const path = "/api/vitals";
+    const path = "/api/v1/vitals";
     return this.rawRequest<void>("POST", path, {
       body,
       contentType: "application/json",
@@ -5885,14 +5798,14 @@ no metrics takes the report and keeps nothing.
 
   /** Up to 100 readable archived conversations, those due for approval first. One is due when deletion was asked for, or 30 days after it was archived. Reload after reviewing a batch to read the next items. */
   async listDeletions(options?: RequestOptions): Promise<ListDeletionsResponse> {
-    const path = "/api/deletions";
+    const path = "/api/v1/deletions";
     return this.request<ListDeletionsResponse>("GET", path, {
       ...options,
     });
   }
 
   async listDeletionsRaw(options?: RequestOptions): Promise<ApiResponse<ListDeletionsResponse>> {
-    const path = "/api/deletions";
+    const path = "/api/v1/deletions";
     return this.rawRequest<ListDeletionsResponse>("GET", path, {
       ...options,
     });
@@ -5900,7 +5813,7 @@ no metrics takes the report and keeps nothing.
 
   /** Removes its messages and keeps a tombstone so it never shows again. Its runs stay in the run journal, hidden with it. */
   async approveDeletion(id: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/deletions/{id}/approve";
+    let path = "/api/v1/deletions/{id}/approve";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("POST", path, {
       ...options,
@@ -5908,7 +5821,7 @@ no metrics takes the report and keeps nothing.
   }
 
   async approveDeletionRaw(id: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/deletions/{id}/approve";
+    let path = "/api/v1/deletions/{id}/approve";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("POST", path, {
       ...options,
@@ -5917,7 +5830,7 @@ no metrics takes the report and keeps nothing.
 
   /** Keep an archived conversation and bring it back */
   async rejectDeletion(id: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/deletions/{id}/reject";
+    let path = "/api/v1/deletions/{id}/reject";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("POST", path, {
       ...options,
@@ -5925,48 +5838,16 @@ no metrics takes the report and keeps nothing.
   }
 
   async rejectDeletionRaw(id: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/deletions/{id}/reject";
+    let path = "/api/v1/deletions/{id}/reject";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("POST", path, {
       ...options,
     });
   }
 
-  /** At most 50 added and removed together, and a change that adds leaves
-at most 50 participants, counting the ones the caller is shown: an
-agent they were not shown is kept, and counts toward neither. People
-who post and agents who answer join on their own past 50, and a
-thread holds at most 100 in all. An agent added must be available in the thread's
-project, and a person, named by handle, must be in the workspace's
-directory (400). The person who started the thread stays in it.
-Adding takes posting there: a member of the thread's project, and in
-a private thread a participant. Removing anyone but oneself takes
-whoever started the thread or an owner of its project (403).
-`version` is the one the caller read.
- */
-  async updateThreadParticipants(id: string, body: ThreadParticipantsUpdate, options?: RequestOptions): Promise<Thread> {
-    let path = "/api/threads/{id}/participants";
-    path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.request<Thread>("PUT", path, {
-      body,
-      contentType: "application/json",
-      ...options,
-    });
-  }
-
-  async updateThreadParticipantsRaw(id: string, body: ThreadParticipantsUpdate, options?: RequestOptions): Promise<ApiResponse<Thread>> {
-    let path = "/api/threads/{id}/participants";
-    path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.rawRequest<Thread>("PUT", path, {
-      body,
-      contentType: "application/json",
-      ...options,
-    });
-  }
-
   /** Review the audience and contents before moving completed work */
   async previewThreadPlacement(id: string, project: string, channel?: string, options?: RequestOptions): Promise<PlacementPreview> {
-    let path = "/api/threads/{id}/placement";
+    let path = "/api/v1/sessions/{id}/placement";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -5979,7 +5860,7 @@ whoever started the thread or an owner of its project (403).
   }
 
   async previewThreadPlacementRaw(id: string, project: string, channel?: string, options?: RequestOptions): Promise<ApiResponse<PlacementPreview>> {
-    let path = "/api/threads/{id}/placement";
+    let path = "/api/v1/sessions/{id}/placement";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -5993,7 +5874,7 @@ whoever started the thread or an owner of its project (403).
 
   /** Publish only explicitly reviewed text as a new shared conversation */
   async publishThreadSummary(id: string, body: PublishThreadSummaryBody, options?: RequestOptions): Promise<Thread> {
-    let path = "/api/threads/{id}/publication";
+    let path = "/api/v1/sessions/{id}/publication";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Thread>("POST", path, {
       body,
@@ -6003,7 +5884,7 @@ whoever started the thread or an owner of its project (403).
   }
 
   async publishThreadSummaryRaw(id: string, body: PublishThreadSummaryBody, options?: RequestOptions): Promise<ApiResponse<Thread>> {
-    let path = "/api/threads/{id}/publication";
+    let path = "/api/v1/sessions/{id}/publication";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Thread>("POST", path, {
       body,
@@ -6021,7 +5902,7 @@ said in the session's transcript as a message of the caller's. A
 message's tags and `post_only` still decide for that message.
  */
   async setWhoAnswers(id: string, body: SetWhoAnswersBody, options?: RequestOptions): Promise<Thread> {
-    let path = "/api/threads/{id}/who-answers";
+    let path = "/api/v1/sessions/{id}/who-answers";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Thread>("PUT", path, {
       body,
@@ -6031,7 +5912,7 @@ message's tags and `post_only` still decide for that message.
   }
 
   async setWhoAnswersRaw(id: string, body: SetWhoAnswersBody, options?: RequestOptions): Promise<ApiResponse<Thread>> {
-    let path = "/api/threads/{id}/who-answers";
+    let path = "/api/v1/sessions/{id}/who-answers";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Thread>("PUT", path, {
       body,
@@ -6059,7 +5940,7 @@ the credential its client names, and only for a person its client
 maps; every check is then that person's, and `auto` acts as them.
  */
   async setApprovalMode(id: string, body: SetApprovalModeBody, options?: RequestOptions): Promise<Thread> {
-    let path = "/api/threads/{id}/approval";
+    let path = "/api/v1/sessions/{id}/approval";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Thread>("PUT", path, {
       body,
@@ -6069,7 +5950,7 @@ maps; every check is then that person's, and `auto` acts as them.
   }
 
   async setApprovalModeRaw(id: string, body: SetApprovalModeBody, options?: RequestOptions): Promise<ApiResponse<Thread>> {
-    let path = "/api/threads/{id}/approval";
+    let path = "/api/v1/sessions/{id}/approval";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Thread>("PUT", path, {
       body,
@@ -6106,7 +5987,7 @@ once: a mention of the conversation's latest message, "Ana added you
 to Renewal plan in Globex #general", read where the conversation is.
  */
   async shareThread(id: string, body: ThreadShare, options?: RequestOptions): Promise<ThreadShared> {
-    let path = "/api/threads/{id}/share";
+    let path = "/api/v1/sessions/{id}/share";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<ThreadShared>("POST", path, {
       body,
@@ -6116,7 +5997,7 @@ to Renewal plan in Globex #general", read where the conversation is.
   }
 
   async shareThreadRaw(id: string, body: ThreadShare, options?: RequestOptions): Promise<ApiResponse<ThreadShared>> {
-    let path = "/api/threads/{id}/share";
+    let path = "/api/v1/sessions/{id}/share";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<ThreadShared>("POST", path, {
       body,
@@ -6172,7 +6053,7 @@ each message's `data` field, which is how the oag generator reads
 `itemSchema`.
  */
   async *streamEvents(channel?: string, type?: string[], run?: string, from?: number, inbox?: boolean, topic?: string, thread?: string, options?: SSEOptions): AsyncGenerator<SSEEvent<StreamEventsStreamEvent>> {
-    let path = "/api/events";
+    let path = "/api/v1/events";
     const _q = new URLSearchParams();
     if (channel !== undefined && channel !== null) _q.set("channel", String(channel));
     if (type !== undefined && type !== null) { for (const _v of type) _q.append("type", String(_v)); }
@@ -6194,14 +6075,14 @@ each message's `data` field, which is how the oag generator reads
 read is left out, as if none were set.
  */
   async getSettings(options?: RequestOptions): Promise<Settings> {
-    const path = "/api/settings";
+    const path = "/api/v1/settings";
     return this.request<Settings>("GET", path, {
       ...options,
     });
   }
 
   async getSettingsRaw(options?: RequestOptions): Promise<ApiResponse<Settings>> {
-    const path = "/api/settings";
+    const path = "/api/v1/settings";
     return this.rawRequest<Settings>("GET", path, {
       ...options,
     });
@@ -6209,14 +6090,14 @@ read is left out, as if none were set.
 
   /** The first save records the caller as the one who set the workspace
 up. `baseline` is gone: the workspace default is the root's
-`default` (`PUT /api/projects/~/agents`), and a body that names it
+`default` (`PUT /api/v1/projects/~/agents`), and a body that names it
 is 400. A title or memory agent is an agent the caller may read: one
 that lives in a project they may not read is 400, in the words for
 one that does not exist. One they are not shown is kept when they
 name none in its place.
  */
   async updateSettings(body: Settings, options?: RequestOptions): Promise<Settings> {
-    const path = "/api/settings";
+    const path = "/api/v1/settings";
     return this.request<Settings>("PUT", path, {
       body,
       contentType: "application/json",
@@ -6225,7 +6106,7 @@ name none in its place.
   }
 
   async updateSettingsRaw(body: Settings, options?: RequestOptions): Promise<ApiResponse<Settings>> {
-    const path = "/api/settings";
+    const path = "/api/v1/settings";
     return this.rawRequest<Settings>("PUT", path, {
       body,
       contentType: "application/json",
@@ -6240,7 +6121,7 @@ workspace set up and left on (400 otherwise). It takes
 spends on their keys.
  */
   async updateRouter(body: RouterSettings, options?: RequestOptions): Promise<RouterSettings> {
-    const path = "/api/settings/router";
+    const path = "/api/v1/settings/router";
     return this.request<RouterSettings>("PUT", path, {
       body,
       contentType: "application/json",
@@ -6249,7 +6130,7 @@ spends on their keys.
   }
 
   async updateRouterRaw(body: RouterSettings, options?: RequestOptions): Promise<ApiResponse<RouterSettings>> {
-    const path = "/api/settings/router";
+    const path = "/api/v1/settings/router";
     return this.rawRequest<RouterSettings>("PUT", path, {
       body,
       contentType: "application/json",
@@ -6262,17 +6143,17 @@ default handler and its contract, with the workspace's effective
 choice for it and the agents that meet the contract, which its
 picker lists. Each event's job shows its runs over 7 days; spend
 only to a caller with `billing:read`. A choice changes through
-`PUT /api/settings` (`events`).
+`PUT /api/v1/settings` (`events`).
  */
   async listSettingsEvents(options?: RequestOptions): Promise<ListSettingsEventsResponse> {
-    const path = "/api/settings/events";
+    const path = "/api/v1/settings/events";
     return this.request<ListSettingsEventsResponse>("GET", path, {
       ...options,
     });
   }
 
   async listSettingsEventsRaw(options?: RequestOptions): Promise<ApiResponse<ListSettingsEventsResponse>> {
-    const path = "/api/settings/events";
+    const path = "/api/v1/settings/events";
     return this.rawRequest<ListSettingsEventsResponse>("GET", path, {
       ...options,
     });
@@ -6287,14 +6168,14 @@ has not handled yet, its dead events and, while its job is in
 shadow, the comparison with its hook.
  */
   async listHousekeepingEvents(options?: RequestOptions): Promise<ListHousekeepingEventsResponse> {
-    const path = "/api/housekeeping/events";
+    const path = "/api/v1/housekeeping/events";
     return this.request<ListHousekeepingEventsResponse>("GET", path, {
       ...options,
     });
   }
 
   async listHousekeepingEventsRaw(options?: RequestOptions): Promise<ApiResponse<ListHousekeepingEventsResponse>> {
-    const path = "/api/housekeeping/events";
+    const path = "/api/v1/housekeeping/events";
     return this.rawRequest<ListHousekeepingEventsResponse>("GET", path, {
       ...options,
     });
@@ -6308,7 +6189,7 @@ for an agent they may open. At most 50 a page, and at most 1,000
 records are read for one page.
  */
   async listHousekeepingRuns(job: "naming" | "memory" | "summaries" | "approval" | "triage", before?: string, options?: RequestOptions): Promise<ListHousekeepingRunsResponse> {
-    let path = "/api/housekeeping/runs";
+    let path = "/api/v1/housekeeping/runs";
     const _q = new URLSearchParams();
     if (job !== undefined && job !== null) _q.set("job", String(job));
     if (before !== undefined && before !== null) _q.set("before", String(before));
@@ -6320,7 +6201,7 @@ records are read for one page.
   }
 
   async listHousekeepingRunsRaw(job: "naming" | "memory" | "summaries" | "approval" | "triage", before?: string, options?: RequestOptions): Promise<ApiResponse<ListHousekeepingRunsResponse>> {
-    let path = "/api/housekeeping/runs";
+    let path = "/api/v1/housekeeping/runs";
     const _q = new URLSearchParams();
     if (job !== undefined && job !== null) _q.set("job", String(job));
     if (before !== undefined && before !== null) _q.set("before", String(before));
@@ -6338,7 +6219,7 @@ fails again it stays dead with one more try (409). Audited as
 `event.retried`.
  */
   async retryDeadEvent(id: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/housekeeping/events/{id}/retry";
+    let path = "/api/v1/housekeeping/events/{id}/retry";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("POST", path, {
       ...options,
@@ -6346,7 +6227,7 @@ fails again it stays dead with one more try (409). Audited as
   }
 
   async retryDeadEventRaw(id: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/housekeeping/events/{id}/retry";
+    let path = "/api/v1/housekeeping/events/{id}/retry";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("POST", path, {
       ...options,
@@ -6356,13 +6237,13 @@ fails again it stays dead with one more try (409). Audited as
   /** Every schedule filed where the caller may read, or with `project`
 those filed in one project (`~` is the workspace itself). Each run
 of a schedule is a session in its project, under
-`schedule://<name>`: `GET /api/sessions?parent=schedule://<name>`
+`schedule://<name>`: `GET /api/v1/sessions?parent=schedule://<name>`
 lists them. `presets` are the schedules the caller may make there
 with one press: with `project`, that project's Weekly Update;
 without, the caller's Weekly Brief. Each is left out once made.
  */
   async listSchedules(project?: string, options?: RequestOptions): Promise<ListSchedulesResponse> {
-    let path = "/api/schedules";
+    let path = "/api/v1/schedules";
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
     const _qs = _q.toString();
@@ -6373,7 +6254,7 @@ without, the caller's Weekly Brief. Each is left out once made.
   }
 
   async listSchedulesRaw(project?: string, options?: RequestOptions): Promise<ApiResponse<ListSchedulesResponse>> {
-    let path = "/api/schedules";
+    let path = "/api/v1/schedules";
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
     const _qs = _q.toString();
@@ -6389,7 +6270,7 @@ conversation there does: a viewer is 403. So does changing, pausing,
 resuming, running or deleting one filed there.
  */
   async createSchedule(body: Schedule, options?: RequestOptions): Promise<ScheduleView> {
-    const path = "/api/schedules";
+    const path = "/api/v1/schedules";
     return this.request<ScheduleView>("POST", path, {
       body,
       contentType: "application/json",
@@ -6398,7 +6279,7 @@ resuming, running or deleting one filed there.
   }
 
   async createScheduleRaw(body: Schedule, options?: RequestOptions): Promise<ApiResponse<ScheduleView>> {
-    const path = "/api/schedules";
+    const path = "/api/v1/schedules";
     return this.rawRequest<ScheduleView>("POST", path, {
       body,
       contentType: "application/json",
@@ -6421,7 +6302,7 @@ the platform file declares (`managed: file`) is changed in the file:
 here it answers 409.
  */
   async updateSchedule(name: string, body: Schedule, options?: RequestOptions): Promise<ScheduleView> {
-    let path = "/api/schedules/{name}";
+    let path = "/api/v1/schedules/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ScheduleView>("PUT", path, {
       body,
@@ -6431,7 +6312,7 @@ here it answers 409.
   }
 
   async updateScheduleRaw(name: string, body: Schedule, options?: RequestOptions): Promise<ApiResponse<ScheduleView>> {
-    let path = "/api/schedules/{name}";
+    let path = "/api/v1/schedules/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ScheduleView>("PUT", path, {
       body,
@@ -6442,7 +6323,7 @@ here it answers 409.
 
   /** A schedule the platform file declares is removed from the file, not here (409). */
   async deleteSchedule(name: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/schedules/{name}";
+    let path = "/api/v1/schedules/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -6450,7 +6331,7 @@ here it answers 409.
   }
 
   async deleteScheduleRaw(name: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/schedules/{name}";
+    let path = "/api/v1/schedules/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
@@ -6459,7 +6340,7 @@ here it answers 409.
 
   /** Pause a schedule */
   async pauseSchedule(name: string, options?: RequestOptions): Promise<ScheduleView> {
-    let path = "/api/schedules/{name}/pause";
+    let path = "/api/v1/schedules/{name}/pause";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ScheduleView>("POST", path, {
       ...options,
@@ -6467,7 +6348,7 @@ here it answers 409.
   }
 
   async pauseScheduleRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ScheduleView>> {
-    let path = "/api/schedules/{name}/pause";
+    let path = "/api/v1/schedules/{name}/pause";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ScheduleView>("POST", path, {
       ...options,
@@ -6476,7 +6357,7 @@ here it answers 409.
 
   /** Resume a paused schedule */
   async resumeSchedule(name: string, options?: RequestOptions): Promise<ScheduleView> {
-    let path = "/api/schedules/{name}/resume";
+    let path = "/api/v1/schedules/{name}/resume";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ScheduleView>("POST", path, {
       ...options,
@@ -6484,7 +6365,7 @@ here it answers 409.
   }
 
   async resumeScheduleRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ScheduleView>> {
-    let path = "/api/schedules/{name}/resume";
+    let path = "/api/v1/schedules/{name}/resume";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ScheduleView>("POST", path, {
       ...options,
@@ -6502,7 +6383,7 @@ for nobody, as the schedule's own clock does, since anyone with
 `schedules:write` may change its words.
  */
   async runSchedule(name: string, options?: RequestOptions): Promise<Run> {
-    let path = "/api/schedules/{name}/run";
+    let path = "/api/v1/schedules/{name}/run";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<Run>("POST", path, {
       ...options,
@@ -6510,7 +6391,7 @@ for nobody, as the schedule's own clock does, since anyone with
   }
 
   async runScheduleRaw(name: string, options?: RequestOptions): Promise<ApiResponse<Run>> {
-    let path = "/api/schedules/{name}/run";
+    let path = "/api/v1/schedules/{name}/run";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<Run>("POST", path, {
       ...options,
@@ -6525,7 +6406,7 @@ null at the end. A client's machine reads one of its people's inbox
 with `act_as_client` and `act_as_user`, as the Slack app's Home does.
  */
   async listInbox(state?: "open" | "resolved" | "dismissed" | "snoozed" | "all", kind?: "alert" | "failure" | "memory" | "budget" | "approval" | "clarification" | "result" | "artifact" | "mention" | "announcement" | "source" | "operation", unread?: "true", alert?: string, limit?: number, before?: string, agent?: string, project?: string, actAsClient?: string, actAsUser?: string, needs?: "true", news?: "true", view?: "inbox" | "unread" | "hidden" | "done", options?: RequestOptions): Promise<ListInboxResponse> {
-    let path = "/api/inbox";
+    let path = "/api/v1/inbox";
     const _q = new URLSearchParams();
     if (state !== undefined && state !== null) _q.set("state", String(state));
     if (kind !== undefined && kind !== null) _q.set("kind", String(kind));
@@ -6548,7 +6429,7 @@ with `act_as_client` and `act_as_user`, as the Slack app's Home does.
   }
 
   async listInboxRaw(state?: "open" | "resolved" | "dismissed" | "snoozed" | "all", kind?: "alert" | "failure" | "memory" | "budget" | "approval" | "clarification" | "result" | "artifact" | "mention" | "announcement" | "source" | "operation", unread?: "true", alert?: string, limit?: number, before?: string, agent?: string, project?: string, actAsClient?: string, actAsUser?: string, needs?: "true", news?: "true", view?: "inbox" | "unread" | "hidden" | "done", options?: RequestOptions): Promise<ApiResponse<ListInboxResponse>> {
-    let path = "/api/inbox";
+    let path = "/api/v1/inbox";
     const _q = new URLSearchParams();
     if (state !== undefined && state !== null) _q.set("state", String(state));
     if (kind !== undefined && kind !== null) _q.set("kind", String(kind));
@@ -6575,7 +6456,7 @@ with `act_as_client` and `act_as_user`, as the Slack app's Home does.
 its people with `act_as_client` and `act_as_user`.
  */
   async getInboxCount(actAsClient?: string, actAsUser?: string, options?: RequestOptions): Promise<InboxCounts> {
-    let path = "/api/inbox/count";
+    let path = "/api/v1/inbox/count";
     const _q = new URLSearchParams();
     if (actAsClient !== undefined && actAsClient !== null) _q.set("act_as_client", String(actAsClient));
     if (actAsUser !== undefined && actAsUser !== null) _q.set("act_as_user", String(actAsUser));
@@ -6587,7 +6468,7 @@ its people with `act_as_client` and `act_as_user`.
   }
 
   async getInboxCountRaw(actAsClient?: string, actAsUser?: string, options?: RequestOptions): Promise<ApiResponse<InboxCounts>> {
-    let path = "/api/inbox/count";
+    let path = "/api/v1/inbox/count";
     const _q = new URLSearchParams();
     if (actAsClient !== undefined && actAsClient !== null) _q.set("act_as_client", String(actAsClient));
     if (actAsUser !== undefined && actAsUser !== null) _q.set("act_as_user", String(actAsUser));
@@ -6605,7 +6486,7 @@ project's inbox shows it. A client's machine reads one for a person
 it maps with `act_as_client` and `act_as_user`.
  */
   async getInboxMessage(id: string, actAsClient?: string, actAsUser?: string, options?: RequestOptions): Promise<GetInboxMessageResponse> {
-    let path = "/api/inbox/{id}";
+    let path = "/api/v1/inbox/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (actAsClient !== undefined && actAsClient !== null) _q.set("act_as_client", String(actAsClient));
@@ -6618,7 +6499,7 @@ it maps with `act_as_client` and `act_as_user`.
   }
 
   async getInboxMessageRaw(id: string, actAsClient?: string, actAsUser?: string, options?: RequestOptions): Promise<ApiResponse<GetInboxMessageResponse>> {
-    let path = "/api/inbox/{id}";
+    let path = "/api/v1/inbox/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (actAsClient !== undefined && actAsClient !== null) _q.set("act_as_client", String(actAsClient));
@@ -6632,7 +6513,7 @@ it maps with `act_as_client` and `act_as_user`.
 
   /** The body is required. `{}` marks the message read. */
   async markInboxRead(id: string, body: MarkInboxReadBody, options?: RequestOptions): Promise<InboxMessage> {
-    let path = "/api/inbox/{id}/read";
+    let path = "/api/v1/inbox/{id}/read";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<InboxMessage>("POST", path, {
       body,
@@ -6642,7 +6523,7 @@ it maps with `act_as_client` and `act_as_user`.
   }
 
   async markInboxReadRaw(id: string, body: MarkInboxReadBody, options?: RequestOptions): Promise<ApiResponse<InboxMessage>> {
-    let path = "/api/inbox/{id}/read";
+    let path = "/api/v1/inbox/{id}/read";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<InboxMessage>("POST", path, {
       body,
@@ -6653,7 +6534,7 @@ it maps with `act_as_client` and `act_as_user`.
 
   /** Needs the write permission for the message's kind, checked per message. */
   async dismissInboxMessage(id: string, options?: RequestOptions): Promise<InboxMessage> {
-    let path = "/api/inbox/{id}/dismiss";
+    let path = "/api/v1/inbox/{id}/dismiss";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<InboxMessage>("POST", path, {
       ...options,
@@ -6661,7 +6542,7 @@ it maps with `act_as_client` and `act_as_user`.
   }
 
   async dismissInboxMessageRaw(id: string, options?: RequestOptions): Promise<ApiResponse<InboxMessage>> {
-    let path = "/api/inbox/{id}/dismiss";
+    let path = "/api/v1/inbox/{id}/dismiss";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<InboxMessage>("POST", path, {
       ...options,
@@ -6670,7 +6551,7 @@ it maps with `act_as_client` and `act_as_user`.
 
   /** Hide a message until a time */
   async snoozeInboxMessage(id: string, body: SnoozeInboxMessageBody, options?: RequestOptions): Promise<InboxMessage> {
-    let path = "/api/inbox/{id}/snooze";
+    let path = "/api/v1/inbox/{id}/snooze";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<InboxMessage>("POST", path, {
       body,
@@ -6680,7 +6561,7 @@ it maps with `act_as_client` and `act_as_user`.
   }
 
   async snoozeInboxMessageRaw(id: string, body: SnoozeInboxMessageBody, options?: RequestOptions): Promise<ApiResponse<InboxMessage>> {
-    let path = "/api/inbox/{id}/snooze";
+    let path = "/api/v1/inbox/{id}/snooze";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<InboxMessage>("POST", path, {
       body,
@@ -6695,7 +6576,7 @@ copy changes, so seeing the message is all it takes. One they never
 set aside is answered as it is.
  */
   async unhideInboxMessage(id: string, options?: RequestOptions): Promise<InboxMessage> {
-    let path = "/api/inbox/{id}/unhide";
+    let path = "/api/v1/inbox/{id}/unhide";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<InboxMessage>("POST", path, {
       ...options,
@@ -6703,7 +6584,7 @@ set aside is answered as it is.
   }
 
   async unhideInboxMessageRaw(id: string, options?: RequestOptions): Promise<ApiResponse<InboxMessage>> {
-    let path = "/api/inbox/{id}/unhide";
+    let path = "/api/v1/inbox/{id}/unhide";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<InboxMessage>("POST", path, {
       ...options,
@@ -6720,7 +6601,7 @@ a question in it, is skipped with the reason, and the rest are
 marked.
  */
   async markInboxMessages(body: MarkInboxMessagesBody, options?: RequestOptions): Promise<MarkInboxMessagesResponse> {
-    const path = "/api/inbox/marks";
+    const path = "/api/v1/inbox/marks";
     return this.request<MarkInboxMessagesResponse>("POST", path, {
       body,
       contentType: "application/json",
@@ -6729,7 +6610,7 @@ marked.
   }
 
   async markInboxMessagesRaw(body: MarkInboxMessagesBody, options?: RequestOptions): Promise<ApiResponse<MarkInboxMessagesResponse>> {
-    const path = "/api/inbox/marks";
+    const path = "/api/v1/inbox/marks";
     return this.rawRequest<MarkInboxMessagesResponse>("POST", path, {
       body,
       contentType: "application/json",
@@ -6742,7 +6623,7 @@ given, are marked read for the caller alone. `more` says some are
 still unread.
  */
   async markInboxViewRead(body: MarkInboxViewReadBody, options?: RequestOptions): Promise<MarkInboxViewReadResponse> {
-    const path = "/api/inbox/read-all";
+    const path = "/api/v1/inbox/read-all";
     return this.request<MarkInboxViewReadResponse>("POST", path, {
       body,
       contentType: "application/json",
@@ -6751,7 +6632,7 @@ still unread.
   }
 
   async markInboxViewReadRaw(body: MarkInboxViewReadBody, options?: RequestOptions): Promise<ApiResponse<MarkInboxViewReadResponse>> {
-    const path = "/api/inbox/read-all";
+    const path = "/api/v1/inbox/read-all";
     return this.rawRequest<MarkInboxViewReadResponse>("POST", path, {
       body,
       contentType: "application/json",
@@ -6799,7 +6680,7 @@ for the person who posted it. Each person's retry is a run of its
 own, and pressing it again returns the same one.
  */
   async resolveInboxPart(id: string, part: string, body: Resolution, options?: RequestOptions): Promise<InboxMessage> {
-    let path = "/api/inbox/{id}/parts/{part}/resolve";
+    let path = "/api/v1/inbox/{id}/parts/{part}/resolve";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{part}", encodeURIComponent(String(part)));
     return this.request<InboxMessage>("POST", path, {
@@ -6810,7 +6691,7 @@ own, and pressing it again returns the same one.
   }
 
   async resolveInboxPartRaw(id: string, part: string, body: Resolution, options?: RequestOptions): Promise<ApiResponse<InboxMessage>> {
-    let path = "/api/inbox/{id}/parts/{part}/resolve";
+    let path = "/api/v1/inbox/{id}/parts/{part}/resolve";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{part}", encodeURIComponent(String(part)));
     return this.rawRequest<InboxMessage>("POST", path, {
@@ -6832,7 +6713,7 @@ it changes nothing. The receipt shows in the message's `deliveries`,
 to that machine only, wherever the message is read.
  */
   async recordInboxDelivery(id: string, client: string, body: InboxDeliveryInput, options?: RequestOptions): Promise<void> {
-    let path = "/api/inbox/{id}/deliveries/{client}";
+    let path = "/api/v1/inbox/{id}/deliveries/{client}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{client}", encodeURIComponent(String(client)));
     await this.request<void>("PUT", path, {
@@ -6843,7 +6724,7 @@ to that machine only, wherever the message is read.
   }
 
   async recordInboxDeliveryRaw(id: string, client: string, body: InboxDeliveryInput, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/inbox/{id}/deliveries/{client}";
+    let path = "/api/v1/inbox/{id}/deliveries/{client}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{client}", encodeURIComponent(String(client)));
     return this.rawRequest<void>("PUT", path, {
@@ -6855,7 +6736,7 @@ to that machine only, wherever the message is read.
 
   /** An agent's answer (source run), a person's message (source message) or a scratchpad. A review a run submitted (`submit_review`) is kept as its JSON. Saving the same title again makes a new version. */
   async saveArtifact(id: string, body: ArtifactSave, options?: RequestOptions): Promise<Artifact> {
-    let path = "/api/threads/{id}/artifacts";
+    let path = "/api/v1/sessions/{id}/artifacts";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Artifact>("POST", path, {
       body,
@@ -6865,7 +6746,7 @@ to that machine only, wherever the message is read.
   }
 
   async saveArtifactRaw(id: string, body: ArtifactSave, options?: RequestOptions): Promise<ApiResponse<Artifact>> {
-    let path = "/api/threads/{id}/artifacts";
+    let path = "/api/v1/sessions/{id}/artifacts";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Artifact>("POST", path, {
       body,
@@ -6876,7 +6757,7 @@ to that machine only, wherever the message is read.
 
   /** The memory a conversation draws on, and what its session and each run used and wrote */
   async conversationMemory(id: string, options?: RequestOptions): Promise<ConversationMemory> {
-    let path = "/api/threads/{id}/memory";
+    let path = "/api/v1/sessions/{id}/memory-use";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<ConversationMemory>("GET", path, {
       ...options,
@@ -6884,7 +6765,7 @@ to that machine only, wherever the message is read.
   }
 
   async conversationMemoryRaw(id: string, options?: RequestOptions): Promise<ApiResponse<ConversationMemory>> {
-    let path = "/api/threads/{id}/memory";
+    let path = "/api/v1/sessions/{id}/memory-use";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<ConversationMemory>("GET", path, {
       ...options,
@@ -6893,7 +6774,7 @@ to that machine only, wherever the message is read.
 
   /** The conversation's session sandbox and each agent run's nested sandbox */
   async listSandboxes(id: string, options?: RequestOptions): Promise<ConversationSandboxes> {
-    let path = "/api/threads/{id}/sandboxes";
+    let path = "/api/v1/sessions/{id}/sandboxes";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<ConversationSandboxes>("GET", path, {
       ...options,
@@ -6901,7 +6782,7 @@ to that machine only, wherever the message is read.
   }
 
   async listSandboxesRaw(id: string, options?: RequestOptions): Promise<ApiResponse<ConversationSandboxes>> {
-    let path = "/api/threads/{id}/sandboxes";
+    let path = "/api/v1/sessions/{id}/sandboxes";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<ConversationSandboxes>("GET", path, {
       ...options,
@@ -6910,7 +6791,7 @@ to that machine only, wherever the message is read.
 
   /** The command runs with sh -c in an instance started for it alone, with the conversation's files in its work directory, no network, no memory and no tool servers, for at most 15 seconds. What it changed is written back to the conversation's files and the instance is destroyed. It runs only where the session sandbox says commands, and only while no work is under way in the conversation. Nothing is sent to an agent. */
   async runSandboxCommand(id: string, body: SandboxCommand, options?: RequestOptions): Promise<SandboxCommandResult> {
-    let path = "/api/threads/{id}/sandboxes/commands";
+    let path = "/api/v1/sessions/{id}/sandboxes/commands";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<SandboxCommandResult>("POST", path, {
       body,
@@ -6920,7 +6801,7 @@ to that machine only, wherever the message is read.
   }
 
   async runSandboxCommandRaw(id: string, body: SandboxCommand, options?: RequestOptions): Promise<ApiResponse<SandboxCommandResult>> {
-    let path = "/api/threads/{id}/sandboxes/commands";
+    let path = "/api/v1/sessions/{id}/sandboxes/commands";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<SandboxCommandResult>("POST", path, {
       body,
@@ -6931,7 +6812,7 @@ to that machine only, wherever the message is read.
 
   /** What the conversation has used so far, from its runs */
   async getThreadUsage(id: string, options?: RequestOptions): Promise<ThreadUsage> {
-    let path = "/api/threads/{id}/usage";
+    let path = "/api/v1/sessions/{id}/usage";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<ThreadUsage>("GET", path, {
       ...options,
@@ -6939,7 +6820,7 @@ to that machine only, wherever the message is read.
   }
 
   async getThreadUsageRaw(id: string, options?: RequestOptions): Promise<ApiResponse<ThreadUsage>> {
-    let path = "/api/threads/{id}/usage";
+    let path = "/api/v1/sessions/{id}/usage";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<ThreadUsage>("GET", path, {
       ...options,
@@ -6948,7 +6829,7 @@ to that machine only, wherever the message is read.
 
   /** List a conversation's scratchpads, without their content */
   async listScratchpads(id: string, options?: RequestOptions): Promise<ScratchpadList> {
-    let path = "/api/threads/{id}/scratchpads";
+    let path = "/api/v1/sessions/{id}/scratchpads";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<ScratchpadList>("GET", path, {
       ...options,
@@ -6956,7 +6837,7 @@ to that machine only, wherever the message is read.
   }
 
   async listScratchpadsRaw(id: string, options?: RequestOptions): Promise<ApiResponse<ScratchpadList>> {
-    let path = "/api/threads/{id}/scratchpads";
+    let path = "/api/v1/sessions/{id}/scratchpads";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<ScratchpadList>("GET", path, {
       ...options,
@@ -6965,7 +6846,7 @@ to that machine only, wherever the message is read.
 
   /** Add a named scratchpad to a conversation */
   async createScratchpad(id: string, body: ScratchpadInput, options?: RequestOptions): Promise<Scratchpad> {
-    let path = "/api/threads/{id}/scratchpads";
+    let path = "/api/v1/sessions/{id}/scratchpads";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Scratchpad>("POST", path, {
       body,
@@ -6975,7 +6856,7 @@ to that machine only, wherever the message is read.
   }
 
   async createScratchpadRaw(id: string, body: ScratchpadInput, options?: RequestOptions): Promise<ApiResponse<Scratchpad>> {
-    let path = "/api/threads/{id}/scratchpads";
+    let path = "/api/v1/sessions/{id}/scratchpads";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Scratchpad>("POST", path, {
       body,
@@ -6986,7 +6867,7 @@ to that machine only, wherever the message is read.
 
   /** Read a scratchpad with its content */
   async getScratchpad(id: string, pad: string, options?: RequestOptions): Promise<Scratchpad> {
-    let path = "/api/threads/{id}/scratchpads/{pad}";
+    let path = "/api/v1/sessions/{id}/scratchpads/{pad}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{pad}", encodeURIComponent(String(pad)));
     return this.request<Scratchpad>("GET", path, {
@@ -6995,7 +6876,7 @@ to that machine only, wherever the message is read.
   }
 
   async getScratchpadRaw(id: string, pad: string, options?: RequestOptions): Promise<ApiResponse<Scratchpad>> {
-    let path = "/api/threads/{id}/scratchpads/{pad}";
+    let path = "/api/v1/sessions/{id}/scratchpads/{pad}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{pad}", encodeURIComponent(String(pad)));
     return this.rawRequest<Scratchpad>("GET", path, {
@@ -7005,7 +6886,7 @@ to that machine only, wherever the message is read.
 
   /** Rename a scratchpad or replace its content, from the version read */
   async updateScratchpad(id: string, pad: string, body: ScratchpadInput, options?: RequestOptions): Promise<Scratchpad> {
-    let path = "/api/threads/{id}/scratchpads/{pad}";
+    let path = "/api/v1/sessions/{id}/scratchpads/{pad}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{pad}", encodeURIComponent(String(pad)));
     return this.request<Scratchpad>("PUT", path, {
@@ -7016,7 +6897,7 @@ to that machine only, wherever the message is read.
   }
 
   async updateScratchpadRaw(id: string, pad: string, body: ScratchpadInput, options?: RequestOptions): Promise<ApiResponse<Scratchpad>> {
-    let path = "/api/threads/{id}/scratchpads/{pad}";
+    let path = "/api/v1/sessions/{id}/scratchpads/{pad}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{pad}", encodeURIComponent(String(pad)));
     return this.rawRequest<Scratchpad>("PUT", path, {
@@ -7028,7 +6909,7 @@ to that machine only, wherever the message is read.
 
   /** Delete a scratchpad at the version read */
   async deleteScratchpad(id: string, pad: string, version: number, options?: RequestOptions): Promise<void> {
-    let path = "/api/threads/{id}/scratchpads/{pad}";
+    let path = "/api/v1/sessions/{id}/scratchpads/{pad}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{pad}", encodeURIComponent(String(pad)));
     const _q = new URLSearchParams();
@@ -7041,7 +6922,7 @@ to that machine only, wherever the message is read.
   }
 
   async deleteScratchpadRaw(id: string, pad: string, version: number, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/threads/{id}/scratchpads/{pad}";
+    let path = "/api/v1/sessions/{id}/scratchpads/{pad}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{pad}", encodeURIComponent(String(pad)));
     const _q = new URLSearchParams();
@@ -7055,7 +6936,7 @@ to that machine only, wherever the message is read.
 
   /** List conversation working files */
   async listWorkspaceFiles(id: string, options?: RequestOptions): Promise<WorkspaceFileList> {
-    let path = "/api/threads/{id}/files";
+    let path = "/api/v1/sessions/{id}/files";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<WorkspaceFileList>("GET", path, {
       ...options,
@@ -7063,7 +6944,7 @@ to that machine only, wherever the message is read.
   }
 
   async listWorkspaceFilesRaw(id: string, options?: RequestOptions): Promise<ApiResponse<WorkspaceFileList>> {
-    let path = "/api/threads/{id}/files";
+    let path = "/api/v1/sessions/{id}/files";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<WorkspaceFileList>("GET", path, {
       ...options,
@@ -7072,7 +6953,7 @@ to that machine only, wherever the message is read.
 
   /** List earlier versions of a working file */
   async listWorkspaceFileHistory(id: string, path: string, before?: number, limit?: number, options?: RequestOptions): Promise<WorkspaceFileHistory> {
-    let _requestPath = "/api/threads/{id}/files/history";
+    let _requestPath = "/api/v1/sessions/{id}/files/history";
     _requestPath = _requestPath.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (path !== undefined && path !== null) _q.set("path", String(path));
@@ -7086,7 +6967,7 @@ to that machine only, wherever the message is read.
   }
 
   async listWorkspaceFileHistoryRaw(id: string, path: string, before?: number, limit?: number, options?: RequestOptions): Promise<ApiResponse<WorkspaceFileHistory>> {
-    let _requestPath = "/api/threads/{id}/files/history";
+    let _requestPath = "/api/v1/sessions/{id}/files/history";
     _requestPath = _requestPath.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (path !== undefined && path !== null) _q.set("path", String(path));
@@ -7101,7 +6982,7 @@ to that machine only, wherever the message is read.
 
   /** Restore an earlier version of one working file */
   async restoreWorkspaceFile(id: string, body: WorkspaceFileRestore, options?: RequestOptions): Promise<void> {
-    let path = "/api/threads/{id}/files/restore";
+    let path = "/api/v1/sessions/{id}/files/restore";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("POST", path, {
       body,
@@ -7111,7 +6992,7 @@ to that machine only, wherever the message is read.
   }
 
   async restoreWorkspaceFileRaw(id: string, body: WorkspaceFileRestore, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/threads/{id}/files/restore";
+    let path = "/api/v1/sessions/{id}/files/restore";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("POST", path, {
       body,
@@ -7122,7 +7003,7 @@ to that machine only, wherever the message is read.
 
   /** Read a conversation text file */
   async readWorkspaceFile(id: string, path: string, options?: RequestOptions): Promise<WorkspaceFileContent> {
-    let _requestPath = "/api/threads/{id}/files/content";
+    let _requestPath = "/api/v1/sessions/{id}/files/content";
     _requestPath = _requestPath.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (path !== undefined && path !== null) _q.set("path", String(path));
@@ -7134,7 +7015,7 @@ to that machine only, wherever the message is read.
   }
 
   async readWorkspaceFileRaw(id: string, path: string, options?: RequestOptions): Promise<ApiResponse<WorkspaceFileContent>> {
-    let _requestPath = "/api/threads/{id}/files/content";
+    let _requestPath = "/api/v1/sessions/{id}/files/content";
     _requestPath = _requestPath.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (path !== undefined && path !== null) _q.set("path", String(path));
@@ -7147,7 +7028,7 @@ to that machine only, wherever the message is read.
 
   /** Save a conversation text file at its current revision */
   async writeWorkspaceFile(id: string, body: WorkspaceFileWrite, options?: RequestOptions): Promise<WorkspaceFileContent> {
-    let path = "/api/threads/{id}/files/content";
+    let path = "/api/v1/sessions/{id}/files/content";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<WorkspaceFileContent>("PUT", path, {
       body,
@@ -7157,7 +7038,7 @@ to that machine only, wherever the message is read.
   }
 
   async writeWorkspaceFileRaw(id: string, body: WorkspaceFileWrite, options?: RequestOptions): Promise<ApiResponse<WorkspaceFileContent>> {
-    let path = "/api/threads/{id}/files/content";
+    let path = "/api/v1/sessions/{id}/files/content";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<WorkspaceFileContent>("PUT", path, {
       body,
@@ -7168,7 +7049,7 @@ to that machine only, wherever the message is read.
 
   /** Delete a conversation file at its current revision */
   async deleteWorkspaceFile(id: string, path: string, revision: string, options?: RequestOptions): Promise<void> {
-    let _requestPath = "/api/threads/{id}/files/content";
+    let _requestPath = "/api/v1/sessions/{id}/files/content";
     _requestPath = _requestPath.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (path !== undefined && path !== null) _q.set("path", String(path));
@@ -7181,7 +7062,7 @@ to that machine only, wherever the message is read.
   }
 
   async deleteWorkspaceFileRaw(id: string, path: string, revision: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let _requestPath = "/api/threads/{id}/files/content";
+    let _requestPath = "/api/v1/sessions/{id}/files/content";
     _requestPath = _requestPath.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (path !== undefined && path !== null) _q.set("path", String(path));
@@ -7203,7 +7084,7 @@ A path with no file, and a file past the 2 MiB bound, answer 400, as
 the text read does.
  */
   async getWorkspaceFileBytes(id: string, path: string, inline?: "1", options?: RequestOptions): Promise<Blob> {
-    let _requestPath = "/api/threads/{id}/files/raw";
+    let _requestPath = "/api/v1/sessions/{id}/files/raw";
     _requestPath = _requestPath.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (path !== undefined && path !== null) _q.set("path", String(path));
@@ -7216,7 +7097,7 @@ the text read does.
   }
 
   async getWorkspaceFileBytesRaw(id: string, path: string, inline?: "1", options?: RequestOptions): Promise<ApiResponse<Blob>> {
-    let _requestPath = "/api/threads/{id}/files/raw";
+    let _requestPath = "/api/v1/sessions/{id}/files/raw";
     _requestPath = _requestPath.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (path !== undefined && path !== null) _q.set("path", String(path));
@@ -7233,7 +7114,7 @@ The private conversation's creator can download the copy as an
 attachment. The ETag is the copy's SHA-256 revision.
  */
   async getWorkspaceConflictBytes(id: string, path: string, run: string, conflict: string, options?: RequestOptions): Promise<Blob> {
-    let _requestPath = "/api/threads/{id}/files/conflict";
+    let _requestPath = "/api/v1/sessions/{id}/files/conflict";
     _requestPath = _requestPath.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (path !== undefined && path !== null) _q.set("path", String(path));
@@ -7247,7 +7128,7 @@ attachment. The ETag is the copy's SHA-256 revision.
   }
 
   async getWorkspaceConflictBytesRaw(id: string, path: string, run: string, conflict: string, options?: RequestOptions): Promise<ApiResponse<Blob>> {
-    let _requestPath = "/api/threads/{id}/files/conflict";
+    let _requestPath = "/api/v1/sessions/{id}/files/conflict";
     _requestPath = _requestPath.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (path !== undefined && path !== null) _q.set("path", String(path));
@@ -7262,7 +7143,7 @@ attachment. The ETag is the copy's SHA-256 revision.
 
   /** Publish an immutable version of a conversation file */
   async publishWorkspaceFile(id: string, body: WorkspaceFilePublish, options?: RequestOptions): Promise<Artifact> {
-    let path = "/api/threads/{id}/files/publish";
+    let path = "/api/v1/sessions/{id}/files/publish";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Artifact>("POST", path, {
       body,
@@ -7272,7 +7153,7 @@ attachment. The ETag is the copy's SHA-256 revision.
   }
 
   async publishWorkspaceFileRaw(id: string, body: WorkspaceFilePublish, options?: RequestOptions): Promise<ApiResponse<Artifact>> {
-    let path = "/api/threads/{id}/files/publish";
+    let path = "/api/v1/sessions/{id}/files/publish";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Artifact>("POST", path, {
       body,
@@ -7283,7 +7164,7 @@ attachment. The ETag is the copy's SHA-256 revision.
 
   /** The latest version of each. `next` is the cursor for the page after this one, or null at the end. */
   async listArtifacts(thread?: string, run?: string, agent?: string, project?: string, kind?: "document" | "spreadsheet" | "presentation" | "image" | "pdf" | "html" | "code" | "data" | "archive", q?: string, limit?: number, before?: string, options?: RequestOptions): Promise<ListArtifactsResponse> {
-    let path = "/api/artifacts";
+    let path = "/api/v1/artifacts";
     const _q = new URLSearchParams();
     if (thread !== undefined && thread !== null) _q.set("thread", String(thread));
     if (run !== undefined && run !== null) _q.set("run", String(run));
@@ -7301,7 +7182,7 @@ attachment. The ETag is the copy's SHA-256 revision.
   }
 
   async listArtifactsRaw(thread?: string, run?: string, agent?: string, project?: string, kind?: "document" | "spreadsheet" | "presentation" | "image" | "pdf" | "html" | "code" | "data" | "archive", q?: string, limit?: number, before?: string, options?: RequestOptions): Promise<ApiResponse<ListArtifactsResponse>> {
-    let path = "/api/artifacts";
+    let path = "/api/v1/artifacts";
     const _q = new URLSearchParams();
     if (thread !== undefined && thread !== null) _q.set("thread", String(thread));
     if (run !== undefined && run !== null) _q.set("run", String(run));
@@ -7320,7 +7201,7 @@ attachment. The ETag is the copy's SHA-256 revision.
 
   /** Get a published file's record */
   async getArtifact(id: string, options?: RequestOptions): Promise<Artifact> {
-    let path = "/api/artifacts/{id}";
+    let path = "/api/v1/artifacts/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Artifact>("GET", path, {
       ...options,
@@ -7328,7 +7209,7 @@ attachment. The ETag is the copy's SHA-256 revision.
   }
 
   async getArtifactRaw(id: string, options?: RequestOptions): Promise<ApiResponse<Artifact>> {
-    let path = "/api/artifacts/{id}";
+    let path = "/api/v1/artifacts/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Artifact>("GET", path, {
       ...options,
@@ -7337,7 +7218,7 @@ attachment. The ETag is the copy's SHA-256 revision.
 
   /** Delete a published file */
   async deleteArtifact(id: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/artifacts/{id}";
+    let path = "/api/v1/artifacts/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -7345,7 +7226,7 @@ attachment. The ETag is the copy's SHA-256 revision.
   }
 
   async deleteArtifactRaw(id: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/artifacts/{id}";
+    let path = "/api/v1/artifacts/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
@@ -7354,7 +7235,7 @@ attachment. The ETag is the copy's SHA-256 revision.
 
   /** List every version published under the same title in the same conversation */
   async listArtifactVersions(id: string, options?: RequestOptions): Promise<ListArtifactVersionsResponse> {
-    let path = "/api/artifacts/{id}/versions";
+    let path = "/api/v1/artifacts/{id}/versions";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<ListArtifactVersionsResponse>("GET", path, {
       ...options,
@@ -7362,7 +7243,7 @@ attachment. The ETag is the copy's SHA-256 revision.
   }
 
   async listArtifactVersionsRaw(id: string, options?: RequestOptions): Promise<ApiResponse<ListArtifactVersionsResponse>> {
-    let path = "/api/artifacts/{id}/versions";
+    let path = "/api/v1/artifacts/{id}/versions";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<ListArtifactVersionsResponse>("GET", path, {
       ...options,
@@ -7376,7 +7257,7 @@ with its own type. HTML and SVG are never served inline. The `ETag` is
 the file's SHA-256.
  */
   async getArtifactContent(id: string, inline?: "1", options?: RequestOptions): Promise<Blob> {
-    let path = "/api/artifacts/{id}/content";
+    let path = "/api/v1/artifacts/{id}/content";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (inline !== undefined && inline !== null) _q.set("inline", String(inline));
@@ -7388,7 +7269,7 @@ the file's SHA-256.
   }
 
   async getArtifactContentRaw(id: string, inline?: "1", options?: RequestOptions): Promise<ApiResponse<Blob>> {
-    let path = "/api/artifacts/{id}/content";
+    let path = "/api/v1/artifacts/{id}/content";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
     if (inline !== undefined && inline !== null) _q.set("inline", String(inline));
@@ -7401,7 +7282,7 @@ the file's SHA-256.
 
   /** Requires artifacts:read and membership in the current shared project. The exact whole-file text must fit the memory policy. Always pending owner review, with immutable artifact provenance. */
   async promoteArtifactMemory(id: string, body: PromoteArtifactMemoryBody, options?: RequestOptions): Promise<Note> {
-    let path = "/api/artifacts/{id}/promote-memory";
+    let path = "/api/v1/artifacts/{id}/promote-memory";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Note>("POST", path, {
       body,
@@ -7411,7 +7292,7 @@ the file's SHA-256.
   }
 
   async promoteArtifactMemoryRaw(id: string, body: PromoteArtifactMemoryBody, options?: RequestOptions): Promise<ApiResponse<Note>> {
-    let path = "/api/artifacts/{id}/promote-memory";
+    let path = "/api/v1/artifacts/{id}/promote-memory";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Note>("POST", path, {
       body,
@@ -7427,7 +7308,7 @@ wider audiences, external provider snapshots and oversized text are refused.
 Provenance points to the immutable artifact version. Writes an audit attempt.
  */
   async promoteArtifactKnowledge(id: string, body: PromoteArtifactKnowledgeBody, options?: RequestOptions): Promise<KnowledgeDocument> {
-    let path = "/api/artifacts/{id}/promote-knowledge";
+    let path = "/api/v1/artifacts/{id}/promote-knowledge";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<KnowledgeDocument>("POST", path, {
       body,
@@ -7437,7 +7318,7 @@ Provenance points to the immutable artifact version. Writes an audit attempt.
   }
 
   async promoteArtifactKnowledgeRaw(id: string, body: PromoteArtifactKnowledgeBody, options?: RequestOptions): Promise<ApiResponse<KnowledgeDocument>> {
-    let path = "/api/artifacts/{id}/promote-knowledge";
+    let path = "/api/v1/artifacts/{id}/promote-knowledge";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<KnowledgeDocument>("POST", path, {
       body,
@@ -7452,7 +7333,7 @@ and overfull slides are refused, never silently replaced or cut.
 Does not publish a new version or run an agent.
  */
   async exportArtifactPdf(id: string, options?: RequestOptions): Promise<Blob> {
-    let path = "/api/artifacts/{id}/pdf";
+    let path = "/api/v1/artifacts/{id}/pdf";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Blob>("GET", path, {
       ...options,
@@ -7460,7 +7341,7 @@ Does not publish a new version or run an agent.
   }
 
   async exportArtifactPdfRaw(id: string, options?: RequestOptions): Promise<ApiResponse<Blob>> {
-    let path = "/api/artifacts/{id}/pdf";
+    let path = "/api/v1/artifacts/{id}/pdf";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Blob>("GET", path, {
       ...options,
@@ -7469,14 +7350,14 @@ Does not publish a new version or run an agent.
 
   /** Report what the workspace has published against its storage limit */
   async getStorage(options?: RequestOptions): Promise<StorageUsage> {
-    const path = "/api/storage";
+    const path = "/api/v1/storage";
     return this.request<StorageUsage>("GET", path, {
       ...options,
     });
   }
 
   async getStorageRaw(options?: RequestOptions): Promise<ApiResponse<StorageUsage>> {
-    const path = "/api/storage";
+    const path = "/api/v1/storage";
     return this.rawRequest<StorageUsage>("GET", path, {
       ...options,
     });
@@ -7484,7 +7365,7 @@ Does not publish a new version or run an agent.
 
   /** Summarize readable runs over a bounded time interval */
   async getAnalytics(window?: string, since?: string, until?: string, bucket?: string, options?: RequestOptions): Promise<Summary> {
-    let path = "/api/analytics";
+    let path = "/api/v1/analytics";
     const _q = new URLSearchParams();
     if (window !== undefined && window !== null) _q.set("window", String(window));
     if (since !== undefined && since !== null) _q.set("since", String(since));
@@ -7498,7 +7379,7 @@ Does not publish a new version or run an agent.
   }
 
   async getAnalyticsRaw(window?: string, since?: string, until?: string, bucket?: string, options?: RequestOptions): Promise<ApiResponse<Summary>> {
-    let path = "/api/analytics";
+    let path = "/api/v1/analytics";
     const _q = new URLSearchParams();
     if (window !== undefined && window !== null) _q.set("window", String(window));
     if (since !== undefined && since !== null) _q.set("since", String(since));
@@ -7513,7 +7394,7 @@ Does not publish a new version or run an agent.
 
   /** Query what happened, newest first */
   async queryJournal(window?: string, agent?: string, run?: string, type?: string[], kind?: string, origin?: string, q?: string, limit?: number, options?: RequestOptions): Promise<QueryJournalResponse> {
-    let path = "/api/journal";
+    let path = "/api/v1/journal";
     const _q = new URLSearchParams();
     if (window !== undefined && window !== null) _q.set("window", String(window));
     if (agent !== undefined && agent !== null) _q.set("agent", String(agent));
@@ -7531,7 +7412,7 @@ Does not publish a new version or run an agent.
   }
 
   async queryJournalRaw(window?: string, agent?: string, run?: string, type?: string[], kind?: string, origin?: string, q?: string, limit?: number, options?: RequestOptions): Promise<ApiResponse<QueryJournalResponse>> {
-    let path = "/api/journal";
+    let path = "/api/v1/journal";
     const _q = new URLSearchParams();
     if (window !== undefined && window !== null) _q.set("window", String(window));
     if (agent !== undefined && agent !== null) _q.set("agent", String(agent));
@@ -7553,7 +7434,7 @@ Does not publish a new version or run an agent.
 else is shown it, nor named it in another alert's triage.
  */
   async listAlerts(state?: "open" | "snoozed" | "resolved", priority?: "urgent" | "normal" | "low", session?: string, mine?: boolean, source?: string, options?: RequestOptions): Promise<ListAlertsResponse> {
-    let path = "/api/alerts";
+    let path = "/api/v1/alerts";
     const _q = new URLSearchParams();
     if (state !== undefined && state !== null) _q.set("state", String(state));
     if (priority !== undefined && priority !== null) _q.set("priority", String(priority));
@@ -7568,7 +7449,7 @@ else is shown it, nor named it in another alert's triage.
   }
 
   async listAlertsRaw(state?: "open" | "snoozed" | "resolved", priority?: "urgent" | "normal" | "low", session?: string, mine?: boolean, source?: string, options?: RequestOptions): Promise<ApiResponse<ListAlertsResponse>> {
-    let path = "/api/alerts";
+    let path = "/api/v1/alerts";
     const _q = new URLSearchParams();
     if (state !== undefined && state !== null) _q.set("state", String(state));
     if (priority !== undefined && priority !== null) _q.set("priority", String(priority));
@@ -7585,18 +7466,18 @@ else is shown it, nor named it in another alert's triage.
   /** How many open session alerts are addressed to the caller, urgent or
 normal, in sessions they may read: the number the console shows on
 Home and on its badge. It is the count of what
-`GET /api/alerts?mine=true&state=open` lists with a session and a
+`GET /api/v1/alerts?mine=true&state=open` lists with a session and a
 priority other than `low`, without the alerts themselves.
  */
   async countAlerts(options?: RequestOptions): Promise<AlertCount> {
-    const path = "/api/alerts/count";
+    const path = "/api/v1/alerts/count";
     return this.request<AlertCount>("GET", path, {
       ...options,
     });
   }
 
   async countAlertsRaw(options?: RequestOptions): Promise<ApiResponse<AlertCount>> {
-    const path = "/api/alerts/count";
+    const path = "/api/v1/alerts/count";
     return this.rawRequest<AlertCount>("GET", path, {
       ...options,
     });
@@ -7605,10 +7486,10 @@ priority other than `low`, without the alerts themselves.
   /** Settles the alert's inbox message too. They are one state. A
 suggestion is acknowledged only by the people in its `who`; anyone
 else gets 404. Acknowledging a suggestion dismisses it, as resolving
-it does on `PATCH /api/alerts/{id}`.
+it does on `PATCH /api/v1/alerts/{id}`.
  */
   async acknowledgeAlert(id: string, options?: RequestOptions): Promise<Alert> {
-    let path = "/api/alerts/{id}/ack";
+    let path = "/api/v1/alerts/{id}/ack";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Alert>("POST", path, {
       ...options,
@@ -7616,7 +7497,7 @@ it does on `PATCH /api/alerts/{id}`.
   }
 
   async acknowledgeAlertRaw(id: string, options?: RequestOptions): Promise<ApiResponse<Alert>> {
-    let path = "/api/alerts/{id}/ack";
+    let path = "/api/v1/alerts/{id}/ack";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Alert>("POST", path, {
       ...options,
@@ -7630,10 +7511,10 @@ triage an agent wrote then waits in that agent's Evals review as a
 rated-down answer (reason `wrong`). An alert with no triage, or one
 still waiting on its agent, is 400. A suggestion not for the caller
 is 404, and an alert in a conversation the caller may not post in is
-refused as `PATCH /api/alerts/{id}` refuses it.
+refused as `PATCH /api/v1/alerts/{id}` refuses it.
  */
   async judgeAlertTriage(id: string, body: JudgeAlertTriageBody, options?: RequestOptions): Promise<Alert> {
-    let path = "/api/alerts/{id}/triage";
+    let path = "/api/v1/alerts/{id}/triage";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Alert>("POST", path, {
       body,
@@ -7643,7 +7524,7 @@ refused as `PATCH /api/alerts/{id}` refuses it.
   }
 
   async judgeAlertTriageRaw(id: string, body: JudgeAlertTriageBody, options?: RequestOptions): Promise<ApiResponse<Alert>> {
-    let path = "/api/alerts/{id}/triage";
+    let path = "/api/v1/alerts/{id}/triage";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Alert>("POST", path, {
       body,
@@ -7654,7 +7535,7 @@ refused as `PATCH /api/alerts/{id}` refuses it.
 
   /** Opens the session where the caller reviews the alert, under the alert's session. Its first turn is the agent's recap of the alert, sent the alert, its failed checks and the trace of the run that raised it. A second call returns the same session and starts nothing. */
   async reviewAlert(id: string, options?: RequestOptions): Promise<AgentSession> {
-    let path = "/api/alerts/{id}/review";
+    let path = "/api/v1/alerts/{id}/review";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<AgentSession>("POST", path, {
       ...options,
@@ -7662,7 +7543,7 @@ refused as `PATCH /api/alerts/{id}` refuses it.
   }
 
   async reviewAlertRaw(id: string, options?: RequestOptions): Promise<ApiResponse<AgentSession>> {
-    let path = "/api/alerts/{id}/review";
+    let path = "/api/v1/alerts/{id}/review";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<AgentSession>("POST", path, {
       ...options,
@@ -7671,14 +7552,14 @@ refused as `PATCH /api/alerts/{id}` refuses it.
 
   /** List alert rules */
   async listAlertRules(options?: RequestOptions): Promise<ListAlertRulesResponse> {
-    const path = "/api/alert-rules";
+    const path = "/api/v1/alert-rules";
     return this.request<ListAlertRulesResponse>("GET", path, {
       ...options,
     });
   }
 
   async listAlertRulesRaw(options?: RequestOptions): Promise<ApiResponse<ListAlertRulesResponse>> {
-    const path = "/api/alert-rules";
+    const path = "/api/v1/alert-rules";
     return this.rawRequest<ListAlertRulesResponse>("GET", path, {
       ...options,
     });
@@ -7689,7 +7570,7 @@ and `updated_at` are cleared, whatever the body says. The agent and
 the project a rule is scoped to must exist now.
  */
   async createAlertRule(body: AlertRule, options?: RequestOptions): Promise<AlertRule> {
-    const path = "/api/alert-rules";
+    const path = "/api/v1/alert-rules";
     return this.request<AlertRule>("POST", path, {
       body,
       contentType: "application/json",
@@ -7698,7 +7579,7 @@ the project a rule is scoped to must exist now.
   }
 
   async createAlertRuleRaw(body: AlertRule, options?: RequestOptions): Promise<ApiResponse<AlertRule>> {
-    const path = "/api/alert-rules";
+    const path = "/api/v1/alert-rules";
     return this.rawRequest<AlertRule>("POST", path, {
       body,
       contentType: "application/json",
@@ -7713,7 +7594,7 @@ a `name` in the body must match the path, or be left out.
 already raised stay, and so does its cooldown.
  */
   async updateAlertRule(name: string, body: AlertRule, options?: RequestOptions): Promise<AlertRule> {
-    let path = "/api/alert-rules/{name}";
+    let path = "/api/v1/alert-rules/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AlertRule>("PUT", path, {
       body,
@@ -7723,7 +7604,7 @@ already raised stay, and so does its cooldown.
   }
 
   async updateAlertRuleRaw(name: string, body: AlertRule, options?: RequestOptions): Promise<ApiResponse<AlertRule>> {
-    let path = "/api/alert-rules/{name}";
+    let path = "/api/v1/alert-rules/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AlertRule>("PUT", path, {
       body,
@@ -7734,7 +7615,7 @@ already raised stay, and so does its cooldown.
 
   /** Delete an alert rule */
   async deleteAlertRule(name: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/alert-rules/{name}";
+    let path = "/api/v1/alert-rules/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -7742,7 +7623,7 @@ already raised stay, and so does its cooldown.
   }
 
   async deleteAlertRuleRaw(name: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/alert-rules/{name}";
+    let path = "/api/v1/alert-rules/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
@@ -7754,14 +7635,14 @@ run only. A suite that tests an agent the caller may not read is left
 out, and every route that names it answers 404.
  */
   async listEvalSuites(options?: RequestOptions): Promise<ListEvalSuitesResponse> {
-    const path = "/api/evals";
+    const path = "/api/v1/evals";
     return this.request<ListEvalSuitesResponse>("GET", path, {
       ...options,
     });
   }
 
   async listEvalSuitesRaw(options?: RequestOptions): Promise<ApiResponse<ListEvalSuitesResponse>> {
-    const path = "/api/evals";
+    const path = "/api/v1/evals";
     return this.rawRequest<ListEvalSuitesResponse>("GET", path, {
       ...options,
     });
@@ -7773,7 +7654,7 @@ that tries an agent homed in a project takes a member of that project
 (403); one homed where the caller cannot see answers 404.
  */
   async createEvalSuite(body: EvalSuite, options?: RequestOptions): Promise<EvalSuite> {
-    const path = "/api/evals";
+    const path = "/api/v1/evals";
     return this.request<EvalSuite>("POST", path, {
       body,
       contentType: "application/json",
@@ -7782,7 +7663,7 @@ that tries an agent homed in a project takes a member of that project
   }
 
   async createEvalSuiteRaw(body: EvalSuite, options?: RequestOptions): Promise<ApiResponse<EvalSuite>> {
-    const path = "/api/evals";
+    const path = "/api/v1/evals";
     return this.rawRequest<EvalSuite>("POST", path, {
       body,
       contentType: "application/json",
@@ -7794,7 +7675,7 @@ that tries an agent homed in a project takes a member of that project
 a member of that project (403).
  */
   async updateEvalSuite(name: string, body: EvalSuite, options?: RequestOptions): Promise<EvalSuite> {
-    let path = "/api/evals/{name}";
+    let path = "/api/v1/evals/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<EvalSuite>("PUT", path, {
       body,
@@ -7804,7 +7685,7 @@ a member of that project (403).
   }
 
   async updateEvalSuiteRaw(name: string, body: EvalSuite, options?: RequestOptions): Promise<ApiResponse<EvalSuite>> {
-    let path = "/api/evals/{name}";
+    let path = "/api/v1/evals/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<EvalSuite>("PUT", path, {
       body,
@@ -7815,7 +7696,7 @@ a member of that project (403).
 
   /** Delete an eval suite */
   async deleteEvalSuite(name: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/evals/{name}";
+    let path = "/api/v1/evals/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -7823,7 +7704,7 @@ a member of that project (403).
   }
 
   async deleteEvalSuiteRaw(name: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/evals/{name}";
+    let path = "/api/v1/evals/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
@@ -7835,7 +7716,7 @@ where the agent lives, so running a suite that tries an agent homed
 in a project takes a member of that project (403).
  */
   async runEvalSuite(name: string, options?: RequestOptions): Promise<EvalRun> {
-    let path = "/api/evals/{name}/run";
+    let path = "/api/v1/evals/{name}/run";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<EvalRun>("POST", path, {
       ...options,
@@ -7843,7 +7724,7 @@ in a project takes a member of that project (403).
   }
 
   async runEvalSuiteRaw(name: string, options?: RequestOptions): Promise<ApiResponse<EvalRun>> {
-    let path = "/api/evals/{name}/run";
+    let path = "/api/v1/evals/{name}/run";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<EvalRun>("POST", path, {
       ...options,
@@ -7852,7 +7733,7 @@ in a project takes a member of that project (403).
 
   /** List an eval suite's runs, newest first */
   async listEvalRuns(name: string, options?: RequestOptions): Promise<ListEvalRunsResponse> {
-    let path = "/api/evals/{name}/runs";
+    let path = "/api/v1/evals/{name}/runs";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ListEvalRunsResponse>("GET", path, {
       ...options,
@@ -7860,7 +7741,7 @@ in a project takes a member of that project (403).
   }
 
   async listEvalRunsRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ListEvalRunsResponse>> {
-    let path = "/api/evals/{name}/runs";
+    let path = "/api/v1/evals/{name}/runs";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ListEvalRunsResponse>("GET", path, {
       ...options,
@@ -7877,7 +7758,7 @@ is given. At most 1000 undecided candidates are read per request;
 name an `agent` to read only that agent's.
  */
   async listEvalCandidates(agent?: string, limit?: number, after?: string, options?: RequestOptions): Promise<EvalCandidatePage> {
-    let path = "/api/eval-candidates";
+    let path = "/api/v1/eval-candidates";
     const _q = new URLSearchParams();
     if (agent !== undefined && agent !== null) _q.set("agent", String(agent));
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -7890,7 +7771,7 @@ name an `agent` to read only that agent's.
   }
 
   async listEvalCandidatesRaw(agent?: string, limit?: number, after?: string, options?: RequestOptions): Promise<ApiResponse<EvalCandidatePage>> {
-    let path = "/api/eval-candidates";
+    let path = "/api/v1/eval-candidates";
     const _q = new URLSearchParams();
     if (agent !== undefined && agent !== null) _q.set("agent", String(agent));
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -7907,7 +7788,7 @@ does not exist, one already decided and one the caller may not read
 all answer 404 in the same words.
  */
   async dismissEvalCandidate(id: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/eval-candidates/{id}";
+    let path = "/api/v1/eval-candidates/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -7915,7 +7796,7 @@ all answer 404 in the same words.
   }
 
   async dismissEvalCandidateRaw(id: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/eval-candidates/{id}";
+    let path = "/api/v1/eval-candidates/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
@@ -7932,7 +7813,7 @@ tries an agent homed in a project takes a member of that project
 may not read, answers 404 in the same words.
  */
   async acceptEvalCandidate(id: string, body: EvalCandidateAccept, options?: RequestOptions): Promise<EvalSuite> {
-    let path = "/api/eval-candidates/{id}/accept";
+    let path = "/api/v1/eval-candidates/{id}/accept";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<EvalSuite>("POST", path, {
       body,
@@ -7942,7 +7823,7 @@ may not read, answers 404 in the same words.
   }
 
   async acceptEvalCandidateRaw(id: string, body: EvalCandidateAccept, options?: RequestOptions): Promise<ApiResponse<EvalSuite>> {
-    let path = "/api/eval-candidates/{id}/accept";
+    let path = "/api/v1/eval-candidates/{id}/accept";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<EvalSuite>("POST", path, {
       body,
@@ -7956,14 +7837,14 @@ connectors. The caller sees the corpora they own and the
 ones whose readers name them, a project they see, or the workspace.
  */
   async listCorpora(options?: RequestOptions): Promise<ListCorporaResponse> {
-    const path = "/api/corpora";
+    const path = "/api/v1/corpora";
     return this.request<ListCorporaResponse>("GET", path, {
       ...options,
     });
   }
 
   async listCorporaRaw(options?: RequestOptions): Promise<ApiResponse<ListCorporaResponse>> {
-    const path = "/api/corpora";
+    const path = "/api/v1/corpora";
     return this.rawRequest<ListCorporaResponse>("GET", path, {
       ...options,
     });
@@ -7973,7 +7854,7 @@ ones whose readers name them, a project they see, or the workspace.
 caller can see. Holding a source never widens who may read it.
  */
   async createCorpus(body: CorpusCreate, options?: RequestOptions): Promise<Corpus> {
-    const path = "/api/corpora";
+    const path = "/api/v1/corpora";
     return this.request<Corpus>("POST", path, {
       body,
       contentType: "application/json",
@@ -7982,7 +7863,7 @@ caller can see. Holding a source never widens who may read it.
   }
 
   async createCorpusRaw(body: CorpusCreate, options?: RequestOptions): Promise<ApiResponse<Corpus>> {
-    const path = "/api/corpora";
+    const path = "/api/v1/corpora";
     return this.rawRequest<Corpus>("POST", path, {
       body,
       contentType: "application/json",
@@ -7992,7 +7873,7 @@ caller can see. Holding a source never widens who may read it.
 
   /** Read a corpus */
   async getCorpus(name: string, options?: RequestOptions): Promise<Corpus> {
-    let path = "/api/corpora/{name}";
+    let path = "/api/v1/corpora/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<Corpus>("GET", path, {
       ...options,
@@ -8000,7 +7881,7 @@ caller can see. Holding a source never widens who may read it.
   }
 
   async getCorpusRaw(name: string, options?: RequestOptions): Promise<ApiResponse<Corpus>> {
-    let path = "/api/corpora/{name}";
+    let path = "/api/v1/corpora/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<Corpus>("GET", path, {
       ...options,
@@ -8009,7 +7890,7 @@ caller can see. Holding a source never widens who may read it.
 
   /** Delete a corpus; its sources stay */
   async deleteCorpus(name: string, version?: number, options?: RequestOptions): Promise<void> {
-    let path = "/api/corpora/{name}";
+    let path = "/api/v1/corpora/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (version !== undefined && version !== null) _q.set("version", String(version));
@@ -8021,7 +7902,7 @@ caller can see. Holding a source never widens who may read it.
   }
 
   async deleteCorpusRaw(name: string, version?: number, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/corpora/{name}";
+    let path = "/api/v1/corpora/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (version !== undefined && version !== null) _q.set("version", String(version));
@@ -8037,7 +7918,7 @@ members list keeps the members the owner can no longer see. With
 `version`, the change is refused (409) once someone else changed it.
  */
   async updateCorpus(name: string, body: CorpusChange, options?: RequestOptions): Promise<Corpus> {
-    let path = "/api/corpora/{name}";
+    let path = "/api/v1/corpora/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<Corpus>("PATCH", path, {
       body,
@@ -8047,7 +7928,7 @@ members list keeps the members the owner can no longer see. With
   }
 
   async updateCorpusRaw(name: string, body: CorpusChange, options?: RequestOptions): Promise<ApiResponse<Corpus>> {
-    let path = "/api/corpora/{name}";
+    let path = "/api/v1/corpora/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<Corpus>("PATCH", path, {
       body,
@@ -8058,7 +7939,7 @@ members list keeps the members the owner can no longer see. With
 
   /** Adding a member the corpus holds changes nothing. */
   async addCorpusMember(name: string, body: CorpusMemberRef, options?: RequestOptions): Promise<Corpus> {
-    let path = "/api/corpora/{name}/members";
+    let path = "/api/v1/corpora/{name}/members";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<Corpus>("POST", path, {
       body,
@@ -8068,7 +7949,7 @@ members list keeps the members the owner can no longer see. With
   }
 
   async addCorpusMemberRaw(name: string, body: CorpusMemberRef, options?: RequestOptions): Promise<ApiResponse<Corpus>> {
-    let path = "/api/corpora/{name}/members";
+    let path = "/api/v1/corpora/{name}/members";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<Corpus>("POST", path, {
       body,
@@ -8079,7 +7960,7 @@ members list keeps the members the owner can no longer see. With
 
   /** Remove a member from a corpus; the source itself stays */
   async removeCorpusMember(name: string, kind: "source" | "catalog", member: string, options?: RequestOptions): Promise<Corpus> {
-    let path = "/api/corpora/{name}/members/{kind}/{member}";
+    let path = "/api/v1/corpora/{name}/members/{kind}/{member}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{kind}", encodeURIComponent(String(kind)));
     path = path.replace("{member}", encodeURIComponent(String(member)));
@@ -8089,7 +7970,7 @@ members list keeps the members the owner can no longer see. With
   }
 
   async removeCorpusMemberRaw(name: string, kind: "source" | "catalog", member: string, options?: RequestOptions): Promise<ApiResponse<Corpus>> {
-    let path = "/api/corpora/{name}/members/{kind}/{member}";
+    let path = "/api/v1/corpora/{name}/members/{kind}/{member}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{kind}", encodeURIComponent(String(kind)));
     path = path.replace("{member}", encodeURIComponent(String(member)));
@@ -8106,7 +7987,7 @@ members is one hit naming both. A member that fails or times out is
 named in `warnings` and left out.
  */
   async searchCorpus(name: string, q: string, limit?: number, options?: RequestOptions): Promise<CorpusSearch> {
-    let path = "/api/corpora/{name}/search";
+    let path = "/api/v1/corpora/{name}/search";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
@@ -8119,7 +8000,7 @@ named in `warnings` and left out.
   }
 
   async searchCorpusRaw(name: string, q: string, limit?: number, options?: RequestOptions): Promise<ApiResponse<CorpusSearch>> {
-    let path = "/api/corpora/{name}/search";
+    let path = "/api/v1/corpora/{name}/search";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
@@ -8137,7 +8018,7 @@ and how stale each document is. Built from source metadata with no
 model calls, on the leader every 10 minutes and when first read.
  */
   async getCorpusGraph(name: string, limit?: number, options?: RequestOptions): Promise<GraphView> {
-    let path = "/api/corpora/{name}/graph";
+    let path = "/api/v1/corpora/{name}/graph";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -8149,7 +8030,7 @@ model calls, on the leader every 10 minutes and when first read.
   }
 
   async getCorpusGraphRaw(name: string, limit?: number, options?: RequestOptions): Promise<ApiResponse<GraphView>> {
-    let path = "/api/corpora/{name}/graph";
+    let path = "/api/v1/corpora/{name}/graph";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -8162,7 +8043,7 @@ model calls, on the leader every 10 minutes and when first read.
 
   /** Only the corpus's owner asks. */
   async buildCorpusGraph(name: string, options?: RequestOptions): Promise<GraphView> {
-    let path = "/api/corpora/{name}/graph/build";
+    let path = "/api/v1/corpora/{name}/graph/build";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<GraphView>("POST", path, {
       ...options,
@@ -8170,7 +8051,7 @@ model calls, on the leader every 10 minutes and when first read.
   }
 
   async buildCorpusGraphRaw(name: string, options?: RequestOptions): Promise<ApiResponse<GraphView>> {
-    let path = "/api/corpora/{name}/graph/build";
+    let path = "/api/v1/corpora/{name}/graph/build";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<GraphView>("POST", path, {
       ...options,
@@ -8179,7 +8060,7 @@ model calls, on the leader every 10 minutes and when first read.
 
   /** With `q`, only the nodes whose names hold its words and their neighbors one step away. */
   async getWorkspaceGraph(q?: string, limit?: number, options?: RequestOptions): Promise<GraphView> {
-    let path = "/api/graph";
+    let path = "/api/v1/graph";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -8191,7 +8072,7 @@ model calls, on the leader every 10 minutes and when first read.
   }
 
   async getWorkspaceGraphRaw(q?: string, limit?: number, options?: RequestOptions): Promise<ApiResponse<GraphView>> {
-    let path = "/api/graph";
+    let path = "/api/v1/graph";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -8207,9 +8088,9 @@ claimed or handed on by the owner of a corpus that holds it. A
 confirmed owner wins over what the graph infers.
  */
   async decideGraphOwner(id: string, body: OwnerAction, options?: RequestOptions): Promise<GraphNodeView> {
-    let path = "/api/graph/nodes/{id}/owner";
+    let path = "/api/v1/graph/nodes/{id}/owner";
     path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.request<GraphNodeView>("PUT", path, {
+    return this.request<GraphNodeView>("POST", path, {
       body,
       contentType: "application/json",
       ...options,
@@ -8217,9 +8098,9 @@ confirmed owner wins over what the graph infers.
   }
 
   async decideGraphOwnerRaw(id: string, body: OwnerAction, options?: RequestOptions): Promise<ApiResponse<GraphNodeView>> {
-    let path = "/api/graph/nodes/{id}/owner";
+    let path = "/api/v1/graph/nodes/{id}/owner";
     path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.rawRequest<GraphNodeView>("PUT", path, {
+    return this.rawRequest<GraphNodeView>("POST", path, {
       body,
       contentType: "application/json",
       ...options,
@@ -8232,7 +8113,7 @@ proposal is kept as `proposed_ontology` and adds nothing until its owner
 accepts it. Only the owner asks.
  */
   async inferCorpusOntology(name: string, options?: RequestOptions): Promise<Corpus> {
-    let path = "/api/corpora/{name}/ontology/infer";
+    let path = "/api/v1/corpora/{name}/ontology/infer";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<Corpus>("POST", path, {
       ...options,
@@ -8240,7 +8121,7 @@ accepts it. Only the owner asks.
   }
 
   async inferCorpusOntologyRaw(name: string, options?: RequestOptions): Promise<ApiResponse<Corpus>> {
-    let path = "/api/corpora/{name}/ontology/infer";
+    let path = "/api/v1/corpora/{name}/ontology/infer";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<Corpus>("POST", path, {
       ...options,
@@ -8249,7 +8130,7 @@ accepts it. Only the owner asks.
 
   /** Adds the types named in `types`, or all of them, and the relations between accepted types. A type declared already keeps its declaration. The proposal is cleared. */
   async acceptCorpusOntology(name: string, body?: AcceptCorpusOntologyBody, options?: RequestOptions): Promise<Corpus> {
-    let path = "/api/corpora/{name}/ontology/accept";
+    let path = "/api/v1/corpora/{name}/ontology/accept";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<Corpus>("POST", path, {
       body,
@@ -8259,7 +8140,7 @@ accepts it. Only the owner asks.
   }
 
   async acceptCorpusOntologyRaw(name: string, body?: AcceptCorpusOntologyBody, options?: RequestOptions): Promise<ApiResponse<Corpus>> {
-    let path = "/api/corpora/{name}/ontology/accept";
+    let path = "/api/v1/corpora/{name}/ontology/accept";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<Corpus>("POST", path, {
       body,
@@ -8270,7 +8151,7 @@ accepts it. Only the owner asks.
 
   /** Drop a corpus's proposed ontology */
   async discardCorpusOntology(name: string, options?: RequestOptions): Promise<Corpus> {
-    let path = "/api/corpora/{name}/ontology/discard";
+    let path = "/api/v1/corpora/{name}/ontology/discard";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<Corpus>("POST", path, {
       ...options,
@@ -8278,7 +8159,7 @@ accepts it. Only the owner asks.
   }
 
   async discardCorpusOntologyRaw(name: string, options?: RequestOptions): Promise<ApiResponse<Corpus>> {
-    let path = "/api/corpora/{name}/ontology/discard";
+    let path = "/api/v1/corpora/{name}/ontology/discard";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<Corpus>("POST", path, {
       ...options,
@@ -8287,14 +8168,14 @@ accepts it. Only the owner asks.
 
   /** List knowledge sources */
   async listKnowledgeSources(options?: RequestOptions): Promise<ListKnowledgeSourcesResponse> {
-    const path = "/api/knowledge";
+    const path = "/api/v1/knowledge";
     return this.request<ListKnowledgeSourcesResponse>("GET", path, {
       ...options,
     });
   }
 
   async listKnowledgeSourcesRaw(options?: RequestOptions): Promise<ApiResponse<ListKnowledgeSourcesResponse>> {
-    const path = "/api/knowledge";
+    const path = "/api/v1/knowledge";
     return this.rawRequest<ListKnowledgeSourcesResponse>("GET", path, {
       ...options,
     });
@@ -8302,7 +8183,7 @@ accepts it. Only the owner asks.
 
   /** Create a knowledge source */
   async createKnowledgeSource(body: CreateKnowledgeSourceBody, options?: RequestOptions): Promise<KnowledgeSource> {
-    const path = "/api/knowledge";
+    const path = "/api/v1/knowledge";
     return this.request<KnowledgeSource>("POST", path, {
       body,
       contentType: "application/json",
@@ -8311,7 +8192,7 @@ accepts it. Only the owner asks.
   }
 
   async createKnowledgeSourceRaw(body: CreateKnowledgeSourceBody, options?: RequestOptions): Promise<ApiResponse<KnowledgeSource>> {
-    const path = "/api/knowledge";
+    const path = "/api/v1/knowledge";
     return this.rawRequest<KnowledgeSource>("POST", path, {
       body,
       contentType: "application/json",
@@ -8321,7 +8202,7 @@ accepts it. Only the owner asks.
 
   /** Show visible source dependents in a bounded directory window */
   async knowledgeSourceDependencies(name: string, options?: RequestOptions): Promise<SourceDependencies> {
-    let path = "/api/knowledge/{name}/dependencies";
+    let path = "/api/v1/knowledge/{name}/dependencies";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<SourceDependencies>("GET", path, {
       ...options,
@@ -8329,7 +8210,7 @@ accepts it. Only the owner asks.
   }
 
   async knowledgeSourceDependenciesRaw(name: string, options?: RequestOptions): Promise<ApiResponse<SourceDependencies>> {
-    let path = "/api/knowledge/{name}/dependencies";
+    let path = "/api/v1/knowledge/{name}/dependencies";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<SourceDependencies>("GET", path, {
       ...options,
@@ -8338,7 +8219,7 @@ accepts it. Only the owner asks.
 
   /** List bounded visible verified resource links and suggestions */
   async listSourceLinkSuggestions(knowledge?: string, client?: string, state?: "suggested" | "linked" | "ignored", limit?: number, options?: RequestOptions): Promise<ListSourceLinkSuggestionsResponse> {
-    let path = "/api/source-link-suggestions";
+    let path = "/api/v1/source-link-suggestions";
     const _q = new URLSearchParams();
     if (knowledge !== undefined && knowledge !== null) _q.set("knowledge", String(knowledge));
     if (client !== undefined && client !== null) _q.set("client", String(client));
@@ -8352,7 +8233,7 @@ accepts it. Only the owner asks.
   }
 
   async listSourceLinkSuggestionsRaw(knowledge?: string, client?: string, state?: "suggested" | "linked" | "ignored", limit?: number, options?: RequestOptions): Promise<ApiResponse<ListSourceLinkSuggestionsResponse>> {
-    let path = "/api/source-link-suggestions";
+    let path = "/api/v1/source-link-suggestions";
     const _q = new URLSearchParams();
     if (knowledge !== undefined && knowledge !== null) _q.set("knowledge", String(knowledge));
     if (client !== undefined && client !== null) _q.set("client", String(client));
@@ -8367,7 +8248,7 @@ accepts it. Only the owner asks.
 
   /** Link or ignore a verified suggested resource */
   async decideSourceLinkSuggestion(id: string, body: DecideSourceLinkSuggestionBody, options?: RequestOptions): Promise<SourceLinkSuggestion> {
-    let path = "/api/source-link-suggestions/{id}/decision";
+    let path = "/api/v1/source-link-suggestions/{id}/decision";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<SourceLinkSuggestion>("POST", path, {
       body,
@@ -8377,7 +8258,7 @@ accepts it. Only the owner asks.
   }
 
   async decideSourceLinkSuggestionRaw(id: string, body: DecideSourceLinkSuggestionBody, options?: RequestOptions): Promise<ApiResponse<SourceLinkSuggestion>> {
-    let path = "/api/source-link-suggestions/{id}/decision";
+    let path = "/api/v1/source-link-suggestions/{id}/decision";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<SourceLinkSuggestion>("POST", path, {
       body,
@@ -8388,14 +8269,14 @@ accepts it. Only the owner asks.
 
   /** listSourceLinkRules */
   async listSourceLinkRules(options?: RequestOptions): Promise<SourceLinkRule[]> {
-    const path = "/api/source-link-rules";
+    const path = "/api/v1/source-link-rules";
     return this.request<SourceLinkRule[]>("GET", path, {
       ...options,
     });
   }
 
   async listSourceLinkRulesRaw(options?: RequestOptions): Promise<ApiResponse<SourceLinkRule[]>> {
-    const path = "/api/source-link-rules";
+    const path = "/api/v1/source-link-rules";
     return this.rawRequest<SourceLinkRule[]>("GET", path, {
       ...options,
     });
@@ -8403,7 +8284,7 @@ accepts it. Only the owner asks.
 
   /** createSourceLinkRule */
   async createSourceLinkRule(body: SourceLinkRuleInput, options?: RequestOptions): Promise<SourceLinkRule> {
-    const path = "/api/source-link-rules";
+    const path = "/api/v1/source-link-rules";
     return this.request<SourceLinkRule>("POST", path, {
       body,
       contentType: "application/json",
@@ -8412,7 +8293,7 @@ accepts it. Only the owner asks.
   }
 
   async createSourceLinkRuleRaw(body: SourceLinkRuleInput, options?: RequestOptions): Promise<ApiResponse<SourceLinkRule>> {
-    const path = "/api/source-link-rules";
+    const path = "/api/v1/source-link-rules";
     return this.rawRequest<SourceLinkRule>("POST", path, {
       body,
       contentType: "application/json",
@@ -8422,7 +8303,7 @@ accepts it. Only the owner asks.
 
   /** updateSourceLinkRule */
   async updateSourceLinkRule(id: string, body: SourceLinkRuleInput, options?: RequestOptions): Promise<SourceLinkRule> {
-    let path = "/api/source-link-rules/{id}";
+    let path = "/api/v1/source-link-rules/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<SourceLinkRule>("PUT", path, {
       body,
@@ -8432,7 +8313,7 @@ accepts it. Only the owner asks.
   }
 
   async updateSourceLinkRuleRaw(id: string, body: SourceLinkRuleInput, options?: RequestOptions): Promise<ApiResponse<SourceLinkRule>> {
-    let path = "/api/source-link-rules/{id}";
+    let path = "/api/v1/source-link-rules/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<SourceLinkRule>("PUT", path, {
       body,
@@ -8443,7 +8324,7 @@ accepts it. Only the owner asks.
 
   /** deleteSourceLinkRule */
   async deleteSourceLinkRule(id: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/source-link-rules/{id}";
+    let path = "/api/v1/source-link-rules/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -8451,7 +8332,7 @@ accepts it. Only the owner asks.
   }
 
   async deleteSourceLinkRuleRaw(id: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/source-link-rules/{id}";
+    let path = "/api/v1/source-link-rules/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
@@ -8460,7 +8341,7 @@ accepts it. Only the owner asks.
 
   /** previewSourceLinkRules */
   async previewSourceLinkRules(body: SourceLinkResource, options?: RequestOptions): Promise<PreviewSourceLinkRulesResponse> {
-    const path = "/api/source-link-rules/preview";
+    const path = "/api/v1/source-link-rules/preview";
     return this.request<PreviewSourceLinkRulesResponse>("POST", path, {
       body,
       contentType: "application/json",
@@ -8469,7 +8350,7 @@ accepts it. Only the owner asks.
   }
 
   async previewSourceLinkRulesRaw(body: SourceLinkResource, options?: RequestOptions): Promise<ApiResponse<PreviewSourceLinkRulesResponse>> {
-    const path = "/api/source-link-rules/preview";
+    const path = "/api/v1/source-link-rules/preview";
     return this.rawRequest<PreviewSourceLinkRulesResponse>("POST", path, {
       body,
       contentType: "application/json",
@@ -8479,7 +8360,7 @@ accepts it. Only the owner asks.
 
   /** List visible actual source context attachments */
   async listKnowledgeAttachments(name: string, options?: RequestOptions): Promise<ListKnowledgeAttachmentsResponse> {
-    let path = "/api/knowledge/{name}/attachments";
+    let path = "/api/v1/knowledge/{name}/attachments";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ListKnowledgeAttachmentsResponse>("GET", path, {
       ...options,
@@ -8487,7 +8368,7 @@ accepts it. Only the owner asks.
   }
 
   async listKnowledgeAttachmentsRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ListKnowledgeAttachmentsResponse>> {
-    let path = "/api/knowledge/{name}/attachments";
+    let path = "/api/v1/knowledge/{name}/attachments";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ListKnowledgeAttachmentsResponse>("GET", path, {
       ...options,
@@ -8496,7 +8377,7 @@ accepts it. Only the owner asks.
 
   /** Attach a source to actual project or channel context */
   async attachKnowledgeSource(name: string, body: AttachKnowledgeSourceBody, options?: RequestOptions): Promise<KnowledgeAttachment> {
-    let path = "/api/knowledge/{name}/attachment";
+    let path = "/api/v1/knowledge/{name}/attachment";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<KnowledgeAttachment>("PUT", path, {
       body,
@@ -8506,7 +8387,7 @@ accepts it. Only the owner asks.
   }
 
   async attachKnowledgeSourceRaw(name: string, body: AttachKnowledgeSourceBody, options?: RequestOptions): Promise<ApiResponse<KnowledgeAttachment>> {
-    let path = "/api/knowledge/{name}/attachment";
+    let path = "/api/v1/knowledge/{name}/attachment";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<KnowledgeAttachment>("PUT", path, {
       body,
@@ -8517,7 +8398,7 @@ accepts it. Only the owner asks.
 
   /** Detach an exact source context target without deleting its retained copy */
   async detachKnowledgeSource(name: string, project: string, channel?: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/knowledge/{name}/attachment";
+    let path = "/api/v1/knowledge/{name}/attachment";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -8530,7 +8411,7 @@ accepts it. Only the owner asks.
   }
 
   async detachKnowledgeSourceRaw(name: string, project: string, channel?: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/knowledge/{name}/attachment";
+    let path = "/api/v1/knowledge/{name}/attachment";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
@@ -8544,7 +8425,7 @@ accepts it. Only the owner asks.
 
   /** listKnowledgeResources */
   async listKnowledgeResources(name: string, options?: RequestOptions): Promise<ListKnowledgeResourcesResponse> {
-    let path = "/api/knowledge/{name}/resources";
+    let path = "/api/v1/knowledge/{name}/resources";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ListKnowledgeResourcesResponse>("GET", path, {
       ...options,
@@ -8552,7 +8433,7 @@ accepts it. Only the owner asks.
   }
 
   async listKnowledgeResourcesRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ListKnowledgeResourcesResponse>> {
-    let path = "/api/knowledge/{name}/resources";
+    let path = "/api/v1/knowledge/{name}/resources";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ListKnowledgeResourcesResponse>("GET", path, {
       ...options,
@@ -8561,7 +8442,7 @@ accepts it. Only the owner asks.
 
   /** snapshotKnowledgeSource */
   async snapshotKnowledgeSource(name: string, options?: RequestOptions): Promise<KnowledgeSource> {
-    let path = "/api/knowledge/{name}/snapshot";
+    let path = "/api/v1/knowledge/{name}/snapshot";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<KnowledgeSource>("POST", path, {
       ...options,
@@ -8569,7 +8450,7 @@ accepts it. Only the owner asks.
   }
 
   async snapshotKnowledgeSourceRaw(name: string, options?: RequestOptions): Promise<ApiResponse<KnowledgeSource>> {
-    let path = "/api/knowledge/{name}/snapshot";
+    let path = "/api/v1/knowledge/{name}/snapshot";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<KnowledgeSource>("POST", path, {
       ...options,
@@ -8578,7 +8459,7 @@ accepts it. Only the owner asks.
 
   /** replaceKnowledgeSource */
   async replaceKnowledgeSource(name: string, options?: RequestOptions): Promise<KnowledgeSource> {
-    let path = "/api/knowledge/{name}/replace";
+    let path = "/api/v1/knowledge/{name}/replace";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<KnowledgeSource>("POST", path, {
       ...options,
@@ -8586,7 +8467,7 @@ accepts it. Only the owner asks.
   }
 
   async replaceKnowledgeSourceRaw(name: string, options?: RequestOptions): Promise<ApiResponse<KnowledgeSource>> {
-    let path = "/api/knowledge/{name}/replace";
+    let path = "/api/v1/knowledge/{name}/replace";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<KnowledgeSource>("POST", path, {
       ...options,
@@ -8595,7 +8476,7 @@ accepts it. Only the owner asks.
 
   /** setKnowledgeSyncSettings */
   async setKnowledgeSyncSettings(name: string, body: SetKnowledgeSyncSettingsBody, options?: RequestOptions): Promise<KnowledgeSource> {
-    let path = "/api/knowledge/{name}/sync-settings";
+    let path = "/api/v1/knowledge/{name}/sync-settings";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<KnowledgeSource>("PUT", path, {
       body,
@@ -8605,7 +8486,7 @@ accepts it. Only the owner asks.
   }
 
   async setKnowledgeSyncSettingsRaw(name: string, body: SetKnowledgeSyncSettingsBody, options?: RequestOptions): Promise<ApiResponse<KnowledgeSource>> {
-    let path = "/api/knowledge/{name}/sync-settings";
+    let path = "/api/v1/knowledge/{name}/sync-settings";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<KnowledgeSource>("PUT", path, {
       body,
@@ -8616,7 +8497,7 @@ accepts it. Only the owner asks.
 
   /** Configure source origin, mode and freshness */
   async configureKnowledgeSource(name: string, body: KnowledgeSourceConfig, options?: RequestOptions): Promise<KnowledgeSource> {
-    let path = "/api/knowledge/{name}/configuration";
+    let path = "/api/v1/knowledge/{name}/configuration";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<KnowledgeSource>("PUT", path, {
       body,
@@ -8626,7 +8507,7 @@ accepts it. Only the owner asks.
   }
 
   async configureKnowledgeSourceRaw(name: string, body: KnowledgeSourceConfig, options?: RequestOptions): Promise<ApiResponse<KnowledgeSource>> {
-    let path = "/api/knowledge/{name}/configuration";
+    let path = "/api/v1/knowledge/{name}/configuration";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<KnowledgeSource>("PUT", path, {
       body,
@@ -8637,7 +8518,7 @@ accepts it. Only the owner asks.
 
   /** Connect your own source account or credential reference */
   async connectKnowledgeSource(name: string, body: unknown | unknown, options?: RequestOptions): Promise<KnowledgeSource> {
-    let path = "/api/knowledge/{name}/credential";
+    let path = "/api/v1/knowledge/{name}/credential";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<KnowledgeSource>("PUT", path, {
       body,
@@ -8647,7 +8528,7 @@ accepts it. Only the owner asks.
   }
 
   async connectKnowledgeSourceRaw(name: string, body: unknown | unknown, options?: RequestOptions): Promise<ApiResponse<KnowledgeSource>> {
-    let path = "/api/knowledge/{name}/credential";
+    let path = "/api/v1/knowledge/{name}/credential";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<KnowledgeSource>("PUT", path, {
       body,
@@ -8658,7 +8539,7 @@ accepts it. Only the owner asks.
 
   /** Refresh a complete indexed source copy */
   async syncKnowledgeSource(name: string, options?: RequestOptions): Promise<KnowledgeSource> {
-    let path = "/api/knowledge/{name}/sync";
+    let path = "/api/v1/knowledge/{name}/sync";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<KnowledgeSource>("POST", path, {
       ...options,
@@ -8666,7 +8547,7 @@ accepts it. Only the owner asks.
   }
 
   async syncKnowledgeSourceRaw(name: string, options?: RequestOptions): Promise<ApiResponse<KnowledgeSource>> {
-    let path = "/api/knowledge/{name}/sync";
+    let path = "/api/v1/knowledge/{name}/sync";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<KnowledgeSource>("POST", path, {
       ...options,
@@ -8675,7 +8556,7 @@ accepts it. Only the owner asks.
 
   /** Search knowledge (lexical, BM25) */
   async searchKnowledge(q: string, source?: string, variant?: string, options?: RequestOptions): Promise<SearchKnowledgeResponse> {
-    let path = "/api/knowledge/search";
+    let path = "/api/v1/knowledge/search";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     if (source !== undefined && source !== null) _q.set("source", String(source));
@@ -8688,7 +8569,7 @@ accepts it. Only the owner asks.
   }
 
   async searchKnowledgeRaw(q: string, source?: string, variant?: string, options?: RequestOptions): Promise<ApiResponse<SearchKnowledgeResponse>> {
-    let path = "/api/knowledge/search";
+    let path = "/api/v1/knowledge/search";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     if (source !== undefined && source !== null) _q.set("source", String(source));
@@ -8707,7 +8588,7 @@ not hold the delete up and is not named; it keeps the name, which
 grounds nothing until a source of that name is made again.
  */
   async deleteKnowledgeSource(name: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/knowledge/{name}";
+    let path = "/api/v1/knowledge/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -8715,7 +8596,7 @@ grounds nothing until a source of that name is made again.
   }
 
   async deleteKnowledgeSourceRaw(name: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/knowledge/{name}";
+    let path = "/api/v1/knowledge/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
@@ -8724,7 +8605,7 @@ grounds nothing until a source of that name is made again.
 
   /** Retained external file listings are withheld until current upstream reader authorization can be established. Provider resources use the reader's own connection. */
   async listKnowledgeDocuments(name: string, options?: RequestOptions): Promise<ListKnowledgeDocumentsResponse> {
-    let path = "/api/knowledge/{name}/documents";
+    let path = "/api/v1/knowledge/{name}/documents";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ListKnowledgeDocumentsResponse>("GET", path, {
       ...options,
@@ -8732,16 +8613,16 @@ grounds nothing until a source of that name is made again.
   }
 
   async listKnowledgeDocumentsRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ListKnowledgeDocumentsResponse>> {
-    let path = "/api/knowledge/{name}/documents";
+    let path = "/api/v1/knowledge/{name}/documents";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ListKnowledgeDocumentsResponse>("GET", path, {
       ...options,
     });
   }
 
-  /** The text is sent as a string. Binary uploads are not built. A session's structure is not taken here (400 for a `session` field); an import sends it to `POST /api/knowledge/{name}/imports`. */
+  /** The text is sent as a string. Binary uploads are not built. A session's structure is not taken here (400 for a `session` field); an import sends it to `POST /api/v1/knowledge/{name}/imports`. */
   async addKnowledgeDocument(name: string, body: AddKnowledgeDocumentBody, options?: RequestOptions): Promise<KnowledgeDocument> {
-    let path = "/api/knowledge/{name}/documents";
+    let path = "/api/v1/knowledge/{name}/documents";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<KnowledgeDocument>("POST", path, {
       body,
@@ -8751,7 +8632,7 @@ grounds nothing until a source of that name is made again.
   }
 
   async addKnowledgeDocumentRaw(name: string, body: AddKnowledgeDocumentBody, options?: RequestOptions): Promise<ApiResponse<KnowledgeDocument>> {
-    let path = "/api/knowledge/{name}/documents";
+    let path = "/api/v1/knowledge/{name}/documents";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<KnowledgeDocument>("POST", path, {
       body,
@@ -8760,32 +8641,9 @@ grounds nothing until a source of that name is made again.
     });
   }
 
-  /** Leave a document out of search, or put it back */
-  async setKnowledgeDocumentExcluded(name: string, id: string, body: SetKnowledgeDocumentExcludedBody, options?: RequestOptions): Promise<KnowledgeDocument> {
-    let path = "/api/knowledge/{name}/documents/{id}";
-    path = path.replace("{name}", encodeURIComponent(String(name)));
-    path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.request<KnowledgeDocument>("PUT", path, {
-      body,
-      contentType: "application/json",
-      ...options,
-    });
-  }
-
-  async setKnowledgeDocumentExcludedRaw(name: string, id: string, body: SetKnowledgeDocumentExcludedBody, options?: RequestOptions): Promise<ApiResponse<KnowledgeDocument>> {
-    let path = "/api/knowledge/{name}/documents/{id}";
-    path = path.replace("{name}", encodeURIComponent(String(name)));
-    path = path.replace("{id}", encodeURIComponent(String(id)));
-    return this.rawRequest<KnowledgeDocument>("PUT", path, {
-      body,
-      contentType: "application/json",
-      ...options,
-    });
-  }
-
   /** Remove a document from a source */
   async removeKnowledgeDocument(name: string, id: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/knowledge/{name}/documents/{id}";
+    let path = "/api/v1/knowledge/{name}/documents/{id}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("DELETE", path, {
@@ -8794,7 +8652,7 @@ grounds nothing until a source of that name is made again.
   }
 
   async removeKnowledgeDocumentRaw(name: string, id: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/knowledge/{name}/documents/{id}";
+    let path = "/api/v1/knowledge/{name}/documents/{id}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("DELETE", path, {
@@ -8802,9 +8660,32 @@ grounds nothing until a source of that name is made again.
     });
   }
 
+  /** Leave a document out of search, or put it back */
+  async setKnowledgeDocumentExcluded(name: string, id: string, body: SetKnowledgeDocumentExcludedBody, options?: RequestOptions): Promise<KnowledgeDocument> {
+    let path = "/api/v1/knowledge/{name}/documents/{id}";
+    path = path.replace("{name}", encodeURIComponent(String(name)));
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    return this.request<KnowledgeDocument>("PATCH", path, {
+      body,
+      contentType: "application/json",
+      ...options,
+    });
+  }
+
+  async setKnowledgeDocumentExcludedRaw(name: string, id: string, body: SetKnowledgeDocumentExcludedBody, options?: RequestOptions): Promise<ApiResponse<KnowledgeDocument>> {
+    let path = "/api/v1/knowledge/{name}/documents/{id}";
+    path = path.replace("{name}", encodeURIComponent(String(name)));
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    return this.rawRequest<KnowledgeDocument>("PATCH", path, {
+      body,
+      contentType: "application/json",
+      ...options,
+    });
+  }
+
   /** The document keeps its id, its URI, who added it and whether it is left out of search. The replacement is made only if the document's title and text are still the ones `digest` names, and is one write with that check. A document changed since answers 409 and nothing is written. Only documents of a manual source are replaced this way. A session's structure is not taken here (400 for a `session` field), and one an import kept with the document is no longer trusted after this write, even if the old title and text are put back. */
   async replaceKnowledgeDocumentText(name: string, id: string, body: ReplaceKnowledgeDocumentTextBody, options?: RequestOptions): Promise<KnowledgeDocument> {
-    let path = "/api/knowledge/{name}/documents/{id}/text";
+    let path = "/api/v1/knowledge/{name}/documents/{id}/text";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<KnowledgeDocument>("PUT", path, {
@@ -8815,7 +8696,7 @@ grounds nothing until a source of that name is made again.
   }
 
   async replaceKnowledgeDocumentTextRaw(name: string, id: string, body: ReplaceKnowledgeDocumentTextBody, options?: RequestOptions): Promise<ApiResponse<KnowledgeDocument>> {
-    let path = "/api/knowledge/{name}/documents/{id}/text";
+    let path = "/api/v1/knowledge/{name}/documents/{id}/text";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<KnowledgeDocument>("PUT", path, {
@@ -8859,7 +8740,7 @@ that were not imported (`import.import_cut.attachments`) and the
 pinned revision (`import.document_digest`).
  */
   async continueImportedDocument(name: string, id: string, body: ContinueImportedDocumentBody, options?: RequestOptions): Promise<Thread> {
-    let path = "/api/knowledge/{name}/documents/{id}/continue";
+    let path = "/api/v1/knowledge/{name}/documents/{id}/continue";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Thread>("POST", path, {
@@ -8870,7 +8751,7 @@ pinned revision (`import.document_digest`).
   }
 
   async continueImportedDocumentRaw(name: string, id: string, body: ContinueImportedDocumentBody, options?: RequestOptions): Promise<ApiResponse<Thread>> {
-    let path = "/api/knowledge/{name}/documents/{id}/continue";
+    let path = "/api/v1/knowledge/{name}/documents/{id}/continue";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Thread>("POST", path, {
@@ -8882,7 +8763,7 @@ pinned revision (`import.document_digest`).
 
   /** What `humagenctl import sessions` sends. Besides this route's knowledge:import, the caller must hold knowledge:write, since the text is written too: 403 otherwise, whose `code` is `permission_required` and `detail` is `you need knowledge:write`, as a refusal of knowledge:import says `you need knowledge:import`. The document and the session's structure are one write, and the structure is kept as the caller's assertion: the server keeps who sent it and when, and cannot verify that the session came from the tool it names. It is trusted only for this revision of the document. A structure that is not of the conversation the `uri` names (the tool, a colon and the id), thin or past a bound is refused with the document (400). The structures of one source's documents are at most 8 MiB together: past that the write is refused (400, `limit reached`). */
   async importKnowledgeDocument(name: string, body: ImportKnowledgeDocumentBody, options?: RequestOptions): Promise<KnowledgeDocument> {
-    let path = "/api/knowledge/{name}/imports";
+    let path = "/api/v1/knowledge/{name}/imports";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<KnowledgeDocument>("POST", path, {
       body,
@@ -8892,7 +8773,7 @@ pinned revision (`import.document_digest`).
   }
 
   async importKnowledgeDocumentRaw(name: string, body: ImportKnowledgeDocumentBody, options?: RequestOptions): Promise<ApiResponse<KnowledgeDocument>> {
-    let path = "/api/knowledge/{name}/imports";
+    let path = "/api/v1/knowledge/{name}/imports";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<KnowledgeDocument>("POST", path, {
       body,
@@ -8901,9 +8782,9 @@ pinned revision (`import.document_digest`).
     });
   }
 
-  /** As `PUT /api/knowledge/{name}/documents/{id}/text`, and like the add, needing knowledge:write as well as this route's knowledge:import (403 otherwise, `you need knowledge:write`). When the title and text sent are the ones `digest` names and the document has no trusted structure (none kept, or one an edit left untrusted), only the structure is written (a restore): the document keeps its passages, embeddings and `updated_at`, the source's content version does not move, and the audit record is `source.document.structure.restore` rather than `source.document.reimport`. When a trusted structure is kept for that revision, it is not replaced: 409, `a structure is already kept for this revision of the document; it changes only with the session's text`, and nothing is written. Every outcome is audited once, a body that cannot be read as a reimport. It may replace any document of the source whose `uri` names the session, one a person added included, as an ordinary edit could; the structure then names the caller. It is made only if the document's title and text are still the ones `digest` names, and in the same write the session's structure, kept as the caller's assertion. A refused replacement (409, or 400 for a structure that is not of the document's conversation, thin, or past a bound) changes neither. */
+  /** As `PUT /api/v1/knowledge/{name}/documents/{id}/text`, and like the add, needing knowledge:write as well as this route's knowledge:import (403 otherwise, `you need knowledge:write`). When the title and text sent are the ones `digest` names and the document has no trusted structure (none kept, or one an edit left untrusted), only the structure is written (a restore): the document keeps its passages, embeddings and `updated_at`, the source's content version does not move, and the audit record is `source.document.structure.restore` rather than `source.document.reimport`. When a trusted structure is kept for that revision, it is not replaced: 409, `a structure is already kept for this revision of the document; it changes only with the session's text`, and nothing is written. Every outcome is audited once, a body that cannot be read as a reimport. It may replace any document of the source whose `uri` names the session, one a person added included, as an ordinary edit could; the structure then names the caller. It is made only if the document's title and text are still the ones `digest` names, and in the same write the session's structure, kept as the caller's assertion. A refused replacement (409, or 400 for a structure that is not of the document's conversation, thin, or past a bound) changes neither. */
   async reimportKnowledgeDocument(name: string, id: string, body: ReimportKnowledgeDocumentBody, options?: RequestOptions): Promise<KnowledgeDocument> {
-    let path = "/api/knowledge/{name}/imports/{id}";
+    let path = "/api/v1/knowledge/{name}/imports/{id}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<KnowledgeDocument>("PUT", path, {
@@ -8914,7 +8795,7 @@ pinned revision (`import.document_digest`).
   }
 
   async reimportKnowledgeDocumentRaw(name: string, id: string, body: ReimportKnowledgeDocumentBody, options?: RequestOptions): Promise<ApiResponse<KnowledgeDocument>> {
-    let path = "/api/knowledge/{name}/imports/{id}";
+    let path = "/api/v1/knowledge/{name}/imports/{id}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<KnowledgeDocument>("PUT", path, {
@@ -8926,7 +8807,7 @@ pinned revision (`import.document_digest`).
 
   /** Save the source's current exclusions as a named view */
   async saveKnowledgeVariant(name: string, body: SaveKnowledgeVariantBody, options?: RequestOptions): Promise<KnowledgeVariant> {
-    let path = "/api/knowledge/{name}/variants";
+    let path = "/api/v1/knowledge/{name}/variants";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<KnowledgeVariant>("POST", path, {
       body,
@@ -8936,7 +8817,7 @@ pinned revision (`import.document_digest`).
   }
 
   async saveKnowledgeVariantRaw(name: string, body: SaveKnowledgeVariantBody, options?: RequestOptions): Promise<ApiResponse<KnowledgeVariant>> {
-    let path = "/api/knowledge/{name}/variants";
+    let path = "/api/v1/knowledge/{name}/variants";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<KnowledgeVariant>("POST", path, {
       body,
@@ -8947,7 +8828,7 @@ pinned revision (`import.document_digest`).
 
   /** Delete a saved view */
   async deleteKnowledgeVariant(name: string, variant: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/knowledge/{name}/variants/{variant}";
+    let path = "/api/v1/knowledge/{name}/variants/{variant}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{variant}", encodeURIComponent(String(variant)));
     await this.request<void>("DELETE", path, {
@@ -8956,7 +8837,7 @@ pinned revision (`import.document_digest`).
   }
 
   async deleteKnowledgeVariantRaw(name: string, variant: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/knowledge/{name}/variants/{variant}";
+    let path = "/api/v1/knowledge/{name}/variants/{variant}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{variant}", encodeURIComponent(String(variant)));
     return this.rawRequest<void>("DELETE", path, {
@@ -8966,14 +8847,14 @@ pinned revision (`import.document_digest`).
 
   /** The name, wordmark, tab title, logo and stylesheet the console brands itself with, the workspace's over the deployment's (docs/reference/spec.md#branding). */
   async getBranding(options?: RequestOptions): Promise<Branding> {
-    const path = "/api/branding";
+    const path = "/api/v1/branding";
     return this.request<Branding>("GET", path, {
       ...options,
     });
   }
 
   async getBrandingRaw(options?: RequestOptions): Promise<ApiResponse<Branding>> {
-    const path = "/api/branding";
+    const path = "/api/v1/branding";
     return this.rawRequest<Branding>("GET", path, {
       ...options,
     });
@@ -8981,14 +8862,14 @@ pinned revision (`import.document_digest`).
 
   /** Get the caller's workspace logo */
   async getBrandingLogo(options?: RequestOptions): Promise<Blob> {
-    const path = "/api/branding/logo";
+    const path = "/api/v1/branding/logo";
     return this.request<Blob>("GET", path, {
       ...options,
     });
   }
 
   async getBrandingLogoRaw(options?: RequestOptions): Promise<ApiResponse<Blob>> {
-    const path = "/api/branding/logo";
+    const path = "/api/v1/branding/logo";
     return this.rawRequest<Blob>("GET", path, {
       ...options,
     });
@@ -8996,14 +8877,14 @@ pinned revision (`import.document_digest`).
 
   /** Get the caller's workspace logo for the dark theme */
   async getBrandingLogoDark(options?: RequestOptions): Promise<Blob> {
-    const path = "/api/branding/logo/dark";
+    const path = "/api/v1/branding/logo/dark";
     return this.request<Blob>("GET", path, {
       ...options,
     });
   }
 
   async getBrandingLogoDarkRaw(options?: RequestOptions): Promise<ApiResponse<Blob>> {
-    const path = "/api/branding/logo/dark";
+    const path = "/api/v1/branding/logo/dark";
     return this.rawRequest<Blob>("GET", path, {
       ...options,
     });
@@ -9011,14 +8892,14 @@ pinned revision (`import.document_digest`).
 
   /** The palette and typefaces as CSS over the console's own tokens. Empty when the branding sets neither. */
   async getBrandingStyle(options?: RequestOptions): Promise<string> {
-    const path = "/api/branding/style.css";
+    const path = "/api/v1/branding/style.css";
     return this.request<string>("GET", path, {
       ...options,
     });
   }
 
   async getBrandingStyleRaw(options?: RequestOptions): Promise<ApiResponse<string>> {
-    const path = "/api/branding/style.css";
+    const path = "/api/v1/branding/style.css";
     return this.rawRequest<string>("GET", path, {
       ...options,
     });
@@ -9026,7 +8907,7 @@ pinned revision (`import.document_digest`).
 
   /** A font file branding.fonts.files names, as its stylesheet refers to it, by its place in the list and its extension, such as 0.woff2. */
   async getBrandingFont(name: string, options?: RequestOptions): Promise<Blob> {
-    let path = "/api/branding/fonts/{name}";
+    let path = "/api/v1/branding/fonts/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<Blob>("GET", path, {
       ...options,
@@ -9034,7 +8915,7 @@ pinned revision (`import.document_digest`).
   }
 
   async getBrandingFontRaw(name: string, options?: RequestOptions): Promise<ApiResponse<Blob>> {
-    let path = "/api/branding/fonts/{name}";
+    let path = "/api/v1/branding/fonts/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<Blob>("GET", path, {
       ...options,
@@ -9043,14 +8924,14 @@ pinned revision (`import.document_digest`).
 
   /** Get the caller's own preferences */
   async getPreferences(options?: RequestOptions): Promise<Preferences> {
-    const path = "/api/preferences";
+    const path = "/api/v1/preferences";
     return this.request<Preferences>("GET", path, {
       ...options,
     });
   }
 
   async getPreferencesRaw(options?: RequestOptions): Promise<ApiResponse<Preferences>> {
-    const path = "/api/preferences";
+    const path = "/api/v1/preferences";
     return this.rawRequest<Preferences>("GET", path, {
       ...options,
     });
@@ -9058,8 +8939,8 @@ pinned revision (`import.document_digest`).
 
   /** Replace the caller's own preferences */
   async updatePreferences(body: UpdatePreferencesBody, options?: RequestOptions): Promise<Preferences> {
-    const path = "/api/preferences";
-    return this.request<Preferences>("PUT", path, {
+    const path = "/api/v1/preferences";
+    return this.request<Preferences>("PATCH", path, {
       body,
       contentType: "application/json",
       ...options,
@@ -9067,8 +8948,8 @@ pinned revision (`import.document_digest`).
   }
 
   async updatePreferencesRaw(body: UpdatePreferencesBody, options?: RequestOptions): Promise<ApiResponse<Preferences>> {
-    const path = "/api/preferences";
-    return this.rawRequest<Preferences>("PUT", path, {
+    const path = "/api/v1/preferences";
+    return this.rawRequest<Preferences>("PATCH", path, {
       body,
       contentType: "application/json",
       ...options,
@@ -9077,14 +8958,14 @@ pinned revision (`import.document_digest`).
 
   /** Served inline with the image type the server determined from the bytes. */
   async getPreferencesPhoto(options?: RequestOptions): Promise<Blob> {
-    const path = "/api/preferences/photo";
+    const path = "/api/v1/preferences/photo";
     return this.request<Blob>("GET", path, {
       ...options,
     });
   }
 
   async getPreferencesPhotoRaw(options?: RequestOptions): Promise<ApiResponse<Blob>> {
-    const path = "/api/preferences/photo";
+    const path = "/api/v1/preferences/photo";
     return this.rawRequest<Blob>("GET", path, {
       ...options,
     });
@@ -9092,7 +8973,7 @@ pinned revision (`import.document_digest`).
 
   /** The body is the image's own bytes, at most 512 KiB. The server decides what it is. */
   async uploadPreferencesPhoto(body: Blob, options?: RequestOptions): Promise<Preferences> {
-    const path = "/api/preferences/photo";
+    const path = "/api/v1/preferences/photo";
     return this.request<Preferences>("PUT", path, {
       body,
       contentType: "application/octet-stream",
@@ -9101,7 +8982,7 @@ pinned revision (`import.document_digest`).
   }
 
   async uploadPreferencesPhotoRaw(body: Blob, options?: RequestOptions): Promise<ApiResponse<Preferences>> {
-    const path = "/api/preferences/photo";
+    const path = "/api/v1/preferences/photo";
     return this.rawRequest<Preferences>("PUT", path, {
       body,
       contentType: "application/octet-stream",
@@ -9111,14 +8992,14 @@ pinned revision (`import.document_digest`).
 
   /** Remove the caller's own picture */
   async deletePreferencesPhoto(options?: RequestOptions): Promise<Preferences> {
-    const path = "/api/preferences/photo";
+    const path = "/api/v1/preferences/photo";
     return this.request<Preferences>("DELETE", path, {
       ...options,
     });
   }
 
   async deletePreferencesPhotoRaw(options?: RequestOptions): Promise<ApiResponse<Preferences>> {
-    const path = "/api/preferences/photo";
+    const path = "/api/v1/preferences/photo";
     return this.rawRequest<Preferences>("DELETE", path, {
       ...options,
     });
@@ -9126,7 +9007,7 @@ pinned revision (`import.document_digest`).
 
   /** Find a readable project and available agent for a description of work */
   async findHelp(q: string, options?: RequestOptions): Promise<FindHelpResponse> {
-    let path = "/api/find-help";
+    let path = "/api/v1/help-suggestions";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     const _qs = _q.toString();
@@ -9137,7 +9018,7 @@ pinned revision (`import.document_digest`).
   }
 
   async findHelpRaw(q: string, options?: RequestOptions): Promise<ApiResponse<FindHelpResponse>> {
-    let path = "/api/find-help";
+    let path = "/api/v1/help-suggestions";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     const _qs = _q.toString();
@@ -9149,7 +9030,7 @@ pinned revision (`import.document_digest`).
 
   /** Each project comes before its sub-projects, and siblings are ordered by
 name ignoring case. The workspace itself is not in the list:
-`GET /api/projects/~` reads it. Only the projects the caller has a
+`GET /api/v1/projects/~` reads it. Only the projects the caller has a
 role in are listed, so a members-only project is listed to its
 members alone, and to `projects:govern`. A workspace has at most 500
 projects. Each view says
@@ -9165,7 +9046,7 @@ and what they may read in it. The person must hold
 caller, which Home lists as theirs.
  */
   async listProjects(parent?: string, within?: string, q?: string, kind?: string, limit?: number, before?: string, actAsClient?: string, actAsUser?: string, options?: RequestOptions): Promise<ListProjectsResponse> {
-    let path = "/api/projects";
+    let path = "/api/v1/projects";
     const _q = new URLSearchParams();
     if (parent !== undefined && parent !== null) _q.set("parent", String(parent));
     if (within !== undefined && within !== null) _q.set("within", String(within));
@@ -9183,7 +9064,7 @@ caller, which Home lists as theirs.
   }
 
   async listProjectsRaw(parent?: string, within?: string, q?: string, kind?: string, limit?: number, before?: string, actAsClient?: string, actAsUser?: string, options?: RequestOptions): Promise<ApiResponse<ListProjectsResponse>> {
-    let path = "/api/projects";
+    let path = "/api/v1/projects";
     const _q = new URLSearchParams();
     if (parent !== undefined && parent !== null) _q.set("parent", String(parent));
     if (within !== undefined && within !== null) _q.set("within", String(within));
@@ -9213,7 +9094,7 @@ parent the workspace does not have; 409 for a name taken; 429 at the
 workspace's cap of 500 projects or 10 company projects.
  */
   async createProject(body: ProjectInput, options?: RequestOptions): Promise<ProjectView> {
-    const path = "/api/projects";
+    const path = "/api/v1/projects";
     return this.request<ProjectView>("POST", path, {
       body,
       contentType: "application/json",
@@ -9222,7 +9103,7 @@ workspace's cap of 500 projects or 10 company projects.
   }
 
   async createProjectRaw(body: ProjectInput, options?: RequestOptions): Promise<ApiResponse<ProjectView>> {
-    const path = "/api/projects";
+    const path = "/api/v1/projects";
     return this.rawRequest<ProjectView>("POST", path, {
       body,
       contentType: "application/json",
@@ -9232,7 +9113,7 @@ workspace's cap of 500 projects or 10 company projects.
 
   /** Read a project, the projects above and below it, and the limits that hold it */
   async getProject(name: string, options?: RequestOptions): Promise<ProjectDetail> {
-    let path = "/api/projects/{name}";
+    let path = "/api/v1/projects/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectDetail>("GET", path, {
       ...options,
@@ -9240,40 +9121,9 @@ workspace's cap of 500 projects or 10 company projects.
   }
 
   async getProjectRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ProjectDetail>> {
-    let path = "/api/projects/{name}";
+    let path = "/api/v1/projects/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectDetail>("GET", path, {
-      ...options,
-    });
-  }
-
-  /** It needs ownership of the project. The body replaces title,
-description, account and instructions as a whole: one left out is
-cleared. `kind`, `archived`, `announce` and, on the workspace,
-`kinds` change only when they are given. `version` is the one the
-caller read, so a change made since answers 409 instead of being
-overwritten. A project's `name` is fixed and its `parent` changes by
-moving, so naming either is 400. The workspace and company projects,
-and making a project company, need `projects:govern`. A field the
-platform file sets answers 409, and so does a kind of the workspace's
-that a project still has.
- */
-  async updateProject(name: string, body: ProjectUpdate, options?: RequestOptions): Promise<ProjectView> {
-    let path = "/api/projects/{name}";
-    path = path.replace("{name}", encodeURIComponent(String(name)));
-    return this.request<ProjectView>("PUT", path, {
-      body,
-      contentType: "application/json",
-      ...options,
-    });
-  }
-
-  async updateProjectRaw(name: string, body: ProjectUpdate, options?: RequestOptions): Promise<ApiResponse<ProjectView>> {
-    let path = "/api/projects/{name}";
-    path = path.replace("{name}", encodeURIComponent(String(name)));
-    return this.rawRequest<ProjectView>("PUT", path, {
-      body,
-      contentType: "application/json",
       ...options,
     });
   }
@@ -9292,7 +9142,7 @@ when nothing is filed under it: when every one it remembers still has
 conversations or files, the delete is refused with 429.
  */
   async deleteProject(name: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/projects/{name}";
+    let path = "/api/v1/projects/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -9300,9 +9150,40 @@ conversations or files, the delete is refused with 429.
   }
 
   async deleteProjectRaw(name: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/projects/{name}";
+    let path = "/api/v1/projects/{name}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<void>("DELETE", path, {
+      ...options,
+    });
+  }
+
+  /** It needs ownership of the project. The body replaces title,
+description, account and instructions as a whole: one left out is
+cleared. `kind`, `archived`, `announce` and, on the workspace,
+`kinds` change only when they are given. `version` is the one the
+caller read, so a change made since answers 409 instead of being
+overwritten. A project's `name` is fixed and its `parent` changes by
+moving, so naming either is 400. The workspace and company projects,
+and making a project company, need `projects:govern`. A field the
+platform file sets answers 409, and so does a kind of the workspace's
+that a project still has.
+ */
+  async updateProject(name: string, body: ProjectUpdate, options?: RequestOptions): Promise<ProjectView> {
+    let path = "/api/v1/projects/{name}";
+    path = path.replace("{name}", encodeURIComponent(String(name)));
+    return this.request<ProjectView>("PATCH", path, {
+      body,
+      contentType: "application/json",
+      ...options,
+    });
+  }
+
+  async updateProjectRaw(name: string, body: ProjectUpdate, options?: RequestOptions): Promise<ApiResponse<ProjectView>> {
+    let path = "/api/v1/projects/{name}";
+    path = path.replace("{name}", encodeURIComponent(String(name)));
+    return this.rawRequest<ProjectView>("PATCH", path, {
+      body,
+      contentType: "application/json",
       ...options,
     });
   }
@@ -9317,7 +9198,7 @@ may not read is left out of `enable`, `allow`, `default`,
  */
   /** @deprecated */
   async getProjectAgents(name: string, options?: RequestOptions): Promise<ProjectAgentsView> {
-    let path = "/api/projects/{name}/agents";
+    let path = "/api/v1/projects/{name}/agents";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectAgentsView>("GET", path, {
       ...options,
@@ -9325,7 +9206,7 @@ may not read is left out of `enable`, `allow`, `default`,
   }
 
   async getProjectAgentsRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ProjectAgentsView>> {
-    let path = "/api/projects/{name}/agents";
+    let path = "/api/v1/projects/{name}/agents";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectAgentsView>("GET", path, {
       ...options,
@@ -9350,7 +9231,7 @@ changed), and lists the platform file sets answer 409.
  */
   /** @deprecated */
   async setProjectAgents(name: string, body: ProjectAgentsInput, options?: RequestOptions): Promise<ProjectAgentsView> {
-    let path = "/api/projects/{name}/agents";
+    let path = "/api/v1/projects/{name}/agents";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectAgentsView>("PUT", path, {
       body,
@@ -9360,7 +9241,7 @@ changed), and lists the platform file sets answer 409.
   }
 
   async setProjectAgentsRaw(name: string, body: ProjectAgentsInput, options?: RequestOptions): Promise<ApiResponse<ProjectAgentsView>> {
-    let path = "/api/projects/{name}/agents";
+    let path = "/api/v1/projects/{name}/agents";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectAgentsView>("PUT", path, {
       body,
@@ -9375,7 +9256,7 @@ last 1,000 changes across all its projects. A change names only the
 agents the caller may read, as the project's own lists do.
  */
   async listProjectHistory(name: string, limit?: number, before?: string, options?: RequestOptions): Promise<ListProjectHistoryResponse> {
-    let path = "/api/projects/{name}/history";
+    let path = "/api/v1/projects/{name}/history";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -9388,7 +9269,7 @@ agents the caller may read, as the project's own lists do.
   }
 
   async listProjectHistoryRaw(name: string, limit?: number, before?: string, options?: RequestOptions): Promise<ApiResponse<ListProjectHistoryResponse>> {
-    let path = "/api/projects/{name}/history";
+    let path = "/api/v1/projects/{name}/history";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -9405,7 +9286,7 @@ workspace's own (`~`) are sent to every agent answering anywhere in
 it.
  */
   async listProjectMemory(name: string, options?: RequestOptions): Promise<NoteList> {
-    let path = "/api/projects/{name}/memory";
+    let path = "/api/v1/projects/{name}/memory";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<NoteList>("GET", path, {
       ...options,
@@ -9413,7 +9294,7 @@ it.
   }
 
   async listProjectMemoryRaw(name: string, options?: RequestOptions): Promise<ApiResponse<NoteList>> {
-    let path = "/api/projects/{name}/memory";
+    let path = "/api/v1/projects/{name}/memory";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<NoteList>("GET", path, {
       ...options,
@@ -9428,7 +9309,7 @@ proposal: it waits, and the project's owners are asked in their
 inbox to keep or discard it. A viewer is 403.
  */
   async addProjectMemory(name: string, body: NoteInput, options?: RequestOptions): Promise<Note> {
-    let path = "/api/projects/{name}/memory";
+    let path = "/api/v1/projects/{name}/memory";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<Note>("POST", path, {
       body,
@@ -9438,7 +9319,7 @@ inbox to keep or discard it. A viewer is 403.
   }
 
   async addProjectMemoryRaw(name: string, body: NoteInput, options?: RequestOptions): Promise<ApiResponse<Note>> {
-    let path = "/api/projects/{name}/memory";
+    let path = "/api/v1/projects/{name}/memory";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<Note>("POST", path, {
       body,
@@ -9449,7 +9330,7 @@ inbox to keep or discard it. A viewer is 403.
 
   /** It needs ownership of the project, and `projects:govern` as well for the workspace and company projects. */
   async approveProjectMemory(name: string, body: NoteSelection, options?: RequestOptions): Promise<Approved> {
-    let path = "/api/projects/{name}/memory/approve";
+    let path = "/api/v1/projects/{name}/memory/approve";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<Approved>("POST", path, {
       body,
@@ -9459,7 +9340,7 @@ inbox to keep or discard it. A viewer is 403.
   }
 
   async approveProjectMemoryRaw(name: string, body: NoteSelection, options?: RequestOptions): Promise<ApiResponse<Approved>> {
-    let path = "/api/projects/{name}/memory/approve";
+    let path = "/api/v1/projects/{name}/memory/approve";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<Approved>("POST", path, {
       body,
@@ -9470,7 +9351,7 @@ inbox to keep or discard it. A viewer is 403.
 
   /** Correct a project's memory, keeping its provenance */
   async editProjectMemory(id: string, name: string, body: NoteInput, options?: RequestOptions): Promise<Note> {
-    let path = "/api/projects/{name}/memory/{id}";
+    let path = "/api/v1/projects/{name}/memory/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<Note>("PUT", path, {
@@ -9481,7 +9362,7 @@ inbox to keep or discard it. A viewer is 403.
   }
 
   async editProjectMemoryRaw(id: string, name: string, body: NoteInput, options?: RequestOptions): Promise<ApiResponse<Note>> {
-    let path = "/api/projects/{name}/memory/{id}";
+    let path = "/api/v1/projects/{name}/memory/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<Note>("PUT", path, {
@@ -9493,7 +9374,7 @@ inbox to keep or discard it. A viewer is 403.
 
   /** It needs ownership of the project, and `projects:govern` as well for the workspace and company projects. */
   async removeProjectMemory(name: string, id: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/projects/{name}/memory/{id}";
+    let path = "/api/v1/projects/{name}/memory/{id}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("DELETE", path, {
@@ -9502,7 +9383,7 @@ inbox to keep or discard it. A viewer is 403.
   }
 
   async removeProjectMemoryRaw(name: string, id: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/projects/{name}/memory/{id}";
+    let path = "/api/v1/projects/{name}/memory/{id}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("DELETE", path, {
@@ -9516,7 +9397,7 @@ first written (version 0). Each says who answers an untagged
 message in it.
  */
   async listChannels(name: string, options?: RequestOptions): Promise<ListChannelsResponse> {
-    let path = "/api/projects/{name}/channels";
+    let path = "/api/v1/projects/{name}/channels";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ListChannelsResponse>("GET", path, {
       ...options,
@@ -9524,7 +9405,7 @@ message in it.
   }
 
   async listChannelsRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ListChannelsResponse>> {
-    let path = "/api/projects/{name}/channels";
+    let path = "/api/v1/projects/{name}/channels";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ListChannelsResponse>("GET", path, {
       ...options,
@@ -9538,7 +9419,7 @@ the workspace and company projects need `projects:govern` as well.
 Past 20 channels, 429.
  */
   async createChannel(name: string, body: ChannelInput, options?: RequestOptions): Promise<ChannelView> {
-    let path = "/api/projects/{name}/channels";
+    let path = "/api/v1/projects/{name}/channels";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ChannelView>("POST", path, {
       body,
@@ -9548,11 +9429,33 @@ Past 20 channels, 429.
   }
 
   async createChannelRaw(name: string, body: ChannelInput, options?: RequestOptions): Promise<ApiResponse<ChannelView>> {
-    let path = "/api/projects/{name}/channels";
+    let path = "/api/v1/projects/{name}/channels";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ChannelView>("POST", path, {
       body,
       contentType: "application/json",
+      ...options,
+    });
+  }
+
+  /** The channel and its threads stay, and it takes no new threads.
+`general` cannot be archived (409), nor can a channel the platform
+file declares. It needs ownership of the project.
+ */
+  async archiveChannel(name: string, channel: string, options?: RequestOptions): Promise<void> {
+    let path = "/api/v1/projects/{name}/channels/{channel}";
+    path = path.replace("{name}", encodeURIComponent(String(name)));
+    path = path.replace("{channel}", encodeURIComponent(String(channel)));
+    await this.request<void>("DELETE", path, {
+      ...options,
+    });
+  }
+
+  async archiveChannelRaw(name: string, channel: string, options?: RequestOptions): Promise<ApiResponse<void>> {
+    let path = "/api/v1/projects/{name}/channels/{channel}";
+    path = path.replace("{name}", encodeURIComponent(String(name)));
+    path = path.replace("{channel}", encodeURIComponent(String(channel)));
+    return this.rawRequest<void>("DELETE", path, {
       ...options,
     });
   }
@@ -9569,10 +9472,10 @@ workspace (400 for anything else); a Slack channel bound elsewhere
 answers 409.
  */
   async updateChannel(name: string, channel: string, body: ChannelUpdate, options?: RequestOptions): Promise<ChannelView> {
-    let path = "/api/projects/{name}/channels/{channel}";
+    let path = "/api/v1/projects/{name}/channels/{channel}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{channel}", encodeURIComponent(String(channel)));
-    return this.request<ChannelView>("PUT", path, {
+    return this.request<ChannelView>("PATCH", path, {
       body,
       contentType: "application/json",
       ...options,
@@ -9580,34 +9483,12 @@ answers 409.
   }
 
   async updateChannelRaw(name: string, channel: string, body: ChannelUpdate, options?: RequestOptions): Promise<ApiResponse<ChannelView>> {
-    let path = "/api/projects/{name}/channels/{channel}";
+    let path = "/api/v1/projects/{name}/channels/{channel}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{channel}", encodeURIComponent(String(channel)));
-    return this.rawRequest<ChannelView>("PUT", path, {
+    return this.rawRequest<ChannelView>("PATCH", path, {
       body,
       contentType: "application/json",
-      ...options,
-    });
-  }
-
-  /** The channel and its threads stay, and it takes no new threads.
-`general` cannot be archived (409), nor can a channel the platform
-file declares. It needs ownership of the project.
- */
-  async archiveChannel(name: string, channel: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/projects/{name}/channels/{channel}";
-    path = path.replace("{name}", encodeURIComponent(String(name)));
-    path = path.replace("{channel}", encodeURIComponent(String(channel)));
-    await this.request<void>("DELETE", path, {
-      ...options,
-    });
-  }
-
-  async archiveChannelRaw(name: string, channel: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/projects/{name}/channels/{channel}";
-    path = path.replace("{name}", encodeURIComponent(String(name)));
-    path = path.replace("{channel}", encodeURIComponent(String(channel)));
-    return this.rawRequest<void>("DELETE", path, {
       ...options,
     });
   }
@@ -9616,7 +9497,7 @@ file declares. It needs ownership of the project.
 that lists someone for it answers, then the projects above it.
  */
   async getProjectExperts(name: string, options?: RequestOptions): Promise<ProjectExperts> {
-    let path = "/api/projects/{name}/experts";
+    let path = "/api/v1/projects/{name}/experts";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectExperts>("GET", path, {
       ...options,
@@ -9624,7 +9505,7 @@ that lists someone for it answers, then the projects above it.
   }
 
   async getProjectExpertsRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ProjectExperts>> {
-    let path = "/api/projects/{name}/experts";
+    let path = "/api/v1/projects/{name}/experts";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectExperts>("GET", path, {
       ...options,
@@ -9639,7 +9520,7 @@ need `projects:govern` as well.
  */
   /** @deprecated */
   async updateProjectExperts(name: string, body: ProjectExperts, options?: RequestOptions): Promise<ProjectExperts> {
-    let path = "/api/projects/{name}/experts";
+    let path = "/api/v1/projects/{name}/experts";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectExperts>("PUT", path, {
       body,
@@ -9649,7 +9530,7 @@ need `projects:govern` as well.
   }
 
   async updateProjectExpertsRaw(name: string, body: ProjectExperts, options?: RequestOptions): Promise<ApiResponse<ProjectExperts>> {
-    let path = "/api/projects/{name}/experts";
+    let path = "/api/v1/projects/{name}/experts";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectExperts>("PUT", path, {
       body,
@@ -9670,7 +9551,7 @@ previews show at most 128 names and 16,000 name characters.
 preview_omitted distinguishes display truncation from runtime omissions.
  */
   async getProjectContext(name: string, agent: string, channel?: string, options?: RequestOptions): Promise<ProjectContext> {
-    let path = "/api/projects/{name}/context";
+    let path = "/api/v1/projects/{name}/context";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (agent !== undefined && agent !== null) _q.set("agent", String(agent));
@@ -9683,7 +9564,7 @@ preview_omitted distinguishes display truncation from runtime omissions.
   }
 
   async getProjectContextRaw(name: string, agent: string, channel?: string, options?: RequestOptions): Promise<ApiResponse<ProjectContext>> {
-    let path = "/api/projects/{name}/context";
+    let path = "/api/v1/projects/{name}/context";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (agent !== undefined && agent !== null) _q.set("agent", String(agent));
@@ -9704,7 +9585,7 @@ may. A corpus the caller may not read, or one deleted since, is left
 out, as if it were not there.
  */
   async getProjectCorpora(name: string, options?: RequestOptions): Promise<ProjectCorpora> {
-    let path = "/api/projects/{name}/corpora";
+    let path = "/api/v1/projects/{name}/corpora";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectCorpora>("GET", path, {
       ...options,
@@ -9712,7 +9593,7 @@ out, as if it were not there.
   }
 
   async getProjectCorporaRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ProjectCorpora>> {
-    let path = "/api/projects/{name}/corpora";
+    let path = "/api/v1/projects/{name}/corpora";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectCorpora>("GET", path, {
       ...options,
@@ -9728,7 +9609,7 @@ ownership of the project; the workspace and company projects need
 change made since answers 409.
  */
   async setProjectCorpora(name: string, body: ProjectCorporaInput, options?: RequestOptions): Promise<ProjectCorpora> {
-    let path = "/api/projects/{name}/corpora";
+    let path = "/api/v1/projects/{name}/corpora";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectCorpora>("PUT", path, {
       body,
@@ -9738,7 +9619,7 @@ change made since answers 409.
   }
 
   async setProjectCorporaRaw(name: string, body: ProjectCorporaInput, options?: RequestOptions): Promise<ApiResponse<ProjectCorpora>> {
-    let path = "/api/projects/{name}/corpora";
+    let path = "/api/v1/projects/{name}/corpora";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectCorpora>("PUT", path, {
       body,
@@ -9756,7 +9637,7 @@ here does not change a run already working. A caller without
 `knowledge:read` is shown no source.
  */
   async getProjectKnowledge(name: string, options?: RequestOptions): Promise<ProjectKnowledge> {
-    let path = "/api/projects/{name}/knowledge";
+    let path = "/api/v1/projects/{name}/knowledge";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectKnowledge>("GET", path, {
       ...options,
@@ -9764,7 +9645,7 @@ here does not change a run already working. A caller without
   }
 
   async getProjectKnowledgeRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ProjectKnowledge>> {
-    let path = "/api/projects/{name}/knowledge";
+    let path = "/api/v1/projects/{name}/knowledge";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectKnowledge>("GET", path, {
       ...options,
@@ -9782,7 +9663,7 @@ as read; a change made since answers 409, as does a list the
 platform file sets.
  */
   async setProjectKnowledge(name: string, body: ProjectKnowledgeInput, options?: RequestOptions): Promise<ProjectKnowledge> {
-    let path = "/api/projects/{name}/knowledge";
+    let path = "/api/v1/projects/{name}/knowledge";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectKnowledge>("PUT", path, {
       body,
@@ -9792,7 +9673,7 @@ platform file sets.
   }
 
   async setProjectKnowledgeRaw(name: string, body: ProjectKnowledgeInput, options?: RequestOptions): Promise<ApiResponse<ProjectKnowledge>> {
-    let path = "/api/projects/{name}/knowledge";
+    let path = "/api/v1/projects/{name}/knowledge";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectKnowledge>("PUT", path, {
       body,
@@ -9814,7 +9695,7 @@ when a run is accepted, so a later change here does not change a run
 already working.
  */
   async getProjectSkills(name: string, options?: RequestOptions): Promise<ProjectSkills> {
-    let path = "/api/projects/{name}/skills";
+    let path = "/api/v1/projects/{name}/skills";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectSkills>("GET", path, {
       ...options,
@@ -9822,7 +9703,7 @@ already working.
   }
 
   async getProjectSkillsRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ProjectSkills>> {
-    let path = "/api/projects/{name}/skills";
+    let path = "/api/v1/projects/{name}/skills";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectSkills>("GET", path, {
       ...options,
@@ -9837,7 +9718,7 @@ project's, as read; a change made since answers 409, as do skills the
 platform file declares.
  */
   async setProjectSkills(name: string, body: ProjectSkillsInput, options?: RequestOptions): Promise<ProjectSkills> {
-    let path = "/api/projects/{name}/skills";
+    let path = "/api/v1/projects/{name}/skills";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectSkills>("PUT", path, {
       body,
@@ -9847,7 +9728,7 @@ platform file declares.
   }
 
   async setProjectSkillsRaw(name: string, body: ProjectSkillsInput, options?: RequestOptions): Promise<ApiResponse<ProjectSkills>> {
-    let path = "/api/projects/{name}/skills";
+    let path = "/api/v1/projects/{name}/skills";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectSkills>("PUT", path, {
       body,
@@ -9858,7 +9739,7 @@ platform file declares.
 
   /** Read who holds a role in a project, and who owns it from above */
   async getProjectMembers(name: string, options?: RequestOptions): Promise<ProjectMembers> {
-    let path = "/api/projects/{name}/members";
+    let path = "/api/v1/projects/{name}/members";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectMembers>("GET", path, {
       ...options,
@@ -9866,7 +9747,7 @@ platform file declares.
   }
 
   async getProjectMembersRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ProjectMembers>> {
-    let path = "/api/projects/{name}/members";
+    let path = "/api/v1/projects/{name}/members";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectMembers>("GET", path, {
       ...options,
@@ -9882,7 +9763,7 @@ The workspace and company projects need `projects:govern`; a list
 the platform file sets answers 409.
  */
   async setProjectMembers(name: string, body: ProjectMembersInput, options?: RequestOptions): Promise<ProjectMembers> {
-    let path = "/api/projects/{name}/members";
+    let path = "/api/v1/projects/{name}/members";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectMembers>("PUT", path, {
       body,
@@ -9892,7 +9773,7 @@ the platform file sets answers 409.
   }
 
   async setProjectMembersRaw(name: string, body: ProjectMembersInput, options?: RequestOptions): Promise<ApiResponse<ProjectMembers>> {
-    let path = "/api/projects/{name}/members";
+    let path = "/api/v1/projects/{name}/members";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectMembers>("PUT", path, {
       body,
@@ -9913,7 +9794,7 @@ lives there, or a schedule filed there. The error names each. The
 workspace cannot move.
  */
   async moveProject(name: string, body: ProjectMove, options?: RequestOptions): Promise<ProjectView> {
-    let path = "/api/projects/{name}/move";
+    let path = "/api/v1/projects/{name}/move";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ProjectView>("POST", path, {
       body,
@@ -9923,7 +9804,7 @@ workspace cannot move.
   }
 
   async moveProjectRaw(name: string, body: ProjectMove, options?: RequestOptions): Promise<ApiResponse<ProjectView>> {
-    let path = "/api/projects/{name}/move";
+    let path = "/api/v1/projects/{name}/move";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ProjectView>("POST", path, {
       body,
@@ -9936,10 +9817,10 @@ workspace cannot move.
 The limit is written with `authority: owner`. It only tightens: one
 looser than any limit over it is 400, naming the scope that binds. A
 limit an admin set is 409, and changes with `billing:write` on
-`PUT /api/policies`. The workspace's own limits are 403 here.
+`PUT /api/v1/policies`. The workspace's own limits are 403 here.
  */
   async setProjectLimit(name: string, body: ProjectLimitInput, options?: RequestOptions): Promise<Policy> {
-    let path = "/api/projects/{name}/limits";
+    let path = "/api/v1/projects/{name}/limits";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<Policy>("PUT", path, {
       body,
@@ -9949,7 +9830,7 @@ limit an admin set is 409, and changes with `billing:write` on
   }
 
   async setProjectLimitRaw(name: string, body: ProjectLimitInput, options?: RequestOptions): Promise<ApiResponse<Policy>> {
-    let path = "/api/projects/{name}/limits";
+    let path = "/api/v1/projects/{name}/limits";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<Policy>("PUT", path, {
       body,
@@ -9960,7 +9841,7 @@ limit an admin set is 409, and changes with `billing:write` on
 
   /** A limit an admin set is 409; a project with none is 404. */
   async deleteProjectLimit(name: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/projects/{name}/limits";
+    let path = "/api/v1/projects/{name}/limits";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -9968,7 +9849,7 @@ limit an admin set is 409, and changes with `billing:write` on
   }
 
   async deleteProjectLimitRaw(name: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/projects/{name}/limits";
+    let path = "/api/v1/projects/{name}/limits";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
@@ -9987,7 +9868,7 @@ up here on the announcements it may have missed. `next` is the cursor
 for the page after this one, or null at the end.
  */
   async getProjectInbox(name: string, kind?: ("alert" | "failure" | "memory" | "budget" | "approval" | "clarification" | "result" | "artifact" | "mention" | "announcement" | "source" | "operation")[], children?: "true" | "false", state?: "open" | "all", limit?: number, before?: string, options?: RequestOptions): Promise<GetProjectInboxResponse> {
-    let path = "/api/projects/{name}/inbox";
+    let path = "/api/v1/projects/{name}/inbox";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (kind !== undefined && kind !== null) { for (const _v of kind) _q.append("kind", String(_v)); }
@@ -10003,7 +9884,7 @@ for the page after this one, or null at the end.
   }
 
   async getProjectInboxRaw(name: string, kind?: ("alert" | "failure" | "memory" | "budget" | "approval" | "clarification" | "result" | "artifact" | "mention" | "announcement" | "source" | "operation")[], children?: "true" | "false", state?: "open" | "all", limit?: number, before?: string, options?: RequestOptions): Promise<ApiResponse<GetProjectInboxResponse>> {
-    let path = "/api/projects/{name}/inbox";
+    let path = "/api/v1/projects/{name}/inbox";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     const _q = new URLSearchParams();
     if (kind !== undefined && kind !== null) { for (const _v of kind) _q.append("kind", String(_v)); }
@@ -10026,7 +9907,7 @@ plain, and surfaces escape mention syntax before showing it. A
 project posts at most 20 a day and a workspace 200 (429).
  */
   async postAnnouncement(name: string, body: AnnouncementInput, options?: RequestOptions): Promise<InboxMessage> {
-    let path = "/api/projects/{name}/announcements";
+    let path = "/api/v1/projects/{name}/announcements";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<InboxMessage>("POST", path, {
       body,
@@ -10036,7 +9917,7 @@ project posts at most 20 a day and a workspace 200 (429).
   }
 
   async postAnnouncementRaw(name: string, body: AnnouncementInput, options?: RequestOptions): Promise<ApiResponse<InboxMessage>> {
-    let path = "/api/projects/{name}/announcements";
+    let path = "/api/v1/projects/{name}/announcements";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<InboxMessage>("POST", path, {
       body,
@@ -10049,7 +9930,7 @@ project posts at most 20 a day and a workspace 200 (429).
 an announcement in this project is 404.
  */
   async withdrawAnnouncement(name: string, id: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/projects/{name}/announcements/{id}";
+    let path = "/api/v1/projects/{name}/announcements/{id}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("DELETE", path, {
@@ -10058,7 +9939,7 @@ an announcement in this project is 404.
   }
 
   async withdrawAnnouncementRaw(name: string, id: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/projects/{name}/announcements/{id}";
+    let path = "/api/v1/projects/{name}/announcements/{id}";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("DELETE", path, {
@@ -10072,7 +9953,7 @@ the console offers after `/`. A project the caller cannot see
 answers 404, as one that does not exist.
  */
   async listSkills(project?: string, options?: RequestOptions): Promise<ListSkillsResponse> {
-    let path = "/api/skills";
+    let path = "/api/v1/skills";
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
     const _qs = _q.toString();
@@ -10083,7 +9964,7 @@ answers 404, as one that does not exist.
   }
 
   async listSkillsRaw(project?: string, options?: RequestOptions): Promise<ApiResponse<ListSkillsResponse>> {
-    let path = "/api/skills";
+    let path = "/api/v1/skills";
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
     const _qs = _q.toString();
@@ -10108,7 +9989,7 @@ never the address. A project or conversation the caller cannot see
 answers 404, as one that does not exist.
  */
   async suggestSkills(body: SuggestSkillsBody, options?: RequestOptions): Promise<SuggestSkillsResponse> {
-    const path = "/api/skills/suggestions";
+    const path = "/api/v1/skills/suggestions";
     return this.request<SuggestSkillsResponse>("POST", path, {
       body,
       contentType: "application/json",
@@ -10117,7 +9998,7 @@ answers 404, as one that does not exist.
   }
 
   async suggestSkillsRaw(body: SuggestSkillsBody, options?: RequestOptions): Promise<ApiResponse<SuggestSkillsResponse>> {
-    const path = "/api/skills/suggestions";
+    const path = "/api/v1/skills/suggestions";
     return this.rawRequest<SuggestSkillsResponse>("POST", path, {
       body,
       contentType: "application/json",
@@ -10136,7 +10017,7 @@ names, or people in the directory, which takes `people:read` as well
 or a project the caller cannot see, answers 404.
  */
   async listMentions(project?: string, kind?: string, q?: string, options?: RequestOptions): Promise<ListMentionsResponse> {
-    let path = "/api/mentions";
+    let path = "/api/v1/mentions";
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
     if (kind !== undefined && kind !== null) _q.set("kind", String(kind));
@@ -10149,7 +10030,7 @@ or a project the caller cannot see, answers 404.
   }
 
   async listMentionsRaw(project?: string, kind?: string, q?: string, options?: RequestOptions): Promise<ApiResponse<ListMentionsResponse>> {
-    let path = "/api/mentions";
+    let path = "/api/v1/mentions";
     const _q = new URLSearchParams();
     if (project !== undefined && project !== null) _q.set("project", String(project));
     if (kind !== undefined && kind !== null) _q.set("kind", String(kind));
@@ -10168,7 +10049,7 @@ claim, since a grant names no tenant), at most 5,000 a workspace.
 end; pass it back as `before`.
  */
   async listPeople(q?: string, limit?: number, before?: string, view?: "waiting", options?: RequestOptions): Promise<ListPeopleResponse> {
-    let path = "/api/people";
+    let path = "/api/v1/people";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -10182,7 +10063,7 @@ end; pass it back as `before`.
   }
 
   async listPeopleRaw(q?: string, limit?: number, before?: string, view?: "waiting", options?: RequestOptions): Promise<ApiResponse<ListPeopleResponse>> {
-    let path = "/api/people";
+    let path = "/api/v1/people";
     const _q = new URLSearchParams();
     if (q !== undefined && q !== null) _q.set("q", String(q));
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -10199,24 +10080,24 @@ end; pass it back as `before`.
 workspace's voice provider, else the System spec's speech kind.
 The console can use browser dictation only when `browser_dictation` is true. `speak` is whether voice mode is on, which takes a
 workspace voice provider; `provider` is its kind. `max_bytes` is the
-largest recording `POST /api/voice/transcriptions` takes.
+largest recording `POST /api/v1/voice/transcriptions` takes.
  */
   async getVoice(options?: RequestOptions): Promise<VoiceSettings> {
-    const path = "/api/voice";
+    const path = "/api/v1/voice";
     return this.request<VoiceSettings>("GET", path, {
       ...options,
     });
   }
 
   async getVoiceRaw(options?: RequestOptions): Promise<ApiResponse<VoiceSettings>> {
-    const path = "/api/voice";
+    const path = "/api/v1/voice";
     return this.rawRequest<VoiceSettings>("GET", path, {
       ...options,
     });
   }
 
   /** The body is the recording's own bytes, at most `max_bytes` from
-`GET /api/voice` (10 MiB). What it is is decided from the bytes, not
+`GET /api/v1/voice` (10 MiB). What it is is decided from the bytes, not
 the Content-Type. The words come back for the person to read and
 send; the recording is not kept. It is transcribed by the workspace's
 voice provider, whose cost is counted, else the System spec's speech
@@ -10225,7 +10106,7 @@ when no words were heard, 503 when the speech provider failed or did
 not answer in time.
  */
   async transcribeVoice(body: Blob, options?: RequestOptions): Promise<VoiceTranscript> {
-    const path = "/api/voice/transcriptions";
+    const path = "/api/v1/voice/transcriptions";
     return this.request<VoiceTranscript>("POST", path, {
       body,
       contentType: "application/octet-stream",
@@ -10234,7 +10115,7 @@ not answer in time.
   }
 
   async transcribeVoiceRaw(body: Blob, options?: RequestOptions): Promise<ApiResponse<VoiceTranscript>> {
-    const path = "/api/voice/transcriptions";
+    const path = "/api/v1/voice/transcriptions";
     return this.rawRequest<VoiceTranscript>("POST", path, {
       body,
       contentType: "application/octet-stream",
@@ -10244,7 +10125,7 @@ not answer in time.
 
   /** The text of the file at index `n` of the message's attachments, for a reader of the session. Only a text file can be opened here (400 for any other). At most 1 MiB of text is returned; `truncated` says when there was more. */
   async readMessageAttachment(id: string, mid: string, n: number, options?: RequestOptions): Promise<MessageAttachmentText> {
-    let path = "/api/sessions/{id}/messages/{mid}/attachments/{n}";
+    let path = "/api/v1/sessions/{id}/messages/{mid}/attachments/{n}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{mid}", encodeURIComponent(String(mid)));
     path = path.replace("{n}", encodeURIComponent(String(n)));
@@ -10254,7 +10135,7 @@ not answer in time.
   }
 
   async readMessageAttachmentRaw(id: string, mid: string, n: number, options?: RequestOptions): Promise<ApiResponse<MessageAttachmentText>> {
-    let path = "/api/sessions/{id}/messages/{mid}/attachments/{n}";
+    let path = "/api/v1/sessions/{id}/messages/{mid}/attachments/{n}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{mid}", encodeURIComponent(String(mid)));
     path = path.replace("{n}", encodeURIComponent(String(n)));
@@ -10265,7 +10146,7 @@ not answer in time.
 
   /** Get the original bytes as a download. The caller must be able to read the conversation. */
   async downloadMessageAttachment(id: string, mid: string, n: number, options?: RequestOptions): Promise<Blob> {
-    let path = "/api/sessions/{id}/messages/{mid}/attachments/{n}/content";
+    let path = "/api/v1/sessions/{id}/messages/{mid}/attachments/{n}/content";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{mid}", encodeURIComponent(String(mid)));
     path = path.replace("{n}", encodeURIComponent(String(n)));
@@ -10275,7 +10156,7 @@ not answer in time.
   }
 
   async downloadMessageAttachmentRaw(id: string, mid: string, n: number, options?: RequestOptions): Promise<ApiResponse<Blob>> {
-    let path = "/api/sessions/{id}/messages/{mid}/attachments/{n}/content";
+    let path = "/api/v1/sessions/{id}/messages/{mid}/attachments/{n}/content";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{mid}", encodeURIComponent(String(mid)));
     path = path.replace("{n}", encodeURIComponent(String(n)));
@@ -10291,7 +10172,7 @@ corrected (400 for any other), its tags stay as posted, and the runs
 it already started are not changed. The message gets `edited_at`.
  */
   async correctSpokenMessage(id: string, mid: string, body: SpokenCorrection, options?: RequestOptions): Promise<AgentSession> {
-    let path = "/api/sessions/{id}/messages/{mid}";
+    let path = "/api/v1/sessions/{id}/messages/{mid}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{mid}", encodeURIComponent(String(mid)));
     return this.request<AgentSession>("PATCH", path, {
@@ -10302,7 +10183,7 @@ it already started are not changed. The message gets `edited_at`.
   }
 
   async correctSpokenMessageRaw(id: string, mid: string, body: SpokenCorrection, options?: RequestOptions): Promise<ApiResponse<AgentSession>> {
-    let path = "/api/sessions/{id}/messages/{mid}";
+    let path = "/api/v1/sessions/{id}/messages/{mid}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{mid}", encodeURIComponent(String(mid)));
     return this.rawRequest<AgentSession>("PATCH", path, {
@@ -10313,7 +10194,7 @@ it already started are not changed. The message gets `edited_at`.
   }
 
   /** The body is the recording's own bytes, at most `max_bytes` from
-`GET /api/voice`. It is heard by the workspace's voice provider and
+`GET /api/v1/voice`. It is heard by the workspace's voice provider and
 not kept; the words come back to be sent as a message with `spoken`
 set, or read as an answer to an approval. What it costs is counted in
 the usage ledger and on the session's `voice` usage. 409 when the
@@ -10322,7 +10203,7 @@ session is reached (nothing is sent to the provider), 422 when no
 words were heard.
  */
   async hearInSession(id: string, body: Blob, options?: RequestOptions): Promise<VoiceTranscript> {
-    let path = "/api/sessions/{id}/voice/transcriptions";
+    let path = "/api/v1/sessions/{id}/voice/transcriptions";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<VoiceTranscript>("POST", path, {
       body,
@@ -10332,7 +10213,7 @@ words were heard.
   }
 
   async hearInSessionRaw(id: string, body: Blob, options?: RequestOptions): Promise<ApiResponse<VoiceTranscript>> {
-    let path = "/api/sessions/{id}/voice/transcriptions";
+    let path = "/api/v1/sessions/{id}/voice/transcriptions";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<VoiceTranscript>("POST", path, {
       body,
@@ -10352,7 +10233,7 @@ for a run that is not this session's, 409 when the workspace has no
 voice provider, 402 when a spend limit is reached.
  */
   async speakInSession(id: string, body: VoiceSpeechInput, options?: RequestOptions): Promise<VoiceSpeech> {
-    let path = "/api/sessions/{id}/voice/speech";
+    let path = "/api/v1/sessions/{id}/voice/speech";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<VoiceSpeech>("POST", path, {
       body,
@@ -10362,7 +10243,7 @@ voice provider, 402 when a spend limit is reached.
   }
 
   async speakInSessionRaw(id: string, body: VoiceSpeechInput, options?: RequestOptions): Promise<ApiResponse<VoiceSpeech>> {
-    let path = "/api/sessions/{id}/voice/speech";
+    let path = "/api/v1/sessions/{id}/voice/speech";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<VoiceSpeech>("POST", path, {
       body,
@@ -10398,7 +10279,7 @@ refused, so the console asks first. It also needs `runs:write`,
 since it posts messages.
  */
   async liveVoice(id: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/sessions/{id}/voice/live";
+    let path = "/api/v1/sessions/{id}/voice/live";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("GET", path, {
       ...options,
@@ -10406,7 +10287,7 @@ since it posts messages.
   }
 
   async liveVoiceRaw(id: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/sessions/{id}/voice/live";
+    let path = "/api/v1/sessions/{id}/voice/live";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("GET", path, {
       ...options,
@@ -10420,14 +10301,14 @@ kinds a provider can be, with their default models, voices and
 published prices in micro-USD.
  */
   async getVoiceProvider(options?: RequestOptions): Promise<VoiceProviderView> {
-    const path = "/api/voice/provider";
+    const path = "/api/v1/voice/provider";
     return this.request<VoiceProviderView>("GET", path, {
       ...options,
     });
   }
 
   async getVoiceProviderRaw(options?: RequestOptions): Promise<ApiResponse<VoiceProviderView>> {
-    const path = "/api/voice/provider";
+    const path = "/api/v1/voice/provider";
     return this.rawRequest<VoiceProviderView>("GET", path, {
       ...options,
     });
@@ -10442,7 +10323,7 @@ Everyone in the workspace who may record (`speech:write`) spends it,
 and what each call costs is counted in the usage ledger.
  */
   async setVoiceProvider(body: VoiceProviderInput, options?: RequestOptions): Promise<VoiceProvider> {
-    const path = "/api/voice/provider";
+    const path = "/api/v1/voice/provider";
     return this.request<VoiceProvider>("PUT", path, {
       body,
       contentType: "application/json",
@@ -10451,7 +10332,7 @@ and what each call costs is counted in the usage ledger.
   }
 
   async setVoiceProviderRaw(body: VoiceProviderInput, options?: RequestOptions): Promise<ApiResponse<VoiceProvider>> {
-    const path = "/api/voice/provider";
+    const path = "/api/v1/voice/provider";
     return this.rawRequest<VoiceProvider>("PUT", path, {
       body,
       contentType: "application/json",
@@ -10461,14 +10342,14 @@ and what each call costs is counted in the usage ledger.
 
   /** Forgets the provider and any key kept for it. Any remaining voice capability follows the deployment data policy. */
   async deleteVoiceProvider(options?: RequestOptions): Promise<void> {
-    const path = "/api/voice/provider";
+    const path = "/api/v1/voice/provider";
     await this.request<void>("DELETE", path, {
       ...options,
     });
   }
 
   async deleteVoiceProviderRaw(options?: RequestOptions): Promise<ApiResponse<void>> {
-    const path = "/api/voice/provider";
+    const path = "/api/v1/voice/provider";
     return this.rawRequest<void>("DELETE", path, {
       ...options,
     });
@@ -10480,14 +10361,14 @@ counted. 404 with no provider, 502 when the provider refused or did
 not answer, with its own reason.
  */
   async checkVoiceProvider(options?: RequestOptions): Promise<VoiceCheck> {
-    const path = "/api/voice/provider/check";
+    const path = "/api/v1/voice/provider/check";
     return this.request<VoiceCheck>("POST", path, {
       ...options,
     });
   }
 
   async checkVoiceProviderRaw(options?: RequestOptions): Promise<ApiResponse<VoiceCheck>> {
-    const path = "/api/voice/provider/check";
+    const path = "/api/v1/voice/provider/check";
     return this.rawRequest<VoiceCheck>("POST", path, {
       ...options,
     });
@@ -10495,7 +10376,7 @@ not answer, with its own reason.
 
   /** Served by Humagen, never fetched from elsewhere. 404 for someone with none. */
   async getPersonPhoto(handle: string, options?: RequestOptions): Promise<Blob> {
-    let path = "/api/people/{handle}/photo";
+    let path = "/api/v1/people/{handle}/photo";
     path = path.replace("{handle}", encodeURIComponent(String(handle)));
     return this.request<Blob>("GET", path, {
       ...options,
@@ -10503,7 +10384,7 @@ not answer, with its own reason.
   }
 
   async getPersonPhotoRaw(handle: string, options?: RequestOptions): Promise<ApiResponse<Blob>> {
-    let path = "/api/people/{handle}/photo";
+    let path = "/api/v1/people/{handle}/photo";
     path = path.replace("{handle}", encodeURIComponent(String(handle)));
     return this.rawRequest<Blob>("GET", path, {
       ...options,
@@ -10514,14 +10395,14 @@ not answer, with its own reason.
 out, as if it did not exist.
  */
   async listPolicies(options?: RequestOptions): Promise<ListPoliciesResponse> {
-    const path = "/api/policies";
+    const path = "/api/v1/policies";
     return this.request<ListPoliciesResponse>("GET", path, {
       ...options,
     });
   }
 
   async listPoliciesRaw(options?: RequestOptions): Promise<ApiResponse<ListPoliciesResponse>> {
-    const path = "/api/policies";
+    const path = "/api/v1/policies";
     return this.rawRequest<ListPoliciesResponse>("GET", path, {
       ...options,
     });
@@ -10532,7 +10413,7 @@ agent or client the scope names must exist. A narrower scope can only
 tighten what a wider one allows.
  */
   async putPolicy(body: PolicyInput, options?: RequestOptions): Promise<Policy> {
-    const path = "/api/policies";
+    const path = "/api/v1/policies";
     return this.request<Policy>("PUT", path, {
       body,
       contentType: "application/json",
@@ -10541,7 +10422,7 @@ tighten what a wider one allows.
   }
 
   async putPolicyRaw(body: PolicyInput, options?: RequestOptions): Promise<ApiResponse<Policy>> {
-    const path = "/api/policies";
+    const path = "/api/v1/policies";
     return this.rawRequest<Policy>("PUT", path, {
       body,
       contentType: "application/json",
@@ -10551,7 +10432,7 @@ tighten what a wider one allows.
 
   /** The scope is named in the query, not in a body. */
   async deletePolicy(kind: "tenant" | "project" | "agent" | "client", name?: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/policies";
+    let path = "/api/v1/policies";
     const _q = new URLSearchParams();
     if (kind !== undefined && kind !== null) _q.set("kind", String(kind));
     if (name !== undefined && name !== null) _q.set("name", String(name));
@@ -10563,7 +10444,7 @@ tighten what a wider one allows.
   }
 
   async deletePolicyRaw(kind: "tenant" | "project" | "agent" | "client", name?: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/policies";
+    let path = "/api/v1/policies";
     const _q = new URLSearchParams();
     if (kind !== undefined && kind !== null) _q.set("kind", String(kind));
     if (name !== undefined && name !== null) _q.set("name", String(name));
@@ -10578,14 +10459,14 @@ tighten what a wider one allows.
 are left out.
  */
   async listPolicyHistory(options?: RequestOptions): Promise<ListPolicyHistoryResponse> {
-    const path = "/api/policies/history";
+    const path = "/api/v1/policies/history";
     return this.request<ListPolicyHistoryResponse>("GET", path, {
       ...options,
     });
   }
 
   async listPolicyHistoryRaw(options?: RequestOptions): Promise<ApiResponse<ListPolicyHistoryResponse>> {
-    const path = "/api/policies/history";
+    const path = "/api/v1/policies/history";
     return this.rawRequest<ListPolicyHistoryResponse>("GET", path, {
       ...options,
     });
@@ -10599,14 +10480,14 @@ Spend is recorded and not enforced, and `spend.metered` is false,
 because the runtime reports no cost.
  */
   async getUsage(options?: RequestOptions): Promise<GetUsageResponse> {
-    const path = "/api/usage";
+    const path = "/api/v1/usage";
     return this.request<GetUsageResponse>("GET", path, {
       ...options,
     });
   }
 
   async getUsageRaw(options?: RequestOptions): Promise<ApiResponse<GetUsageResponse>> {
-    const path = "/api/usage";
+    const path = "/api/v1/usage";
     return this.rawRequest<GetUsageResponse>("GET", path, {
       ...options,
     });
@@ -10617,14 +10498,14 @@ run filed in a project they may not read, an agent they may not
 read, or a limit on either, is left out.
  */
   async listUsageNotices(options?: RequestOptions): Promise<ListUsageNoticesResponse> {
-    const path = "/api/usage/notices";
+    const path = "/api/v1/usage/notices";
     return this.request<ListUsageNoticesResponse>("GET", path, {
       ...options,
     });
   }
 
   async listUsageNoticesRaw(options?: RequestOptions): Promise<ApiResponse<ListUsageNoticesResponse>> {
-    const path = "/api/usage/notices";
+    const path = "/api/v1/usage/notices";
     return this.rawRequest<ListUsageNoticesResponse>("GET", path, {
       ...options,
     });
@@ -10632,14 +10513,14 @@ read, or a limit on either, is left out.
 
   /** List the workspace's clients and how many it may have */
   async listClients(options?: RequestOptions): Promise<ListClientsResponse> {
-    const path = "/api/clients";
+    const path = "/api/v1/clients";
     return this.request<ListClientsResponse>("GET", path, {
       ...options,
     });
   }
 
   async listClientsRaw(options?: RequestOptions): Promise<ApiResponse<ListClientsResponse>> {
-    const path = "/api/clients";
+    const path = "/api/v1/clients";
     return this.rawRequest<ListClientsResponse>("GET", path, {
       ...options,
     });
@@ -10652,7 +10533,7 @@ caller may read; any other is 400, in the same words whether it does
 not exist or lives in a project the caller may not read.
  */
   async createClient(body: ClientInput, options?: RequestOptions): Promise<ClientView> {
-    const path = "/api/clients";
+    const path = "/api/v1/clients";
     return this.request<ClientView>("POST", path, {
       body,
       contentType: "application/json",
@@ -10661,7 +10542,7 @@ not exist or lives in a project the caller may not read.
   }
 
   async createClientRaw(body: ClientInput, options?: RequestOptions): Promise<ApiResponse<ClientView>> {
-    const path = "/api/clients";
+    const path = "/api/v1/clients";
     return this.rawRequest<ClientView>("POST", path, {
       body,
       contentType: "application/json",
@@ -10674,7 +10555,7 @@ channel, at most 200. A binding in a project the caller may not read
 is left out.
  */
   async listClientBindings(id: string, options?: RequestOptions): Promise<ListClientBindingsResponse> {
-    let path = "/api/clients/{id}/bindings";
+    let path = "/api/v1/clients/{id}/bindings";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<ListClientBindingsResponse>("GET", path, {
       ...options,
@@ -10682,7 +10563,7 @@ is left out.
   }
 
   async listClientBindingsRaw(id: string, options?: RequestOptions): Promise<ApiResponse<ListClientBindingsResponse>> {
-    let path = "/api/clients/{id}/bindings";
+    let path = "/api/v1/clients/{id}/bindings";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<ListClientBindingsResponse>("GET", path, {
       ...options,
@@ -10693,10 +10574,10 @@ is left out.
 themselves. A surface user acts for the person who linked them,
 before the client's people map. A Slack client lists its own
 team's. At most 200: to resolve one user, read
-`/api/clients/{id}/accounts/{account}`.
+`/api/v1/clients/{id}/accounts/{account}`.
  */
   async listClientLinkedAccounts(id: string, options?: RequestOptions): Promise<ListClientLinkedAccountsResponse> {
-    let path = "/api/clients/{id}/accounts";
+    let path = "/api/v1/clients/{id}/accounts";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<ListClientLinkedAccountsResponse>("GET", path, {
       ...options,
@@ -10704,7 +10585,7 @@ team's. At most 200: to resolve one user, read
   }
 
   async listClientLinkedAccountsRaw(id: string, options?: RequestOptions): Promise<ApiResponse<ListClientLinkedAccountsResponse>> {
-    let path = "/api/clients/{id}/accounts";
+    let path = "/api/v1/clients/{id}/accounts";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<ListClientLinkedAccountsResponse>("GET", path, {
       ...options,
@@ -10718,7 +10599,7 @@ link as recorded: whom the user acts for is decided again, with the
 link's checks, on every call that acts for them.
  */
   async getClientLinkedAccount(id: string, account: string, options?: RequestOptions): Promise<LinkedAccount> {
-    let path = "/api/clients/{id}/accounts/{account}";
+    let path = "/api/v1/clients/{id}/accounts/{account}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{account}", encodeURIComponent(String(account)));
     return this.request<LinkedAccount>("GET", path, {
@@ -10727,7 +10608,7 @@ link's checks, on every call that acts for them.
   }
 
   async getClientLinkedAccountRaw(id: string, account: string, options?: RequestOptions): Promise<ApiResponse<LinkedAccount>> {
-    let path = "/api/clients/{id}/accounts/{account}";
+    let path = "/api/v1/clients/{id}/accounts/{account}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{account}", encodeURIComponent(String(account)));
     return this.rawRequest<LinkedAccount>("GET", path, {
@@ -10740,7 +10621,7 @@ surface's user id; a Slack client's own team), as an administrator
 does for someone who left. The person may link again. Audited.
  */
   async unlinkClientAccount(id: string, account: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/clients/{id}/accounts/{account}";
+    let path = "/api/v1/clients/{id}/accounts/{account}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{account}", encodeURIComponent(String(account)));
     await this.request<void>("DELETE", path, {
@@ -10749,7 +10630,7 @@ does for someone who left. The person may link again. Audited.
   }
 
   async unlinkClientAccountRaw(id: string, account: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/clients/{id}/accounts/{account}";
+    let path = "/api/v1/clients/{id}/accounts/{account}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     path = path.replace("{account}", encodeURIComponent(String(account)));
     return this.rawRequest<void>("DELETE", path, {
@@ -10759,7 +10640,7 @@ does for someone who left. The person may link again. Audited.
 
   /** Get a client */
   async getClient(id: string, options?: RequestOptions): Promise<ClientView> {
-    let path = "/api/clients/{id}";
+    let path = "/api/v1/clients/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<ClientView>("GET", path, {
       ...options,
@@ -10767,7 +10648,7 @@ does for someone who left. The person may link again. Audited.
   }
 
   async getClientRaw(id: string, options?: RequestOptions): Promise<ApiResponse<ClientView>> {
-    let path = "/api/clients/{id}";
+    let path = "/api/v1/clients/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<ClientView>("GET", path, {
       ...options,
@@ -10786,7 +10667,7 @@ exists and that the caller may read, or one the record already holds
 owns cannot be changed here and answers 409.
  */
   async updateClient(id: string, body: ClientInput, options?: RequestOptions): Promise<ClientView> {
-    let path = "/api/clients/{id}";
+    let path = "/api/v1/clients/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<ClientView>("PUT", path, {
       body,
@@ -10796,7 +10677,7 @@ owns cannot be changed here and answers 409.
   }
 
   async updateClientRaw(id: string, body: ClientInput, options?: RequestOptions): Promise<ApiResponse<ClientView>> {
-    let path = "/api/clients/{id}";
+    let path = "/api/v1/clients/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<ClientView>("PUT", path, {
       body,
@@ -10807,7 +10688,7 @@ owns cannot be changed here and answers 409.
 
   /** Delete a client */
   async deleteClient(id: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/clients/{id}";
+    let path = "/api/v1/clients/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -10815,7 +10696,7 @@ owns cannot be changed here and answers 409.
   }
 
   async deleteClientRaw(id: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/clients/{id}";
+    let path = "/api/v1/clients/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
@@ -10824,14 +10705,14 @@ owns cannot be changed here and answers 409.
 
   /** Get workspace control */
   async getWorkspaceControl(options?: RequestOptions): Promise<AgentControl> {
-    const path = "/api/agent-controls";
+    const path = "/api/v1/agent-control";
     return this.request<AgentControl>("GET", path, {
       ...options,
     });
   }
 
   async getWorkspaceControlRaw(options?: RequestOptions): Promise<ApiResponse<AgentControl>> {
-    const path = "/api/agent-controls";
+    const path = "/api/v1/agent-control";
     return this.rawRequest<AgentControl>("GET", path, {
       ...options,
     });
@@ -10839,7 +10720,7 @@ owns cannot be changed here and answers 409.
 
   /** Put workspace control */
   async putWorkspaceControl(body: AgentControlInput, options?: RequestOptions): Promise<AgentControl> {
-    const path = "/api/agent-controls";
+    const path = "/api/v1/agent-control";
     return this.request<AgentControl>("PUT", path, {
       body,
       contentType: "application/json",
@@ -10848,7 +10729,7 @@ owns cannot be changed here and answers 409.
   }
 
   async putWorkspaceControlRaw(body: AgentControlInput, options?: RequestOptions): Promise<ApiResponse<AgentControl>> {
-    const path = "/api/agent-controls";
+    const path = "/api/v1/agent-control";
     return this.rawRequest<AgentControl>("PUT", path, {
       body,
       contentType: "application/json",
@@ -10858,7 +10739,7 @@ owns cannot be changed here and answers 409.
 
   /** Get agent control */
   async getAgentControl(name: string, options?: RequestOptions): Promise<AgentControl> {
-    let path = "/api/agents/{name}/control";
+    let path = "/api/v1/agents/{name}/control";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentControl>("GET", path, {
       ...options,
@@ -10866,7 +10747,7 @@ owns cannot be changed here and answers 409.
   }
 
   async getAgentControlRaw(name: string, options?: RequestOptions): Promise<ApiResponse<AgentControl>> {
-    let path = "/api/agents/{name}/control";
+    let path = "/api/v1/agents/{name}/control";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentControl>("GET", path, {
       ...options,
@@ -10875,7 +10756,7 @@ owns cannot be changed here and answers 409.
 
   /** Put agent control */
   async putAgentControl(name: string, body: AgentControlInput, options?: RequestOptions): Promise<AgentControl> {
-    let path = "/api/agents/{name}/control";
+    let path = "/api/v1/agents/{name}/control";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentControl>("PUT", path, {
       body,
@@ -10885,7 +10766,7 @@ owns cannot be changed here and answers 409.
   }
 
   async putAgentControlRaw(name: string, body: AgentControlInput, options?: RequestOptions): Promise<ApiResponse<AgentControl>> {
-    let path = "/api/agents/{name}/control";
+    let path = "/api/v1/agents/{name}/control";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentControl>("PUT", path, {
       body,
@@ -10896,14 +10777,14 @@ owns cannot be changed here and answers 409.
 
   /** Get workspace action policy */
   async getWorkspaceActionPolicy(options?: RequestOptions): Promise<ActionPolicy> {
-    const path = "/api/action-policy";
+    const path = "/api/v1/action-policy";
     return this.request<ActionPolicy>("GET", path, {
       ...options,
     });
   }
 
   async getWorkspaceActionPolicyRaw(options?: RequestOptions): Promise<ApiResponse<ActionPolicy>> {
-    const path = "/api/action-policy";
+    const path = "/api/v1/action-policy";
     return this.rawRequest<ActionPolicy>("GET", path, {
       ...options,
     });
@@ -10911,7 +10792,7 @@ owns cannot be changed here and answers 409.
 
   /** Put workspace action policy */
   async putWorkspaceActionPolicy(body: ActionPolicyInput, options?: RequestOptions): Promise<ActionPolicy> {
-    const path = "/api/action-policy";
+    const path = "/api/v1/action-policy";
     return this.request<ActionPolicy>("PUT", path, {
       body,
       contentType: "application/json",
@@ -10920,7 +10801,7 @@ owns cannot be changed here and answers 409.
   }
 
   async putWorkspaceActionPolicyRaw(body: ActionPolicyInput, options?: RequestOptions): Promise<ApiResponse<ActionPolicy>> {
-    const path = "/api/action-policy";
+    const path = "/api/v1/action-policy";
     return this.rawRequest<ActionPolicy>("PUT", path, {
       body,
       contentType: "application/json",
@@ -10930,7 +10811,7 @@ owns cannot be changed here and answers 409.
 
   /** Get agent action policy */
   async getAgentActionPolicy(name: string, options?: RequestOptions): Promise<ActionPolicy> {
-    let path = "/api/agents/{name}/action-policy";
+    let path = "/api/v1/agents/{name}/action-policy";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ActionPolicy>("GET", path, {
       ...options,
@@ -10938,7 +10819,7 @@ owns cannot be changed here and answers 409.
   }
 
   async getAgentActionPolicyRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ActionPolicy>> {
-    let path = "/api/agents/{name}/action-policy";
+    let path = "/api/v1/agents/{name}/action-policy";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ActionPolicy>("GET", path, {
       ...options,
@@ -10947,7 +10828,7 @@ owns cannot be changed here and answers 409.
 
   /** Put agent action policy */
   async putAgentActionPolicy(name: string, body: ActionPolicyInput, options?: RequestOptions): Promise<ActionPolicy> {
-    let path = "/api/agents/{name}/action-policy";
+    let path = "/api/v1/agents/{name}/action-policy";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ActionPolicy>("PUT", path, {
       body,
@@ -10957,7 +10838,7 @@ owns cannot be changed here and answers 409.
   }
 
   async putAgentActionPolicyRaw(name: string, body: ActionPolicyInput, options?: RequestOptions): Promise<ApiResponse<ActionPolicy>> {
-    let path = "/api/agents/{name}/action-policy";
+    let path = "/api/v1/agents/{name}/action-policy";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ActionPolicy>("PUT", path, {
       body,
@@ -10968,7 +10849,7 @@ owns cannot be changed here and answers 409.
 
   /** Get project action policy */
   async getProjectActionPolicy(name: string, options?: RequestOptions): Promise<ActionPolicy> {
-    let path = "/api/projects/{name}/action-policy";
+    let path = "/api/v1/projects/{name}/action-policy";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ActionPolicy>("GET", path, {
       ...options,
@@ -10976,7 +10857,7 @@ owns cannot be changed here and answers 409.
   }
 
   async getProjectActionPolicyRaw(name: string, options?: RequestOptions): Promise<ApiResponse<ActionPolicy>> {
-    let path = "/api/projects/{name}/action-policy";
+    let path = "/api/v1/projects/{name}/action-policy";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ActionPolicy>("GET", path, {
       ...options,
@@ -10985,7 +10866,7 @@ owns cannot be changed here and answers 409.
 
   /** Put project action policy */
   async putProjectActionPolicy(name: string, body: ActionPolicyInput, options?: RequestOptions): Promise<ActionPolicy> {
-    let path = "/api/projects/{name}/action-policy";
+    let path = "/api/v1/projects/{name}/action-policy";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<ActionPolicy>("PUT", path, {
       body,
@@ -10995,7 +10876,7 @@ owns cannot be changed here and answers 409.
   }
 
   async putProjectActionPolicyRaw(name: string, body: ActionPolicyInput, options?: RequestOptions): Promise<ApiResponse<ActionPolicy>> {
-    let path = "/api/projects/{name}/action-policy";
+    let path = "/api/v1/projects/{name}/action-policy";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<ActionPolicy>("PUT", path, {
       body,
@@ -11006,14 +10887,14 @@ owns cannot be changed here and answers 409.
 
   /** Get personal action policy */
   async getPersonalActionPolicy(options?: RequestOptions): Promise<ActionPolicy> {
-    const path = "/api/me/action-policy";
+    const path = "/api/v1/me/action-policy";
     return this.request<ActionPolicy>("GET", path, {
       ...options,
     });
   }
 
   async getPersonalActionPolicyRaw(options?: RequestOptions): Promise<ApiResponse<ActionPolicy>> {
-    const path = "/api/me/action-policy";
+    const path = "/api/v1/me/action-policy";
     return this.rawRequest<ActionPolicy>("GET", path, {
       ...options,
     });
@@ -11021,7 +10902,7 @@ owns cannot be changed here and answers 409.
 
   /** Put personal action policy */
   async putPersonalActionPolicy(body: ActionPolicyInput, options?: RequestOptions): Promise<ActionPolicy> {
-    const path = "/api/me/action-policy";
+    const path = "/api/v1/me/action-policy";
     return this.request<ActionPolicy>("PUT", path, {
       body,
       contentType: "application/json",
@@ -11030,7 +10911,7 @@ owns cannot be changed here and answers 409.
   }
 
   async putPersonalActionPolicyRaw(body: ActionPolicyInput, options?: RequestOptions): Promise<ApiResponse<ActionPolicy>> {
-    const path = "/api/me/action-policy";
+    const path = "/api/v1/me/action-policy";
     return this.rawRequest<ActionPolicy>("PUT", path, {
       body,
       contentType: "application/json",
@@ -11040,7 +10921,7 @@ owns cannot be changed here and answers 409.
 
   /** List assignments */
   async listAssignments(agent?: string, limit?: number, options?: RequestOptions): Promise<Assignment[]> {
-    let path = "/api/assignments";
+    let path = "/api/v1/assignments";
     const _q = new URLSearchParams();
     if (agent !== undefined && agent !== null) _q.set("agent", String(agent));
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -11052,7 +10933,7 @@ owns cannot be changed here and answers 409.
   }
 
   async listAssignmentsRaw(agent?: string, limit?: number, options?: RequestOptions): Promise<ApiResponse<Assignment[]>> {
-    let path = "/api/assignments";
+    let path = "/api/v1/assignments";
     const _q = new URLSearchParams();
     if (agent !== undefined && agent !== null) _q.set("agent", String(agent));
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
@@ -11065,7 +10946,7 @@ owns cannot be changed here and answers 409.
 
   /** Create assignment */
   async createAssignment(body: AssignmentInput, options?: RequestOptions): Promise<Assignment> {
-    const path = "/api/assignments";
+    const path = "/api/v1/assignments";
     return this.request<Assignment>("POST", path, {
       body,
       contentType: "application/json",
@@ -11074,7 +10955,7 @@ owns cannot be changed here and answers 409.
   }
 
   async createAssignmentRaw(body: AssignmentInput, options?: RequestOptions): Promise<ApiResponse<Assignment>> {
-    const path = "/api/assignments";
+    const path = "/api/v1/assignments";
     return this.rawRequest<Assignment>("POST", path, {
       body,
       contentType: "application/json",
@@ -11084,7 +10965,7 @@ owns cannot be changed here and answers 409.
 
   /** Get assignment */
   async getAssignment(id: string, options?: RequestOptions): Promise<Assignment> {
-    let path = "/api/assignments/{id}";
+    let path = "/api/v1/assignments/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Assignment>("GET", path, {
       ...options,
@@ -11092,7 +10973,7 @@ owns cannot be changed here and answers 409.
   }
 
   async getAssignmentRaw(id: string, options?: RequestOptions): Promise<ApiResponse<Assignment>> {
-    let path = "/api/assignments/{id}";
+    let path = "/api/v1/assignments/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Assignment>("GET", path, {
       ...options,
@@ -11101,7 +10982,7 @@ owns cannot be changed here and answers 409.
 
   /** Update assignment */
   async updateAssignment(id: string, body: AssignmentInput, options?: RequestOptions): Promise<Assignment> {
-    let path = "/api/assignments/{id}";
+    let path = "/api/v1/assignments/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Assignment>("PUT", path, {
       body,
@@ -11111,7 +10992,7 @@ owns cannot be changed here and answers 409.
   }
 
   async updateAssignmentRaw(id: string, body: AssignmentInput, options?: RequestOptions): Promise<ApiResponse<Assignment>> {
-    let path = "/api/assignments/{id}";
+    let path = "/api/v1/assignments/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Assignment>("PUT", path, {
       body,
@@ -11122,7 +11003,7 @@ owns cannot be changed here and answers 409.
 
   /** Run assignment */
   async runAssignment(id: string, options?: RequestOptions): Promise<Run> {
-    let path = "/api/assignments/{id}/run";
+    let path = "/api/v1/assignments/{id}/run";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Run>("POST", path, {
       ...options,
@@ -11130,7 +11011,7 @@ owns cannot be changed here and answers 409.
   }
 
   async runAssignmentRaw(id: string, options?: RequestOptions): Promise<ApiResponse<Run>> {
-    let path = "/api/assignments/{id}/run";
+    let path = "/api/v1/assignments/{id}/run";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Run>("POST", path, {
       ...options,
@@ -11139,7 +11020,7 @@ owns cannot be changed here and answers 409.
 
   /** List handoffs */
   async listHandoffs(limit?: number, options?: RequestOptions): Promise<HandoffContract[]> {
-    let path = "/api/handoffs";
+    let path = "/api/v1/handoffs";
     const _q = new URLSearchParams();
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
     const _qs = _q.toString();
@@ -11150,7 +11031,7 @@ owns cannot be changed here and answers 409.
   }
 
   async listHandoffsRaw(limit?: number, options?: RequestOptions): Promise<ApiResponse<HandoffContract[]>> {
-    let path = "/api/handoffs";
+    let path = "/api/v1/handoffs";
     const _q = new URLSearchParams();
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
     const _qs = _q.toString();
@@ -11162,14 +11043,14 @@ owns cannot be changed here and answers 409.
 
   /** Get agent network */
   async getAgentNetwork(options?: RequestOptions): Promise<AgentNetwork> {
-    const path = "/api/agent-network";
+    const path = "/api/v1/agent-network";
     return this.request<AgentNetwork>("GET", path, {
       ...options,
     });
   }
 
   async getAgentNetworkRaw(options?: RequestOptions): Promise<ApiResponse<AgentNetwork>> {
-    const path = "/api/agent-network";
+    const path = "/api/v1/agent-network";
     return this.rawRequest<AgentNetwork>("GET", path, {
       ...options,
     });
@@ -11177,7 +11058,7 @@ owns cannot be changed here and answers 409.
 
   /** Read a visible handoff contract */
   async getHandoff(id: string, options?: RequestOptions): Promise<HandoffContract> {
-    let path = "/api/handoffs/{id}";
+    let path = "/api/v1/handoffs/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<HandoffContract>("GET", path, {
       ...options,
@@ -11185,7 +11066,7 @@ owns cannot be changed here and answers 409.
   }
 
   async getHandoffRaw(id: string, options?: RequestOptions): Promise<ApiResponse<HandoffContract>> {
-    let path = "/api/handoffs/{id}";
+    let path = "/api/v1/handoffs/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<HandoffContract>("GET", path, {
       ...options,
@@ -11194,7 +11075,7 @@ owns cannot be changed here and answers 409.
 
   /** Assign responsibility or record a handoff decision */
   async updateHandoff(id: string, body: HandoffUpdate, options?: RequestOptions): Promise<HandoffContract> {
-    let path = "/api/handoffs/{id}";
+    let path = "/api/v1/handoffs/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<HandoffContract>("PUT", path, {
       body,
@@ -11204,7 +11085,7 @@ owns cannot be changed here and answers 409.
   }
 
   async updateHandoffRaw(id: string, body: HandoffUpdate, options?: RequestOptions): Promise<ApiResponse<HandoffContract>> {
-    let path = "/api/handoffs/{id}";
+    let path = "/api/v1/handoffs/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<HandoffContract>("PUT", path, {
       body,
@@ -11215,7 +11096,7 @@ owns cannot be changed here and answers 409.
 
   /** Read controls and visible recent state for named agents */
   async getAgentRoster(names: string, options?: RequestOptions): Promise<GetAgentRosterResponse> {
-    let path = "/api/agent-roster";
+    let path = "/api/v1/agent-roster";
     const _q = new URLSearchParams();
     if (names !== undefined && names !== null) _q.set("names", String(names));
     const _qs = _q.toString();
@@ -11226,7 +11107,7 @@ owns cannot be changed here and answers 409.
   }
 
   async getAgentRosterRaw(names: string, options?: RequestOptions): Promise<ApiResponse<GetAgentRosterResponse>> {
-    let path = "/api/agent-roster";
+    let path = "/api/v1/agent-roster";
     const _q = new URLSearchParams();
     if (names !== undefined && names !== null) _q.set("names", String(names));
     const _qs = _q.toString();
@@ -11245,7 +11126,7 @@ rating or a failed check newer than the dismissal). `open` (Undo)
 forgets the dismissal. A snooze changes the suggestion alone.
  */
   async changeAlertState(id: string, body: ChangeAlertStateBody, options?: RequestOptions): Promise<Alert> {
-    let path = "/api/alerts/{id}";
+    let path = "/api/v1/alerts/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Alert>("PATCH", path, {
       body,
@@ -11255,7 +11136,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
   }
 
   async changeAlertStateRaw(id: string, body: ChangeAlertStateBody, options?: RequestOptions): Promise<ApiResponse<Alert>> {
-    let path = "/api/alerts/{id}";
+    let path = "/api/v1/alerts/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Alert>("PATCH", path, {
       body,
@@ -11266,7 +11147,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
 
   /** Create session alert */
   async createSessionAlert(id: string, body: CreateSessionAlertBody, options?: RequestOptions): Promise<Alert> {
-    let path = "/api/sessions/{id}/alerts";
+    let path = "/api/v1/sessions/{id}/alerts";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<Alert>("POST", path, {
       body,
@@ -11276,7 +11157,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
   }
 
   async createSessionAlertRaw(id: string, body: CreateSessionAlertBody, options?: RequestOptions): Promise<ApiResponse<Alert>> {
-    let path = "/api/sessions/{id}/alerts";
+    let path = "/api/v1/sessions/{id}/alerts";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<Alert>("POST", path, {
       body,
@@ -11287,7 +11168,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
 
   /** listAgentChanges */
   async listAgentChanges(name: string, options?: RequestOptions): Promise<AgentChange[]> {
-    let path = "/api/agents/{name}/changes";
+    let path = "/api/v1/agents/{name}/changes";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentChange[]>("GET", path, {
       ...options,
@@ -11295,7 +11176,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
   }
 
   async listAgentChangesRaw(name: string, options?: RequestOptions): Promise<ApiResponse<AgentChange[]>> {
-    let path = "/api/agents/{name}/changes";
+    let path = "/api/v1/agents/{name}/changes";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentChange[]>("GET", path, {
       ...options,
@@ -11304,7 +11185,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
 
   /** getAgentHealth */
   async getAgentHealth(name: string, options?: RequestOptions): Promise<AgentEvaluationHealth> {
-    let path = "/api/agents/{name}/health";
+    let path = "/api/v1/agents/{name}/health";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<AgentEvaluationHealth>("GET", path, {
       ...options,
@@ -11312,7 +11193,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
   }
 
   async getAgentHealthRaw(name: string, options?: RequestOptions): Promise<ApiResponse<AgentEvaluationHealth>> {
-    let path = "/api/agents/{name}/health";
+    let path = "/api/v1/agents/{name}/health";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<AgentEvaluationHealth>("GET", path, {
       ...options,
@@ -11321,7 +11202,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
 
   /** Check the access your connection grants */
   async checkConnection(provider: string, options?: RequestOptions): Promise<ConnectionHealth> {
-    let path = "/api/connections/{provider}/check";
+    let path = "/api/v1/connections/{provider}/check";
     path = path.replace("{provider}", encodeURIComponent(String(provider)));
     return this.request<ConnectionHealth>("POST", path, {
       ...options,
@@ -11329,7 +11210,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
   }
 
   async checkConnectionRaw(provider: string, options?: RequestOptions): Promise<ApiResponse<ConnectionHealth>> {
-    let path = "/api/connections/{provider}/check";
+    let path = "/api/v1/connections/{provider}/check";
     path = path.replace("{provider}", encodeURIComponent(String(provider)));
     return this.rawRequest<ConnectionHealth>("POST", path, {
       ...options,
@@ -11338,7 +11219,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
 
   /** Check the access a client's connection grants */
   async checkClientConnection(id: string, options?: RequestOptions): Promise<ConnectionHealth> {
-    let path = "/api/clients/{id}/check";
+    let path = "/api/v1/clients/{id}/check";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.request<ConnectionHealth>("POST", path, {
       ...options,
@@ -11346,7 +11227,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
   }
 
   async checkClientConnectionRaw(id: string, options?: RequestOptions): Promise<ApiResponse<ConnectionHealth>> {
-    let path = "/api/clients/{id}/check";
+    let path = "/api/v1/clients/{id}/check";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     return this.rawRequest<ConnectionHealth>("POST", path, {
       ...options,
@@ -11355,14 +11236,14 @@ forgets the dismissal. A snooze changes the suggestion alone.
 
   /** List connection presets */
   async listConnectionPresets(options?: RequestOptions): Promise<ConnectionPreset[]> {
-    const path = "/api/connections/presets";
+    const path = "/api/v1/connections/presets";
     return this.request<ConnectionPreset[]>("GET", path, {
       ...options,
     });
   }
 
   async listConnectionPresetsRaw(options?: RequestOptions): Promise<ApiResponse<ConnectionPreset[]>> {
-    const path = "/api/connections/presets";
+    const path = "/api/v1/connections/presets";
     return this.rawRequest<ConnectionPreset[]>("GET", path, {
       ...options,
     });
@@ -11370,7 +11251,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
 
   /** GitHub installation requires a person with clients:write in addition to runs:write. */
   async authorizeConnection(provider: string, body?: ConnectionAuthorizationInput, options?: RequestOptions): Promise<ConnectionAuthorization> {
-    let path = "/api/connections/{provider}/authorize";
+    let path = "/api/v1/connections/{provider}/authorize";
     path = path.replace("{provider}", encodeURIComponent(String(provider)));
     return this.request<ConnectionAuthorization>("POST", path, {
       body,
@@ -11380,7 +11261,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
   }
 
   async authorizeConnectionRaw(provider: string, body?: ConnectionAuthorizationInput, options?: RequestOptions): Promise<ApiResponse<ConnectionAuthorization>> {
-    let path = "/api/connections/{provider}/authorize";
+    let path = "/api/v1/connections/{provider}/authorize";
     path = path.replace("{provider}", encodeURIComponent(String(provider)));
     return this.rawRequest<ConnectionAuthorization>("POST", path, {
       body,
@@ -11412,7 +11293,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
 
   /** For a consent's return in a tab that began no link. The account link consent the state names, whoever began it, is ended and completes nothing afterwards; the answer is the same whether one was ended or not. Carries no code. */
   async endConsent(body: ConsentEnd, options?: RequestOptions): Promise<void> {
-    const path = "/api/connections/consents/end";
+    const path = "/api/v1/connections/consents/end";
     await this.request<void>("POST", path, {
       body,
       contentType: "application/json",
@@ -11421,7 +11302,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
   }
 
   async endConsentRaw(body: ConsentEnd, options?: RequestOptions): Promise<ApiResponse<void>> {
-    const path = "/api/connections/consents/end";
+    const path = "/api/v1/connections/consents/end";
     return this.rawRequest<void>("POST", path, {
       body,
       contentType: "application/json",
@@ -11431,7 +11312,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
 
   /** Read your connection and its visible configured uses */
   async getConnection(provider: string, options?: RequestOptions): Promise<ConnectionDetail> {
-    let path = "/api/connections/{provider}";
+    let path = "/api/v1/connections/{provider}";
     path = path.replace("{provider}", encodeURIComponent(String(provider)));
     return this.request<ConnectionDetail>("GET", path, {
       ...options,
@@ -11439,7 +11320,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
   }
 
   async getConnectionRaw(provider: string, options?: RequestOptions): Promise<ApiResponse<ConnectionDetail>> {
-    let path = "/api/connections/{provider}";
+    let path = "/api/v1/connections/{provider}";
     path = path.replace("{provider}", encodeURIComponent(String(provider)));
     return this.rawRequest<ConnectionDetail>("GET", path, {
       ...options,
@@ -11448,7 +11329,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
 
   /** Disconnect connection */
   async disconnectConnection(provider: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/connections/{provider}";
+    let path = "/api/v1/connections/{provider}";
     path = path.replace("{provider}", encodeURIComponent(String(provider)));
     await this.request<void>("DELETE", path, {
       ...options,
@@ -11456,7 +11337,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
   }
 
   async disconnectConnectionRaw(provider: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/connections/{provider}";
+    let path = "/api/v1/connections/{provider}";
     path = path.replace("{provider}", encodeURIComponent(String(provider)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
@@ -11465,7 +11346,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
 
   /** Disconnect one personal credential */
   async disconnectPersonalCredential(credentialId: string, provider: string, options?: RequestOptions): Promise<void> {
-    let path = "/api/connections/{provider}/credentials/{credential_id}";
+    let path = "/api/v1/connections/{provider}/credentials/{credential_id}";
     path = path.replace("{credential_id}", encodeURIComponent(String(credentialId)));
     path = path.replace("{provider}", encodeURIComponent(String(provider)));
     await this.request<void>("DELETE", path, {
@@ -11474,7 +11355,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
   }
 
   async disconnectPersonalCredentialRaw(credentialId: string, provider: string, options?: RequestOptions): Promise<ApiResponse<void>> {
-    let path = "/api/connections/{provider}/credentials/{credential_id}";
+    let path = "/api/v1/connections/{provider}/credentials/{credential_id}";
     path = path.replace("{credential_id}", encodeURIComponent(String(credentialId)));
     path = path.replace("{provider}", encodeURIComponent(String(provider)));
     return this.rawRequest<void>("DELETE", path, {
@@ -11484,14 +11365,14 @@ forgets the dismissal. A snooze changes the suggestion alone.
 
   /** Read your available BigQuery credentials and deployment scopes */
   async getBigQuerySetup(options?: RequestOptions): Promise<BigQuerySetupView> {
-    const path = "/api/catalog/connectors/bigquery/setup";
+    const path = "/api/v1/catalog/connectors/bigquery/setup";
     return this.request<BigQuerySetupView>("GET", path, {
       ...options,
     });
   }
 
   async getBigQuerySetupRaw(options?: RequestOptions): Promise<ApiResponse<BigQuerySetupView>> {
-    const path = "/api/catalog/connectors/bigquery/setup";
+    const path = "/api/v1/catalog/connectors/bigquery/setup";
     return this.rawRequest<BigQuerySetupView>("GET", path, {
       ...options,
     });
@@ -11499,7 +11380,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
 
   /** Uses existing personal OAuth consent by default. ADC and credential references additionally require clients:write and must stay within the deployment's permitted scope. Saving does not verify or publish the connector. */
   async createBigQueryConnector(body: BigQuerySetupInput, options?: RequestOptions): Promise<CatalogConnector> {
-    const path = "/api/catalog/connectors/bigquery";
+    const path = "/api/v1/catalog/connectors/bigquery";
     return this.request<CatalogConnector>("POST", path, {
       body,
       contentType: "application/json",
@@ -11508,7 +11389,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
   }
 
   async createBigQueryConnectorRaw(body: BigQuerySetupInput, options?: RequestOptions): Promise<ApiResponse<CatalogConnector>> {
-    const path = "/api/catalog/connectors/bigquery";
+    const path = "/api/v1/catalog/connectors/bigquery";
     return this.rawRequest<CatalogConnector>("POST", path, {
       body,
       contentType: "application/json",
@@ -11518,7 +11399,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
 
   /** Reuses the immutable saved configuration and current personal consent. It does not verify or publish the connector. */
   async reconnectBigQueryConnector(name: string, options?: RequestOptions): Promise<CatalogConnector> {
-    let path = "/api/catalog/connectors/{name}/reconnect";
+    let path = "/api/v1/catalog/connectors/{name}/reconnect";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.request<CatalogConnector>("POST", path, {
       ...options,
@@ -11526,7 +11407,7 @@ forgets the dismissal. A snooze changes the suggestion alone.
   }
 
   async reconnectBigQueryConnectorRaw(name: string, options?: RequestOptions): Promise<ApiResponse<CatalogConnector>> {
-    let path = "/api/catalog/connectors/{name}/reconnect";
+    let path = "/api/v1/catalog/connectors/{name}/reconnect";
     path = path.replace("{name}", encodeURIComponent(String(name)));
     return this.rawRequest<CatalogConnector>("POST", path, {
       ...options,

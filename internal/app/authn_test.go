@@ -37,7 +37,7 @@ func TestTailscaleServeAuth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := http.NewRequest("GET", base.publicURL+"/api/me", nil)
+	r, err := http.NewRequest("GET", base.publicURL+"/api/v1/me", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestIAPAuthNeedsAnAudience(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := http.NewRequest("GET", base.publicURL+"/api/me", nil)
+	r, err := http.NewRequest("GET", base.publicURL+"/api/v1/me", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,14 +211,14 @@ func signIn(t *testing.T, public, persona string) me {
 	if !strings.HasPrefix(res.Request.URL.String(), public) {
 		t.Fatalf("sign-in ended at %s", res.Request.URL)
 	}
-	res, err = browser.Get(public + "/api/me")
+	res, err = browser.Get(public + "/api/v1/me")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(res.Body)
-		t.Fatalf("/api/me %d: %s", res.StatusCode, body)
+		t.Fatalf("/api/v1/me %d: %s", res.StatusCode, body)
 	}
 	var m me
 	if err := json.NewDecoder(res.Body).Decode(&m); err != nil {
@@ -623,7 +623,7 @@ func TestIAPDeploymentKeepsPersonAndVoiceProtectionTogether(t *testing.T) {
 	if v := p.Voice(who.Tenant); v.Transcribe || v.Speak || v.Live || v.BrowserDictation {
 		t.Fatalf("voice = %+v", v)
 	}
-	resp, err := http.Get("http://" + addr + "/api/me")
+	resp, err := http.Get("http://" + addr + "/api/v1/me")
 	if err != nil {
 		t.Fatal(err)
 	}

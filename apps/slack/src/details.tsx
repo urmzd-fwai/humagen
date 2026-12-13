@@ -12,7 +12,7 @@ import type { ActAs, ClientRecord, Humagen } from "./humagen.ts";
  * answer opens its conversation in the console. Messages posted before then
  * still carry the button, and a click on one answers the person who clicked,
  * alone, in an ephemeral message: the run's agent, model, tokens, cost and
- * elapsed time, read from the run's record (`GET /api/runs/{id}`).
+ * elapsed time, read from the run's record (`GET /api/v1/runs/{id}`).
  *
  * Humagen decides who may read. The run is read as the person the app's
  * client maps the Slack user to (`act_as_client`, `act_as_user`), never as

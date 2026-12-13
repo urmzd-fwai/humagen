@@ -852,7 +852,7 @@ function startBigQueryLogin(onError: (message: string) => void) {
     .catch((e) => onError(message(e)));
 }
 
-/** Each warehouse the reader's own login reaches, by connector name, from GET /api/catalog. */
+/** Each warehouse the reader's own login reaches, by connector name, from GET /api/v1/catalog. */
 function useConnectors(names: string[]) {
   const [connectors, setConnectors] = useState<Record<string, CatalogConnectorView>>({});
   const key = names.join("\n");

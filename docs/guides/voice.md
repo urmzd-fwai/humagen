@@ -30,7 +30,7 @@ limits, from the provider's published price unless the admin set another:
 
 A transcription whose length the provider did not say is counted as an
 unpriced call, never as free. The API: `GET`, `PUT` and `DELETE
-/api/voice/provider`, and `POST /api/voice/provider/check`.
+/api/v1/voice/provider`, and `POST /api/v1/voice/provider/check`.
 
 ## Voice mode in a session
 
@@ -43,10 +43,10 @@ written in the session as usual and spoken a few sentences at a time.
 
 | Call | What it does |
 |------|--------------|
-| `POST /api/sessions/{id}/voice/transcriptions` | Hears a recording (its own bytes, at most 10 MiB) and answers its words. Nothing is kept |
-| `POST /api/messages/{id}` with `"spoken": true` on the message (or `POST /api/sessions/{id}/messages` with `"spoken": true`) | Sends the words as any message is sent, so it gets the same one answer; `spoken` only marks the message |
-| `POST /api/sessions/{id}/voice/speech` with `{"run", "from"}` | Speaks the next few sentences of that run's answer, from offset `from` (0, then each answer's `next`) |
-| `PATCH /api/sessions/{id}/messages/{mid}` with `{"text"}` | Puts right a spoken message's words, for its author only, so a misheard word is right in every later turn; the runs it already started are not changed |
+| `POST /api/v1/sessions/{id}/voice/transcriptions` | Hears a recording (its own bytes, at most 10 MiB) and answers its words. Nothing is kept |
+| `POST /api/v1/messages/{id}/children` with `"spoken": true` on the message (or `POST /api/v1/sessions/{id}/messages` with `"spoken": true`) | Sends the words as any message is sent, so it gets the same one answer; `spoken` only marks the message |
+| `POST /api/v1/sessions/{id}/voice/speech` with `{"run", "from"}` | Speaks the next few sentences of that run's answer, from offset `from` (0, then each answer's `next`) |
+| `PATCH /api/v1/sessions/{id}/messages/{mid}` with `{"text"}` | Puts right a spoken message's words, for its author only, so a misheard word is right in every later turn; the runs it already started are not changed |
 
 What is spoken is read on the server from the answer of a run of that
 session, never sent by the client, so voice mode cannot speak anything else
@@ -93,7 +93,7 @@ on the server, never from the browser. Words said while the agent works are
 sent as a follow-up, as a typed one is, and the answer to the newest message
 is the one read aloud; every answer stays written in the session.
 
-Audio goes through Humagen's server (`GET /api/sessions/{id}/voice/live`, a
+Audio goes through Humagen's server (`GET /api/v1/sessions/{id}/voice/live`, a
 WebSocket), so the provider's key stays on the server. A live conversation
 ends after `max_duration` (10 minutes), once it has spent `max_cost_micros`
 ($1), or when a spend limit over the session is reached. Cost is known when
@@ -143,7 +143,7 @@ the upload) it logs why and leaves the written answer. The Slack app needs the
 `files:write` scope (in `humagenctl slack manifest` and the Slack connection's
 OAuth scopes); an installation from before it was added reinstalls to grant it.
 
-`POST /api/runs/{id}/speech` makes the same clip for any caller: the answer
+`POST /api/v1/runs/{id}/speech` makes the same clip for any caller: the answer
 of a run that has ended, as plain words, at most 1,200 characters, a longer
 answer cut at a sentence and ending "The rest is in the thread." It speaks
 only the run's own words, takes `speech:write` on a run the caller can see,
@@ -207,7 +207,7 @@ falls back to the browser's own dictation where the browser has it.
 ## Who can use it
 
 Recording a voice note in the console takes `speech:write`, which operators,
-managers and admins hold; `GET /api/voice` says whether it is on. A voice
+managers and admins hold; `GET /api/v1/voice` says whether it is on. A voice
 note posted from Slack is transcribed under the poster's own right to post.
 The console's recording is sent to the workspace's voice provider (or the
 deployment's speech kind) and not kept by Humagen; a voice note from a

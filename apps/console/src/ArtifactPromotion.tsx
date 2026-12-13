@@ -38,7 +38,7 @@ export function ArtifactPromotion({
     const abort = new AbortController();
     setSources(undefined);
     setProblem("");
-    fetch("/api/knowledge", { credentials: "same-origin", signal: abort.signal })
+    fetch("/api/v1/knowledge", { credentials: "same-origin", signal: abort.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error(words.artifactSourceFailed);
         const body = (await response.json()) as { sources: Source[] };
@@ -67,7 +67,7 @@ export function ArtifactPromotion({
     setSaved("");
     try {
       const response = await fetch(
-        `/api/artifacts/${encodeURIComponent(file.id)}/promote-${kind}`,
+        `/api/v1/artifacts/${encodeURIComponent(file.id)}/promote-${kind}`,
         {
           method: "POST",
           credentials: "same-origin",

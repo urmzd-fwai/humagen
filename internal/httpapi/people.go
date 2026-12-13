@@ -23,9 +23,9 @@ import (
 // picture they uploaded themselves and the roles they held when last seen.
 // No email address is shown: a subject that holds one is left out, and
 // subjects are not searched. No picture is fetched from anywhere else.
-func (s *Server) peopleRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/people", s.authed(auth.PeopleRead, s.listPeople))
-	mux.HandleFunc("GET /api/people/{handle}/photo", s.authed(auth.PeopleRead, s.personPhoto))
+func (s *Server) peopleRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/people", s.authed(auth.PeopleRead, s.listPeople))
+	mux.HandleFunc("GET /api/v1/people/{handle}/photo", s.authed(auth.PeopleRead, s.personPhoto))
 }
 
 // personView is one person as the directory shows them.
@@ -154,7 +154,7 @@ func (s *Server) personOf(tenant string, p people.Person) personView {
 	if own.HasPhoto {
 		// The version changes with every upload, so a browser never shows
 		// an old one.
-		at := fmt.Sprintf("/api/people/%s/photo?v=%d", url.PathEscape(p.Handle), own.PhotoVersion)
+		at := fmt.Sprintf("/api/v1/people/%s/photo?v=%d", url.PathEscape(p.Handle), own.PhotoVersion)
 		v.Picture = &at
 	}
 	return v

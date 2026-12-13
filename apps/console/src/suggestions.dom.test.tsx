@@ -58,8 +58,8 @@ async function suggestionRow(): Promise<HTMLElement> {
 test("a suggestion's row says Low and Suggestion, offers its kind's button and Dismiss, and has no triage", async () => {
   const sent: unknown[] = [];
   net = stubFetch({
-    "GET /api/alerts": () => ({ alerts: [flagged] }),
-    "PATCH /api/alerts/sg1": (body) => {
+    "GET /api/v1/alerts": () => ({ alerts: [flagged] }),
+    "PATCH /api/v1/alerts/sg1": (body) => {
       sent.push(body);
       return { ...flagged, ...(body as object) };
     },
@@ -115,10 +115,10 @@ test("Undo after Dismiss opens the suggestion again with state open", async () =
   let state: Alert["state"] = "open";
   const sent: unknown[] = [];
   net = stubFetch({
-    "GET /api/alerts": (_body, query) => ({
+    "GET /api/v1/alerts": (_body, query) => ({
       alerts: query.get("state") === state ? [{ ...flagged, state }] : [],
     }),
-    "PATCH /api/alerts/sg1": (body) => {
+    "PATCH /api/v1/alerts/sg1": (body) => {
       sent.push(body);
       state = (body as { state: Alert["state"] }).state;
       return { ...flagged, state };
@@ -152,16 +152,16 @@ test("the dismissal that mutes a kind says so once beside Undo, and Undo turns t
     muted_suggestions: muted,
   });
   net = stubFetch({
-    "GET /api/alerts": (_body, query) => ({
+    "GET /api/v1/alerts": (_body, query) => ({
       alerts: query.get("state") === state ? [{ ...flagged, state }] : [],
     }),
-    "PATCH /api/alerts/sg1": (body) => {
+    "PATCH /api/v1/alerts/sg1": (body) => {
       state = (body as { state: Alert["state"] }).state;
       if (state === "resolved") muted = [...muted, "agent.flagged"];
       return { ...flagged, state };
     },
-    "GET /api/preferences": prefs,
-    "PUT /api/preferences": (body) => {
+    "GET /api/v1/preferences": prefs,
+    "PATCH /api/v1/preferences": (body) => {
       saved.push(body);
       const on = (body as { unmute_suggestions: string[] }).unmute_suggestions;
       muted = muted.filter((kind) => !on.includes(kind));
@@ -195,14 +195,14 @@ test("dismissing a kind muted already says nothing of muting, and Undo leaves it
   let state: Alert["state"] = "open";
   const saved: unknown[] = [];
   net = stubFetch({
-    "GET /api/alerts": (_body, query) => ({
+    "GET /api/v1/alerts": (_body, query) => ({
       alerts: query.get("state") === state ? [{ ...flagged, state }] : [],
     }),
-    "PATCH /api/alerts/sg1": (body) => {
+    "PATCH /api/v1/alerts/sg1": (body) => {
       state = (body as { state: Alert["state"] }).state;
       return { ...flagged, state };
     },
-    "GET /api/preferences": () => ({
+    "GET /api/v1/preferences": () => ({
       display_name: "Ada",
       theme: "system",
       accent: "blue",
@@ -212,7 +212,7 @@ test("dismissing a kind muted already says nothing of muting, and Undo leaves it
       muted: [],
       muted_suggestions: ["agent.flagged"],
     }),
-    "PUT /api/preferences": (body) => {
+    "PATCH /api/v1/preferences": (body) => {
       saved.push(body);
       return {};
     },
@@ -235,8 +235,8 @@ test("Undo after dismissing a snoozed suggestion opens it, so its dismissal is f
   };
   const sent: unknown[] = [];
   net = stubFetch({
-    "GET /api/alerts": () => ({ alerts: sent.length ? [] : [snoozed] }),
-    "PATCH /api/alerts/sg1": (body) => {
+    "GET /api/v1/alerts": () => ({ alerts: sent.length ? [] : [snoozed] }),
+    "PATCH /api/v1/alerts/sg1": (body) => {
       sent.push(body);
       return { ...snoozed, ...(body as object) };
     },
@@ -305,17 +305,17 @@ function evalsTab(
   },
 ) {
   net = stubFetch({
-    "GET /api/eval-candidates": () => ({ candidates: [candidate], next: "" }),
-    "GET /api/agents/humagen-writer/history": () => ({ revisions: [writer] }),
-    "GET /api/agents/humagen-writer/memory": () => ({ notes: [] }),
-    "GET /api/agents/humagen-writer/health": () => ({
+    "GET /api/v1/eval-candidates": () => ({ candidates: [candidate], next: "" }),
+    "GET /api/v1/agents/humagen-writer/history": () => ({ revisions: [writer] }),
+    "GET /api/v1/agents/humagen-writer/memory": () => ({ notes: [] }),
+    "GET /api/v1/agents/humagen-writer/health": () => ({
       status: "needs_review",
       samples: 1,
       passed: 0,
       pass_rate: 0,
       results: [],
     }),
-    "GET /api/agents/humagen-writer/changes": () => [],
+    "GET /api/v1/agents/humagen-writer/changes": () => [],
     ...routes,
   });
   const noop = () => {};
@@ -374,12 +374,12 @@ test("Draft a Fix posts the person's brief in the agent's existing manage sessio
   const opened: string[] = [];
   evalsTab(
     {
-      "GET /api/sessions": (_body, query) => {
+      "GET /api/v1/sessions": (_body, query) => {
         assert.equal(query.get("agent"), "humagen");
         assert.equal(query.get("mine"), "true");
         return { sessions: [{ id: "s_manage", label: "manage-humagen-writer" }] };
       },
-      "POST /api/sessions/s_manage/messages": (body) => {
+      "POST /api/v1/sessions/s_manage/messages": (body) => {
         posted.push(body);
         return { id: "s_manage" };
       },
@@ -392,7 +392,7 @@ test("Draft a Fix posts the person's brief in the agent's existing manage sessio
   // The person's own message: the brief alone, posted as them, to no other agent.
   assert.deepEqual(posted, [{ text: brief }]);
   assert.equal(
-    net?.seen.some((r) => r.method === "POST" && r.path === "/api/sessions"),
+    net?.seen.some((r) => r.method === "POST" && r.path === "/api/v1/sessions"),
     false,
     "no second manage session is started",
   );
@@ -413,8 +413,8 @@ test("Draft a Fix starts the agent's manage session with the brief when there is
   const opened: string[] = [];
   evalsTab(
     {
-      "GET /api/sessions": () => ({ sessions: [], next: "" }),
-      "POST /api/sessions": (body) => {
+      "GET /api/v1/sessions": () => ({ sessions: [], next: "" }),
+      "POST /api/v1/sessions": (body) => {
         started.push(body);
         return { id: "s_new" };
       },
@@ -436,10 +436,10 @@ test("a Draft a Fix that cannot be posted says so, and opens nothing", async () 
   const opened: string[] = [];
   evalsTab(
     {
-      "GET /api/sessions": () => ({
+      "GET /api/v1/sessions": () => ({
         sessions: [{ id: "s_manage", label: "manage-humagen-writer" }],
       }),
-      "POST /api/sessions/s_manage/messages": () =>
+      "POST /api/v1/sessions/s_manage/messages": () =>
         new Response(JSON.stringify({ error: "The session is busy." }), { status: 409 }),
     },
     { canWrite: true, onBuilderSession: (id) => opened.push(id) },

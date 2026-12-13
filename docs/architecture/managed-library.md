@@ -115,12 +115,12 @@ removed, and there is no way to free room in a full skill. To go on, save the
 skill under another name in its `SKILL.md`, or in another scope, and bind
 agents to that skill.
 
-`POST /api/library/skills` takes a body as large as a full package in base64
+`POST /api/v1/library/skills` takes a body as large as a full package in base64
 and 1 MiB besides. Main instructions allow 32000 characters. Relative paths
 must be canonical and unique. The in-memory archive adapts saved bytes to the Humagen SDK's
 filesystem interface; no uploaded path is opened on the host.
 
-A run started with `POST /api/runs` names skills as a message does: `$name`,
+A run started with `POST /api/v1/runs` names skills as a message does: `$name`,
 `@skill:name` or `/name` in its text pins the published revision the person
 may use where the conversation is filed, and a name that is no such skill
 refuses the run with the words that refuse the message. A draft, another
@@ -218,13 +218,13 @@ to be listed, then stops and logs once. A finished test not recorded is judged f
 are whole; otherwise its verdict is unknown, saying whether its events are no
 longer kept or did not all arrive, and it does not count as passed: test it
 again. Publishing needs one passing test of the revision.
-`GET /api/library/skills/{id}` answers each finished test of an unpublished
+`GET /api/v1/library/skills/{id}` answers each finished test of an unpublished
 revision under `test_results` with its verdict, the reason it did not pass
 and its warnings; the console shows each beside the test and keeps Publish
 off until one passed, and a publish with none answers 409 with the reason.
 
 A skill record this release cannot read, such as one a later release wrote
-past these bounds, fails only itself: `GET /api/library/skills` lists the
+past these bounds, fails only itself: `GET /api/v1/library/skills` lists the
 rest of its scope and names it under `unreadable`, it is left out of the
 skills a message can name, and every read of it, and a draft after it, is
 refused.
@@ -264,7 +264,7 @@ existing APIs. Original provenance remains projected through current access
 rules. These are managed resources over the authoritative stores, not host
 filesystem directories or invented relationships.
 
-`GET /api/library/memory` returns authorized folder metadata. Each kind checks
+`GET /api/v1/library/memory` returns authorized folder metadata. Each kind checks
 its native read permission before counts are read. Personal ownership is exact,
 including against governors and machine credentials. Queries return at most 50
 project and 50 agent folders, two Personal/Company folders and one exact selected

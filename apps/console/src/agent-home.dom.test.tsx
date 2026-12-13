@@ -143,14 +143,14 @@ test("the home's composer starts a session with the agent and opens it", async (
   setAgentLooks({ barbara: { display_name: "Barbara" } });
   const asked: unknown[] = [];
   net = stubFetch({
-    "GET /api/agents/barbara/control": () => ready,
-    "GET /api/agents/barbara/skills": () => ({
+    "GET /api/v1/agents/barbara/control": () => ready,
+    "GET /api/v1/agents/barbara/skills": () => ({
       agent: "barbara",
       agent_revision: 1,
       version: 0,
       skills: [],
     }),
-    "POST /api/sessions": (body) => {
+    "POST /api/v1/sessions": (body) => {
       asked.push(body);
       return { id: "s_1" };
     },
@@ -177,7 +177,7 @@ test("the composer of an agent homed in a project starts the session in that pro
   setAgentLooks({ barbara: { display_name: "Barbara" } });
   const asked: unknown[] = [];
   net = stubFetch({
-    "POST /api/sessions": (body) => {
+    "POST /api/v1/sessions": (body) => {
       asked.push(body);
       return { id: `s_${asked.length}` };
     },
@@ -224,7 +224,7 @@ test("a refused start says why, and a failed one says to try again", async () =>
     new Response(JSON.stringify({ error: "you read Secret but may not post in it" }), {
       status: 403,
     });
-  net = stubFetch({ "POST /api/sessions": () => answer() });
+  net = stubFetch({ "POST /api/v1/sessions": () => answer() });
   const opened: string[] = [];
   render(
     <AgentHomeTab

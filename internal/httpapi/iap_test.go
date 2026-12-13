@@ -875,7 +875,12 @@ func TestIAPMachineServer(t *testing.T) {
 		"{part}", "p1", "{client}", "c1", "{name}", "~")
 	for _, route := range machineRoutes {
 		method, pattern, _ := strings.Cut(route, " ")
-		if code, body := call(method, fill.Replace(pattern), tok, false); body == notServed || code == http.StatusUnauthorized {
+		path := fill.Replace(pattern)
+		// A merged route is served there only in the views it merged.
+		if views, merged := machineViews[route]; merged {
+			path += "?view=" + views[0]
+		}
+		if code, body := call(method, path, tok, false); body == notServed || code == http.StatusUnauthorized {
 			t.Errorf("%s: %d %q", route, code, body)
 		}
 	}
@@ -897,14 +902,18 @@ func TestIAPMachineServer(t *testing.T) {
 		"a person":      ask("GET", "/api/me", "", true),
 		// Routes the token's scopes would allow, which the app never calls,
 		// among them the literal route a {id} pattern would also match.
-		"the inbox count":  ask("GET", "/api/inbox/count", tok, false),
-		"listing runs":     ask("GET", "/api/runs", tok, false),
-		"assignments":      ask("GET", "/api/assignments", tok, false),
-		"another method":   ask("DELETE", "/api/runs/x1", tok, false),
-		"the console":      ask("GET", "/", tok, false),
-		"the probe":        ask("GET", "/readyz", tok, false),
-		"a signed webhook": ask("POST", "/connectors/slack", tok, false),
-		"sign-in":          ask("GET", "/auth/login", tok, false),
+		"the inbox count": ask("GET", "/api/inbox/count", tok, false),
+		// The app reads a conversation as a thread; the session view of the
+		// route v1 merged is not served there, as the session route was not.
+		"the session view":         ask("GET", "/api/v1/sessions/x1", tok, false),
+		"the legacy session route": ask("GET", "/api/sessions/x1", tok, false),
+		"listing runs":             ask("GET", "/api/runs", tok, false),
+		"assignments":              ask("GET", "/api/assignments", tok, false),
+		"another method":           ask("DELETE", "/api/runs/x1", tok, false),
+		"the console":              ask("GET", "/", tok, false),
+		"the probe":                ask("GET", "/readyz", tok, false),
+		"a signed webhook":         ask("POST", "/connectors/slack", tok, false),
+		"sign-in":                  ask("GET", "/auth/login", tok, false),
 	} {
 		if got.code != http.StatusNotFound && got.code != http.StatusUnauthorized {
 			t.Errorf("%s: %d %q", name, got.code, got.body)

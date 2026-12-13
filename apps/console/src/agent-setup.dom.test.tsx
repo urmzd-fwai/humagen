@@ -49,10 +49,10 @@ test("setup keeps the personal home selected before project hydration and saves 
     tests: [],
   };
   net = stubFetch({
-    "GET /api/me": () => me,
-    "GET /api/action-policy": () => ({ rules: {}, effective: {} }),
-    "GET /api/me/action-policy": () => ({ rules: {}, effective: {} }),
-    "GET /api/projects/personal-opaque/action-policy": () => ({
+    "GET /api/v1/me": () => me,
+    "GET /api/v1/action-policy": () => ({ rules: {}, effective: {} }),
+    "GET /api/v1/me/action-policy": () => ({ rules: {}, effective: {} }),
+    "GET /api/v1/projects/personal-opaque/action-policy": () => ({
       rules: {},
       effective: {
         write_files: {
@@ -62,16 +62,16 @@ test("setup keeps the personal home selected before project hydration and saves 
         },
       },
     }),
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/library/skills": () => ({
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/library/skills": () => ({
       skills: [{ ...published, version: 2, published_at: undefined }],
     }),
-    "GET /api/library/skills/published-checklist": () => ({
+    "GET /api/v1/library/skills/published-checklist": () => ({
       revisions: [published, { ...published, version: 2, published_at: undefined }],
     }),
-    "GET /api/people": () => ({ people: [{ subject: "ben", handle: "ben", name: "Ben" }] }),
-    "GET /api/model-providers": () => ({ providers: [{ name: "anthropic", declared: true }] }),
-    "POST /api/agent-setups": (body) => {
+    "GET /api/v1/people": () => ({ people: [{ subject: "ben", handle: "ben", name: "Ben" }] }),
+    "GET /api/v1/model-providers": () => ({ providers: [{ name: "anthropic", declared: true }] }),
+    "POST /api/v1/agent-setups": (body) => {
       posted = body;
       return {
         plan: body,
@@ -127,7 +127,7 @@ test("setup keeps the personal home selected before project hydration and saves 
   });
   await waitFor(() =>
     assert.ok(
-      net?.seen.some((request) => request.path.startsWith("/api/people?")),
+      net?.seen.some((request) => request.path.startsWith("/api/v1/people?")),
       JSON.stringify(net?.seen),
     ),
   );
@@ -155,12 +155,12 @@ test("setup keeps the personal home selected before project hydration and saves 
 test("People & Access leaves sharing to the header's Share and offers no second Share", async () => {
   const { ConversationAccess } = await import("./ConversationAccess.tsx");
   net = stubFetch({
-    "GET /api/me": () => ({
+    "GET /api/v1/me": () => ({
       principal: { subject: "ada" },
       handle: "ada",
       permissions: ["runs:write"],
     }),
-    "GET /api/projects/Launch": () => ({ project: { access: { role: "owner" } } }),
+    "GET /api/v1/projects/Launch": () => ({ project: { access: { role: "owner" } } }),
   });
   render(
     <ConversationAccess
@@ -185,9 +185,9 @@ test("People & Access leaves sharing to the header's Share and offers no second 
 
 test("a new agent's appearance is chosen while it is set up: its name, greeting and character", async () => {
   net = stubFetch({
-    "GET /api/me": () => me,
-    "GET /api/projects": () => ({ projects: [], next: null }),
-    "GET /api/model-providers": () => ({ providers: [] }),
+    "GET /api/v1/me": () => me,
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+    "GET /api/v1/model-providers": () => ({ providers: [] }),
   });
   mount();
   const legend = await screen.findByText(defaultCopy.agentLook.atCreate);

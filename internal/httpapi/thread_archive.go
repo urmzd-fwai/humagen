@@ -9,12 +9,12 @@ import (
 // archiveRoutes put conversations away and run the admin deletion queue. An
 // archived conversation waits 30 days, or is asked for now, and nothing is
 // deleted until an admin approves it.
-func (s *Server) archiveRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/threads/{id}/archive", s.authed(auth.RunsWrite, s.seenThread(s.archiveThread)))
-	mux.HandleFunc("DELETE /api/threads/{id}/archive", s.authed(auth.RunsWrite, s.seenThread(s.unarchiveThread)))
-	mux.HandleFunc("GET /api/deletions", s.authed(auth.ProjectsGovern, s.listDeletions))
-	mux.HandleFunc("POST /api/deletions/{id}/approve", s.authed(auth.ProjectsGovern, s.approveDeletion))
-	mux.HandleFunc("POST /api/deletions/{id}/reject", s.authed(auth.ProjectsGovern, s.rejectDeletion))
+func (s *Server) archiveRoutes(mux *routes) {
+	mux.HandleFunc("POST /api/v1/sessions/{id}/archive", s.authed(auth.RunsWrite, s.seenThread(s.archiveThread)))
+	mux.HandleFunc("DELETE /api/v1/sessions/{id}/archive", s.authed(auth.RunsWrite, s.seenThread(s.unarchiveThread)))
+	mux.HandleFunc("GET /api/v1/deletions", s.authed(auth.ProjectsGovern, s.listDeletions))
+	mux.HandleFunc("POST /api/v1/deletions/{id}/approve", s.authed(auth.ProjectsGovern, s.approveDeletion))
+	mux.HandleFunc("POST /api/v1/deletions/{id}/reject", s.authed(auth.ProjectsGovern, s.rejectDeletion))
 }
 
 func (s *Server) archiveThread(w http.ResponseWriter, r *http.Request, who auth.Principal) {

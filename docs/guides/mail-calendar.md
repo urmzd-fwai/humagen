@@ -93,7 +93,7 @@ write; do not treat it as an atomic guarded update.
 
 The profile passes `humagenctl config check` with no variables set, and starts
 and stops with throwaway values for the two variables above and no provider
-key. On that server, `GET /api/connections/presets` listed `gmail` and
+key. On that server, `GET /api/v1/connections/presets` listed `gmail` and
 `google-calendar` as available and the other Google presets as blocked by the
 host ceiling.
 

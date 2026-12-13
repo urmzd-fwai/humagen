@@ -261,7 +261,7 @@ func importAgents(ctx context.Context, c importOptions, api importAPI, out io.Wr
 				} `json:"spec"`
 			} `json:"agents"`
 		}
-		if err := api.do(ctx, http.MethodGet, "/api/agents", nil, &listed); err != nil {
+		if err := api.do(ctx, http.MethodGet, "/api/v1/agents", nil, &listed); err != nil {
 			return err
 		}
 		for _, a := range listed.Agents {
@@ -308,7 +308,7 @@ func importAgents(ctx context.Context, c importOptions, api importAPI, out io.Wr
 			res.Present = append(res.Present, name)
 		default:
 			if !c.dryRun {
-				err := api.do(ctx, http.MethodPost, "/api/agents", map[string]any{
+				err := api.do(ctx, http.MethodPost, "/api/v1/agents", map[string]any{
 					"name": name, "description": oneLineText(f.description), "provider": c.provider, "model": c.model,
 					"system_prompt": body, "tools": []string{},
 				}, nil)

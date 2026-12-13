@@ -24,7 +24,7 @@ export function bangCommand(text: string): string | null {
 
 /**
  * Why a command may not run where the composer posts, or null when it may.
- * `terminal` is the server's word (GET /api/sessions/options); until it is
+ * `terminal` is the server's word (GET /api/v1/sessions/options); until it is
  * read the server decides. A command runs only in a session: anywhere else
  * a leading "!" is plain text, so this is undefined there.
  */

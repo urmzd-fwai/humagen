@@ -283,7 +283,7 @@ export interface Schedule {
 }
 
 /**
- * The body of PUT /api/schedules/{name}: everything but the name, which
+ * The body of PUT /api/v1/schedules/{name}: everything but the name, which
  * cannot change. Fields left out are cleared, not kept.
  */
 export type ScheduleEdit = Omit<Schedule, "name">;
@@ -384,7 +384,7 @@ export interface AlertRule {
 export type AlertRuleConfig = AlertRule;
 
 /**
- * The body of PUT /api/alert-rules/{name}: the whole rule but its name, which
+ * The body of PUT /api/v1/alert-rules/{name}: the whole rule but its name, which
  * cannot change. Fields left out are cleared, not kept. The server sets who
  * created and updated it.
  */
@@ -782,7 +782,7 @@ export type {
   SnowflakeSetupInput,
 };
 
-const corpusPath = (name: string) => `/api/corpora/${encodeURIComponent(name)}`;
+const corpusPath = (name: string) => `/api/v1/corpora/${encodeURIComponent(name)}`;
 
 export interface Measure {
   used: number;
@@ -846,7 +846,7 @@ export interface ToolCredential {
 }
 
 /** The tools that act as you, and what this workspace lets people give for them. */
-/** One watch, goal or task an agent keeps at for you (`GET /api/me/background`). */
+/** One watch, goal or task an agent keeps at for you (`GET /api/v1/me/background`). */
 export interface BackgroundTask {
   id: string;
   kind: "watch" | "goal" | "task";
@@ -999,7 +999,7 @@ function suiteBody(s: Suite): Suite {
 export type ProjectVisibility = "private" | "shared" | "workspace";
 
 /**
- * One corpus a project attaches, as `GET /api/projects/{name}/corpora` reads
+ * One corpus a project attaches, as `GET /api/v1/projects/{name}/corpora` reads
  * it: its title when it has one, and how many of its sources the reader sees.
  * Declared here until the client is regenerated.
  */
@@ -1016,7 +1016,7 @@ export interface ProjectCorpora {
   given: { name: string; from: string }[];
 }
 
-/** A corpus as `GET /api/corpora` lists it, by what a project page needs of it. */
+/** A corpus as `GET /api/v1/corpora` lists it, by what a project page needs of it. */
 export interface CorpusBrief {
   name: string;
   title?: string;
@@ -1039,7 +1039,7 @@ export const OPENING_REUSE_MS = 5000;
 
 /**
  * The last read of each path: in flight (`at` undefined), or when it arrived.
- * A write forgets the reads of what it writes to (`/api/<collection>`), so
+ * A write forgets the reads of what it writes to (`/api/v1/<collection>`), so
  * nothing a person changed is read from here.
  */
 const reading = new Map<string, { read: Promise<unknown>; at?: number }>();
@@ -1049,8 +1049,8 @@ export function forgetReads(): void {
   reading.clear();
 }
 
-/** The collection a path is in: `/api/agents/x/skills` is in `/api/agents`. */
-const collectionOf = (path: string) => path.split(/[/?]/, 3).join("/");
+/** The collection a path is in: `/api/v1/agents/x/skills` is in `/api/v1/agents`. */
+const collectionOf = (path: string) => path.split(/[/?]/, 4).join("/");
 
 /**
  * The collections a write changes: its own, and the agents where it makes
@@ -1059,8 +1059,8 @@ const collectionOf = (path: string) => path.split(/[/?]/, 3).join("/");
  */
 export function writtenBy(path: string): string[] {
   const own = collectionOf(path);
-  return own === "/api/store" || /^\/api\/agent-setups\/[^/?]+\/activate\b/.test(path)
-    ? [own, "/api/agents"]
+  return own === "/api/v1/store" || /^\/api\/v1\/agent-setups\/[^/?]+\/activate\b/.test(path)
+    ? [own, "/api/v1/agents"]
     : [own];
 }
 
@@ -1141,7 +1141,7 @@ async function send<T>(
   return data as T;
 }
 
-/** The editable part of a rule, for sending back with PUT /api/alert-rules/{name}. */
+/** The editable part of a rule, for sending back with PUT /api/v1/alert-rules/{name}. */
 export function alertRuleEdit(rule: AlertRuleConfig): AlertRuleEdit {
   const edit: AlertRuleEdit & Partial<AlertRuleConfig> = { ...rule };
   delete edit.name;
@@ -1185,23 +1185,23 @@ export const api = {
   githubPull: (repo: string, number: number, page = 1) =>
     call<import("../../../packages/client/src/generated/types.ts").GitHubPull>(
       "GET",
-      `/api/github/pull?${new URLSearchParams({ repo, number: String(number), page: String(page) })}`,
+      `/api/v1/github/pull?${new URLSearchParams({ repo, number: String(number), page: String(page) })}`,
     ),
   githubIssue: (repo: string, number: number, page = 1) =>
     call<import("../../../packages/client/src/generated/types.ts").GitHubIssue>(
       "GET",
-      `/api/github/issue?${new URLSearchParams({ repo, number: String(number), page: String(page) })}`,
+      `/api/v1/github/issue?${new URLSearchParams({ repo, number: String(number), page: String(page) })}`,
     ),
   reviewedPulls: (query: string) =>
     call<{ pulls: import("../../../packages/client/src/generated/types.ts").ReviewedPull[] }>(
       "GET",
-      `/api/pull-requests${query ? `?${query}` : ""}`,
+      `/api/v1/pull-requests${query ? `?${query}` : ""}`,
     ),
   /** Lines a review's evidence cites, read on the server through the workspace's GitHub client. */
   githubSource: (ref: { repo: string; sha: string; path: string; start: number; end: number }) =>
     call<import("../../../packages/client/src/generated/types.ts").SourceExcerpt>(
       "GET",
-      `/api/github/source?${new URLSearchParams({
+      `/api/v1/github/source?${new URLSearchParams({
         repo: ref.repo,
         sha: ref.sha,
         file: ref.path,
@@ -1213,28 +1213,28 @@ export const api = {
   outcomeLearning: (id: string, scope: "personal" | "project" = "personal") =>
     call<import("../../../packages/client/src/generated/types.ts").OutcomeLearningPreview>(
       "GET",
-      `/api/runs/${encodeURIComponent(id)}/learning?${new URLSearchParams({ scope })}`,
+      `/api/v1/runs/${encodeURIComponent(id)}/learning?${new URLSearchParams({ scope })}`,
     ),
   draftOutcomeSkill: (
     id: string,
     input: { snapshot: string; scope?: LibraryScope; definition: LibrarySkillDefinition },
-  ) => call<LibrarySkill>("POST", `/api/runs/${encodeURIComponent(id)}/skill-draft`, input),
+  ) => call<LibrarySkill>("POST", `/api/v1/runs/${encodeURIComponent(id)}/skill-draft`, input),
   rememberOutcomeDecision: (
     id: string,
     input: { snapshot: string; scope?: LibraryScope; decision: number; text: string },
-  ) => call<GeneratedNote>("POST", `/api/runs/${encodeURIComponent(id)}/decision-memory`, input),
+  ) => call<GeneratedNote>("POST", `/api/v1/runs/${encodeURIComponent(id)}/decision-memory`, input),
 
   projectRollup: (name: string) => call<ProjectRollup>("GET", `${projectAt(name)}/rollup`),
 
   agentControl: (agent = "") =>
     call<AgentControl>(
       "GET",
-      agent ? `/api/agents/${encodeURIComponent(agent)}/control` : "/api/agent-controls",
+      agent ? `/api/v1/agents/${encodeURIComponent(agent)}/control` : "/api/v1/agent-control",
     ),
   saveAgentControl: (agent: string, input: AgentControlInput) =>
     call<AgentControl>(
       "PUT",
-      agent ? `/api/agents/${encodeURIComponent(agent)}/control` : "/api/agent-controls",
+      agent ? `/api/v1/agents/${encodeURIComponent(agent)}/control` : "/api/v1/agent-control",
       input,
     ),
   actionPolicy: (scope: "workspace" | "agent" | "project" | "personal", name = "") =>
@@ -1244,75 +1244,79 @@ export const api = {
     name: string,
     input: ActionPolicyInput,
   ) => call<ActionPolicy>("PUT", operationPolicyPath(scope, name), input),
-  assignment: (id: string) => call<Assignment>("GET", `/api/assignments/${encodeURIComponent(id)}`),
+  assignment: (id: string) =>
+    call<Assignment>("GET", `/api/v1/assignments/${encodeURIComponent(id)}`),
   agentRoster: (names: string[]) =>
     call<{ controls: Record<string, AgentControl>; window_days: number }>(
       "GET",
-      `/api/agent-roster?${new URLSearchParams({ names: names.join(",") })}`,
+      `/api/v1/agent-roster?${new URLSearchParams({ names: names.join(",") })}`,
     ).then((r) => r.controls),
   assignments: (agent?: string) =>
     call<Assignment[]>(
       "GET",
-      `/api/assignments?${new URLSearchParams({ limit: "200", ...(agent ? { agent } : {}) })}`,
+      `/api/v1/assignments?${new URLSearchParams({ limit: "200", ...(agent ? { agent } : {}) })}`,
     ),
   saveAssignment: (input: AssignmentInput) =>
     call<Assignment>(
       input.version === 0 ? "POST" : "PUT",
-      input.version === 0 ? "/api/assignments" : `/api/assignments/${encodeURIComponent(input.id)}`,
+      input.version === 0
+        ? "/api/v1/assignments"
+        : `/api/v1/assignments/${encodeURIComponent(input.id)}`,
       input,
     ),
   runAssignment: (id: string) =>
-    call<Run>("POST", `/api/assignments/${encodeURIComponent(id)}/run`),
-  handoff: (id: string) => call<HandoffContract>("GET", `/api/handoffs/${encodeURIComponent(id)}`),
+    call<Run>("POST", `/api/v1/assignments/${encodeURIComponent(id)}/run`),
+  handoff: (id: string) =>
+    call<HandoffContract>("GET", `/api/v1/handoffs/${encodeURIComponent(id)}`),
   saveHandoff: (
     id: string,
     input: import("../../../packages/client/src/generated/types.ts").HandoffUpdate,
-  ) => call<HandoffContract>("PUT", `/api/handoffs/${encodeURIComponent(id)}`, input),
-  handoffs: () => call<HandoffContract[]>("GET", "/api/handoffs?limit=200"),
-  agentNetwork: () => call<AgentNetwork>("GET", "/api/agent-network"),
+  ) => call<HandoffContract>("PUT", `/api/v1/handoffs/${encodeURIComponent(id)}`, input),
+  handoffs: () => call<HandoffContract[]>("GET", "/api/v1/handoffs?limit=200"),
+  agentNetwork: () => call<AgentNetwork>("GET", "/api/v1/agent-network"),
   editPersonalMemory: (id: string, input: NoteInput) =>
-    call<GeneratedNote>("PUT", `/api/me/memory/${encodeURIComponent(id)}`, input),
+    call<GeneratedNote>("PUT", `/api/v1/me/memory/${encodeURIComponent(id)}`, input),
   editProjectMemory: (project: string, id: string, input: NoteInput) =>
     call<GeneratedNote>(
       "PUT",
-      `/api/projects/${projectPath(project)}/memory/${encodeURIComponent(id)}`,
+      `/api/v1/projects/${projectPath(project)}/memory/${encodeURIComponent(id)}`,
       input,
     ),
   editAgentMemory: (agent: string, id: string, input: NoteInput) =>
     call<GeneratedNote>(
       "PUT",
-      `/api/agents/${encodeURIComponent(agent)}/memory/${encodeURIComponent(id)}`,
+      `/api/v1/agents/${encodeURIComponent(agent)}/memory/${encodeURIComponent(id)}`,
       input,
     ),
   notifications: () =>
-    call<{ notifications: NativeNotification[] }>("GET", "/api/me/notifications").then(
+    call<{ notifications: NativeNotification[] }>("GET", "/api/v1/me/notifications").then(
       (r) => r.notifications ?? [],
     ),
   acknowledgeNotification: (id: string) =>
-    call<void>("POST", `/api/me/notifications/${encodeURIComponent(id)}/ack`),
+    call<void>("POST", `/api/v1/me/notifications/${encodeURIComponent(id)}/ack`),
   agentSkillDefaults: (agent: string) =>
-    call<AgentSkillDefaults>("GET", `/api/agents/${encodeURIComponent(agent)}/skills`),
+    call<AgentSkillDefaults>("GET", `/api/v1/agents/${encodeURIComponent(agent)}/skills`),
   setAgentSkillDefaults: (agent: string, input: AgentSkillDefaultsUpdate) =>
-    call<AgentSkillDefaults>("PUT", `/api/agents/${encodeURIComponent(agent)}/skills`, input),
+    call<AgentSkillDefaults>("PUT", `/api/v1/agents/${encodeURIComponent(agent)}/skills`, input),
   librarySkills: (scope: LibraryScope) =>
     call<{ skills: LibrarySkill[] }>(
       "GET",
-      `/api/library/skills?${new URLSearchParams({ scope: scope.kind, ...(scope.project ? { project: scope.project } : {}) })}`,
+      `/api/v1/library/skills?${new URLSearchParams({ scope: scope.kind, ...(scope.project ? { project: scope.project } : {}) })}`,
     ).then((r) => r.skills),
   skillAgents: (id: string, version: number) =>
     call<SkillUsage>(
       "GET",
-      `/api/library/skills/${encodeURIComponent(id)}/versions/${version}/agents?limit=100`,
+      `/api/v1/library/skills/${encodeURIComponent(id)}/versions/${version}/agents?limit=100`,
     ),
   librarySkill: (id: string) =>
     call<{ revisions: LibrarySkill[] }>(
       "GET",
-      `/api/library/skills/${encodeURIComponent(id)}`,
+      `/api/v1/library/skills/${encodeURIComponent(id)}`,
     ).then((r) => r.revisions),
   draftSkill: (scope: LibraryScope, definition: LibrarySkillDefinition, version: number) =>
-    call<LibrarySkill>("POST", "/api/library/skills", { scope, definition, version }),
+    call<LibrarySkill>("POST", "/api/v1/library/skills", { scope, definition, version }),
   testSkill: (id: string, version: number, agent: string, project: string, text: string) =>
-    call<Run>("POST", `/api/library/skills/${encodeURIComponent(id)}/versions/${version}/test`, {
+    call<Run>("POST", `/api/v1/library/skills/${encodeURIComponent(id)}/versions/${version}/test`, {
       agent,
       project,
       text,
@@ -1320,12 +1324,12 @@ export const api = {
   publishSkill: (id: string, version: number) =>
     call<LibrarySkill>(
       "POST",
-      `/api/library/skills/${encodeURIComponent(id)}/versions/${version}/publish`,
+      `/api/v1/library/skills/${encodeURIComponent(id)}/versions/${version}/publish`,
     ),
   promoteSkill: (id: string, version: number, scope: LibraryScope, expected: number) =>
     call<LibrarySkill>(
       "POST",
-      `/api/library/skills/${encodeURIComponent(id)}/versions/${version}/promote`,
+      `/api/v1/library/skills/${encodeURIComponent(id)}/versions/${version}/promote`,
       { scope, version: expected },
     ),
   promoteMemory: (
@@ -1333,92 +1337,104 @@ export const api = {
     owner: string,
     id: string,
     destination: string,
-  ) => call<GeneratedNote>("POST", "/api/memory/promote", { scope, owner, id, destination }),
+  ) => call<GeneratedNote>("POST", "/api/v1/memory/promote", { scope, owner, id, destination }),
   memoryFolders: (q = "", selected = "") =>
     call<{ folders: import("../../../packages/client/src/generated/types.ts").MemoryFolder[] }>(
       "GET",
-      `/api/library/memory?${new URLSearchParams({ q, selected, limit: "50" })}`,
+      `/api/v1/library/memory?${new URLSearchParams({ q, selected, limit: "50" })}`,
     ).then((r) => r.folders),
   // Memory as files: one tree per scope, read at a version, restored whole.
   memoryFiles: (at: MemoryTreeRef, version = 0) =>
-    call<MemoryFiles>("GET", `/api/memory/files?${memoryTreeQuery(at, { version })}`),
+    call<MemoryFiles>("GET", `/api/v1/memory/files?${memoryTreeQuery(at, { version })}`),
   memoryFile: (at: MemoryTreeRef, file: string, version = 0) =>
-    call<MemoryFile>("GET", `/api/memory/files/content?${memoryTreeQuery(at, { file, version })}`),
+    call<MemoryFile>(
+      "GET",
+      `/api/v1/memory/files/content?${memoryTreeQuery(at, { file, version })}`,
+    ),
   // With a file, only the versions in which that file changed.
   memoryHistory: (at: MemoryTreeRef, before = 0, limit = 20, file = "") =>
     call<{ versions: DriveVersion[] }>(
       "GET",
-      `/api/memory/files/history?${memoryTreeQuery(at, { file, before, limit })}`,
+      `/api/v1/memory/files/history?${memoryTreeQuery(at, { file, before, limit })}`,
     ).then((r) => r.versions),
   // base_version is the tree version the file was read at. A newer change to the file answers 409.
   writeMemoryFile: (at: MemoryTreeRef, file: string, content: string, base_version: number) =>
-    call<MemoryFiles>("PUT", "/api/memory/files/content", { ...at, file, content, base_version }),
+    call<MemoryFiles>("PUT", "/api/v1/memory/files/content", {
+      ...at,
+      file,
+      content,
+      base_version,
+    }),
   // Deleting follows the write's rule: a file changed since base_version answers 409.
   deleteMemoryFile: (at: MemoryTreeRef, file: string, base_version: number) =>
     call<MemoryFiles>(
       "DELETE",
-      `/api/memory/files/content?${memoryTreeQuery(at, { file, base_version })}`,
+      `/api/v1/memory/files/content?${memoryTreeQuery(at, { file, base_version })}`,
     ),
   restoreMemoryFiles: (at: MemoryTreeRef, version: number) =>
-    call<MemoryFiles>("POST", "/api/memory/files/restore", { ...at, version }),
+    call<MemoryFiles>("POST", "/api/v1/memory/files/restore", { ...at, version }),
   decideMemoryProposal: (at: MemoryTreeRef, id: string, decision: "approve" | "discard") =>
-    call<MemoryFiles>("POST", `/api/memory/files/proposals/${encodeURIComponent(id)}`, {
+    call<MemoryFiles>("POST", `/api/v1/memory/files/proposals/${encodeURIComponent(id)}`, {
       ...at,
       decision,
     }),
   personalMemory: () =>
-    call<{ notes: GeneratedNote[] }>("GET", "/api/me/memory").then((r) => r.notes),
-  rememberPersonal: (note: NoteInput) => call<GeneratedNote>("POST", "/api/me/memory", note),
+    call<{ notes: GeneratedNote[] }>("GET", "/api/v1/me/memory").then((r) => r.notes),
+  rememberPersonal: (note: NoteInput) => call<GeneratedNote>("POST", "/api/v1/me/memory", note),
   approvePersonal: (ids: string[]) =>
-    call<{ approved: number }>("POST", "/api/me/memory/approve", { ids }),
-  forgetPersonal: (id: string) => call<void>("DELETE", `/api/me/memory/${encodeURIComponent(id)}`),
+    call<{ approved: number }>("POST", "/api/v1/me/memory/approve", { ids }),
+  forgetPersonal: (id: string) =>
+    call<void>("DELETE", `/api/v1/me/memory/${encodeURIComponent(id)}`),
   /** Ask your own memory, or ask it to change: changes come back as proposals. */
   askPersonalMemory: (text: string, signal?: AbortSignal) =>
-    call<MemoryAnswer>("POST", "/api/me/memory/ask", { text }, signal),
+    call<MemoryAnswer>("POST", "/api/v1/me/memory/ask", { text }, signal),
   /** Delete every note and proposal of your own memory. */
-  forgetAllPersonal: () => call<void>("DELETE", "/api/me/memory"),
+  forgetAllPersonal: () => call<void>("DELETE", "/api/v1/me/memory"),
   audit: (filters: Record<string, string> = {}) =>
-    call<{ records: AuditRecord[] }>("GET", `/api/audit?${new URLSearchParams(filters)}`).then(
+    call<{ records: AuditRecord[] }>("GET", `/api/v1/audit?${new URLSearchParams(filters)}`).then(
       (r) => r.records,
     ),
   readAudit: () =>
-    call<{ records: ReadAuditRecord[] }>("GET", "/api/read-audit").then((r) => r.records),
-  me: () => call<Me>("GET", "/api/me"),
-  agents: () => opening<{ agents: Revision[] }>("/api/agents").then((r) => r.agents),
+    call<{ records: ReadAuditRecord[] }>("GET", "/api/v1/read-audit").then((r) => r.records),
+  me: () => call<Me>("GET", "/api/v1/me"),
+  agents: () => opening<{ agents: Revision[] }>("/api/v1/agents").then((r) => r.agents),
   /** Every agent, and the names of those the platform provides, which cannot be edited. */
-  agentHues: (names: string[], path = "/api/agent-hues") =>
+  agentHues: (names: string[], path = "/api/v1/agent-hues") =>
     call<{ hues: Record<string, number>; looks?: Record<string, AgentLook> }>(
       "GET",
       `${path}?names=${encodeURIComponent(names.join(","))}`,
     ),
   agentSetup: (name: string) =>
-    call<AgentSetup>("GET", `/api/agent-setups/${encodeURIComponent(name)}`),
-  createAgentSetup: (plan: AgentSetupPlan) => call<AgentSetup>("POST", "/api/agent-setups", plan),
+    call<AgentSetup>("GET", `/api/v1/agent-setups/${encodeURIComponent(name)}`),
+  createAgentSetup: (plan: AgentSetupPlan) =>
+    call<AgentSetup>("POST", "/api/v1/agent-setups", plan),
   resumeAgentSetup: (name: string) =>
-    call<AgentSetup>("POST", `/api/agent-setups/${encodeURIComponent(name)}/resume`),
+    call<AgentSetup>("POST", `/api/v1/agent-setups/${encodeURIComponent(name)}/resume`),
   amendAgentSetup: (name: string, version: number, plan: AgentSetupPlan) =>
-    call<AgentSetup>("PUT", `/api/agent-setups/${encodeURIComponent(name)}`, { version, plan }),
+    call<AgentSetup>("PUT", `/api/v1/agent-setups/${encodeURIComponent(name)}`, { version, plan }),
   testAgentSetup: (name: string, text: string) =>
-    call<AgentSetup>("POST", `/api/agent-setups/${encodeURIComponent(name)}/test`, { text }),
+    call<AgentSetup>("POST", `/api/v1/agent-setups/${encodeURIComponent(name)}/test`, { text }),
   activateAgentSetup: (name: string) =>
-    call<AgentSetup>("POST", `/api/agent-setups/${encodeURIComponent(name)}/activate`),
+    call<AgentSetup>("POST", `/api/v1/agent-setups/${encodeURIComponent(name)}/activate`),
   modelProviders: () =>
-    opening<ModelProviderSetup>("/api/model-providers").then((response) => response.providers),
+    opening<ModelProviderSetup>("/api/v1/model-providers").then((response) => response.providers),
   /** What agents may run on, the kinds an admin may add, and, for an admin, the workspace's own. */
-  modelProviderSetup: () => call<ModelProviderSetup>("GET", "/api/model-providers"),
+  modelProviderSetup: () => call<ModelProviderSetup>("GET", "/api/v1/model-providers"),
   setModelProvider: (name: string, input: ModelProviderInput) =>
-    call<ModelProvider>("PUT", `/api/model-providers/${encodeURIComponent(name)}`, input),
+    call<ModelProvider>("PUT", `/api/v1/model-providers/${encodeURIComponent(name)}`, input),
   setModelProviderEnabled: (name: string, enabled: boolean) =>
-    call<ModelProvider>("PATCH", `/api/model-providers/${encodeURIComponent(name)}`, { enabled }),
+    call<ModelProvider>("PATCH", `/api/v1/model-providers/${encodeURIComponent(name)}`, {
+      enabled,
+    }),
   deleteModelProvider: (name: string) =>
-    call<void>("DELETE", `/api/model-providers/${encodeURIComponent(name)}`),
+    call<void>("DELETE", `/api/v1/model-providers/${encodeURIComponent(name)}`),
   checkModelProvider: (name: string) =>
-    call<ModelProviderCheck>("POST", `/api/model-providers/${encodeURIComponent(name)}/check`),
+    call<ModelProviderCheck>("POST", `/api/v1/model-providers/${encodeURIComponent(name)}/check`),
   /** The reasoning efforts one model takes, as the catalog lists them: none means it has no setting. */
   modelEfforts: (provider: string, model: string) =>
     call<{ provider: string; model: string; efforts: string[] }>(
       "GET",
-      `/api/model-providers/${encodeURIComponent(provider)}/efforts?model=${encodeURIComponent(model)}`,
+      `/api/v1/model-providers/${encodeURIComponent(provider)}/efforts?model=${encodeURIComponent(model)}`,
     ),
   /**
    * Every agent, the platform's own by name, and the project each is homed in,
@@ -1437,51 +1453,54 @@ export const api = {
       /** Each agent's job (agentJobs.ts). */
       jobs?: Record<string, AgentJob>;
       acts_on?: Record<string, string[]>;
-    }>("GET", "/api/agents"),
+    }>("GET", "/api/v1/agents"),
   /** How an agent looks, its color, the colors others hold, and every choice. */
   agentLook: (name: string) =>
-    call<AgentLookView>("GET", `/api/agents/${encodeURIComponent(name)}/look`),
+    call<AgentLookView>("GET", `/api/v1/agents/${encodeURIComponent(name)}/look`),
   /** Keep how an agent looks, and with `hue` move it to that color. */
   setAgentLook: (name: string, look: AgentLook, hue?: number) =>
-    call<AgentLookView>("PUT", `/api/agents/${encodeURIComponent(name)}/look`, {
+    call<AgentLookView>("PUT", `/api/v1/agents/${encodeURIComponent(name)}/look`, {
       look,
       ...(hue === undefined ? {} : { hue }),
     }),
   /** The agent store's packages, and what the workspace has of each. */
   storePackages: () =>
-    call<{ packages: StorePackage[] }>("GET", "/api/store/packages").then((r) => r.packages),
+    call<{ packages: StorePackage[] }>("GET", "/api/v1/store/packages").then((r) => r.packages),
   /** Adds a package's missing agents. Installing an installed package adds nothing. */
   installStorePackage: (name: string) =>
-    call<StoreInstall>("POST", `/api/store/packages/${encodeURIComponent(name)}/install`),
+    call<StoreInstall>("POST", `/api/v1/store/packages/${encodeURIComponent(name)}/install`),
   /** Retires a package's agents; `force` retires those changed in the workspace too. */
   removeStorePackage: (name: string, force = false) =>
     call<StoreRemoval>(
       "DELETE",
-      `/api/store/packages/${encodeURIComponent(name)}${force ? "?force=true" : ""}`,
+      `/api/v1/store/packages/${encodeURIComponent(name)}${force ? "?force=true" : ""}`,
     ),
   /** Says who sees an agent: a project's members, Private in a Personal project, or "~" for the workspace. */
   setAgentHome: (agent: string, project: string) =>
-    call<AgentHome>("PUT", `/api/agents/${encodeURIComponent(agent)}/home`, { project }),
-  createAgent: (spec: AgentSpec) => call<Revision>("POST", "/api/agents", spec),
+    call<AgentHome>("PUT", `/api/v1/agents/${encodeURIComponent(agent)}/home`, { project }),
+  createAgent: (spec: AgentSpec) => call<Revision>("POST", "/api/v1/agents", spec),
   /** The goals a new agent can start from, blank first, and the model it starts on. */
-  agentTemplates: () => call<AgentTemplateCatalog>("GET", "/api/agent-templates"),
+  agentTemplates: () => call<AgentTemplateCatalog>("GET", "/api/v1/agent-templates"),
   /** Retires an agent: it leaves the workspace; its sessions and revisions stay readable. */
   retireAgent: (name: string, rev?: number) =>
-    call<void>("DELETE", `/api/agents/${encodeURIComponent(name)}${rev ? `?rev=${rev}` : ""}`),
+    call<void>("DELETE", `/api/v1/agents/${encodeURIComponent(name)}${rev ? `?rev=${rev}` : ""}`),
   reviseAgent: (spec: AgentSpec, expectedRev: number, restoreFromRev?: number) =>
-    call<Revision>("PUT", `/api/agents/${encodeURIComponent(spec.name)}`, {
+    call<Revision>("PUT", `/api/v1/agents/${encodeURIComponent(spec.name)}`, {
       spec,
       expected_rev: expectedRev,
       restore_from_rev: restoreFromRev,
     }),
-  runs: () => call<{ runs: Run[] }>("GET", "/api/runs").then((r) => r.runs),
-  run: (id: string) => call<Run>("GET", `/api/runs/${encodeURIComponent(id)}`),
+  runs: () => call<{ runs: Run[] }>("GET", "/api/v1/runs").then((r) => r.runs),
+  run: (id: string) => call<Run>("GET", `/api/v1/runs/${encodeURIComponent(id)}`),
   tree: (id: string) =>
-    call<{ runs: Run[] }>("GET", `/api/runs/${encodeURIComponent(id)}/tree`).then((r) => r.runs),
+    call<{ runs: Run[] }>("GET", `/api/v1/runs/${encodeURIComponent(id)}/tree`).then((r) => r.runs),
   /** `agent` "" leaves it out, so the default the conversation's place inherits answers. */
   createRun: (agent: string, text: string, opts: { after?: string; project?: string } = {}) =>
-    call<Run>("POST", "/api/runs", { ...(agent ? { agent } : {}), text, ...opts }),
-  threads: () => call<{ threads: ThreadSummary[] }>("GET", "/api/threads").then((r) => r.threads),
+    call<Run>("POST", "/api/v1/runs", { ...(agent ? { agent } : {}), text, ...opts }),
+  threads: () =>
+    call<{ threads: ThreadSummary[] }>("GET", "/api/v1/sessions?view=thread").then(
+      (r) => r.threads,
+    ),
   /**
    * One page of conversations, newest first. `next` is the cursor for the page after it, null at the end, and absent from a server that does not page.
    * `project` keeps one project's own (`~` for the workspace's), and `within` a project and everything below it.
@@ -1495,112 +1514,122 @@ export const api = {
     project?: string;
     within?: string;
   }) => {
-    const params = new URLSearchParams({ limit: String(q.limit) });
+    const params = new URLSearchParams({ view: "thread", limit: String(q.limit) });
     for (const k of ["before", "origin", "agent", "standing", "project", "within"] as const)
       if (q[k]) params.set(k, q[k]);
     return call<{ threads: ThreadSummary[]; next?: string | null }>(
       "GET",
-      `/api/threads?${params}`,
+      `/api/v1/sessions?${params}`,
     );
   },
   /** The agents' turns of a conversation, its newest page. `coworking.thread` reads people's messages too. */
   thread: (id: string) =>
-    call<ThreadPage>("GET", `/api/threads/${encodeURIComponent(id)}`).then((r) =>
+    call<ThreadPage>("GET", `/api/v1/sessions/${encodeURIComponent(id)}?view=thread`).then((r) =>
       r.turns.flatMap((t) => (t.run ? [t.run] : [])),
     ),
   /** Which agents would join a message that names none, in a project, "" for the workspace. Nothing is started. */
   join: (q: string, project = "") =>
     call<{ decisions: JoinDecision[] }>(
-      "GET",
-      `/api/join?${new URLSearchParams(project ? { q, project } : { q })}`,
+      "POST",
+      "/api/v1/routing-previews",
+      project ? { q, project } : { q },
     ).then((r) => r.decisions),
-  settings: () => call<Settings>("GET", "/api/settings"),
-  saveSettings: (s: Omit<Settings, "router">) => call<Settings>("PUT", "/api/settings", s),
+  settings: () => call<Settings>("GET", "/api/v1/settings"),
+  saveSettings: (s: Omit<Settings, "router">) => call<Settings>("PUT", "/api/v1/settings", s),
   history: (name: string) =>
-    call<{ revisions: Revision[] }>("GET", `/api/agents/${encodeURIComponent(name)}/history`).then(
-      (r) => r.revisions,
-    ),
+    call<{ revisions: Revision[] }>(
+      "GET",
+      `/api/v1/agents/${encodeURIComponent(name)}/history`,
+    ).then((r) => r.revisions),
 
   memory: (agent: string) =>
-    call<{ notes: Note[] }>("GET", `/api/agents/${encodeURIComponent(agent)}/memory`).then(
+    call<{ notes: Note[] }>("GET", `/api/v1/agents/${encodeURIComponent(agent)}/memory`).then(
       (r) => r.notes,
     ),
   addMemory: (agent: string, text: string, details: Partial<NoteInput> = {}) =>
-    call<Note>("POST", `/api/agents/${encodeURIComponent(agent)}/memory`, { ...details, text }),
+    call<Note>("POST", `/api/v1/agents/${encodeURIComponent(agent)}/memory`, { ...details, text }),
   /** Correct a note in place; it keeps who wrote it and where it came from. */
   editMemory: (agent: string, id: string, input: NoteInput) =>
     call<Note>(
       "PUT",
-      `/api/agents/${encodeURIComponent(agent)}/memory/${encodeURIComponent(id)}`,
+      `/api/v1/agents/${encodeURIComponent(agent)}/memory/${encodeURIComponent(id)}`,
       input,
     ),
   /** Ask an agent's memory, or ask it to change: changes come back as proposals. */
   askMemory: (agent: string, text: string, signal?: AbortSignal) =>
     call<MemoryAnswer>(
       "POST",
-      `/api/agents/${encodeURIComponent(agent)}/memory/ask`,
+      `/api/v1/agents/${encodeURIComponent(agent)}/memory/ask`,
       { text },
       signal,
     ),
   /** Delete every note and proposal an agent keeps across the workspace. */
   forgetAllMemory: (agent: string) =>
-    call<void>("DELETE", `/api/agents/${encodeURIComponent(agent)}/memory`),
+    call<void>("DELETE", `/api/v1/agents/${encodeURIComponent(agent)}/memory`),
   memorySettings: (agent: string) =>
-    call<AgentMemorySettings>("GET", `/api/agents/${encodeURIComponent(agent)}/memory/settings`),
+    call<AgentMemorySettings>("GET", `/api/v1/agents/${encodeURIComponent(agent)}/memory/settings`),
   setMemoryOn: (agent: string, on: boolean) =>
-    call<AgentMemorySettings>("PUT", `/api/agents/${encodeURIComponent(agent)}/memory/settings`, {
-      on,
-    }),
+    call<AgentMemorySettings>(
+      "PUT",
+      `/api/v1/agents/${encodeURIComponent(agent)}/memory/settings`,
+      {
+        on,
+      },
+    ),
   approveMemory: (agent: string, ids: string[]) =>
-    call<{ approved: number }>("POST", `/api/agents/${encodeURIComponent(agent)}/memory/approve`, {
-      ids,
-    }),
+    call<{ approved: number }>(
+      "POST",
+      `/api/v1/agents/${encodeURIComponent(agent)}/memory/approve`,
+      {
+        ids,
+      },
+    ),
   pendingMemory: () =>
-    call<{ proposals: Proposal[] }>("GET", "/api/memory/pending").then((r) => r.proposals),
+    call<{ proposals: Proposal[] }>("GET", "/api/v1/memory/pending").then((r) => r.proposals),
   /** Stop a run and everything attached to it. Runs it delegated keep going. */
-  stopRun: (id: string) => call<Run>("POST", `/api/runs/${encodeURIComponent(id)}/stop`),
+  stopRun: (id: string) => call<Run>("POST", `/api/v1/runs/${encodeURIComponent(id)}/stop`),
   /** What a conversation's runs have used so far. */
   threadUsage: (id: string) =>
-    call<ThreadUsage>("GET", `/api/threads/${encodeURIComponent(id)}/usage`),
+    call<ThreadUsage>("GET", `/api/v1/sessions/${encodeURIComponent(id)}/usage`),
   /** Stop every run in a session and in its child sessions. */
   stopSession: (id: string) =>
-    call<void>("POST", `/api/sessions/${encodeURIComponent(id)}/stop`, { children: true }),
+    call<void>("POST", `/api/v1/sessions/${encodeURIComponent(id)}/stop`, { children: true }),
   /** Answer the question a run is waiting on. Returns the question's inbox message, settled. */
   answer: (r: AnswerRequest) => call<unknown>("POST", answerPath(r), r.body),
   /** A message alone, without its children: who its root's place was asked in front of. */
   messageNode: (id: string) =>
-    call<MessageNode>("GET", `/api/messages/${encodeURIComponent(id)}?depth=0`),
+    call<MessageNode>("GET", `/api/v1/messages/${encodeURIComponent(id)}?depth=0`),
   /** What ran to answer a message (`session`, `session:message` or `session:run`). */
   messageTrace: (id: string) =>
-    call<MessageTrace>("GET", `/api/messages/${encodeURIComponent(id)}/trace`),
+    call<MessageTrace>("GET", `/api/v1/messages/${encodeURIComponent(id)}/trace`),
   /** A run's events as they were published, for a run that is no longer streaming. */
   runEvents: (id: string) =>
     call<{ events: RunEvent[]; complete: boolean }>(
       "GET",
-      `/api/runs/${encodeURIComponent(id)}/events`,
+      `/api/v1/runs/${encodeURIComponent(id)}/events`,
     ),
   /** Everything recorded about a run and the runs under it, as one document. */
-  manifest: (id: string) => call<unknown>("GET", `/api/runs/${encodeURIComponent(id)}/manifest`),
+  manifest: (id: string) => call<unknown>("GET", `/api/v1/runs/${encodeURIComponent(id)}/manifest`),
   /** Open and unread count what may need the reader; updates are announcements they have not read, which never grow the badge. */
   findHelp: (q: string) =>
     call<{
       suggestions: import("../../../packages/client/src/generated/types.ts").HelpSuggestion[];
-    }>("GET", `/api/find-help?${new URLSearchParams({ q })}`).then(
+    }>("GET", `/api/v1/help-suggestions?${new URLSearchParams({ q })}`).then(
       (response) => response.suggestions,
     ),
   inboxCount: () =>
-    call<{ open: number; unread: number; updates: number }>("GET", "/api/inbox/count"),
+    call<{ open: number; unread: number; updates: number }>("GET", "/api/v1/inbox/count"),
   /** The id of the message an alert raised, or null when it raised none. */
   inboxFor: (alert: string) =>
     call<{ messages: { id: string }[] }>(
       "GET",
-      `/api/inbox?alert=${encodeURIComponent(alert)}`,
+      `/api/v1/inbox?alert=${encodeURIComponent(alert)}`,
     ).then((r) => r.messages[0]?.id ?? null),
-  clients: () => call<{ clients: Client[]; caps: ClientCaps }>("GET", "/api/clients"),
-  createClient: (input: ClientCreateInput) => call<Client>("POST", "/api/clients", input),
+  clients: () => call<{ clients: Client[]; caps: ClientCaps }>("GET", "/api/v1/clients"),
+  createClient: (input: ClientCreateInput) => call<Client>("POST", "/api/v1/clients", input),
   /** Replace a client's record. Secrets are not sent, so the server keeps the ones it has. */
   saveClient: (c: Client, enabled: boolean) =>
-    call<Client>("PUT", `/api/clients/${encodeURIComponent(c.id)}`, {
+    call<Client>("PUT", `/api/v1/clients/${encodeURIComponent(c.id)}`, {
       name: c.name,
       surface: c.surface,
       identity: c.identity,
@@ -1612,38 +1641,38 @@ export const api = {
       home: c.home ?? null,
       enabled,
     }),
-  deleteClient: (id: string) => call<void>("DELETE", `/api/clients/${encodeURIComponent(id)}`),
+  deleteClient: (id: string) => call<void>("DELETE", `/api/v1/clients/${encodeURIComponent(id)}`),
   /** Your own background work: watches, goals and tasks, running first. */
   background: () =>
-    call<{ items: BackgroundTask[] }>("GET", "/api/me/background").then((r) => r.items ?? []),
+    call<{ items: BackgroundTask[] }>("GET", "/api/v1/me/background").then((r) => r.items ?? []),
   stopBackground: (id: string) =>
-    call<BackgroundTask>("POST", `/api/me/background/${encodeURIComponent(id)}/stop`),
+    call<BackgroundTask>("POST", `/api/v1/me/background/${encodeURIComponent(id)}/stop`),
   /** Your own credentials for the tools that act as you. Nobody else's can be named. */
-  toolCredentials: () => call<ToolCredentials>("GET", "/api/me/credentials"),
+  toolCredentials: () => call<ToolCredentials>("GET", "/api/v1/me/credentials"),
   connectTool: (provider: string, input: ToolCredentialInput) =>
-    call<ToolCredential>("PUT", `/api/me/credentials/${encodeURIComponent(provider)}`, input),
+    call<ToolCredential>("PUT", `/api/v1/me/credentials/${encodeURIComponent(provider)}`, input),
   disconnectTool: (provider: string) =>
-    call<void>("DELETE", `/api/me/credentials/${encodeURIComponent(provider)}`),
+    call<void>("DELETE", `/api/v1/me/credentials/${encodeURIComponent(provider)}`),
   /** Your own run context: your run settings and the tool servers you added. */
   reviewPersonTools: (server: PersonToolServer) =>
-    call<PersonToolServer>("POST", "/api/me/tool-servers/review", server),
-  personContext: () => call<PersonContext>("GET", "/api/me/context"),
+    call<PersonToolServer>("POST", "/api/v1/me/tool-servers/review", server),
+  personContext: () => call<PersonContext>("GET", "/api/v1/me/context"),
   setPersonContext: (input: PersonContextInput) =>
-    call<PersonContext>("PUT", "/api/me/context", input),
-  policies: () => call<{ policies: Policy[] }>("GET", "/api/policies").then((r) => r.policies),
+    call<PersonContext>("PUT", "/api/v1/me/context", input),
+  policies: () => call<{ policies: Policy[] }>("GET", "/api/v1/policies").then((r) => r.policies),
   savePolicy: (
     p: Omit<Policy, "version" | "updated_at" | "updated_by" | "action"> & {
       action?: Policy["action"];
     },
-  ) => call<Policy>("PUT", "/api/policies", p),
+  ) => call<Policy>("PUT", "/api/v1/policies", p),
   deletePolicy: (scope: PolicyScope) =>
     call<void>(
       "DELETE",
-      `/api/policies?${new URLSearchParams({ kind: scope.kind, name: scope.name ?? "" })}`,
+      `/api/v1/policies?${new URLSearchParams({ kind: scope.kind, name: scope.name ?? "" })}`,
     ),
   policyHistory: () =>
-    call<{ changes: PolicyChange[] }>("GET", "/api/policies/history").then((r) => r.changes),
-  usage: () => call<{ scopes: ScopeUsage[] }>("GET", "/api/usage").then((r) => r.scopes),
+    call<{ changes: PolicyChange[] }>("GET", "/api/v1/policies/history").then((r) => r.changes),
+  usage: () => call<{ scopes: ScopeUsage[] }>("GET", "/api/v1/usage").then((r) => r.scopes),
   /** The workspace's projects in tree order, each before its sub-projects. The workspace itself is not one of them. */
   discover: (
     q: string,
@@ -1659,7 +1688,7 @@ export const api = {
     );
   },
   projectTemplates: () =>
-    call<{ templates: ProjectTemplate[] }>("GET", "/api/project-templates").then(
+    call<{ templates: ProjectTemplate[] }>("GET", "/api/v1/project-templates").then(
       (result) => result.templates,
     ),
   forkProject: (
@@ -1672,13 +1701,13 @@ export const api = {
       sources?: string[];
       archive_conversations?: boolean;
     },
-  ) => call<ProjectForkOperation>("POST", `/api/projects/${projectPath(source)}/fork`, input),
+  ) => call<ProjectForkOperation>("POST", `/api/v1/projects/${projectPath(source)}/fork`, input),
   projectFork: (name: string) =>
-    call<ProjectForkOperation>("GET", `/api/project-forks/${encodeURIComponent(name)}`),
+    call<ProjectForkOperation>("GET", `/api/v1/projects/${encodeURIComponent(name)}/fork`),
   findProjects: (q: string) =>
     call<{ projects: ProjectView[]; next: string | null }>(
       "GET",
-      `/api/projects?${new URLSearchParams({ q, limit: "20" })}`,
+      `/api/v1/projects?${new URLSearchParams({ q, limit: "20" })}`,
     ).then((page) => page.projects),
   projects: async () => {
     // Read a page at a time, at most the 500 a workspace holds.
@@ -1689,7 +1718,7 @@ export const api = {
       if (before) q.set("before", before);
       const r: { projects: ProjectView[]; next: string | null } = await call(
         "GET",
-        `/api/projects?${q}`,
+        `/api/v1/projects?${q}`,
       );
       all.push(...r.projects);
       before = r.next;
@@ -1698,26 +1727,26 @@ export const api = {
     return all;
   },
   /** One project, "" for the workspace: where it sits, its sub-projects and the limits that hold it. */
-  project: (name: string) => call<ProjectDetail>("GET", `/api/projects/${projectPath(name)}`),
-  createProject: (p: ProjectInput) => call<ProjectView>("POST", "/api/projects", p),
+  project: (name: string) => call<ProjectDetail>("GET", `/api/v1/projects/${projectPath(name)}`),
+  createProject: (p: ProjectInput) => call<ProjectView>("POST", "/api/v1/projects", p),
   /** Replace a project's title, description, account and instructions, as a whole, from the version read. */
   updateProject: (name: string, u: ProjectUpdate) =>
-    call<ProjectView>("PUT", `/api/projects/${projectPath(name)}`, u),
+    call<ProjectView>("PATCH", `/api/v1/projects/${projectPath(name)}`, u),
   /** What a project turns on, what is available there, and who answers untagged messages. "" is the workspace. */
   projectContext: (name: string, agent: string, channel: string) => {
     const query = new URLSearchParams({ agent });
     if (channel) query.set("channel", channel);
-    return call<ProjectContext>("GET", `/api/projects/${projectPath(name)}/context?${query}`);
+    return call<ProjectContext>("GET", `/api/v1/projects/${projectPath(name)}/context?${query}`);
   },
   projectAgents: (name: string) =>
-    call<ProjectAgentsView>("GET", `/api/projects/${projectPath(name)}/agents`),
+    call<ProjectAgentsView>("GET", `/api/v1/projects/${projectPath(name)}/agents`),
   setProjectAgents: (name: string, input: ProjectAgentsInput) =>
-    call<ProjectAgentsView>("PUT", `/api/projects/${projectPath(name)}/agents`, input),
+    call<ProjectAgentsView>("PUT", `/api/v1/projects/${projectPath(name)}/agents`, input),
   /** Who signed in holding no role, newest first, and the groups that grant each role (people:read). */
   peopleWaiting: () =>
-    call<{ waiting?: WaitingPerson[]; grants?: RoleGrant[] }>("GET", "/api/people?view=waiting"),
+    call<{ waiting?: WaitingPerson[]; grants?: RoleGrant[] }>("GET", "/api/v1/people?view=waiting"),
   /** Tell the workspace's admins its agents cannot answer: once a day for each person, 409 once they can. */
-  tellAdmin: () => call<{ cause: string; at: string }>("POST", "/api/me/tell-admin"),
+  tellAdmin: () => call<{ cause: string; at: string }>("POST", "/api/v1/me/tell-admin"),
   /** One page of the directory, by handle. `next` is the cursor for the page after, null at the end. */
   people: (q: { q?: string; before?: string; limit?: number } = {}) => {
     const params = new URLSearchParams();
@@ -1727,46 +1756,49 @@ export const api = {
     const query = params.toString();
     return call<{ people: Person[]; next: string | null }>(
       "GET",
-      `/api/people${query ? `?${query}` : ""}`,
+      `/api/v1/people${query ? `?${query}` : ""}`,
     );
   },
-  deleteProject: (name: string) => call<void>("DELETE", `/api/projects/${projectPath(name)}`),
+  deleteProject: (name: string) => call<void>("DELETE", `/api/v1/projects/${projectPath(name)}`),
   /** Who holds a role in a project, and who owns it from above. "" is the workspace. */
   projectMembers: (name: string) =>
-    call<ProjectMembers>("GET", `/api/projects/${projectPath(name)}/members`),
+    call<ProjectMembers>("GET", `/api/v1/projects/${projectPath(name)}/members`),
   setProjectMembers: (name: string, version: number, members: ProjectEntry[]) =>
-    call<ProjectMembers>("PUT", `/api/projects/${projectPath(name)}/members`, { version, members }),
+    call<ProjectMembers>("PUT", `/api/v1/projects/${projectPath(name)}/members`, {
+      version,
+      members,
+    }),
   /** Put a project under another, "" for the top level. The parent is a name in the body, never encoded as a path is. */
   moveProject: (name: string, version: number, parent: string) =>
-    call<ProjectView>("POST", `/api/projects/${projectPath(name)}/move`, {
+    call<ProjectView>("POST", `/api/v1/projects/${projectPath(name)}/move`, {
       version,
       parent: parent === "" ? "~" : parent,
     }),
   projectHistory: (name: string, before?: string) =>
     call<{ changes: ProjectChange[]; next: string | null }>(
       "GET",
-      `/api/projects/${projectPath(name)}/history?${new URLSearchParams(before ? { limit: "50", before } : { limit: "50" })}`,
+      `/api/v1/projects/${projectPath(name)}/history?${new URLSearchParams(before ? { limit: "50", before } : { limit: "50" })}`,
     ),
   /** A tighten-only limit, as an owner of a project above. */
   setProjectLimit: (name: string, limits: ProjectLimitInput) =>
-    call<Policy>("PUT", `/api/projects/${projectPath(name)}/limits`, limits),
+    call<Policy>("PUT", `/api/v1/projects/${projectPath(name)}/limits`, limits),
   deleteProjectLimit: (name: string) =>
-    call<void>("DELETE", `/api/projects/${projectPath(name)}/limits`),
+    call<void>("DELETE", `/api/v1/projects/${projectPath(name)}/limits`),
   postAnnouncement: (
     name: string,
     a: { subject: string; text: string; severity?: "info" | "warning" },
-  ) => call<unknown>("POST", `/api/projects/${projectPath(name)}/announcements`, a),
+  ) => call<unknown>("POST", `/api/v1/projects/${projectPath(name)}/announcements`, a),
   withdrawAnnouncement: (name: string, id: string) =>
     call<void>(
       "DELETE",
-      `/api/projects/${projectPath(name)}/announcements/${encodeURIComponent(id)}`,
+      `/api/v1/projects/${projectPath(name)}/announcements/${encodeURIComponent(id)}`,
     ),
   /** The corpora a project attaches, its context. "" is the workspace. */
   projectCorpora: (name: string) =>
-    call<ProjectCorpora>("GET", `/api/projects/${projectPath(name)}/corpora`),
+    call<ProjectCorpora>("GET", `/api/v1/projects/${projectPath(name)}/corpora`),
   /** Replaces the corpora a project attaches, as a whole, from the version read. */
   setProjectCorpora: (name: string, version: number, corpora: string[]) =>
-    call<ProjectCorpora>("PUT", `/api/projects/${projectPath(name)}/corpora`, {
+    call<ProjectCorpora>("PUT", `/api/v1/projects/${projectPath(name)}/corpora`, {
       version,
       corpora,
     }),
@@ -1778,36 +1810,39 @@ export const api = {
   projectSchedules: (project: string) =>
     call<{ schedules: ScheduleView[] }>(
       "GET",
-      `/api/schedules?${new URLSearchParams({ project: project === "" ? "~" : project })}`,
+      `/api/v1/schedules?${new URLSearchParams({ project: project === "" ? "~" : project })}`,
     ).then((r) =>
       r.schedules.filter((s) => (s.project === "~" ? "" : (s.project ?? "")) === project),
     ),
   /** Starts a session filed in a project, "" for the workspace, from its first message. */
   startSession: (input: { text: string; project: string }) =>
-    call<AgentSession>("POST", "/api/sessions", {
+    call<AgentSession>("POST", "/api/v1/sessions", {
       text: input.text,
       project: input.project === "" ? "~" : input.project,
     }),
   projectMemory: (project: string) =>
-    call<{ notes: Note[] }>("GET", `/api/projects/${projectPath(project)}/memory`).then(
+    call<{ notes: Note[] }>("GET", `/api/v1/projects/${projectPath(project)}/memory`).then(
       (r) => r.notes,
     ),
   addProjectMemory: (project: string, text: string, details: Partial<NoteInput> = {}) =>
-    call<Note>("POST", `/api/projects/${projectPath(project)}/memory`, { ...details, text }),
+    call<Note>("POST", `/api/v1/projects/${projectPath(project)}/memory`, { ...details, text }),
   approveProjectMemory: (project: string, ids: string[]) =>
-    call<{ approved: number }>("POST", `/api/projects/${projectPath(project)}/memory/approve`, {
+    call<{ approved: number }>("POST", `/api/v1/projects/${projectPath(project)}/memory/approve`, {
       ids,
     }),
   removeProjectMemory: (project: string, id: string) =>
-    call<void>("DELETE", `/api/projects/${projectPath(project)}/memory/${encodeURIComponent(id)}`),
+    call<void>(
+      "DELETE",
+      `/api/v1/projects/${projectPath(project)}/memory/${encodeURIComponent(id)}`,
+    ),
   removeMemory: (agent: string, id: string) =>
     call<void>(
       "DELETE",
-      `/api/agents/${encodeURIComponent(agent)}/memory/${encodeURIComponent(id)}`,
+      `/api/v1/agents/${encodeURIComponent(agent)}/memory/${encodeURIComponent(id)}`,
     ),
 
-  branding: () => call<Branding>("GET", "/api/branding"),
-  preferences: () => call<Preferences>("GET", "/api/preferences"),
+  branding: () => call<Branding>("GET", "/api/v1/branding"),
+  preferences: () => call<Preferences>("GET", "/api/v1/preferences"),
   savePreferences: (
     p: Pick<Preferences, "display_name" | "theme" | "accent"> & {
       onboarded?: boolean;
@@ -1822,15 +1857,15 @@ export const api = {
       /** The browser's IANA zone, saved only while the person has set none (`timezone_set`). */
       browser_timezone?: string;
     },
-  ) => call<Preferences>("PUT", "/api/preferences", p),
+  ) => call<Preferences>("PATCH", "/api/v1/preferences", p),
   /** What voice the workspace has: whether recordings are heard, voice mode, the largest recording. */
   voice: (fresh = false) =>
     fresh
-      ? call<VoiceSettings & VoiceModeSettings>("GET", "/api/voice")
-      : opening<VoiceSettings & VoiceModeSettings>("/api/voice"),
+      ? call<VoiceSettings & VoiceModeSettings>("GET", "/api/v1/voice")
+      : opening<VoiceSettings & VoiceModeSettings>("/api/v1/voice"),
   /** A recording's words. It is sent as its own bytes; the server decides what it is and keeps nothing. */
   transcribeVoice: async (audio: Blob) => {
-    const res = await fetch("/api/voice/transcriptions", {
+    const res = await fetch("/api/v1/voice/transcriptions", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/octet-stream" },
@@ -1842,16 +1877,16 @@ export const api = {
   },
   /** An agent's own Slack app: its manifest, the link that creates it, and the client it is linked as. */
   agentSlackApp: (name: string) =>
-    call<AgentSlackApp>("GET", `/api/agents/${encodeURIComponent(name)}/slack-app`),
+    call<AgentSlackApp>("GET", `/api/v1/agents/${encodeURIComponent(name)}/slack-app`),
   /** Connect an agent's own Slack app from its bot token and signing secret. */
   linkAgentSlackApp: (name: string, token: string, signing: string) =>
-    call<AgentSlackApp>("POST", `/api/agents/${encodeURIComponent(name)}/slack-app`, {
+    call<AgentSlackApp>("POST", `/api/v1/agents/${encodeURIComponent(name)}/slack-app`, {
       token: { value: token },
       ...(signing ? { signing_secret: { value: signing } } : {}),
     }),
   /** Keep the picture the console drew of an agent, for surfaces that need an image, such as Slack. */
   setAgentMark: async (name: string, png: Blob) => {
-    const res = await fetch(`/api/agents/${encodeURIComponent(name)}/mark`, {
+    const res = await fetch(`/api/v1/agents/${encodeURIComponent(name)}/mark`, {
       method: "PUT",
       credentials: "same-origin",
       headers: { "Content-Type": "image/png" },
@@ -1861,10 +1896,10 @@ export const api = {
     if (!res.ok) throw apiError(res.status, data);
     return data as AgentLookView;
   },
-  removePhoto: () => call<Preferences>("DELETE", "/api/preferences/photo"),
+  removePhoto: () => call<Preferences>("DELETE", "/api/v1/preferences/photo"),
   // The picture is sent as its own bytes. The server decides what it is.
   uploadPhoto: async (file: Blob) => {
-    const res = await fetch("/api/preferences/photo", {
+    const res = await fetch("/api/v1/preferences/photo", {
       method: "PUT",
       credentials: "same-origin",
       body: file,
@@ -1874,38 +1909,42 @@ export const api = {
     return data as Preferences;
   },
 
-  suites: () => call<{ suites: SuiteView[] }>("GET", "/api/evals").then((r) => r.suites),
-  createSuite: (s: Suite) => call<Suite>("POST", "/api/evals", suiteBody(s)),
+  suites: () => call<{ suites: SuiteView[] }>("GET", "/api/v1/evals").then((r) => r.suites),
+  createSuite: (s: Suite) => call<Suite>("POST", "/api/v1/evals", suiteBody(s)),
   saveSuite: (s: Suite) =>
-    call<Suite>("PUT", `/api/evals/${encodeURIComponent(s.name)}`, suiteBody(s)),
-  deleteSuite: (name: string) => call<void>("DELETE", `/api/evals/${encodeURIComponent(name)}`),
-  runSuite: (name: string) => call<EvalRun>("POST", `/api/evals/${encodeURIComponent(name)}/run`),
+    call<Suite>("PUT", `/api/v1/evals/${encodeURIComponent(s.name)}`, suiteBody(s)),
+  deleteSuite: (name: string) => call<void>("DELETE", `/api/v1/evals/${encodeURIComponent(name)}`),
+  runSuite: (name: string) =>
+    call<EvalRun>("POST", `/api/v1/evals/${encodeURIComponent(name)}/run`),
   /** A page of the questions behind answers rated down, awaiting review, newest first. */
   evalCandidates: (agent: string, after = "") =>
     call<EvalCandidatePage>(
       "GET",
-      `/api/eval-candidates?${new URLSearchParams({ agent, limit: "20", ...(after ? { after } : {}) })}`,
+      `/api/v1/eval-candidates?${new URLSearchParams({ agent, limit: "20", ...(after ? { after } : {}) })}`,
     ),
   /** Adds a candidate's question to a suite as a case with these checks. The answer is never copied. */
   acceptEvalCandidate: (id: string, suite: string, checks: Check[]) =>
-    call<Suite>("POST", `/api/eval-candidates/${encodeURIComponent(id)}/accept`, { suite, checks }),
+    call<Suite>("POST", `/api/v1/eval-candidates/${encodeURIComponent(id)}/accept`, {
+      suite,
+      checks,
+    }),
   dismissEvalCandidate: (id: string) =>
-    call<void>("DELETE", `/api/eval-candidates/${encodeURIComponent(id)}`),
+    call<void>("DELETE", `/api/v1/eval-candidates/${encodeURIComponent(id)}`),
   schedules: () =>
-    call<{ schedules: ScheduleView[] }>("GET", "/api/schedules").then((r) => r.schedules),
-  createSchedule: (s: Schedule) => call<ScheduleView>("POST", "/api/schedules", s),
+    call<{ schedules: ScheduleView[] }>("GET", "/api/v1/schedules").then((r) => r.schedules),
+  createSchedule: (s: Schedule) => call<ScheduleView>("POST", "/api/v1/schedules", s),
   /** Change a schedule. Its pause state, creator and recent runs are kept. */
   updateSchedule: (name: string, s: ScheduleEdit) =>
-    call<ScheduleView>("PUT", `/api/schedules/${encodeURIComponent(name)}`, s),
+    call<ScheduleView>("PUT", `/api/v1/schedules/${encodeURIComponent(name)}`, s),
   deleteSchedule: (name: string) =>
-    call<void>("DELETE", `/api/schedules/${encodeURIComponent(name)}`),
+    call<void>("DELETE", `/api/v1/schedules/${encodeURIComponent(name)}`),
   pauseSchedule: (name: string, paused: boolean) =>
     call<ScheduleView>(
       "POST",
-      `/api/schedules/${encodeURIComponent(name)}/${paused ? "pause" : "resume"}`,
+      `/api/v1/schedules/${encodeURIComponent(name)}/${paused ? "pause" : "resume"}`,
     ),
   runSchedule: (name: string) =>
-    call<Run>("POST", `/api/schedules/${encodeURIComponent(name)}/run`),
+    call<Run>("POST", `/api/v1/schedules/${encodeURIComponent(name)}/run`),
 
   analytics: (window: string, interval?: { since?: string; until?: string; bucket?: string }) => {
     const params = new URLSearchParams();
@@ -1914,44 +1953,44 @@ export const api = {
     )) {
       if (value !== undefined) params.set(name, value);
     }
-    return call<Summary>("GET", `/api/analytics?${params}`);
+    return call<Summary>("GET", `/api/v1/analytics?${params}`);
   },
   /** The journal, newest first. A list value, such as `type`, is sent once per item. */
   journal: (params: Record<string, string | string[]>) => {
     const query = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) for (const one of [v].flat()) query.append(k, one);
-    return call<{ entries: Entry[] }>("GET", `/api/journal?${query}`).then((r) => r.entries);
+    return call<{ entries: Entry[] }>("GET", `/api/v1/journal?${query}`).then((r) => r.entries);
   },
   trace: (id: string) =>
-    call<{ runs: Run[]; spans: Span[] }>("GET", `/api/runs/${encodeURIComponent(id)}/trace`),
+    call<{ runs: Run[]; spans: Span[] }>("GET", `/api/v1/runs/${encodeURIComponent(id)}/trace`),
 
   /** Each component the deployment runs on, as last checked. */
   health: () => call<HealthReport>("GET", "/api/health"),
-  alerts: () => call<{ alerts: Alert[] }>("GET", "/api/alerts").then((r) => r.alerts),
-  ackAlert: (id: string) => call<Alert>("POST", `/api/alerts/${encodeURIComponent(id)}/ack`),
-  alertRules: () => call<{ rules: AlertRule[] }>("GET", "/api/alert-rules").then((r) => r.rules),
-  createAlertRule: (r: AlertRule) => call<AlertRule>("POST", "/api/alert-rules", r),
+  alerts: () => call<{ alerts: Alert[] }>("GET", "/api/v1/alerts").then((r) => r.alerts),
+  ackAlert: (id: string) => call<Alert>("POST", `/api/v1/alerts/${encodeURIComponent(id)}/ack`),
+  alertRules: () => call<{ rules: AlertRule[] }>("GET", "/api/v1/alert-rules").then((r) => r.rules),
+  createAlertRule: (r: AlertRule) => call<AlertRule>("POST", "/api/v1/alert-rules", r),
   /** Every rule, of every kind, spend included. */
   alertRuleConfigs: () =>
-    call<{ rules: AlertRuleConfig[] }>("GET", "/api/alert-rules").then((r) => r.rules),
+    call<{ rules: AlertRuleConfig[] }>("GET", "/api/v1/alert-rules").then((r) => r.rules),
   /** Create a rule of any kind, spend included. */
   createAlertRuleConfig: (r: AlertRuleConfig) =>
-    call<AlertRuleConfig>("POST", "/api/alert-rules", r),
+    call<AlertRuleConfig>("POST", "/api/v1/alert-rules", r),
   /** Replace a rule. Its creator, its alerts and its cooldown are kept. */
   updateAlertRule: (name: string, r: AlertRuleEdit) =>
-    call<AlertRuleConfig>("PUT", `/api/alert-rules/${encodeURIComponent(name)}`, r),
+    call<AlertRuleConfig>("PUT", `/api/v1/alert-rules/${encodeURIComponent(name)}`, r),
   /** Pause or resume a rule, keeping everything else about it. */
   setAlertRulePaused: (rule: AlertRuleConfig, paused: boolean) =>
-    call<AlertRuleConfig>("PUT", `/api/alert-rules/${encodeURIComponent(rule.name)}`, {
+    call<AlertRuleConfig>("PUT", `/api/v1/alert-rules/${encodeURIComponent(rule.name)}`, {
       ...alertRuleEdit(rule),
       paused,
     }),
   deleteAlertRule: (name: string) =>
-    call<void>("DELETE", `/api/alert-rules/${encodeURIComponent(name)}`),
+    call<void>("DELETE", `/api/v1/alert-rules/${encodeURIComponent(name)}`),
 
-  sources: () => call<{ sources: Source[] }>("GET", "/api/knowledge").then((r) => r.sources),
+  sources: () => call<{ sources: Source[] }>("GET", "/api/v1/knowledge").then((r) => r.sources),
   createSource: (name: string, description: string, configuration?: SourceConfiguration) =>
-    call<Source>("POST", "/api/knowledge", {
+    call<Source>("POST", "/api/v1/knowledge", {
       name,
       description,
       ...(configuration ? { configuration } : {}),
@@ -1959,47 +1998,57 @@ export const api = {
   sourceAttachments: (name: string) =>
     call<ListKnowledgeAttachmentsResponse>(
       "GET",
-      `/api/knowledge/${encodeURIComponent(name)}/attachments`,
+      `/api/v1/knowledge/${encodeURIComponent(name)}/attachments`,
     ).then((result) => result.attachments),
   detachSource: (name: string, target: SourceAttachment) =>
     call<void>(
       "DELETE",
-      `/api/knowledge/${encodeURIComponent(name)}/attachment?${new URLSearchParams({ project: target.project || "~", ...(target.channel ? { channel: target.channel } : {}) })}`,
+      `/api/v1/knowledge/${encodeURIComponent(name)}/attachment?${new URLSearchParams({ project: target.project || "~", ...(target.channel ? { channel: target.channel } : {}) })}`,
     ),
   attachSource: (name: string, target: { project: string; channel?: string }) =>
-    call<SourceAttachment>("PUT", `/api/knowledge/${encodeURIComponent(name)}/attachment`, target),
+    call<SourceAttachment>(
+      "PUT",
+      `/api/v1/knowledge/${encodeURIComponent(name)}/attachment`,
+      target,
+    ),
   sourceResources: (name: string) =>
     call<ListKnowledgeResourcesResponse>(
       "GET",
-      `/api/knowledge/${encodeURIComponent(name)}/resources`,
+      `/api/v1/knowledge/${encodeURIComponent(name)}/resources`,
     ),
   snapshotSource: (name: string) =>
-    call<Source>("POST", `/api/knowledge/${encodeURIComponent(name)}/snapshot`),
+    call<Source>("POST", `/api/v1/knowledge/${encodeURIComponent(name)}/snapshot`),
   replaceSource: (name: string) =>
-    call<Source>("POST", `/api/knowledge/${encodeURIComponent(name)}/replace`),
+    call<Source>("POST", `/api/v1/knowledge/${encodeURIComponent(name)}/replace`),
   sourceSyncSettings: (
     name: string,
     input: { every_seconds: number; stop_after_seconds: number },
-  ) => call<Source>("PUT", `/api/knowledge/${encodeURIComponent(name)}/sync-settings`, input),
-  sourceLinkRules: () => call<SourceLinkRule[]>("GET", "/api/source-link-rules"),
+  ) => call<Source>("PUT", `/api/v1/knowledge/${encodeURIComponent(name)}/sync-settings`, input),
+  sourceLinkRules: () => call<SourceLinkRule[]>("GET", "/api/v1/source-link-rules"),
   saveSourceLinkRule: (rule: SourceLinkRule, creating = false) => {
     const { id, copied_from, ...input } = rule;
     return call<SourceLinkRule>(
       creating ? "POST" : "PUT",
-      creating ? "/api/source-link-rules" : `/api/source-link-rules/${encodeURIComponent(id)}`,
+      creating
+        ? "/api/v1/source-link-rules"
+        : `/api/v1/source-link-rules/${encodeURIComponent(id)}`,
       input,
     );
   },
   deleteSourceLinkRule: (id: string) =>
-    call<void>("DELETE", `/api/source-link-rules/${encodeURIComponent(id)}`),
+    call<void>("DELETE", `/api/v1/source-link-rules/${encodeURIComponent(id)}`),
   previewSourceLinkRules: (resource: SourceRuleResource) =>
-    call<{ matches: SourceRuleMatch[] }>("POST", "/api/source-link-rules/preview", resource),
+    call<{ matches: SourceRuleMatch[] }>("POST", "/api/v1/source-link-rules/preview", resource),
   clientCapabilities: (id: string) =>
-    call<ClientCapabilities>("GET", `/api/clients/${encodeURIComponent(id)}/capabilities`),
+    call<ClientCapabilities>("GET", `/api/v1/clients/${encodeURIComponent(id)}/capabilities`),
   saveClientCapabilities: (id: string, input: ClientCapabilityInput) =>
-    call<ClientCapabilities>("PUT", `/api/clients/${encodeURIComponent(id)}/capabilities`, input),
+    call<ClientCapabilities>(
+      "PUT",
+      `/api/v1/clients/${encodeURIComponent(id)}/capabilities`,
+      input,
+    ),
   setSlackDirection: (project: string, channel: Channel, direction: BridgeDirection) =>
-    call<Channel>("PUT", `${projectAt(project)}/channels/${encodeURIComponent(channel.name)}`, {
+    call<Channel>("PATCH", `${projectAt(project)}/channels/${encodeURIComponent(channel.name)}`, {
       version: channel.version,
       title: channel.title ?? "",
       purpose: channel.purpose ?? "",
@@ -2007,9 +2056,10 @@ export const api = {
       slack: { ...channel.slack, direction },
     }),
   clientBindings: (id: string) =>
-    call<ListClientBindingsResponse>("GET", `/api/clients/${encodeURIComponent(id)}/bindings`).then(
-      (result) => result.bindings,
-    ),
+    call<ListClientBindingsResponse>(
+      "GET",
+      `/api/v1/clients/${encodeURIComponent(id)}/bindings`,
+    ).then((result) => result.bindings),
 
   sourceLinkSuggestions: (
     client?: string,
@@ -2018,7 +2068,7 @@ export const api = {
   ) =>
     call<ListSourceLinkSuggestionsResponse>(
       "GET",
-      `/api/source-link-suggestions?${new URLSearchParams({ state, limit: "200", ...(client ? { client } : {}), ...(knowledge ? { knowledge } : {}) })}`,
+      `/api/v1/source-link-suggestions?${new URLSearchParams({ state, limit: "200", ...(client ? { client } : {}), ...(knowledge ? { knowledge } : {}) })}`,
     ).then((result) => result.suggestions),
   decideSourceLink: (
     id: string,
@@ -2027,68 +2077,69 @@ export const api = {
   ) =>
     call<SourceLinkSuggestion>(
       "POST",
-      `/api/source-link-suggestions/${encodeURIComponent(id)}/decision`,
+      `/api/v1/source-link-suggestions/${encodeURIComponent(id)}/decision`,
       { action, version },
     ),
   sourceDependencies: (name: string) =>
-    call<SourceDependencies>("GET", `/api/knowledge/${encodeURIComponent(name)}/dependencies`),
+    call<SourceDependencies>("GET", `/api/v1/knowledge/${encodeURIComponent(name)}/dependencies`),
   configureSource: (name: string, config: SourceConfiguration) =>
-    call<Source>("PUT", `/api/knowledge/${encodeURIComponent(name)}/configuration`, config),
+    call<Source>("PUT", `/api/v1/knowledge/${encodeURIComponent(name)}/configuration`, config),
   connectSource: (name: string, ref: string) =>
-    call<Source>("PUT", `/api/knowledge/${encodeURIComponent(name)}/credential`, { ref }),
+    call<Source>("PUT", `/api/v1/knowledge/${encodeURIComponent(name)}/credential`, { ref }),
   syncSource: (name: string) =>
-    call<Source>("POST", `/api/knowledge/${encodeURIComponent(name)}/sync`),
+    call<Source>("POST", `/api/v1/knowledge/${encodeURIComponent(name)}/sync`),
   deleteSource: (name: string) =>
-    call<void>("DELETE", `/api/knowledge/${encodeURIComponent(name)}`),
+    call<void>("DELETE", `/api/v1/knowledge/${encodeURIComponent(name)}`),
   documents: (name: string) =>
-    call<{ documents: Doc[] }>("GET", `/api/knowledge/${encodeURIComponent(name)}/documents`).then(
-      (r) => r.documents,
-    ),
+    call<{ documents: Doc[] }>(
+      "GET",
+      `/api/v1/knowledge/${encodeURIComponent(name)}/documents`,
+    ).then((r) => r.documents),
   addDocument: (name: string, d: { title: string; uri: string; text: string }) =>
-    call<Doc>("POST", `/api/knowledge/${encodeURIComponent(name)}/documents`, d),
+    call<Doc>("POST", `/api/v1/knowledge/${encodeURIComponent(name)}/documents`, d),
   /** Starts a private conversation that continues an imported document, as it was listed. */
   continueImport: (name: string, id: string, body: ContinueImportedDocumentBody) =>
     call<Thread>(
       "POST",
-      `/api/knowledge/${encodeURIComponent(name)}/documents/${encodeURIComponent(id)}/continue`,
+      `/api/v1/knowledge/${encodeURIComponent(name)}/documents/${encodeURIComponent(id)}/continue`,
       body,
     ),
   removeDocument: (name: string, id: string) =>
     call<void>(
       "DELETE",
-      `/api/knowledge/${encodeURIComponent(name)}/documents/${encodeURIComponent(id)}`,
+      `/api/v1/knowledge/${encodeURIComponent(name)}/documents/${encodeURIComponent(id)}`,
     ),
   excludeDocument: (name: string, id: string, excluded: boolean) =>
     call<Doc>(
-      "PUT",
-      `/api/knowledge/${encodeURIComponent(name)}/documents/${encodeURIComponent(id)}`,
+      "PATCH",
+      `/api/v1/knowledge/${encodeURIComponent(name)}/documents/${encodeURIComponent(id)}`,
       { excluded },
     ),
   saveVariant: (name: string, variant: string) =>
-    call<{ name: string }>("POST", `/api/knowledge/${encodeURIComponent(name)}/variants`, {
+    call<{ name: string }>("POST", `/api/v1/knowledge/${encodeURIComponent(name)}/variants`, {
       name: variant,
     }),
   deleteVariant: (name: string, variant: string) =>
     call<void>(
       "DELETE",
-      `/api/knowledge/${encodeURIComponent(name)}/variants/${encodeURIComponent(variant)}`,
+      `/api/v1/knowledge/${encodeURIComponent(name)}/variants/${encodeURIComponent(variant)}`,
     ),
   searchKnowledgeDetailed: (q: string, source: string, variant = "") =>
     call<{ hits: Hit[]; warnings?: { source: string; cause: string }[] }>(
       "GET",
-      `/api/knowledge/search?${new URLSearchParams(variant ? { q, source, variant } : { q, source })}`,
+      `/api/v1/knowledge/search?${new URLSearchParams(variant ? { q, source, variant } : { q, source })}`,
     ),
   searchKnowledge: (q: string, source: string, variant = "") =>
     call<{ hits: Hit[] }>(
       "GET",
-      `/api/knowledge/search?${new URLSearchParams(variant ? { q, source, variant } : { q, source })}`,
+      `/api/v1/knowledge/search?${new URLSearchParams(variant ? { q, source, variant } : { q, source })}`,
     ).then((r) => r.hits),
   catalog: (q?: string) =>
-    call<CatalogPage>("GET", `/api/catalog${q ? `?${new URLSearchParams({ q })}` : ""}`),
+    call<CatalogPage>("GET", `/api/v1/catalog${q ? `?${new URLSearchParams({ q })}` : ""}`),
   /** The corpora the caller may read, by name (docs/architecture/sources.md#corpora). */
-  corpora: () => call<{ corpora: Corpus[] }>("GET", "/api/corpora").then((r) => r.corpora),
+  corpora: () => call<{ corpora: Corpus[] }>("GET", "/api/v1/corpora").then((r) => r.corpora),
   corpus: (name: string) => call<Corpus>("GET", corpusPath(name)),
-  createCorpus: (input: CorpusCreate) => call<Corpus>("POST", "/api/corpora", input),
+  createCorpus: (input: CorpusCreate) => call<Corpus>("POST", "/api/v1/corpora", input),
   /** Only the owner changes a corpus; with `version`, a change after someone else's is refused (409). */
   updateCorpus: (name: string, change: CorpusChange) =>
     call<Corpus>("PATCH", corpusPath(name), change),
@@ -2105,9 +2156,9 @@ export const api = {
   buildCorpusGraph: (name: string) => call<GraphView>("POST", `${corpusPath(name)}/graph/build`),
   /** Confirm, decline or hand off who owns a document or table. */
   /** The workspace graph across every corpus the caller may read, and its health. */
-  workspaceGraph: () => call<GraphView>("GET", "/api/graph"),
+  workspaceGraph: () => call<GraphView>("GET", "/api/v1/graph"),
   decideGraphOwner: (id: string, action: OwnerAction) =>
-    call<GraphNodeView>("PUT", `/api/graph/nodes/${encodeURIComponent(id)}/owner`, action),
+    call<GraphNodeView>("POST", `/api/v1/graph/nodes/${encodeURIComponent(id)}/owner`, action),
   /** Propose types from the warehouse tables a corpus holds; kept as `proposed_ontology`. */
   inferOntology: (name: string) => call<Corpus>("POST", `${corpusPath(name)}/ontology/infer`),
   /** Accept the proposed types named, or every one when none is named. */
@@ -2116,23 +2167,29 @@ export const api = {
   discardOntology: (name: string) => call<Corpus>("POST", `${corpusPath(name)}/ontology/discard`),
   /** A Snowflake connector that holds no credential: each reader gives their own login. */
   createSnowflakeConnector: (input: SnowflakeSetupInput) =>
-    call<CatalogConnector>("POST", "/api/catalog/connectors/snowflake", input),
+    call<CatalogConnector>("POST", "/api/v1/catalog/connectors/snowflake", input),
   /** Your own login to a warehouse: a reference, or the token where the workspace keeps values. */
   putCatalogLogin: (name: string, login: CatalogLoginInput) =>
-    call<void>("PUT", `/api/catalog/connectors/${encodeURIComponent(name)}/login`, login),
+    call<void>("PUT", `/api/v1/catalog/connectors/${encodeURIComponent(name)}/login`, login),
   deleteCatalogLogin: (name: string) =>
-    call<void>("DELETE", `/api/catalog/connectors/${encodeURIComponent(name)}/login`),
+    call<void>("DELETE", `/api/v1/catalog/connectors/${encodeURIComponent(name)}/login`),
   removeCorpusMember: (name: string, member: CorpusMemberRef) =>
     call<Corpus>(
       "DELETE",
       `${corpusPath(name)}/members/${member.kind}/${encodeURIComponent(member.name)}`,
     ),
   crawlCatalogConnector: (name: string) =>
-    call<CatalogConnector>("POST", `/api/catalog/connectors/${encodeURIComponent(name)}/crawl`),
+    call<CatalogConnector>("POST", `/api/v1/catalog/connectors/${encodeURIComponent(name)}/crawl`),
   publishCatalogConnector: (name: string) =>
-    call<CatalogConnector>("POST", `/api/catalog/connectors/${encodeURIComponent(name)}/publish`),
+    call<CatalogConnector>(
+      "POST",
+      `/api/v1/catalog/connectors/${encodeURIComponent(name)}/publish`,
+    ),
   withdrawCatalogConnector: (name: string) =>
-    call<CatalogConnector>("DELETE", `/api/catalog/connectors/${encodeURIComponent(name)}/publish`),
+    call<CatalogConnector>(
+      "DELETE",
+      `/api/v1/catalog/connectors/${encodeURIComponent(name)}/publish`,
+    ),
   logout: () => call<void>("POST", "/auth/logout"),
 };
 
@@ -2183,7 +2240,7 @@ export function subscribe(
   if (filter.thread) query.set("thread", filter.thread);
   const qs = query.toString();
   return openStream(
-    `/api/events${qs ? `?${qs}` : ""}`,
+    `/api/v1/events${qs ? `?${qs}` : ""}`,
     (source, resumed) => {
       // A source reconnects by itself after an error, and opens again when it does.
       let again = resumed;
@@ -2311,7 +2368,7 @@ export interface Judgement {
   run?: string;
 }
 
-const agentPath = (name: string) => `/api/agents/${encodeURIComponent(name)}`;
+const agentPath = (name: string) => `/api/v1/agents/${encodeURIComponent(name)}`;
 
 export const callGovernance = {
   /** An agent's call policy, or its default (version 0). Needs agents:read. */
@@ -2329,7 +2386,7 @@ export const callGovernance = {
   approvalQueue: (agent: string, state: "open" | "resolved" | "all" = "open") =>
     call<{ messages: QueuedApproval[]; next: string | null }>(
       "GET",
-      `/api/inbox?${new URLSearchParams({ kind: "approval", agent, state })}`,
+      `/api/v1/inbox?${new URLSearchParams({ kind: "approval", agent, state })}`,
     ),
 };
 
@@ -2702,8 +2759,8 @@ export interface ProjectAvailability {
 }
 
 /** A project's API path: `~` is the workspace itself. */
-const projectAt = (name: string) => `/api/projects/${projectPath(name)}`;
-const threadPath = (id: string) => `/api/threads/${encodeURIComponent(id)}`;
+const projectAt = (name: string) => `/api/v1/projects/${projectPath(name)}`;
+const threadPath = (id: string) => `/api/v1/sessions/${encodeURIComponent(id)}`;
 
 /** Channels, experts and shared threads: where people and agents work together. */
 export const coworking = {
@@ -2716,7 +2773,7 @@ export const coworking = {
       mode?: "join" | "all";
       sources?: string[];
     },
-  ) => call<Thread>("POST", `${threadPath(id)}/fork`, input),
+  ) => call<Thread>("POST", `${threadPath(id)}/forks`, input),
   bringBack: (id: string, input: { run: string; text?: string }) =>
     call<ThreadMessage>("POST", `${threadPath(id)}/bring-back`, input),
   participants: (
@@ -2726,7 +2783,7 @@ export const coworking = {
       add?: { kind: "person" | "agent"; name: string }[];
       remove?: string[];
     },
-  ) => call<Thread>("PUT", `${threadPath(id)}/participants`, input),
+  ) => call<Thread>("PATCH", `${threadPath(id)}/participants`, input),
   channels: (project: string) =>
     call<{ channels: Channel[] }>("GET", `${projectAt(project)}/channels`).then((r) => r.channels),
   createChannel: (
@@ -2737,7 +2794,7 @@ export const coworking = {
     project: string,
     name: string,
     c: { version: number; title: string; purpose: string; default: string },
-  ) => call<Channel>("PUT", `${projectAt(project)}/channels/${encodeURIComponent(name)}`, c),
+  ) => call<Channel>("PATCH", `${projectAt(project)}/channels/${encodeURIComponent(name)}`, c),
   archiveChannel: (project: string, name: string) =>
     call<void>("DELETE", `${projectAt(project)}/channels/${encodeURIComponent(name)}`),
   experts: (project: string) =>
@@ -2755,12 +2812,13 @@ export const coworking = {
   /** One page of a channel's threads, most recently active first. */
   threads: (project: string, channel: string, before?: string) => {
     const q = new URLSearchParams({
+      view: "thread",
       project: project === "" ? "~" : project,
       channel,
       limit: "30",
     });
     if (before) q.set("before", before);
-    return call<{ threads: ThreadSummary[]; next: string | null }>("GET", `/api/threads?${q}`);
+    return call<{ threads: ThreadSummary[]; next: string | null }>("GET", `/api/v1/sessions?${q}`);
   },
   /** A thread and one page of its turns, the newest first; `before` reads the page above. */
   thread: (id: string, before?: string, around?: string) => {
@@ -2770,10 +2828,13 @@ export const coworking = {
         ? `?${new URLSearchParams({ around })}`
         : "";
     return id.startsWith("s_")
-      ? call<AgentSession>("GET", `/api/sessions/${encodeURIComponent(id)}${query}`).then(
+      ? call<AgentSession>("GET", `/api/v1/sessions/${encodeURIComponent(id)}${query}`).then(
           sessionPage,
         )
-      : call<ThreadPage>("GET", `${threadPath(id)}${query}`);
+      : call<ThreadPage>(
+          "GET",
+          `${threadPath(id)}?${new URLSearchParams(before ? { view: "thread", before } : { view: "thread" })}`,
+        );
   },
   /**
    * Starts a thread: private unless `visibility` says shared, read then by
@@ -2798,8 +2859,8 @@ export const coworking = {
     force_ask?: boolean;
   }): Promise<ThreadPosted & { page?: ThreadPage }> =>
     t.visibility === "shared"
-      ? call<ThreadPosted>("POST", "/api/threads", t)
-      : call<AgentSession>("POST", "/api/sessions", {
+      ? call<ThreadPosted>("POST", "/api/v1/sessions?view=thread", t)
+      : call<AgentSession>("POST", "/api/v1/sessions", {
           text: t.text,
           uploads: t.uploads,
           project: t.project,
@@ -2832,26 +2893,26 @@ export const coworking = {
   skills: (project: string) =>
     call<{ skills: Skill[] }>(
       "GET",
-      `/api/skills?${new URLSearchParams({ project: project === "" ? "~" : project })}`,
+      `/api/v1/skills?${new URLSearchParams({ project: project === "" ? "~" : project })}`,
     ).then((r) => r.skills),
   /** The kinds a `@kind:name` mention can take in a project, such as sme and skill. */
   mentionKinds: (project: string) =>
     call<{ kinds?: MentionKind[] }>(
       "GET",
-      `/api/mentions?${new URLSearchParams({ project: project === "" ? "~" : project })}`,
+      `/api/v1/mentions?${new URLSearchParams({ project: project === "" ? "~" : project })}`,
     ).then((r) => r.kinds ?? []),
   /** At most 20 items of one mention kind, whose names start with `q`. */
   mentionItems: (project: string, kind: string, q: string) =>
     call<{ items?: MentionItem[] }>(
       "GET",
-      `/api/mentions?${new URLSearchParams({ project: project === "" ? "~" : project, kind, q })}`,
+      `/api/v1/mentions?${new URLSearchParams({ project: project === "" ? "~" : project, kind, q })}`,
     ).then((r) => r.items ?? []),
   post: (id: string, m: SessionPostInput) =>
     id.startsWith("s_")
-      ? call<AgentSession>("POST", `/api/sessions/${encodeURIComponent(id)}/messages`, m).then(
+      ? call<AgentSession>("POST", `/api/v1/sessions/${encodeURIComponent(id)}/messages`, m).then(
           sessionPosted,
         )
-      : call<ThreadPosted>("POST", `${threadPath(id)}/messages`, m),
+      : call<ThreadPosted>("POST", `${threadPath(id)}/messages?view=thread`, m),
   /** Changes a thread's record: its title, visibility, default, the agents it routes to and how, and while it has no runs, where it lives. */
   update: (
     id: string,
@@ -2865,11 +2926,11 @@ export const coworking = {
       project?: string;
       channel?: string;
     },
-  ) => call<Thread>("PUT", threadPath(id), t),
+  ) => call<Thread>("PATCH", threadPath(id), t),
   /** Renames a conversation, keeping everything else as it stands. */
   rename: (id: string, title: string) =>
-    call<ThreadPage>("GET", `${threadPath(id)}?limit=1`).then(({ thread: t }) =>
-      call<Thread>("PUT", threadPath(id), {
+    call<ThreadPage>("GET", `${threadPath(id)}?view=thread&limit=1`).then(({ thread: t }) =>
+      call<Thread>("PATCH", threadPath(id), {
         version: t.version,
         title,
         visibility: t.visibility,
@@ -2880,8 +2941,8 @@ export const coworking = {
     ),
   /** Moves a conversation to another project, keeping everything else as it stands. */
   move: (id: string, project: string) =>
-    call<ThreadPage>("GET", `${threadPath(id)}?limit=1`).then(({ thread: t }) =>
-      call<Thread>("PUT", threadPath(id), {
+    call<ThreadPage>("GET", `${threadPath(id)}?view=thread&limit=1`).then(({ thread: t }) =>
+      call<Thread>("PATCH", threadPath(id), {
         version: t.version,
         title: t.title || "",
         visibility: t.visibility,
@@ -2893,29 +2954,29 @@ export const coworking = {
       }),
     ),
   /** The caller's own marks on conversations. */
-  marks: () => call<Marks>("GET", "/api/marks"),
+  marks: () => call<Marks>("GET", "/api/v1/marks"),
   /** Archives a conversation for the caller alone, brings it back, or marks it read. */
   markThread: (id: string, mark: { archived?: boolean; read?: boolean }) =>
     call<Marks>("PATCH", `${threadPath(id)}/marks`, mark),
   /** Dismisses a one-time tip for the caller. */
-  dismissTip: (name: string) => call<Marks>("POST", "/api/marks/tips", { name }),
+  dismissTip: (name: string) => call<Marks>("POST", "/api/v1/marks/tips", { name }),
   /** Dismisses a Home next step by its run. */
-  dismissStep: (run: string) => call<Marks>("POST", "/api/marks/steps", { run }),
+  dismissStep: (run: string) => call<Marks>("POST", "/api/v1/marks/steps", { run }),
   /** Archives a conversation: hidden now, queued for an admin to delete in 30 days, or at once with deleteNow. */
   archive: (id: string, deleteNow = false) =>
     call<Thread>("POST", `${threadPath(id)}/archive`, { delete_now: deleteNow }),
   unarchive: (id: string) => call<Thread>("DELETE", `${threadPath(id)}/archive`),
   deletions: () =>
-    call<{ deletions: Deletion[] }>("GET", "/api/deletions").then((r) => r.deletions),
+    call<{ deletions: Deletion[] }>("GET", "/api/v1/deletions").then((r) => r.deletions),
   approveDeletion: (id: string) =>
-    call<void>("POST", `/api/deletions/${encodeURIComponent(id)}/approve`),
+    call<void>("POST", `/api/v1/deletions/${encodeURIComponent(id)}/approve`),
   rejectDeletion: (id: string) =>
-    call<void>("POST", `/api/deletions/${encodeURIComponent(id)}/reject`),
+    call<void>("POST", `/api/v1/deletions/${encodeURIComponent(id)}/reject`),
   /** The workspace's people whose name or handle holds `q`, for the @ typeahead. */
   people: (q: string, limit = 8) =>
     call<{ people: DirectoryPerson[] }>(
       "GET",
-      `/api/people?${new URLSearchParams({ q, limit: String(limit) })}`,
+      `/api/v1/people?${new URLSearchParams({ q, limit: String(limit) })}`,
     ).then((r) => r.people),
   /** Which agents may answer in a project, for the @ typeahead. */
   available: (project: string) => call<ProjectAvailability>("GET", `${projectAt(project)}/agents`),
@@ -2930,9 +2991,9 @@ export type ReadAuditRecord = {
 };
 
 function operationPolicyPath(scope: "workspace" | "agent" | "project" | "personal", name: string) {
-  if (scope === "personal") return "/api/me/action-policy";
-  if (scope === "workspace") return "/api/action-policy";
-  return `/api/${scope === "agent" ? "agents" : "projects"}/${encodeURIComponent(name || "~")}/action-policy`;
+  if (scope === "personal") return "/api/v1/me/action-policy";
+  if (scope === "workspace") return "/api/v1/action-policy";
+  return `/api/v1/${scope === "agent" ? "agents" : "projects"}/${encodeURIComponent(name || "~")}/action-policy`;
 }
 
 export interface ProjectForkOperation {

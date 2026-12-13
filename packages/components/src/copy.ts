@@ -5803,7 +5803,7 @@ export const defaultCopy = {
     reachSlack: (handle: string) =>
       `Mention **@${handle}** in a channel, send me a message, or start from here.`,
     askLabel: "What should we work on?",
-    /** In the composer's place while agents cannot answer (`ready` on GET /api/me). */
+    /** In the composer's place while agents cannot answer (`ready` on GET /api/v1/me). */
     notReady: "Agents cannot answer yet",
     /** Its one action for someone who may fix why: the page that does. */
     setUp: "Set Up",
@@ -7099,7 +7099,7 @@ export const defaultCopy = {
       limits: "Open Limits",
       apps: "Open Apps",
       access: "Open Agent Access",
-      /** For a reader who cannot fix a model provider: tell the workspace's admins (`POST /api/me/tell-admin`). */
+      /** For a reader who cannot fix a model provider: tell the workspace's admins (`POST /api/v1/me/tell-admin`). */
       tellAdmin: "Tell an Admin",
       told: "The admins were told.",
       ready: "Agents can answer now. Try again.",

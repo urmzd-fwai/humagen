@@ -175,7 +175,10 @@ test("each artifact is a card with a picture of what it holds, and the open one 
   const picture = cards
     .map((card) => card.querySelector('[data-thumb="image"] img'))
     .find((img) => img);
-  assert.match(picture?.getAttribute("src") ?? "", /^\/api\/artifacts\/[^/]+\/content\?inline=1$/);
+  assert.match(
+    picture?.getAttribute("src") ?? "",
+    /^\/api\/v1\/artifacts\/[^/]+\/content\?inline=1$/,
+  );
   assert.equal(picture?.getAttribute("loading"), "lazy");
   assert.equal(picture?.getAttribute("alt"), "");
   // The picture repeats the card's words, so assistive technology skips it.

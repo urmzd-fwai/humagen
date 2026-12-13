@@ -101,11 +101,11 @@ test("audio is 16-bit little-endian PCM both ways", () => {
 test("the socket is on the page's own origin", () => {
   assert.equal(
     liveAddress("s 1", { protocol: "https:", host: "humagen.example" }),
-    "wss://humagen.example/api/sessions/s%201/voice/live",
+    "wss://humagen.example/api/v1/sessions/s%201/voice/live",
   );
   assert.equal(
     liveAddress("s1", { protocol: "http:", host: "localhost:5173" }),
-    "ws://localhost:5173/api/sessions/s1/voice/live",
+    "ws://localhost:5173/api/v1/sessions/s1/voice/live",
   );
 });
 

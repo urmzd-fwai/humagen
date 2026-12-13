@@ -17,13 +17,13 @@ import (
 
 // Billing policies are a workspace's limits. Anyone in the workspace can read
 // them and what has been used against them. Only an admin can change them.
-func (s *Server) billingRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/policies", s.authed(auth.BillingRead, s.listPolicies))
-	mux.HandleFunc("PUT /api/policies", s.authed(auth.BillingWrite, s.putPolicy))
-	mux.HandleFunc("DELETE /api/policies", s.authed(auth.BillingWrite, s.deletePolicy))
-	mux.HandleFunc("GET /api/policies/history", s.authed(auth.BillingRead, s.policyHistory))
-	mux.HandleFunc("GET /api/usage", s.authed(auth.BillingRead, s.usage))
-	mux.HandleFunc("GET /api/usage/notices", s.authed(auth.BillingRead, s.usageNotices))
+func (s *Server) billingRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/policies", s.authed(auth.BillingRead, s.listPolicies))
+	mux.HandleFunc("PUT /api/v1/policies", s.authed(auth.BillingWrite, s.putPolicy))
+	mux.HandleFunc("DELETE /api/v1/policies", s.authed(auth.BillingWrite, s.deletePolicy))
+	mux.HandleFunc("GET /api/v1/policies/history", s.authed(auth.BillingRead, s.policyHistory))
+	mux.HandleFunc("GET /api/v1/usage", s.authed(auth.BillingRead, s.usage))
+	mux.HandleFunc("GET /api/v1/usage/notices", s.authed(auth.BillingRead, s.usageNotices))
 }
 
 // policyView is a policy and what whoever last changed it is called. The

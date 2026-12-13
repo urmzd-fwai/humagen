@@ -69,5 +69,5 @@ func exerciseEvaluationPolicyContract(t *testing.T, c *contract) {
 	settings := c.f.p.Settings(tenant)
 	settings.Prompts.Workspace = "Require stronger evidence"
 	body, _ := json.Marshal(settings)
-	c.call(token, "PUT", "/api/settings", "/api/settings", string(body), http.StatusConflict)
+	c.call(token, "PUT", "/api/v1/settings", "/api/v1/settings", string(body), http.StatusConflict)
 }

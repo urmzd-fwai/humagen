@@ -161,7 +161,7 @@ export function useFailureCard({
     if (retrying) return;
     setRetrying(true);
     setProblem("");
-    call<Run>("POST", `/api/runs/${encodeURIComponent(run.id)}/retry`)
+    call<Run>("POST", `/api/v1/runs/${encodeURIComponent(run.id)}/retry`)
       .then(() => onChanged())
       .catch((error) => {
         setRetrying(false);
@@ -309,7 +309,7 @@ function ReportIssue({
     if (sending) return;
     setSending(true);
     setProblem("");
-    call<ProjectActionItem>("POST", `/api/runs/${encodeURIComponent(run.id)}/report`, {
+    call<ProjectActionItem>("POST", `/api/v1/runs/${encodeURIComponent(run.id)}/report`, {
       summary: reportText(
         turn.failure ? failureLead(turn.failure) : defaultCopy.status.failed,
         300,

@@ -184,9 +184,9 @@ func TestImportSkillsNamesASkillTheServerCannotRead(t *testing.T) {
 	var drafts []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/api/library/skills":
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/library/skills":
 			fmt.Fprint(w, `{"skills":[],"unreadable":["depot"]}`)
-		case r.Method == http.MethodPost && r.URL.Path == "/api/library/skills":
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/library/skills":
 			var body struct{ Definition library.Definition }
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			drafts = append(drafts, body.Definition.Name)

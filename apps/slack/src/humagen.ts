@@ -21,7 +21,7 @@ import {
 
 export type { Run, RunEvent, WireProject };
 
-/** Who the platform says is calling, as `GET /api/me` answers. */
+/** Who the platform says is calling, as `GET /api/v1/me` answers. */
 export interface Me {
   principal: { subject: string; tenant: string; kind: "user" | "machine"; name?: string };
   permissions: string[];
@@ -34,7 +34,7 @@ export interface Agent {
 }
 
 /**
- * How an agent chose to look, as `GET /api/agents` gives it. Only the fields
+ * How an agent chose to look, as `GET /api/v1/agents` gives it. Only the fields
  * this app reads: the name its messages carry, its picture, and what it
  * offers on Home.
  */
@@ -45,7 +45,7 @@ export interface AgentLook {
   starters?: { title: string; prompt: string }[];
 }
 
-/** An agent revision, as `GET /api/agents` lists them. Only the fields this app reads. */
+/** An agent revision, as `GET /api/v1/agents` lists them. Only the fields this app reads. */
 export interface Revision {
   spec: Agent;
   rev?: number;
@@ -73,7 +73,7 @@ export interface ClientRecord {
 
 /**
  * A Slack account a person linked to themselves in the workspace, as
- * `GET /api/clients/{id}/accounts/{account}` reads it for the client's team.
+ * `GET /api/v1/clients/{id}/accounts/{account}` reads it for the client's team.
  */
 export interface LinkedAccount {
   id: string;
@@ -88,7 +88,7 @@ export interface ActAs {
 }
 
 /**
- * The body of `POST /api/runs`, and nothing more: the route refuses fields it
+ * The body of `POST /api/v1/runs`, and nothing more: the route refuses fields it
  * does not know, so who asked in Slack, the client and the thread cannot be
  * sent. See the README for what the API would need.
  */
@@ -123,7 +123,7 @@ export interface SurfaceRef {
   app_user?: string;
 }
 
-/** The body of `POST /api/threads` with a surface: a Slack person's message. */
+/** The body of `POST /api/v1/sessions?view=thread` with a surface: a Slack person's message. */
 export interface ThreadPostRequest {
   text: string;
   act_as: ActAs;
@@ -138,7 +138,7 @@ export interface ThreadPostRequest {
   listen?: boolean;
 }
 
-/** What posting a message did, as `POST /api/threads` answers. Only the fields this app reads. */
+/** What posting a message did, as `POST /api/v1/sessions?view=thread` answers. Only the fields this app reads. */
 export interface ThreadPosted {
   thread: { id: string; project: string; channel: string; visibility: string };
   message: { id: string; text: string };
@@ -239,7 +239,7 @@ export class HumagenError extends Error {
 }
 
 /**
- * The conflict `POST /api/sessions` answers for a Slack thread that started
+ * The conflict `POST /api/v1/sessions` answers for a Slack thread that started
  * as a conversation, before threads outside a bound channel were sessions.
  * The thread stays a conversation: it is posted to with `postThread`.
  */
@@ -512,29 +512,29 @@ const sleep = (ms: number, signal: AbortSignal) =>
  *
  * | Call | Route |
  * |------|-------|
- * | getMe | `GET /api/me` |
- * | listAgents | `GET /api/agents` |
- * | getClient | `GET /api/clients/{id}` |
- * | linkedAccount | `GET /api/clients/{id}/accounts/{account}` |
- * | createRun | `POST /api/runs` with an `Idempotency-Key` header |
- * | getRun | `GET /api/runs/{id}` |
- * | getThread | `GET /api/threads/{id}` |
- * | runEvents, notices | `GET /api/events?run=` (or `?inbox=true`) as server-sent events, resumed with `from` |
- * | stopRun | `POST /api/runs/{id}/stop` |
- * | answerQuestion | `POST /api/runs/{id}/questions/{question}/answer` |
- * | answerQuestions | `POST /api/runs/{id}/answers` |
- * | postThread | `POST /api/threads` with a surface |
- * | postSession | `POST /api/sessions` with a surface |
- * | setApprovalMode | `PUT /api/threads/{id}/approval` with `act_as` |
- * | getInboxMessage, inboxMessageFor | `GET /api/inbox/{id}`, for a person with `act_as_client` and `act_as_user` |
- * | resolveFor | `POST /api/inbox/{id}/parts/{part}/resolve` with `act_as` |
- * | threadTitle | `GET /api/threads/{id}?limit=1` |
- * | bindings | `GET /api/clients/{id}/bindings` |
- * | recordDelivery | `PUT /api/inbox/{id}/deliveries/{client}` |
- * | announcements | `GET /api/projects/{name}/inbox?kind=announcement&state=all` |
- * | inboxFor | `GET /api/inbox` with `act_as_client` and `act_as_user` |
- * | projectsFor | `GET /api/projects` with `act_as_client` and `act_as_user`, every page |
- * | inbox | `GET /api/inbox`, `GET /api/inbox/{id}`, `POST /api/inbox/{id}/read`, `/dismiss`, `/snooze`, `/parts/{part}/resolve` |
+ * | getMe | `GET /api/v1/me` |
+ * | listAgents | `GET /api/v1/agents` |
+ * | getClient | `GET /api/v1/clients/{id}` |
+ * | linkedAccount | `GET /api/v1/clients/{id}/accounts/{account}` |
+ * | createRun | `POST /api/v1/runs` with an `Idempotency-Key` header |
+ * | getRun | `GET /api/v1/runs/{id}` |
+ * | getThread | `GET /api/v1/sessions/{id}?view=thread` |
+ * | runEvents, notices | `GET /api/v1/events?run=` (or `?inbox=true`) as server-sent events, resumed with `from` |
+ * | stopRun | `POST /api/v1/runs/{id}/stop` |
+ * | answerQuestion | `POST /api/v1/runs/{id}/questions/{question}/answer` |
+ * | answerQuestions | `POST /api/v1/runs/{id}/answers` |
+ * | postThread | `POST /api/v1/sessions?view=thread` with a surface |
+ * | postSession | `POST /api/v1/sessions` with a surface |
+ * | setApprovalMode | `PUT /api/v1/sessions/{id}/approval` with `act_as` |
+ * | getInboxMessage, inboxMessageFor | `GET /api/v1/inbox/{id}`, for a person with `act_as_client` and `act_as_user` |
+ * | resolveFor | `POST /api/v1/inbox/{id}/parts/{part}/resolve` with `act_as` |
+ * | threadTitle | `GET /api/v1/sessions/{id}?view=thread&limit=1` |
+ * | bindings | `GET /api/v1/clients/{id}/bindings` |
+ * | recordDelivery | `PUT /api/v1/inbox/{id}/deliveries/{client}` |
+ * | announcements | `GET /api/v1/projects/{name}/inbox?kind=announcement&state=all` |
+ * | inboxFor | `GET /api/v1/inbox` with `act_as_client` and `act_as_user` |
+ * | projectsFor | `GET /api/v1/projects` with `act_as_client` and `act_as_user`, every page |
+ * | inbox | `GET /api/v1/inbox`, `GET /api/v1/inbox/{id}`, `POST /api/v1/inbox/{id}/read`, `/dismiss`, `/snooze`, `/parts/{part}/resolve` |
  */
 export function httpHumagen(cfg: {
   baseUrl: string;
@@ -635,7 +635,7 @@ export function httpHumagen(cfg: {
         } else {
           query.set("inbox", "true");
         }
-        const res = await send("GET", `/api/events?${query}`, {
+        const res = await send("GET", `/api/v1/events?${query}`, {
           signal,
           headers: { accept: "text/event-stream" },
         });
@@ -678,44 +678,47 @@ export function httpHumagen(cfg: {
     connections: (as) =>
       http(
         "GET",
-        `/api/me/credentials?${new URLSearchParams({ act_as_client: as.client, act_as_user: as.user })}`,
+        `/api/v1/me/credentials?${new URLSearchParams({ act_as_client: as.client, act_as_user: as.user })}`,
       ),
     connect: (provider, ref, as) =>
       http(
         "PUT",
-        `/api/me/credentials/${enc(provider)}?${new URLSearchParams({ act_as_client: as.client, act_as_user: as.user })}`,
+        `/api/v1/me/credentials/${enc(provider)}?${new URLSearchParams({ act_as_client: as.client, act_as_user: as.user })}`,
         { ref },
       ),
     disconnect: (provider, as) =>
       http(
         "DELETE",
-        `/api/me/credentials/${enc(provider)}?${new URLSearchParams({ act_as_client: as.client, act_as_user: as.user })}`,
+        `/api/v1/me/credentials/${enc(provider)}?${new URLSearchParams({ act_as_client: as.client, act_as_user: as.user })}`,
       ),
-    saveFeedback: (run, body) => http("PUT", `/api/runs/${enc(run)}/feedback`, body),
+    saveFeedback: (run, body) => http("PUT", `/api/v1/runs/${enc(run)}/feedback`, body),
     getRunFor: (id, as) =>
       orNull(
         http(
           "GET",
-          `/api/runs/${enc(id)}?${new URLSearchParams({ act_as_client: as.client, act_as_user: as.user })}`,
+          `/api/v1/runs/${enc(id)}?${new URLSearchParams({ act_as_client: as.client, act_as_user: as.user })}`,
         ),
       ),
-    getMe: () => http<Me>("GET", "/api/me"),
+    getMe: () => http<Me>("GET", "/api/v1/me"),
     listAgents: () =>
       http<{ agents: Revision[]; builtin?: string[]; looks?: Record<string, AgentLook> }>(
         "GET",
-        "/api/agents",
+        "/api/v1/agents",
       ),
-    getClient: (id) => orNull(http<ClientRecord>("GET", `/api/clients/${enc(id)}`)),
+    getClient: (id) => orNull(http<ClientRecord>("GET", `/api/v1/clients/${enc(id)}`)),
     linkedAccount: (id, user) =>
-      orNull(http<LinkedAccount>("GET", `/api/clients/${enc(id)}/accounts/${enc(user)}`)),
+      orNull(http<LinkedAccount>("GET", `/api/v1/clients/${enc(id)}/accounts/${enc(user)}`)),
     createRun: (body, key) =>
-      http<Run>("POST", "/api/runs", body, key ? { "Idempotency-Key": key } : undefined),
-    getRun: (id) => orNull(http<Run>("GET", `/api/runs/${enc(id)}`)),
+      http<Run>("POST", "/api/v1/runs", body, key ? { "Idempotency-Key": key } : undefined),
+    getRun: (id) => orNull(http<Run>("GET", `/api/v1/runs/${enc(id)}`)),
     getThread: (id) =>
-      orNull(http<{ turns: { kind: string; run?: Run }[] }>("GET", `/api/threads/${enc(id)}`)).then(
-        (page) => page && { turns: page.turns.flatMap((t) => (t.run ? [t.run] : [])) },
-      ),
-    stopRun: (id) => http<Run>("POST", `/api/runs/${enc(id)}/stop`),
+      orNull(
+        http<{ turns: { kind: string; run?: Run }[] }>(
+          "GET",
+          `/api/v1/sessions/${enc(id)}?view=thread`,
+        ),
+      ).then((page) => page && { turns: page.turns.flatMap((t) => (t.run ? [t.run] : [])) }),
+    stopRun: (id) => http<Run>("POST", `/api/v1/runs/${enc(id)}/stop`),
     answerQuestion: (answer, actAs) =>
       http<unknown>("POST", answerPath(answer), { ...answer.body, act_as: actAs }),
     answerQuestions: (batch, actAs) =>
@@ -734,13 +737,13 @@ export function httpHumagen(cfg: {
         if (item.type === "inbox") yield item.notice;
       }
     },
-    postThread: (body) => http<ThreadPosted>("POST", "/api/threads", body),
+    postThread: (body) => http<ThreadPosted>("POST", "/api/v1/sessions?view=thread", body),
     postSession: async (body) => {
       // A session answers as itself, with what the post did under `posted`.
       const view = await http<{
         thread: ThreadPosted["thread"];
         posted?: Omit<ThreadPosted, "thread">;
-      }>("POST", "/api/sessions", body);
+      }>("POST", "/api/v1/sessions", body);
       return {
         runs: [],
         notified: [],
@@ -752,50 +755,53 @@ export function httpHumagen(cfg: {
       };
     },
     setApprovalMode: (thread, mode, actAs) =>
-      http<unknown>("PUT", `/api/threads/${enc(thread)}/approval`, { mode, act_as: actAs }),
+      http<unknown>("PUT", `/api/v1/sessions/${enc(thread)}/approval`, { mode, act_as: actAs }),
     threadSurface: (id) =>
       orNull(
         http<{ thread: { surface?: { client: string; channel: string; ts: string } } }>(
           "GET",
-          `/api/threads/${enc(id)}?limit=1`,
+          `/api/v1/sessions/${enc(id)}?view=thread&limit=1`,
         ),
       ).then((page) => page?.thread.surface ?? null),
     threadTitle: (id) =>
-      orNull(http<{ thread: { title?: string } }>("GET", `/api/threads/${enc(id)}?limit=1`)).then(
-        (page) => page?.thread.title || null,
-      ),
+      orNull(
+        http<{ thread: { title?: string } }>(
+          "GET",
+          `/api/v1/sessions/${enc(id)}?view=thread&limit=1`,
+        ),
+      ).then((page) => page?.thread.title || null),
     inboxMessageFor: (id, actAs) =>
       orNull(
         http<{ message: WireMessage }>(
           "GET",
-          `/api/inbox/${enc(id)}?${new URLSearchParams({ act_as_client: actAs.client, act_as_user: actAs.user })}`,
+          `/api/v1/inbox/${enc(id)}?${new URLSearchParams({ act_as_client: actAs.client, act_as_user: actAs.user })}`,
         ),
       ).then((r) => r?.message ?? null),
     resolveFor: (id, part, body, actAs) =>
-      http<WireMessage>("POST", `/api/inbox/${enc(id)}/parts/${enc(part)}/resolve`, {
+      http<WireMessage>("POST", `/api/v1/inbox/${enc(id)}/parts/${enc(part)}/resolve`, {
         ...body,
         act_as: actAs,
       }),
     getInboxMessage: (id) =>
-      orNull(http<{ message: WireMessage }>("GET", `/api/inbox/${enc(id)}`)).then(
+      orNull(http<{ message: WireMessage }>("GET", `/api/v1/inbox/${enc(id)}`)).then(
         (r) => r?.message ?? null,
       ),
     deliveryAllowed: (client, channel, run, ts) =>
       http<{ allowed: boolean }>(
         "GET",
-        `/api/clients/${enc(client)}/delivery?${new URLSearchParams({ channel, run, ...(ts ? { ts } : {}) })}`,
+        `/api/v1/clients/${enc(client)}/delivery?${new URLSearchParams({ channel, run, ...(ts ? { ts } : {}) })}`,
       ).then((r) => r.allowed),
     bindings: (client) =>
-      http<{ bindings: Binding[] }>("GET", `/api/clients/${enc(client)}/bindings`).then(
+      http<{ bindings: Binding[] }>("GET", `/api/v1/clients/${enc(client)}/bindings`).then(
         (r) => r.bindings,
       ),
     recordDelivery: (message, client, at) =>
-      http<void>("PUT", `/api/inbox/${enc(message)}/deliveries/${enc(client)}`, at),
+      http<void>("PUT", `/api/v1/inbox/${enc(message)}/deliveries/${enc(client)}`, at),
     announcements: (project, limit) => {
       const q = new URLSearchParams({ kind: "announcement", state: "all", limit: String(limit) });
       return http<{ messages: WireMessage[] }>(
         "GET",
-        `/api/projects/${enc(project || "~")}/inbox?${q}`,
+        `/api/v1/projects/${enc(project || "~")}/inbox?${q}`,
       ).then((r) => r.messages);
     },
     inboxFor: (actAs, query) => {
@@ -805,7 +811,7 @@ export function httpHumagen(cfg: {
       if (query.needs) q.set("needs", "true");
       if (query.news) q.set("news", "true");
       if (query.limit) q.set("limit", String(query.limit));
-      return http("GET", `/api/inbox?${q}`);
+      return http("GET", `/api/v1/inbox?${q}`);
     },
     projectsFor: async (actAs) => {
       const all: WireProject[] = [];
@@ -820,7 +826,7 @@ export function httpHumagen(cfg: {
         if (before) q.set("before", before);
         const r: { projects: WireProject[]; next: string | null } = await http(
           "GET",
-          `/api/projects?${q}`,
+          `/api/v1/projects?${q}`,
         );
         all.push(...r.projects);
         before = r.next;

@@ -134,7 +134,7 @@ person the team's enabled Slack clients map the user to; a user nobody linked
 and two clients map to different people acts for nobody.
 
 The same credential, and no other, records where the app posted an inbox
-message: `PUT /api/inbox/{id}/deliveries/{client}` with `{channel, ts}`. The
+message: `PUT /api/v1/inbox/{id}/deliveries/{client}` with `{channel, ts}`. The
 receipt shows in that message's `deliveries` and its history, to that machine
 only, wherever the message is read, a project's inbox included, so after a restart, an edit
 or a withdrawal the app updates its post instead of posting again. Recording
@@ -332,11 +332,11 @@ What Humagen should have for this:
 
 | Route | Permission |
 |-------|------------|
-| `GET /api/clients` | `clients:read` |
-| `POST /api/clients` | `clients:write` |
-| `GET /api/clients/{id}` | `clients:read` |
-| `PUT /api/clients/{id}` | `clients:write` |
-| `DELETE /api/clients/{id}` | `clients:write` |
+| `GET /api/v1/clients` | `clients:read` |
+| `POST /api/v1/clients` | `clients:write` |
+| `GET /api/v1/clients/{id}` | `clients:read` |
+| `PUT /api/v1/clients/{id}` | `clients:write` |
+| `DELETE /api/v1/clients/{id}` | `clients:write` |
 
 Every role can read. Only an admin can write, because a client hands the
 workspace's agents a credential. The tenant comes from the caller. Another
@@ -346,7 +346,7 @@ clients and never more than 100, with the caps beside it.
 ```sh
 # The server was started with
 #   -secret-refs '<tenant>=HUMAGEN_SLACK_TOKEN_DOCS,HUMAGEN_SLACK_SECRET_DOCS'
-curl -X POST "$HUMAGEN/api/clients" -H "Authorization: Bearer $TOKEN" -d '{
+curl -X POST "$HUMAGEN/api/v1/clients" -H "Authorization: Bearer $TOKEN" -d '{
   "name": "Docs bot",
   "surface": "slack",
   "identity": {"team": "T01ABCDEF", "app_id": "A0DOCS"},
@@ -363,7 +363,7 @@ A second Slack app in the same team, answering as another agent, is the same
 call with another `app_id`, agent and secrets. Limit what it may raise:
 
 ```sh
-curl -X PUT "$HUMAGEN/api/policies" -H "Authorization: Bearer $TOKEN" -d '{
+curl -X PUT "$HUMAGEN/api/v1/policies" -H "Authorization: Bearer $TOKEN" -d '{
   "scope": {"kind": "client", "name": "docs-bot"},
   "period": "day", "max_runs": 200, "max_concurrent": 2
 }'
@@ -438,7 +438,7 @@ or remove one. Creating a client and setting its limits are API calls.
 
 ## Installation controls and bridge direction
 
-`GET /api/clients/{id}/capabilities` lists supported verified event families and
+`GET /api/v1/clients/{id}/capabilities` lists supported verified event families and
 native actions actually registered by the current adapter. A versioned `PUT`
 saves explicit event/action lists and `deliver_outcomes`. Empty lists disable
 those capabilities. Existing installations without a saved policy keep their
@@ -463,9 +463,9 @@ require the channel's current version and existing project/client permissions.
 People link their own GitHub and Slack accounts in the console
 ([accounts a person links](connections.md#accounts-a-person-links)). A link is
 the workspace's, keyed by the surface's own user id, and holds no credential.
-`GET /api/clients/{id}/accounts` (`clients:read`) lists who linked an account
+`GET /api/v1/clients/{id}/accounts` (`clients:read`) lists who linked an account
 on a client's surface, and a Slack client lists its own team's.
-`DELETE /api/clients/{id}/accounts/{account}` (`clients:write`, audited)
+`DELETE /api/v1/clients/{id}/accounts/{account}` (`clients:write`, audited)
 removes one, by the surface's user id. A link decides whom a client acts for
 before the client's people map does (above, and
 [GitHub](github.md#whom-a-comment-acts-for)). Removing a link is how an
@@ -487,11 +487,11 @@ An agent may have a Slack app of its own (RFC 0012): a Slack client whose
 default is the agent, whose `agents` list names it alone, and whose one bot
 stands for it. The console makes one from the agent's Look tab:
 
-1. `GET /api/agents/{name}/slack-app` builds its manifest from the agent's
+1. `GET /api/v1/agents/{name}/slack-app` builds its manifest from the agent's
    look (display name, greeting, starters, color) on the shared app's
    scopes and events, with the link that creates it in Slack.
 2. A Slack admin installs it, and the agent's picture is uploaded as its icon.
-3. `POST /api/agents/{name}/slack-app` with its bot token and signing secret
+3. `POST /api/v1/agents/{name}/slack-app` with its bot token and signing secret
    asks Slack who the bot is (`auth.test`, then `bots.info`), and makes the
    client: its identity from Slack, its home, `slack.machine` and
    `slack.people` copied from the team's other Slack client. It takes

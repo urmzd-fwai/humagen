@@ -46,7 +46,7 @@ const session = (id: string, parent: string, origin = "api"): AgentSessionSummar
 });
 
 const address = "github://urmzd/humagen/pull/5";
-const path = `/api/items/${encodeURIComponent(address)}`;
+const path = `/api/v1/items/${encodeURIComponent(address)}`;
 
 test("an item names what it is, links to it, and lists its sessions and backlinks", async () => {
   const net = stubFetch({
@@ -92,7 +92,7 @@ test("an item names what it is, links to it, and lists its sessions and backlink
 
 test("until the platform serves items, the sessions rooted at the address stand for it", async () => {
   const net = stubFetch({
-    "GET /api/sessions": (_b, q) => ({
+    "GET /api/v1/sessions": (_b, q) => ({
       sessions: q.get("parent") === address ? [session("s_review", address, "github")] : [],
       next: "",
     }),
@@ -106,7 +106,7 @@ test("until the platform serves items, the sessions rooted at the address stand 
 
 test("Sessions keeps one place, and an item's sessions are those rooted at it", async () => {
   const net = stubFetch({
-    "GET /api/sessions": () => ({
+    "GET /api/v1/sessions": () => ({
       sessions: [
         session("s_slack", "slack://T1/C1/1.2", "slack"),
         session("s_pr", address, "github"),
@@ -128,7 +128,7 @@ test("Sessions keeps one place, and an item's sessions are those rooted at it", 
   assert.ok(
     net.seen.some(
       (r) =>
-        r.path.startsWith("/api/sessions?") &&
+        r.path.startsWith("/api/v1/sessions?") &&
         new URLSearchParams(r.path.split("?")[1]).get("parent") === address,
     ),
   );

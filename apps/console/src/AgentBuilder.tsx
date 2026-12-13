@@ -29,14 +29,14 @@ export async function builderSession(name?: string, brief?: string): Promise<str
       if (after) query.set("after", after);
       const page = await call<{ sessions: AgentSessionSummary[]; next?: string }>(
         "GET",
-        `/api/sessions?${query}`,
+        `/api/v1/sessions?${query}`,
       );
       const existing = page.sessions.find((session) => session.label === label);
       if (existing) {
         if (brief)
           await call<AgentSession>(
             "POST",
-            `/api/sessions/${encodeURIComponent(existing.id)}/messages`,
+            `/api/v1/sessions/${encodeURIComponent(existing.id)}/messages`,
             { text: brief } satisfies SessionPostInput,
           );
         return existing.id;
@@ -45,7 +45,7 @@ export async function builderSession(name?: string, brief?: string): Promise<str
       after = page.next;
     } while (after);
   }
-  const session = await call<AgentSession>("POST", "/api/sessions", {
+  const session = await call<AgentSession>("POST", "/api/v1/sessions", {
     agent: BUILDER_AGENT,
     ...(label ? { label } : {}),
     text:

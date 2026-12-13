@@ -8,12 +8,12 @@ import (
 	"github.com/urmzd/humagen/pkg/auth"
 )
 
-func (s *Server) scratchpadRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/threads/{id}/scratchpads", s.authed(auth.RunsRead, s.seenThread(s.listScratchpads)))
-	mux.HandleFunc("POST /api/threads/{id}/scratchpads", s.authed(auth.RunsWrite, s.seenThread(s.createScratchpad)))
-	mux.HandleFunc("GET /api/threads/{id}/scratchpads/{pad}", s.authed(auth.RunsRead, s.seenThread(s.getScratchpad)))
-	mux.HandleFunc("PUT /api/threads/{id}/scratchpads/{pad}", s.authed(auth.RunsWrite, s.seenThread(s.updateScratchpad)))
-	mux.HandleFunc("DELETE /api/threads/{id}/scratchpads/{pad}", s.authed(auth.RunsWrite, s.seenThread(s.deleteScratchpad)))
+func (s *Server) scratchpadRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/sessions/{id}/scratchpads", s.authed(auth.RunsRead, s.seenThread(s.listScratchpads)))
+	mux.HandleFunc("POST /api/v1/sessions/{id}/scratchpads", s.authed(auth.RunsWrite, s.seenThread(s.createScratchpad)))
+	mux.HandleFunc("GET /api/v1/sessions/{id}/scratchpads/{pad}", s.authed(auth.RunsRead, s.seenThread(s.getScratchpad)))
+	mux.HandleFunc("PUT /api/v1/sessions/{id}/scratchpads/{pad}", s.authed(auth.RunsWrite, s.seenThread(s.updateScratchpad)))
+	mux.HandleFunc("DELETE /api/v1/sessions/{id}/scratchpads/{pad}", s.authed(auth.RunsWrite, s.seenThread(s.deleteScratchpad)))
 }
 
 func (s *Server) listScratchpads(w http.ResponseWriter, r *http.Request, who auth.Principal) {

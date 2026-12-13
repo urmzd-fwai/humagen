@@ -249,7 +249,7 @@ const asAdmin = async (path: string, init: RequestInit) =>
  */
 let mapped: Promise<void> | null = null;
 function appClient(subject: string): Promise<void> {
-  mapped ??= asAdmin("/api/clients", {
+  mapped ??= asAdmin("/api/v1/clients", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -456,7 +456,7 @@ test(
     // An agent on a model server nothing listens on: every attempt's call is
     // refused, which a retry may get past, so each attempt fails and is retried
     // until the ledger ends the run, without leaving the machine.
-    const made = await asAdmin("/api/agents", {
+    const made = await asAdmin("/api/v1/agents", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -524,7 +524,7 @@ test(
     const c = appHumagen();
     const me = (await c.getMe()).principal;
     // A model server nothing listens on keeps the run retrying its turn, so the run is in flight.
-    const made = await asAdmin("/api/agents", {
+    const made = await asAdmin("/api/v1/agents", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({

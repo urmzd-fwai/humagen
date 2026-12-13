@@ -11,11 +11,11 @@ import (
 // conversationMemoryRoutes are a session's own memory: what everyone
 // answering in it is sent (internal/platform/conversation_memory.go). Each
 // is behind seenSession, so a session the caller does not read is 404.
-func (s *Server) conversationMemoryRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/sessions/{id}/memory", s.authed(auth.RunsRead, s.seenSession(s.listConversationMemory)))
-	mux.HandleFunc("POST /api/sessions/{id}/memory", s.authed(auth.RunsWrite, s.seenSession(s.addConversationMemory)))
-	mux.HandleFunc("POST /api/sessions/{id}/memory/approve", s.authed(auth.RunsWrite, s.seenSession(s.approveConversationMemory)))
-	mux.HandleFunc("DELETE /api/sessions/{id}/memory/{note}", s.authed(auth.RunsWrite, s.seenSession(s.forgetConversationMemory)))
+func (s *Server) conversationMemoryRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/sessions/{id}/memory", s.authed(auth.RunsRead, s.seenSession(s.listConversationMemory)))
+	mux.HandleFunc("POST /api/v1/sessions/{id}/memory", s.authed(auth.RunsWrite, s.seenSession(s.addConversationMemory)))
+	mux.HandleFunc("POST /api/v1/sessions/{id}/memory/approve", s.authed(auth.RunsWrite, s.seenSession(s.approveConversationMemory)))
+	mux.HandleFunc("DELETE /api/v1/sessions/{id}/memory/{note}", s.authed(auth.RunsWrite, s.seenSession(s.forgetConversationMemory)))
 }
 
 func (s *Server) listConversationMemory(w http.ResponseWriter, r *http.Request, who auth.Principal) {

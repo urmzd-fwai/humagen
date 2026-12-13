@@ -22,7 +22,7 @@ test("New agent starts one builder session and opens it only after acceptance", 
   let finish: ((value: unknown) => void) | undefined;
   const opened: string[] = [];
   net = stubFetch({
-    "POST /api/sessions": (body) => {
+    "POST /api/v1/sessions": (body) => {
       assert.equal((body as { agent: string }).agent, "humagen");
       assert.match((body as { text: string }).text, /before asking for approval/);
       return new Promise((resolve) => {
@@ -44,7 +44,7 @@ test("New agent starts one builder session and opens it only after acceptance", 
 
 test("Edit with Humagen resumes the agent's labeled session with the builder without sending another prompt", async () => {
   net = stubFetch({
-    "GET /api/sessions": (_body, query) => {
+    "GET /api/v1/sessions": (_body, query) => {
       assert.equal(query.get("agent"), "humagen");
       assert.equal(query.get("mine"), "true");
       return { sessions: [{ id: "s_manage", label: "manage-writer" }] };
@@ -62,7 +62,7 @@ test("Edit with Humagen resumes the agent's labeled session with the builder wit
 
 test("management-session lookup follows the server cursor without posting a duplicate", async () => {
   net = stubFetch({
-    "GET /api/sessions": (_body, query) =>
+    "GET /api/v1/sessions": (_body, query) =>
       query.get("after") === "s_page"
         ? { sessions: [{ id: "s_older", label: "manage-writer" }] }
         : { sessions: [{ id: "s_page", label: "different" }], next: "s_page" },
@@ -81,7 +81,7 @@ test("management-session lookup follows the server cursor without posting a dupl
 test("agent health shows actual failed checks and before-after scores, then refreshes a refused read", async () => {
   let refused = true;
   net = stubFetch({
-    "GET /api/agents/writer/health": () =>
+    "GET /api/v1/agents/writer/health": () =>
       refused
         ? new Response(JSON.stringify({ error: "Health temporarily unavailable" }), { status: 503 })
         : {
@@ -99,7 +99,7 @@ test("agent health shows actual failed checks and before-after scores, then refr
               },
             ],
           },
-    "GET /api/agents/writer/changes": () => [
+    "GET /api/v1/agents/writer/changes": () => [
       {
         id: "c1",
         evaluated: true,
@@ -130,7 +130,7 @@ test("every agent is listed whatever its sessions are doing, and eval regression
       }) as Revision,
   );
   net = stubFetch({
-    "GET /api/agent-roster": () => ({
+    "GET /api/v1/agent-roster": () => ({
       controls: {
         "failed-agent": { state: "failed" },
         "eval-agent": { state: "ready" },
@@ -139,7 +139,7 @@ test("every agent is listed whatever its sessions are doing, and eval regression
     }),
     ...Object.fromEntries(
       revisions.map((revision) => [
-        `GET /api/agents/${revision.spec.name}/health`,
+        `GET /api/v1/agents/${revision.spec.name}/health`,
         // As the server says it: a failed check is what makes it needs_review.
         () =>
           revision.spec.name === "eval-agent"

@@ -8,7 +8,7 @@ import { stubFetch } from "./dom.ts";
 import { PersonalMemorySettings } from "./MemorySettings.tsx";
 
 const words = defaultCopy.memoryKeeping;
-const path = "/api/agents/lead/memory";
+const path = "/api/v1/agents/lead/memory";
 
 afterEach(() => cleanup());
 
@@ -187,10 +187,10 @@ const prefs = (personal: Partial<NonNullable<Preferences["personal"]>> = {}): Pr
 test("personal memory settings save each switch and Manage opens the memory with its bar", async () => {
   const saved: unknown[] = [];
   const { restore } = stubFetch({
-    "GET /api/me/memory": () => ({
+    "GET /api/v1/me/memory": () => ({
       notes: [note({ id: "m_p", text: "Prefers short answers.", kind: "preference" })],
     }),
-    "PUT /api/preferences": (body) => {
+    "PATCH /api/v1/preferences": (body) => {
       saved.push(body);
       return { ...prefs(), ...(body as object) };
     },
@@ -233,7 +233,7 @@ test("personal memory settings save each switch and Manage opens the memory with
 });
 
 test("with Remember off, learning from tool runs is off and cannot be turned on", async () => {
-  const { restore } = stubFetch({ "GET /api/me/memory": () => ({ notes: [] }) });
+  const { restore } = stubFetch({ "GET /api/v1/me/memory": () => ({ notes: [] }) });
   try {
     render(
       <PersonalMemorySettings

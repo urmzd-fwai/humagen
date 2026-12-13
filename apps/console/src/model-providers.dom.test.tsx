@@ -31,12 +31,12 @@ const setup = (workspace: ModelProvider[], deployment: string[] = []) => ({
 test("the three kinds are listed, and enabling one sends its key under its own name", async () => {
   let workspace: ModelProvider[] = [];
   net = stubFetch({
-    "GET /api/model-providers": () => setup(workspace),
-    "PUT /api/model-providers/anthropic": () => {
+    "GET /api/v1/model-providers": () => setup(workspace),
+    "PUT /api/v1/model-providers/anthropic": () => {
       workspace = [{ name: "anthropic", kind: "anthropic", key_stored: true }];
       return workspace[0];
     },
-    "POST /api/model-providers/anthropic/check": () => ({
+    "POST /api/v1/model-providers/anthropic/check": () => ({
       id: "provider:anthropic",
       name: "anthropic",
       status: "operational",
@@ -60,7 +60,7 @@ test("the three kinds are listed, and enabling one sends its key under its own n
   fireEvent.click(within(form).getByRole("button", { name: "Set Up" }));
   await screen.findByText("Answering");
   const put = net.seen.find((r) => r.method === "PUT");
-  assert.equal(put?.path, "/api/model-providers/anthropic");
+  assert.equal(put?.path, "/api/v1/model-providers/anthropic");
   assert.deepEqual(put?.body, { kind: "anthropic", key: "sk-secret" });
   assert.equal(screen.queryByText(/sk-secret/), null, "the key is never shown");
 });
@@ -68,8 +68,8 @@ test("the three kinds are listed, and enabling one sends its key under its own n
 test("an OpenAI-compatible server is added by name and address", async () => {
   let workspace: ModelProvider[] = [];
   net = stubFetch({
-    "GET /api/model-providers": () => setup(workspace),
-    "PUT /api/model-providers/groq": (body) => {
+    "GET /api/v1/model-providers": () => setup(workspace),
+    "PUT /api/v1/model-providers/groq": (body) => {
       workspace = [
         {
           name: "groq",
@@ -80,7 +80,7 @@ test("an OpenAI-compatible server is added by name and address", async () => {
       ];
       return { ...workspace[0], ...(body as object) };
     },
-    "POST /api/model-providers/groq/check": () => ({
+    "POST /api/v1/model-providers/groq/check": () => ({
       id: "provider:groq",
       name: "groq",
       status: "operational",
@@ -112,9 +112,9 @@ test("an OpenAI-compatible server is added by name and address", async () => {
 
 test("a provider the deployment declares is read only, and turning one off names what uses it", async () => {
   net = stubFetch({
-    "GET /api/model-providers": () =>
+    "GET /api/v1/model-providers": () =>
       setup([{ name: "openai", kind: "openai", key_stored: true }], ["anthropic"]),
-    "PATCH /api/model-providers/openai": () =>
+    "PATCH /api/v1/model-providers/openai": () =>
       new Response(
         JSON.stringify({ error: 'model provider in use: "openai" is used by @writer' }),
         {
@@ -142,8 +142,8 @@ test("turning a configured provider off and on keeps its row and its key", async
     key_stored: true,
   };
   net = stubFetch({
-    "GET /api/model-providers": () => setup([provider], ["anthropic"]),
-    "PATCH /api/model-providers/openai": (body) => {
+    "GET /api/v1/model-providers": () => setup([provider], ["anthropic"]),
+    "PATCH /api/v1/model-providers/openai": (body) => {
       provider = { ...provider, disabled: !(body as { enabled: boolean }).enabled };
       return provider;
     },
@@ -185,8 +185,9 @@ test("turning a configured provider off and on keeps its row and its key", async
 test("removing a provider confirms in place, and a refusal is said on its row", async () => {
   let refuse = true;
   net = stubFetch({
-    "GET /api/model-providers": () => setup([{ name: "openai", kind: "openai", key_stored: true }]),
-    "DELETE /api/model-providers/openai": () =>
+    "GET /api/v1/model-providers": () =>
+      setup([{ name: "openai", kind: "openai", key_stored: true }]),
+    "DELETE /api/v1/model-providers/openai": () =>
       refuse
         ? new Response(
             JSON.stringify({ error: 'model provider in use: "openai" is used by @writer' }),
@@ -215,7 +216,7 @@ test("removing a provider confirms in place, and a refusal is said on its row", 
 
 test("a chain no enabled provider answers says which it needs", async () => {
   net = stubFetch({
-    "GET /api/model-providers": () => ({ providers: [], kinds: [] }),
+    "GET /api/v1/model-providers": () => ({ providers: [], kinds: [] }),
   });
   const models: ModelRef[] = [
     { provider: "anthropic", model: "claude-sonnet-5-5" },
@@ -231,15 +232,15 @@ test("a chain no enabled provider answers says which it needs", async () => {
 test("a model key the server found where it started is offered by its name, first for its own kind", async () => {
   let workspace: ModelProvider[] = [];
   net = stubFetch({
-    "GET /api/model-providers": () => ({
+    "GET /api/v1/model-providers": () => ({
       ...setup(workspace),
       key_refs: ["env:OPENAI_API_KEY", "env:ANTHROPIC_API_KEY"],
     }),
-    "PUT /api/model-providers/anthropic": (body) => {
+    "PUT /api/v1/model-providers/anthropic": (body) => {
       workspace = [{ name: "anthropic", kind: "anthropic", key_ref: "env:ANTHROPIC_API_KEY" }];
       return { ...workspace[0], ...(body as object) };
     },
-    "POST /api/model-providers/anthropic/check": () => ({
+    "POST /api/v1/model-providers/anthropic/check": () => ({
       id: "provider:anthropic",
       name: "anthropic",
       status: "operational",
@@ -265,7 +266,7 @@ test("a model key the server found where it started is offered by its name, firs
 
 test("another variable is typed, and a server added by address starts on a pasted key", async () => {
   net = stubFetch({
-    "GET /api/model-providers": () => ({ ...setup([]), key_refs: ["env:OPENAI_API_KEY"] }),
+    "GET /api/v1/model-providers": () => ({ ...setup([]), key_refs: ["env:OPENAI_API_KEY"] }),
   });
   render(<ModelProviderSettings canEdit />);
   fireEvent.click(await screen.findByRole("button", { name: "Add OpenAI-Compatible Server" }));

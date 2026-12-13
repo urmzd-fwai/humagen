@@ -76,7 +76,7 @@ The app acts for a person when the client it is (`HUMAGEN_CLIENT`) names the
 app's credential as its `slack.machine`, and the person linked their Slack
 user in the client's team or its `slack.people` maps their Slack user id. The
 app reads one sender's link at a time from
-`GET /api/clients/{id}/accounts/{account}`, kept for 30 seconds, and the
+`GET /api/v1/clients/{id}/accounts/{account}`, kept for 30 seconds, and the
 server decides again on every call. A link that cannot be read leaves the
 sender unknown, never mapped. A delivery that names another team for the sender (Slack Connect) is
 nobody, whatever a link or the map says. An app with no client answers
@@ -94,14 +94,14 @@ minutes, and the app tells at most twenty people a minute, so the reply
 cannot be used to flood a channel or Slack's rate limits.
 
 The server holds the app's credential to the same rule, whatever the app
-sends, so an old or forged app starts nothing either. `POST /api/runs` from a
+sends, so an old or forged app starts nothing either. `POST /api/v1/runs` from a
 credential a Slack client names as its `slack.machine` (or the `slack-app:`
 credential the server makes) needs `act_as` or `asked_by` naming a person the
 client acts for (linked or mapped) who holds `runs:write`; without one it
 answers 403. A run at a
 person's asking acts for nobody and records them as `requested_by`. The same
-credential makes no call (`POST /api/runs/{id}/calls`), runs no assignment
-(`POST /api/assignments/{id}/run`), tests no skill and asks no failed turn
+credential makes no call (`POST /api/v1/runs/{id}/calls`), runs no assignment
+(`POST /api/v1/assignments/{id}/run`), tests no skill and asks no failed turn
 again through the inbox. A stop that names no Slack user stops nothing. Runs the server starts itself
 (schedules, automations, housekeeping) are not affected.
 
@@ -191,12 +191,12 @@ The app works around each of these and says where in its README.
 
 | Missing | Effect today | Proposal |
 |---------|--------------|----------|
-| `actor` on `POST /api/runs` for anyone | Runs are recorded as the Slack person the app's client maps (`act_as`, see [clients](clients.md#people-a-slack-app-answers-for)), and nobody else asks | Built for mapped people. A Slack person nobody mapped starts nothing |
-| `client` on `POST /api/runs`, or a machine bound to a client | The client's run limits and allow-list are not applied by the platform, except that `*` for a person the client acts for (`act_as`) asks only the client's agents whether to join. The app sends `*` only for a client whose list is `*` | Bind a machine credential to one client (a `client` claim, or a `client_id` on the token mapped in the client record) so the platform places its runs as it places webhook runs |
-| `metadata` on `POST /api/runs` | The Slack team, channel and thread a run answers are not on the run; the app derives them from the run id instead | Accept a bounded `metadata` map (string keys and values, a few hundred bytes) and return it on the run, so a surface can find its own place without encoding it in the idempotency key |
-| A router preview that knows a client's allow-list | A client with a list and no default answers nothing, and a default of `*` is not sent for a client with a list: the platform would ask agents past it | `GET /api/join?client=` and the same rule in `POST /api/runs` |
-| The run a retry started, in the resolve response | Retry from Slack starts its own run and acknowledges the inbox part | Return `{message, run}` from `POST /api/inbox/{id}/parts/{part}/resolve` |
-| Feedback with comments | Built: like and dislike open a comment modal and save the rating even when skipped | `PUT /api/runs/{id}/feedback` stores a run reference, rating, reason and comment; the run provides context; `GET` collects paginated records |
+| `actor` on `POST /api/v1/runs` for anyone | Runs are recorded as the Slack person the app's client maps (`act_as`, see [clients](clients.md#people-a-slack-app-answers-for)), and nobody else asks | Built for mapped people. A Slack person nobody mapped starts nothing |
+| `client` on `POST /api/v1/runs`, or a machine bound to a client | The client's run limits and allow-list are not applied by the platform, except that `*` for a person the client acts for (`act_as`) asks only the client's agents whether to join. The app sends `*` only for a client whose list is `*` | Bind a machine credential to one client (a `client` claim, or a `client_id` on the token mapped in the client record) so the platform places its runs as it places webhook runs |
+| `metadata` on `POST /api/v1/runs` | The Slack team, channel and thread a run answers are not on the run; the app derives them from the run id instead | Accept a bounded `metadata` map (string keys and values, a few hundred bytes) and return it on the run, so a surface can find its own place without encoding it in the idempotency key |
+| A router preview that knows a client's allow-list | A client with a list and no default answers nothing, and a default of `*` is not sent for a client with a list: the platform would ask agents past it | `GET /api/v1/join?client=` and the same rule in `POST /api/v1/runs` |
+| The run a retry started, in the resolve response | Retry from Slack starts its own run and acknowledges the inbox part | Return `{message, run}` from `POST /api/v1/inbox/{id}/parts/{part}/resolve` |
+| Feedback with comments | Built: like and dislike open a comment modal and save the rating even when skipped | `PUT /api/v1/runs/{id}/feedback` stores a run reference, rating, reason and comment; the run provides context; `GET` collects paginated records |
 | A modal to type a reply to a question | Built for a question in the inbox, a mention in a person's direct messages, and Something Else on a run's own card in its thread | None |
 | A consequence and a recommended mark on a question's options | Not shown: `Question.options` is a list of labels | Options as objects with a label, an optional one-line consequence and an optional recommended flag |
 | The approval agent's fields and references on the run's question | The card in the run's thread says what the agent decided and why: an allow or deny from the run's answer, and any judgement from the inbox while the app follows the run. A card the app no longer follows (after a restart, or a run that went quiet) shows only the reason from the answer | Carry `judgement` on the run's question as the inbox part does |
@@ -249,7 +249,7 @@ Answers posted before the button was dropped still carry **Run Details**. A
 click on one answers the person who clicked, alone, in an ephemeral message in
 the thread:
 
-| Shown | From `GET /api/runs/{id}` |
+| Shown | From `GET /api/v1/runs/{id}` |
 |-------|---------------------------|
 | Agent | `agent` |
 | Model | `usage.context.model`, the model of the run's latest call |
@@ -314,7 +314,7 @@ shows a few of its cards at a time, and a batch answers only calls the
 person saw. The checked-list layout of a refused carousel, or of more calls
 than a carousel holds, has Approve Selected, Decline Selected, and Approve All
 and Cancel All in its menu. The app answers them in one request
-(`POST /api/runs/{id}/answers`), as the person who pressed, and only for
+(`POST /api/v1/runs/{id}/answers`), as the person who pressed, and only for
 calls the message's list shows: Approve Selected and Decline Selected answer
 the ticked calls, Approve All and Cancel All every listed call. A call added
 after the message was drawn, or one with a long value on its own card, is
@@ -327,7 +327,7 @@ such as a modal, they answer nothing and say so.
 question is said in the thread (who asked, about which action, and what)
 and asked of the agent that made the call, as a message typed in the
 console while a run waits is: by a mapped person as their own message in the
-conversation (`POST /api/threads` with `act_as`), by anyone else through the
+conversation (`POST /api/v1/sessions?view=thread` with `act_as`), by anyone else through the
 app, as a mention there would be. It is answered beside the call, not behind
 it: the call's card keeps waiting with its buttons, and the answer streams
 below it. Deciding stays with Approve and Decline. In a bound channel only a
@@ -339,7 +339,7 @@ where the approval agent decides gated actions, answers what the conversation
 already settles, and asks a person when unsure. In Slack, an approval waiting
 in a run's thread has a menu after its buttons with one row, **Set this
 thread to Auto**, where the app's client maps people. It sets
-the conversation the thread is (`PUT /api/threads/{id}/approval` with
+the conversation the thread is (`PUT /api/v1/sessions/{id}/approval` with
 `act_as`), with the same checks as the console's toggle, made as the person
 who pressed: Humagen decides whether they may, and its refusal is said to
 them alone. A Slack user the client maps to nobody is told their account is
@@ -361,13 +361,13 @@ take answers.
 ### Coworking: channels, threads and mentions
 
 A project's owners bind a Humagen channel to a Slack channel the app's bot is
-already in (`PUT /api/projects/{name}/channels/{channel}` with
+already in (`PATCH /api/v1/projects/{name}/channels/{channel}` with
 `slack: {client, channel}`, or `slack:` on the channel in the Platform
 document). Binding one, or moving a binding, also takes `clients:write`: a
 binding files every new thread in that Slack channel in the project, so which
 channels a project answers in is the client's admins' to decide. An owner
 keeps or removes a binding an admin made. One Slack channel is bound to one channel, a direct message never,
-and archiving a channel unbinds it. `GET /api/clients/{id}/bindings` lists a
+and archiving a channel unbinds it. `GET /api/v1/clients/{id}/bindings` lists a
 client's. A client's `home` (a project and one of its channels) is where
 everything else is filed.
 
@@ -380,7 +380,7 @@ The Slack app listens on a mention, and after one. Nothing else is heard.
 | A direct message | Answers. Every message there is addressed to it |
 | A message that mentions the app, anywhere in it | Answers that message |
 | A mention in a channel thread's first message | Answers, and once the answer is in, the thread is **listened to** (`listening` on the thread). A refused mention, a failed run, or one still quiet or waiting on someone starts no listening |
-| A later reply in a listened thread that mentions nobody, from the person whose mention the app answered most recently there | Reads it and asks the agent whether it calls for it (`POST /api/threads` with `listen`), through the workspace's router ([the router](spec.md#the-router)). The agent answers, or the message is kept as what was said and nothing shows in Slack. With the router off, nothing asks, and the message is kept |
+| A later reply in a listened thread that mentions nobody, from the person whose mention the app answered most recently there | Reads it and asks the agent whether it calls for it (`POST /api/v1/sessions?view=thread` with `listen`), through the workspace's router ([the router](spec.md#the-router)). The agent answers, or the message is kept as what was said and nothing shows in Slack. With the router off, nothing asks, and the message is kept |
 | A mention in a reply of a thread that did not begin with one | Answers once, with what was said in the thread since it was last asked. The thread is not listened to |
 | A reply that mentions nobody in a thread that is not listened to, or from anyone else in a listened one | Not heard, and not kept (409). A late answer to an older mention does not hand the thread back |
 | A reply that mentions nobody, which Humagen could not take (an error, or no answer from it) | Nothing shows in Slack: no notice, no reaction, no status. It is logged. A mention or a direct message that fails is told why |
@@ -446,12 +446,12 @@ all leave the message unanswered.
 
 A thread is filed where its Slack channel is bound, else in the client's
 `home`. A client with no `home` files in the workspace's root, in no project,
-so no project lists its sessions: give it one (`PUT /api/clients/{id}`, or the
+so no project lists its sessions: give it one (`PUT /api/v1/clients/{id}`, or the
 client's page in the console). A person's own project is not a place a client
 can file in: a machine never reads one, so the app could not show the answer.
 
 For a person the client maps, the Slack app posts each message into the Humagen
-thread its Slack thread is, as that person (`POST /api/threads` with
+thread its Slack thread is, as that person (`POST /api/v1/sessions?view=thread` with
 `surface {client, channel, ts, message, app_user}` and `act_as`). Only the
 client's `slack.machine` may, and the platform decides where the thread goes:
 
@@ -461,12 +461,12 @@ client's `slack.machine` may, and the platform decides where the thread goes:
 | A thread in an unbound channel | A shared thread in the client's home |
 | A direct message, or the assistant pane | A private thread in the client's home |
 
-Outside a bound channel the Slack thread is a root session (`POST /api/sessions`
+Outside a bound channel the Slack thread is a root session (`POST /api/v1/sessions`
 with `surface`), filed in the client's home. Its audience follows the Slack
 conversation the app reports, and a thread that reports none is private to the
 person asking. The answer goes back to the same Slack conversation in every
 case: a public channel, a private channel, a group direct message or a direct
-message. Before each write the app asks `GET /api/clients/{id}/delivery` with
+message. Before each write the app asks `GET /api/v1/clients/{id}/delivery` with
 the channel and the thread's `ts`. The server allows a private run in a Slack
 channel only in the Slack thread that started the run's session: the session,
 or the root of its session tree, has that Slack thread as its surface on this
@@ -521,7 +521,7 @@ ask for nobody: the turn is refused as Humagen being unavailable, and the
 next one reads the bindings again.
 
 An announcement of a project whose general channel is bound is posted there,
-top-level, once; the app records where (`PUT /api/inbox/{id}/deliveries/{client}`),
+top-level, once; the app records where (`PUT /api/v1/inbox/{id}/deliveries/{client}`),
 and that receipt is the record of the post, so an edit, a withdrawal or a
 restart updates that post instead of posting again. Once the announcement
 is withdrawn the post says only "This announcement was withdrawn.", and the
@@ -537,7 +537,7 @@ The event stream does not replay what it carried while the app was not
 listening, so each time the stream opens, when the app starts and after
 every reconnect, the app catches up. For each project whose general channel
 is bound to its client it reads the project's newest 50 announcements,
-withdrawn ones too, as its machine reads them (`GET /api/projects/{name}/inbox`,
+withdrawn ones too, as its machine reads them (`GET /api/v1/projects/{name}/inbox`,
 where the machine is shown its own client's receipts and nobody else any),
 and compares them with its receipts:
 
@@ -546,7 +546,7 @@ and compares them with its receipts:
   edited, and its receipt recorded again;
 - an open announcement it has no receipt for is posted, oldest first, when it
   was announced in the last 24 hours and no earlier than the Slack channel
-  was bound there (`bound_at` on `GET /api/clients/{id}/bindings`, kept while
+  was bound there (`bound_at` on `GET /api/v1/clients/{id}/bindings`, kept while
   the binding holds and moved when it is made again or moved).
 
 So the release notes Humagen posts at start (`workspace.release_notes`), before
@@ -618,11 +618,11 @@ reads it, with `projects:read`.
 
 A mention of a mapped person, or a question addressed to them, reaches the
 app's event stream with `for {client, user}`. The app reads it for them
-(`act_as_client` and `act_as_user` on `GET /api/inbox/{id}`) and posts it to
+(`act_as_client` and `act_as_user` on `GET /api/v1/inbox/{id}`) and posts it to
 their direct messages with Open Thread and Reply, unless it was raised in a
 Slack thread of the app's own, where Slack told them already. Reply opens a
 modal; sending it posts in the thread as the person (`act_as` on
-`POST /api/threads/{id}/messages`), which settles their mention, or answers
+`POST /api/v1/sessions/{id}/messages?view=thread`), which settles their mention, or answers
 the question.
 
 ### Background results
@@ -646,8 +646,8 @@ background result is sent to their direct messages even about a Slack thread
 they are in: nothing there pinged them. Work a person stopped tells nobody.
 
 The Home tab of a mapped person is the shared Home, everything on it read for
-them the same way: their open inbox and announcements (`GET /api/inbox`) and
-their projects (`GET /api/projects`, both with `act_as_client` and
+them the same way: their open inbox and announcements (`GET /api/v1/inbox`) and
+their projects (`GET /api/v1/projects`, both with `act_as_client` and
 `act_as_user`), so it holds only what that person may read. It shows at most
 five messages that need them, newest first, with the rest counted as Humagen
 counts what may need them (`open`): an agent's draft waiting on them as an

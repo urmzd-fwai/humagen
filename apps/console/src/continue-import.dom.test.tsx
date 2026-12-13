@@ -85,8 +85,8 @@ function sourcePage(
   props: { canRun?: boolean; source?: Source; opened?: (id: string) => void } = {},
 ) {
   net = stubFetch({
-    "GET /api/knowledge/sessions-chatgpt-2026-11/documents": () => ({ documents: docs }),
-    "GET /api/knowledge/sessions-chatgpt-2026-11/attachments": () => ({
+    "GET /api/v1/knowledge/sessions-chatgpt-2026-11/documents": () => ({ documents: docs }),
+    "GET /api/v1/knowledge/sessions-chatgpt-2026-11/attachments": () => ({
       attachments: [{ source: "sessions-chatgpt-2026-11", project: "research" }],
     }),
     ...routes,
@@ -146,7 +146,7 @@ test("continuing sends the listed digests and the project, then opens the conver
   let opened = "";
   sourcePage(
     {
-      "POST /api/knowledge/sessions-chatgpt-2026-11/documents/d-1/continue": () =>
+      "POST /api/v1/knowledge/sessions-chatgpt-2026-11/documents/d-1/continue": () =>
         thread({ id: "th-1111111111111111" }),
     },
     { opened: (id) => (opened = id) },
@@ -162,7 +162,7 @@ test("continuing sends the listed digests and the project, then opens the conver
 
 test("a document whose listing records no structure digest is continued without one", async () => {
   sourcePage({
-    "POST /api/knowledge/sessions-chatgpt-2026-11/documents/d-2/continue": () => thread(),
+    "POST /api/v1/knowledge/sessions-chatgpt-2026-11/documents/d-2/continue": () => thread(),
   });
   await choose("Earlier release import");
   await waitFor(() => assert.ok(net?.seen.some((r) => r.method === "POST")));
@@ -173,8 +173,8 @@ test("a document whose listing records no structure digest is continued without 
 
 test("a source filed nowhere is continued in the workspace, and a scoped one in its project", async () => {
   sourcePage({
-    "GET /api/knowledge/sessions-chatgpt-2026-11/attachments": () => ({ attachments: [] }),
-    "POST /api/knowledge/sessions-chatgpt-2026-11/documents/d-1/continue": () => thread(),
+    "GET /api/v1/knowledge/sessions-chatgpt-2026-11/attachments": () => ({ attachments: [] }),
+    "POST /api/v1/knowledge/sessions-chatgpt-2026-11/documents/d-1/continue": () => thread(),
   });
   await choose("Generated plan");
   await waitFor(() =>
@@ -186,7 +186,7 @@ test("a source filed nowhere is continued in the workspace, and a scoped one in 
   cleanup();
   net?.restore();
   sourcePage(
-    { "POST /api/knowledge/sessions-chatgpt-2026-11/documents/d-1/continue": () => thread() },
+    { "POST /api/v1/knowledge/sessions-chatgpt-2026-11/documents/d-1/continue": () => thread() },
     {
       source: source({
         lifecycle: {
@@ -212,14 +212,14 @@ test("a source filed nowhere is continued in the workspace, and a scoped one in 
 
 test("a source attached to two projects offers one row for each", async () => {
   sourcePage({
-    "GET /api/knowledge/sessions-chatgpt-2026-11/attachments": () => ({
+    "GET /api/v1/knowledge/sessions-chatgpt-2026-11/attachments": () => ({
       attachments: [
         { source: "sessions-chatgpt-2026-11", project: "research" },
         { source: "sessions-chatgpt-2026-11", project: "research", channel: "notes" },
         { source: "sessions-chatgpt-2026-11", project: "field" },
       ],
     }),
-    "POST /api/knowledge/sessions-chatgpt-2026-11/documents/d-1/continue": () => thread(),
+    "POST /api/v1/knowledge/sessions-chatgpt-2026-11/documents/d-1/continue": () => thread(),
   });
   fireEvent.click(await screen.findByRole("button", { name: words.menu("Generated plan") }));
   const field = await screen.findByRole("menuitem", { name: words.actionIn("field") });
@@ -239,7 +239,7 @@ test("a source attached to two projects offers one row for each", async () => {
 test("while it starts, the page says so and the row cannot be chosen again", async () => {
   let answer: (value: unknown) => void = () => {};
   sourcePage({
-    "POST /api/knowledge/sessions-chatgpt-2026-11/documents/d-1/continue": () =>
+    "POST /api/v1/knowledge/sessions-chatgpt-2026-11/documents/d-1/continue": () =>
       new Promise((resolve) => {
         answer = resolve;
       }),
@@ -258,10 +258,10 @@ test("while it starts, the page says so and the row cannot be chosen again", asy
 
 test("an excluded document's row is shown but cannot be chosen", async () => {
   net = stubFetch({
-    "GET /api/knowledge/sessions-chatgpt-2026-11/documents": () => ({
+    "GET /api/v1/knowledge/sessions-chatgpt-2026-11/documents": () => ({
       documents: [doc({ excluded: true })],
     }),
-    "GET /api/knowledge/sessions-chatgpt-2026-11/attachments": () => ({ attachments: [] }),
+    "GET /api/v1/knowledge/sessions-chatgpt-2026-11/attachments": () => ({ attachments: [] }),
   });
   render(
     <Knowledge
@@ -289,15 +289,15 @@ test("a 409 shows the server's words as given and offers to read the documents a
   let attachments = 0;
   const said = "the imported document changed since it was read; read it again";
   sourcePage({
-    "GET /api/knowledge/sessions-chatgpt-2026-11/documents": () => {
+    "GET /api/v1/knowledge/sessions-chatgpt-2026-11/documents": () => {
       lists += 1;
       return { documents: docs };
     },
-    "GET /api/knowledge/sessions-chatgpt-2026-11/attachments": () => {
+    "GET /api/v1/knowledge/sessions-chatgpt-2026-11/attachments": () => {
       attachments += 1;
       return { attachments: [{ source: "sessions-chatgpt-2026-11", project: "research" }] };
     },
-    "POST /api/knowledge/sessions-chatgpt-2026-11/documents/d-1/continue": refuse(409, said),
+    "POST /api/v1/knowledge/sessions-chatgpt-2026-11/documents/d-1/continue": refuse(409, said),
   });
   await choose("Generated plan");
   const alert = await screen.findByRole("alert");
@@ -357,7 +357,10 @@ test("an unknown 409 or 400 sentence is shown as given, with the reload only for
     [400, "something new is wrong with it", false],
   ] as const) {
     sourcePage({
-      "POST /api/knowledge/sessions-chatgpt-2026-11/documents/d-1/continue": refuse(status, said),
+      "POST /api/v1/knowledge/sessions-chatgpt-2026-11/documents/d-1/continue": refuse(
+        status,
+        said,
+      ),
     });
     await choose("Generated plan");
     assert.equal((await screen.findByRole("alert")).textContent, said);
@@ -397,7 +400,7 @@ const continued = (over: Partial<NonNullable<Thread["import"]>> = {}): Thread =>
 
 test("the conversation names its origin with references and one row of facts", async () => {
   net = stubFetch({
-    "GET /api/knowledge/sessions-chatgpt-2026-11/documents": () => ({ documents: docs }),
+    "GET /api/v1/knowledge/sessions-chatgpt-2026-11/documents": () => ({ documents: docs }),
   });
   render(<ImportContext thread={continued()} />);
   const section = screen.getByRole("region", { name: words.heading("ChatGPT") });
@@ -433,7 +436,7 @@ test("the conversation names its origin with references and one row of facts", a
 
 test("a document changed in its source since is said plainly", async () => {
   net = stubFetch({
-    "GET /api/knowledge/sessions-chatgpt-2026-11/documents": () => ({
+    "GET /api/v1/knowledge/sessions-chatgpt-2026-11/documents": () => ({
       documents: [doc({ digest: "c".repeat(64) })],
     }),
   });
@@ -443,7 +446,7 @@ test("a document changed in its source since is said plainly", async () => {
 
 test("a document removed from its source since is said plainly", async () => {
   net = stubFetch({
-    "GET /api/knowledge/sessions-chatgpt-2026-11/documents": () => ({ documents: [] }),
+    "GET /api/v1/knowledge/sessions-chatgpt-2026-11/documents": () => ({ documents: [] }),
   });
   render(<ImportContext thread={continued()} />);
   assert.ok(await screen.findByText(words.goneSince));
@@ -451,7 +454,7 @@ test("a document removed from its source since is said plainly", async () => {
 
 test("a document with no kept structure says what is not known", async () => {
   net = stubFetch({
-    "GET /api/knowledge/sessions-chatgpt-2026-11/documents": () => ({ documents: docs }),
+    "GET /api/v1/knowledge/sessions-chatgpt-2026-11/documents": () => ({ documents: docs }),
   });
   render(
     <ImportContext
@@ -479,7 +482,7 @@ test("a document with no kept structure says what is not known", async () => {
 
 test("a continuation just opened takes focus at its origin", async () => {
   net = stubFetch({
-    "GET /api/knowledge/sessions-chatgpt-2026-11/documents": () => ({ documents: docs }),
+    "GET /api/v1/knowledge/sessions-chatgpt-2026-11/documents": () => ({ documents: docs }),
   });
   render(<ImportContext thread={continued()} autoFocus />);
   const heading = screen.getByRole("heading", { name: words.heading("ChatGPT") });

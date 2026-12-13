@@ -71,7 +71,7 @@ async function send<T>(method: string, path: string): Promise<T> {
   return data as T;
 }
 
-const at = (id: string) => `/api/artifacts/${encodeURIComponent(id)}`;
+const at = (id: string) => `/api/v1/artifacts/${encodeURIComponent(id)}`;
 
 export const transport: StorageTransport = {
   list: (q) => {
@@ -80,7 +80,7 @@ export const transport: StorageTransport = {
       if (q[k]) params.set(k, q[k] as string);
     return http<{ artifacts: Stored[]; next: string | null }>(
       "GET",
-      `/api/artifacts?${params}`,
+      `/api/v1/artifacts?${params}`,
     ).then((r) => ({
       artifacts: r.artifacts ?? [],
       next: r.next ?? null,
@@ -89,7 +89,7 @@ export const transport: StorageTransport = {
   versions: (id) =>
     http<{ versions: Stored[] }>("GET", `${at(id)}/versions`).then((r) => r.versions ?? []),
   remove: (id) => http<void>("DELETE", at(id)),
-  use: () => http<StorageUse>("GET", "/api/storage"),
+  use: () => http<StorageUse>("GET", "/api/v1/storage"),
 };
 
 /** Where a file's bytes are. A download, unless `inline` is asked for and the type is safe to show. */

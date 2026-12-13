@@ -9,7 +9,7 @@ import type {
 
 const at = "2026-10-01T09:00:00Z";
 
-/** A project as GET /api/projects lists it, under `parent` (absent for the top level). */
+/** A project as GET /api/v1/projects lists it, under `parent` (absent for the top level). */
 export function view(
   name: string,
   opts: {
@@ -76,7 +76,7 @@ export function view(
   } as unknown as ProjectView;
 }
 
-/** The workspace itself, as GET /api/projects/~ reads it. */
+/** The workspace itself, as GET /api/v1/projects/~ reads it. */
 export const workspace: ProjectView = {
   ...view("", { kind: "company", instructions: "Acme sells warehouse robots. Answer plainly." }),
   agents: { enable: ["*"], default: "*" },
@@ -125,7 +125,7 @@ export const tree: ProjectView[] = [
   platform,
 ];
 
-/** What GET /api/projects/Globex answers: the workspace first in its ancestors, and its own limit, then Field's, then the workspace's. */
+/** What GET /api/v1/projects/Globex answers: the workspace first in its ancestors, and its own limit, then Field's, then the workspace's. */
 export const globexDetail: ProjectDetail = {
   project: globex,
   ancestors: [workspace, field],
@@ -148,7 +148,7 @@ export function projectView(p: Partial<ProjectView> & { name: string }): Project
   };
 }
 
-/** What GET /api/projects/Globex/corpora answers: Globex attaches its contracts, and sessions there also search Field's playbook. */
+/** What GET /api/v1/projects/Globex/corpora answers: Globex attaches its contracts, and sessions there also search Field's playbook. */
 export const globexCorpora: ProjectCorpora = {
   version: 4,
   corpora: [{ name: "globex-contracts", title: "Globex contracts", sources: 3 }],
@@ -158,7 +158,7 @@ export const globexCorpora: ProjectCorpora = {
   ],
 };
 
-/** The corpora a reader may read, as GET /api/corpora lists them. */
+/** The corpora a reader may read, as GET /api/v1/corpora lists them. */
 export const corpora: CorpusBrief[] = [
   { name: "globex-contracts", title: "Globex contracts" },
   { name: "field-playbook", title: "Field playbook" },

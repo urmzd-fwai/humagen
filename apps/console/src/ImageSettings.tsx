@@ -10,7 +10,7 @@ import { button, Empty, field, Label, Problem, pageTitle, primary, Segmented } f
 
 const words = defaultCopy.images;
 
-/** An image a workspace added for its sessions to run in (`GET /api/images`). */
+/** An image a workspace added for its sessions to run in (`GET /api/v1/images`). */
 export interface WorkspaceImage {
   id: string;
   name: string;
@@ -52,15 +52,15 @@ export interface ImagesApi {
 }
 
 export const imagesApi: ImagesApi = {
-  list: () => call<WorkspaceImages>("GET", "/api/images"),
-  add: (input) => call<WorkspaceImage>("POST", "/api/images", input),
+  list: () => call<WorkspaceImages>("GET", "/api/v1/images"),
+  add: (input) => call<WorkspaceImage>("POST", "/api/v1/images", input),
   change: (id, change) =>
-    call<WorkspaceImage>("PATCH", `/api/images/${encodeURIComponent(id)}`, change),
-  remove: (id) => call<void>("DELETE", `/api/images/${encodeURIComponent(id)}`),
+    call<WorkspaceImage>("PATCH", `/api/v1/images/${encodeURIComponent(id)}`, change),
+  remove: (id) => call<void>("DELETE", `/api/v1/images/${encodeURIComponent(id)}`),
   availableRepos: () =>
-    call<{ repos: string[] }>("GET", "/api/sessions/options").then((options) => options.repos),
+    call<{ repos: string[] }>("GET", "/api/v1/sessions/options").then((options) => options.repos),
   defaultRef: () =>
-    call<{ images: { default: boolean; ref: string }[] }>("GET", "/api/sessions/options").then(
+    call<{ images: { default: boolean; ref: string }[] }>("GET", "/api/v1/sessions/options").then(
       (o) => o.images.find((i) => i.default)?.ref ?? "",
     ),
 };

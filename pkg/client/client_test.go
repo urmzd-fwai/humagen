@@ -24,7 +24,7 @@ func TestServerIdentitySettingsAndTokenScope(t *testing.T) {
 			w.Header().Set("Humagen-Server", "1")
 			w.Header().Set("Humagen-Storage", "postgres")
 			fmt.Fprint(w, `{"status":"ready","checks":[]}`)
-		case "/base/api/settings":
+		case "/base/api/v1/settings":
 			if r.Header.Get("Authorization") != "Bearer team" {
 				t.Error("missing workspace credential")
 			}
@@ -363,7 +363,7 @@ func TestSignInAndServerErrorsAreNamed(t *testing.T) {
 		switch r.URL.Path {
 		case "/readyz":
 			http.Redirect(w, r, "https://idp.example/login", http.StatusFound)
-		case "/api/settings":
+		case "/api/v1/settings":
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, `{"error":"request body is not the expected JSON"}`)
 		}

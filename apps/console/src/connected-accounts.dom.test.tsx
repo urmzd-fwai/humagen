@@ -148,24 +148,24 @@ test("someone who may not connect sees the account and no control", () => {
 
 const page = (presets: () => ConnectionPreset[], extra: Record<string, () => unknown> = {}) =>
   stubFetch({
-    "GET /api/connections/presets": presets,
-    "GET /api/me/credentials": () => ({
+    "GET /api/v1/connections/presets": presets,
+    "GET /api/v1/me/credentials": () => ({
       providers: [],
       references: [],
       values: false,
       allowed_hosts: [],
       oauth_available: true,
     }),
-    "GET /api/me/context": () => ({ run: {}, version: 0, tool_servers: [] }),
-    "GET /api/clients": () => ({ clients: [], caps: { max: 10, max_per_surface: 10 } }),
-    "GET /api/library/skills": () => ({ skills: [] }),
+    "GET /api/v1/me/context": () => ({ run: {}, version: 0, tool_servers: [] }),
+    "GET /api/v1/clients": () => ({ clients: [], caps: { max: 10, max_per_surface: 10 } }),
+    "GET /api/v1/library/skills": () => ({ skills: [] }),
     ...extra,
   });
 
 test("Disconnect unlinks the account and the row offers Connect again", async () => {
   let linked = true;
   net = page(() => [linked ? linkedGitHub : github()], {
-    "DELETE /api/connections/github-account": () => {
+    "DELETE /api/v1/connections/github-account": () => {
       linked = false;
       return undefined;
     },
@@ -174,7 +174,7 @@ test("Disconnect unlinks the account and the row offers Connect again", async ()
   fireEvent.click(await screen.findByRole("button", { name: "Disconnect GitHub" }));
   await screen.findByRole("button", { name: "Connect GitHub" });
   assert.ok(
-    net.seen.some((r) => r.method === "DELETE" && r.path === "/api/connections/github-account"),
+    net.seen.some((r) => r.method === "DELETE" && r.path === "/api/v1/connections/github-account"),
   );
 });
 
@@ -245,7 +245,7 @@ test("a failed Google sign-in returns to Plugins and keeps Slack ready to retry"
 
 test("a return this tab began no link for ends its consent by the state alone", async () => {
   net = page(() => [github()], {
-    "POST /api/connections/consents/end": () => undefined,
+    "POST /api/v1/connections/consents/end": () => undefined,
   });
   window.history.replaceState(null, "", "/connections/callback?state=s1&code=c1");
   render(<Connections provider="callback" />);
@@ -253,7 +253,7 @@ test("a return this tab began no link for ends its consent by the state alone", 
   const sent = net.seen.filter((r) => r.method === "POST");
   assert.deepEqual(
     sent.map((r) => [r.path, r.body]),
-    [["/api/connections/consents/end", { state: "s1" }]],
+    [["/api/v1/connections/consents/end", { state: "s1" }]],
   );
   assert.equal(window.location.search, "");
 });
@@ -297,7 +297,7 @@ test("a claim another person holds is said on the page", async () => {
 
 test("an app lists who linked an account there, and nothing before anyone has", async () => {
   net = stubFetch({
-    "GET /api/clients/gh/accounts": () => ({
+    "GET /api/v1/clients/gh/accounts": () => ({
       accounts: [
         {
           surface: "github",
@@ -308,7 +308,7 @@ test("an app lists who linked an account there, and nothing before anyone has", 
         },
       ],
     }),
-    "GET /api/clients/empty/accounts": () => ({ accounts: [] }),
+    "GET /api/v1/clients/empty/accounts": () => ({ accounts: [] }),
   });
   render(<LinkedPeople client="gh" />);
   const list = await screen.findByRole("list", { name: "Linked people" });
@@ -316,14 +316,16 @@ test("an app lists who linked an account there, and nothing before anyone has", 
   assert.ok(within(list).getByText("ana"));
   cleanup();
   const { container } = render(<LinkedPeople client="empty" />);
-  await waitFor(() => assert.ok(net?.seen.some((r) => r.path === "/api/clients/empty/accounts")));
+  await waitFor(() =>
+    assert.ok(net?.seen.some((r) => r.path === "/api/v1/clients/empty/accounts")),
+  );
   assert.equal(container.textContent, "");
 });
 
 test("an administrator disconnects someone's account from the app's list", async () => {
   let linked = true;
   net = stubFetch({
-    "GET /api/clients/gh/accounts": () => ({
+    "GET /api/v1/clients/gh/accounts": () => ({
       accounts: linked
         ? [
             {
@@ -336,7 +338,7 @@ test("an administrator disconnects someone's account from the app's list", async
           ]
         : [],
     }),
-    "DELETE /api/clients/gh/accounts/42": () => {
+    "DELETE /api/v1/clients/gh/accounts/42": () => {
       linked = false;
       return undefined;
     },
@@ -347,7 +349,7 @@ test("an administrator disconnects someone's account from the app's list", async
   fireEvent.click(within(row).getByRole("button", { name: "Disconnect @octocat" }));
   await waitFor(() => assert.equal(container.textContent, ""));
   assert.ok(
-    net.seen.some((r) => r.method === "DELETE" && r.path === "/api/clients/gh/accounts/42"),
+    net.seen.some((r) => r.method === "DELETE" && r.path === "/api/v1/clients/gh/accounts/42"),
   );
   cleanup();
   linked = true;

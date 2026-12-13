@@ -12,10 +12,10 @@ export function savedFileURL(at: MemoryTreeRef, file: string, version: number, i
   const params = new URLSearchParams({ scope: at.scope, file, version: String(version) });
   if (at.project) params.set("project", at.project);
   if (inline) params.set("inline", "1");
-  return `/api/files/raw?${params}`;
+  return `/api/v1/files/raw?${params}`;
 }
 
-export const sharedFileURL = (id: string) => `/api/files/shares/${encodeURIComponent(id)}/raw`;
+export const sharedFileURL = (id: string) => `/api/v1/files/shares/${encodeURIComponent(id)}/raw`;
 
 export const savedFiles = {
   async upload(at: MemoryTreeRef, file: File, base: number): Promise<MemoryFiles> {
@@ -25,7 +25,7 @@ export const savedFiles = {
       base_version: String(base),
     });
     if (at.project) params.set("project", at.project);
-    const res = await fetch(`/api/files/raw?${params}`, {
+    const res = await fetch(`/api/v1/files/raw?${params}`, {
       method: "PUT",
       headers: { "Content-Type": "application/octet-stream" },
       body: file,
@@ -39,7 +39,7 @@ export const savedFiles = {
     if ((head.entries ?? []).some((entry) => entry.path === file)) {
       throw new ApiError(409, "A file with that name already exists.");
     }
-    return call<MemoryFiles>("POST", "/api/files/copy", {
+    return call<MemoryFiles>("POST", "/api/v1/files/copy", {
       ...at,
       file,
       base_version: head.version,
@@ -49,12 +49,12 @@ export const savedFiles = {
   listShares(outgoing: boolean, after = "") {
     const params = new URLSearchParams({ after });
     if (outgoing) params.set("outgoing", "1");
-    return call<FileShareList>("GET", `/api/files/shares?${params}`);
+    return call<FileShareList>("GET", `/api/v1/files/shares?${params}`);
   },
   share(recipient: string, file: string, version: number) {
-    return call<FileShare>("POST", "/api/files/shares", { recipient, file, version });
+    return call<FileShare>("POST", "/api/v1/files/shares", { recipient, file, version });
   },
   revoke(id: string) {
-    return call<void>("DELETE", `/api/files/shares/${encodeURIComponent(id)}`);
+    return call<void>("DELETE", `/api/v1/files/shares/${encodeURIComponent(id)}`);
   },
 };

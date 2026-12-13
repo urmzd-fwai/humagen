@@ -94,13 +94,13 @@ test("Home draws the chat bar while the agents are read, and reads the project's
     reply = resolve;
   });
   net = stubFetch({
-    "GET /api/me": () => ({
+    "GET /api/v1/me": () => ({
       principal: { subject: "ada", tenant: "acme", kind: "user", name: "Ada", roles: ["member"] },
       permissions: ["agents:read", "runs:write"],
     }),
-    "GET /api/branding": () => ({ name: "Humagen", title: "Humagen" }),
-    "GET /api/agents": () => pending,
-    "GET /api/projects/~/agents": () => view,
+    "GET /api/v1/branding": () => ({ name: "Humagen", title: "Humagen" }),
+    "GET /api/v1/agents": () => pending,
+    "GET /api/v1/projects/~/agents": () => view,
   });
   render(<App />);
   // Typing works before the agents arrive, and a screen reader hears they are loading.
@@ -113,11 +113,11 @@ test("Home draws the chat bar while the agents are read, and reads the project's
   // The project's agents are asked for while the workspace's are still on their way.
   await waitFor(() =>
     assert.ok(
-      net?.seen.some((s) => s.path === "/api/projects/~/agents"),
+      net?.seen.some((s) => s.path === "/api/v1/projects/~/agents"),
       "project agents read",
     ),
   );
-  assert.ok(net?.seen.some((s) => s.path === "/api/agents"));
+  assert.ok(net?.seen.some((s) => s.path === "/api/v1/agents"));
   await act(async () => reply({ agents: [agent("lead")] }));
   await waitFor(() => assert.equal(screen.queryByRole("status", { name: "Loading agents" }), null));
   assert.equal(box().value, "Plan the launch");
@@ -128,11 +128,11 @@ const noHomes: Record<string, string> = {};
 function home(props: Partial<Parameters<typeof Chat>[0]> = {}) {
   const opened: string[] = [];
   net = stubFetch({
-    "GET /api/projects/~/agents": () => view,
-    "GET /api/people": () => ({ people: [] }),
-    "GET /api/skills": () => ({ skills: [] }),
-    "GET /api/mentions": () => ({ kinds: [] }),
-    "POST /api/sessions": (body) => started(body),
+    "GET /api/v1/projects/~/agents": () => view,
+    "GET /api/v1/people": () => ({ people: [] }),
+    "GET /api/v1/skills": () => ({ skills: [] }),
+    "GET /api/v1/mentions": () => ({ kinds: [] }),
+    "POST /api/v1/sessions": (body) => started(body),
   });
   const noop = () => {};
   const base = {
@@ -174,7 +174,7 @@ test("Enter before the agents are read keeps the message on screen, read-only, a
   await waitFor(() => assert.deepEqual(chat.opened, ["th-00000000000000ab"]));
   const sent = posts();
   assert.equal(sent.length, 1);
-  assert.equal(sent[0]?.path, "/api/sessions");
+  assert.equal(sent[0]?.path, "/api/v1/sessions");
   assert.equal((sent[0]?.body as { text: string }).text, "What changed this week?");
   assert.equal(screen.queryByRole("status", { name: defaultCopy.chat.gettingReady }), null);
   await waitFor(() => assert.equal(box().value, ""));

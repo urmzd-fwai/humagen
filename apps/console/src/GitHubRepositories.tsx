@@ -26,22 +26,22 @@ const words = defaultCopy.githubRepos;
 /** A repository of a GitHub app, as owner and name path segments. */
 function at(client: string, repo: string): string {
   const [owner = "", name = ""] = repo.split("/");
-  return `/api/clients/${encodeURIComponent(client)}/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+  return `/api/v1/clients/${encodeURIComponent(client)}/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
 }
 
 /** The API this page reads and writes, kept with it so Home does not load it. */
 const repos = {
   list: (client: string) =>
-    call<Repositories>("GET", `/api/clients/${encodeURIComponent(client)}/repositories`),
+    call<Repositories>("GET", `/api/v1/clients/${encodeURIComponent(client)}/repositories`),
   get: (client: string, repo: string) => call<GitHubRepository>("GET", at(client, repo)),
   guidance: (client: string, repo: string) =>
     call<GitHubRepositoryContextPreview>("GET", `${at(client, repo)}/context`),
-  importSkill: (client: string, repo: string, name: string, input: RepositorySkillImport) =>
-    call<LibrarySkill>(
-      "POST",
-      `${at(client, repo)}/context/skills/${encodeURIComponent(name)}/import`,
-      input,
-    ),
+  importSkill: (
+    client: string,
+    repo: string,
+    name: string,
+    input: Omit<RepositorySkillImport, "name">,
+  ) => call<LibrarySkill>("POST", `${at(client, repo)}/skill-imports`, { ...input, name }),
   save: (client: string, repo: string, input: GitHubRepositoryInput) =>
     call<GitHubRepository>("PUT", at(client, repo), input),
   reset: (client: string, repo: string, version: number) =>

@@ -34,15 +34,15 @@ const profile = {
 };
 function mount(available: boolean) {
   net = stubFetch({
-    "GET /api/me": () => ({
+    "GET /api/v1/me": () => ({
       principal: { kind: "user", subject: "ada", tenant: "acme", roles: ["operator"] },
       permissions: [],
       first_admin: false,
       email_notifications_available: available,
     }),
-    "GET /api/preferences": () => profile,
-    "GET /api/me/notifications": () => ({ notifications: [] }),
-    "PUT /api/preferences": (body) => ({ ...profile, ...(body as object) }),
+    "GET /api/v1/preferences": () => profile,
+    "GET /api/v1/me/notifications": () => ({ notifications: [] }),
+    "PATCH /api/v1/preferences": (body) => ({ ...profile, ...(body as object) }),
   });
   render(<PersonalPreferences section="notifications" />);
 }
@@ -55,7 +55,9 @@ test("email opt-in is saved only when this account has native delivery configure
   fireEvent.click(checkbox);
   fireEvent.click(screen.getByRole("button", { name: defaultCopy.personalPreferences.save }));
   await screen.findByRole("status");
-  const body = net?.seen.find((r) => r.method === "PUT")?.body as { personal: { email: boolean } };
+  const body = net?.seen.find((r) => r.method === "PATCH")?.body as {
+    personal: { email: boolean };
+  };
   assert.equal(body.personal.email, true);
 });
 test("an unconfigured account cannot enable email delivery", async () => {
@@ -87,7 +89,7 @@ test("alert priorities stay off until explicitly saved with quiet hours and time
   fireEvent.change(screen.getByLabelText(copy.timezone), { target: { value: "America/Toronto" } });
   fireEvent.click(screen.getByRole("button", { name: copy.save }));
   await screen.findByRole("status");
-  const body = net?.seen.find((r) => r.method === "PUT")?.body as { personal: typeof personal };
+  const body = net?.seen.find((r) => r.method === "PATCH")?.body as { personal: typeof personal };
   assert.deepEqual(body.personal.notifications, {
     urgent: "immediate",
     normal: "digest",
@@ -104,13 +106,13 @@ test("saving a priority preserves existing legacy delivery preferences", async (
     personal: { ...personal, notifications: { approval: "digest", urgent: "immediate" } },
   };
   net = stubFetch({
-    "GET /api/me": () => ({
+    "GET /api/v1/me": () => ({
       principal: { kind: "user", subject: "ada", tenant: "acme", roles: [] },
       permissions: [],
       email_notifications_available: false,
     }),
-    "GET /api/preferences": () => existing,
-    "PUT /api/preferences": (body) => ({ ...existing, ...(body as object) }),
+    "GET /api/v1/preferences": () => existing,
+    "PATCH /api/v1/preferences": (body) => ({ ...existing, ...(body as object) }),
   });
   render(<PersonalPreferences section="notifications" />);
   const priority = (await screen.findByRole("combobox", {
@@ -120,7 +122,7 @@ test("saving a priority preserves existing legacy delivery preferences", async (
   fireEvent.change(priority, { target: { value: "off" } });
   fireEvent.click(screen.getByRole("button", { name: defaultCopy.personalPreferences.save }));
   await screen.findByRole("status");
-  const body = net.seen.find((r) => r.method === "PUT")?.body as {
+  const body = net.seen.find((r) => r.method === "PATCH")?.body as {
     personal: { notifications: Record<string, string> };
   };
   assert.deepEqual(body.personal.notifications, { approval: "digest", urgent: "off" });
@@ -130,17 +132,17 @@ test("a stale profile save refreshes email consent without losing the edited bri
   let reads = 0;
   let writes = 0;
   net = stubFetch({
-    "GET /api/me": () => ({
+    "GET /api/v1/me": () => ({
       principal: { kind: "user", subject: "ada", tenant: "acme", roles: ["operator"] },
       permissions: [],
       first_admin: false,
       email_notifications_available: true,
     }),
-    "GET /api/preferences": () => ({
+    "GET /api/v1/preferences": () => ({
       ...profile,
       personal: { ...personal, email: reads++ === 0, email_version: reads === 1 ? 1 : 2 },
     }),
-    "PUT /api/preferences": (body) =>
+    "PATCH /api/v1/preferences": (body) =>
       ++writes === 1
         ? new Response(JSON.stringify({ error: "email preferences changed" }), { status: 409 })
         : { ...profile, ...(body as object) },
@@ -154,7 +156,7 @@ test("a stale profile save refreshes email consent without losing the edited bri
   assert.equal(reads, 2);
   fireEvent.click(screen.getByRole("button", { name: defaultCopy.personalPreferences.save }));
   await screen.findByRole("status");
-  const body = net.seen.filter((r) => r.method === "PUT")[1]?.body as {
+  const body = net.seen.filter((r) => r.method === "PATCH")[1]?.body as {
     personal: { email: boolean; email_version: number; briefing: string };
   };
   assert.equal(body.personal.email, false);

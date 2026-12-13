@@ -51,7 +51,7 @@ That puts only the exports `authorized.txt` names. The generated folder also
 holds `other-person-savings.csv`, an export that is not authorized, and it
 stays out of the conversation. The files API takes UTF-8 text only, at most
 2 MiB a file. Open the conversation in the
-console, or post to it with `POST /api/threads/{id}/messages`, and tag
+console, or post to it with `POST /api/v1/sessions/{id}/messages?view=thread`, and tag
 `@ledger`.
 
 What holds now:

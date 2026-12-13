@@ -217,7 +217,7 @@ export function reviewScreens(call: Call): Screen[] {
         const id = await thread();
         // The local model review is posted through the API. Present that real
         // conversation as GitHub-originated without requiring a live webhook.
-        await page.route(/\/api\/threads(?:\?|$)/, async (route) => {
+        await page.route(/\/api\/v1\/sessions\?view=thread/, async (route) => {
           const url = new URL(route.request().url());
           url.searchParams.delete("origin");
           const response = await route.fetch({ url: url.href });
@@ -236,7 +236,7 @@ export function reviewScreens(call: Call): Screen[] {
       name: "conversation-review-workspace",
       path: "/",
       act: async (page) => {
-        await page.route("**/api/github/pull?*", (route) =>
+        await page.route("**/api/v1/github/pull?*", (route) =>
           route.fulfill({
             json: {
               subject: {
@@ -327,7 +327,7 @@ export function reviewScreens(call: Call): Screen[] {
       name: "conversation-review-source",
       path: "/",
       act: async (page) => {
-        await page.route("**/api/github/source?*", (route) => {
+        await page.route("**/api/v1/github/source?*", (route) => {
           const q = new URL(route.request().url()).searchParams;
           assert.equal(q.get("sha"), SHA);
           assert.equal(q.get("file"), "internal/app/slack.go");

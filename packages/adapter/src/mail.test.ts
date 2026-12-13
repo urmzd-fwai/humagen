@@ -87,7 +87,7 @@ test("an announcement the reader hid for themselves is theirs to bring back, and
     return { ...announcement } as T;
   }, "Globex");
   const back = await via.send(hidden, { call: "unhide" });
-  assert.deepEqual(seen, ["POST /api/inbox/m-9/unhide"]);
+  assert.deepEqual(seen, ["POST /api/v1/inbox/m-9/unhide"]);
   assert.equal(back.hidden, undefined);
 });
 
@@ -162,7 +162,7 @@ test("the person's inbox reads What's new with news=true and what needs them wit
   const via = mailTransport(http);
   await via.list({ limit: 20, state: "open", news: true });
   const needs = await via.list({ limit: 5, state: "open", needs: true });
-  assert.deepEqual(calls, ["/api/inbox?limit=20&state=open&news=true", "/api/inbox?limit=5&state=open&needs=true"]);
+  assert.deepEqual(calls, ["/api/v1/inbox?limit=20&state=open&news=true", "/api/v1/inbox?limit=5&state=open&needs=true"]);
   assert.equal(needs.open, 3);
 });
 
@@ -175,16 +175,16 @@ test("a project's inbox lists through the project's own route, and answers throu
   };
   const via = projectTransport(http, "", true);
   const open = await via.list({ limit: 30, state: "open", kind: "announcement" });
-  assert.equal(calls[0], "GET /api/projects/~/inbox?limit=30&state=open&children=true&kind=announcement");
+  assert.equal(calls[0], "GET /api/v1/projects/~/inbox?limit=30&state=open&children=true&kind=announcement");
   assert.equal(open.open, 1);
   assert.equal(open.unread, 1);
   const done = await via.list({ limit: 30, state: "resolved" });
-  assert.equal(calls[1], "GET /api/projects/~/inbox?limit=30&state=all&children=true");
+  assert.equal(calls[1], "GET /api/v1/projects/~/inbox?limit=30&state=all&children=true");
   assert.deepEqual(done.messages.map((m) => m.id), ["m-8"]);
   await via.send(fromServer(announcement), { call: "dismiss" });
-  assert.equal(calls[2], "POST /api/inbox/m-9/dismiss");
+  assert.equal(calls[2], "POST /api/v1/inbox/m-9/dismiss");
   await projectTransport(http, "Q4 launch").list({ limit: 5 });
-  assert.equal(calls[3], "GET /api/projects/Q4%20launch/inbox?limit=5&state=open");
+  assert.equal(calls[3], "GET /api/v1/projects/Q4%20launch/inbox?limit=5&state=open");
 });
 
 test("What's new holds the open announcements, unread first, at most five, each where it opens", () => {

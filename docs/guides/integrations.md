@@ -34,7 +34,7 @@ The console uses localhost:5173 and the API localhost:8080. External runs appear
 on the same Runs page as console runs. The variables below create one default
 client per surface in tenant `trial`. Only that tenant can see or use it;
 inbound payloads cannot choose a tenant. Further clients, such as a second Slack
-app that answers as another agent, are created through `POST /api/clients`. See
+app that answers as another agent, are created through `POST /api/v1/clients`. See
 [clients](../reference/clients.md). Stores are in memory unless the server runs with
 `-state=postgres`, the default when `HUMAGEN_POSTGRES_URL` is set.
 

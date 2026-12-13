@@ -16,7 +16,7 @@ import { ago, button, Chip, field, Problem } from "./ui.tsx";
 export type SourceChoice = "manual" | "drive" | "onedrive" | "notion" | "gcs" | "s3";
 
 /**
- * The catalog of connected systems from `/api/catalog`: connectors, their
+ * The catalog of connected systems from `/api/v1/catalog`: connectors, their
  * tables and columns, never data. An owner crawls, publishes and withdraws
  * their own connector. It renders nothing while no connector is visible.
  */

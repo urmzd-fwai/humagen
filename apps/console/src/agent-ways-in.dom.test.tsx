@@ -38,26 +38,26 @@ function open(path: string, permissions: string[], roles: string[] = ["member"])
     close() {}
   };
   net = stubFetch({
-    "GET /api/me": () => ({
+    "GET /api/v1/me": () => ({
       principal: { subject: "ada", tenant: "acme", kind: "user", name: "Ada", roles },
       permissions,
     }),
-    "GET /api/branding": () => ({ name: "Humagen", title: "Humagen" }),
-    "GET /api/agents": () => ({ agents: [lead] }),
-    "GET /api/agent-roster": () => ({
+    "GET /api/v1/branding": () => ({ name: "Humagen", title: "Humagen" }),
+    "GET /api/v1/agents": () => ({ agents: [lead] }),
+    "GET /api/v1/agent-roster": () => ({
       // Made by the builder and not past its setup yet: a Draft.
       controls: { lead: { paused: true, pause_reason: "setup", version: 1, state: "paused" } },
       window_days: 31,
     }),
-    "GET /api/agents/lead/skills": () => ({
+    "GET /api/v1/agents/lead/skills": () => ({
       agent: "lead",
       agent_revision: 2,
       version: 0,
       skills: [],
     }),
-    "GET /api/agents/lead/history": () => ({ revisions: [lead] }),
-    "GET /api/schedules": () => ({ schedules: [], presets: [] }),
-    "GET /api/assignments": () => [],
+    "GET /api/v1/agents/lead/history": () => ({ revisions: [lead] }),
+    "GET /api/v1/schedules": () => ({ schedules: [], presets: [] }),
+    "GET /api/v1/assignments": () => [],
   });
   render(<App />);
 }

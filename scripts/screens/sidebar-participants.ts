@@ -21,7 +21,7 @@ export function sidebarParticipants(call: Call, thread: string) {
           saved[field],
         ]),
       );
-      await page.route(/\/api\/threads(?:\?|$)/, async (route) => {
+      await page.route(/\/api\/v1\/sessions\?view=thread/, async (route) => {
         const response = await route.fetch();
         const body = await response.json();
         for (const row of body.threads ?? []) {
@@ -32,7 +32,7 @@ export function sidebarParticipants(call: Call, thread: string) {
         }
         await route.fulfill({ response, json: body });
       });
-      removeRoster = () => page.unroute(/\/api\/threads(?:\?|$)/);
+      removeRoster = () => page.unroute(/\/api\/v1\/sessions\?view=thread/);
       const phone = (page.viewportSize()?.width ?? 0) < 768;
       const open = async () => {
         const button = page.getByRole("button", { name: /^Open sidebar/ });

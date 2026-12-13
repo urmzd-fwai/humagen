@@ -24,7 +24,7 @@ import {
 // choice of how it is used:
 //
 //   Always       its exact revision is pinned on every turn (the agent's
-//                default skills, PUT /api/agents/{name}/skills), at most 4.
+//                default skills, PUT /api/v1/agents/{name}/skills), at most 4.
 //   When needed  its name is in the spec's skills.loadable, and a run loads
 //                the latest published revision as a sub-agent (use_skill).
 //

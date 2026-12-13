@@ -193,7 +193,7 @@ func TestSettingsNamingTheBaselineSayWhereItWent(t *testing.T) {
 	f := newFixture(t)
 	tok := f.machine(t, "acme", everything...)
 	out := want(t, f, tok, "PUT", "/api/settings", `{"baseline":"lead","history":"recent","history_limit":12000}`, http.StatusBadRequest)
-	if msg, _ := out["error"].(string); !strings.Contains(msg, "workspace default") || !strings.Contains(msg, "/api/projects/~/agents") {
+	if msg, _ := out["error"].(string); !strings.Contains(msg, "workspace default") || !strings.Contains(msg, "/api/v1/projects/~/agents") {
 		t.Fatalf("the refusal = %v", out)
 	}
 }
@@ -234,7 +234,7 @@ func TestAPersonsPhotoIsTheirOwn(t *testing.T) {
 	_, out := f.do(t, c, "GET", "/api/people", "", "")
 	ada := out["people"].([]any)[0].(map[string]any)
 	pic, _ := ada["picture"].(string)
-	if !strings.HasPrefix(pic, "/api/people/ada/photo?v=") {
+	if !strings.HasPrefix(pic, "/api/v1/people/ada/photo?v=") {
 		t.Fatalf("Ada's picture = %q", pic)
 	}
 	res, err = c.Get(f.srv.URL + pic)

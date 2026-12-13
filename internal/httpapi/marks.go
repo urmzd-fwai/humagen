@@ -11,11 +11,11 @@ import (
 // markRoutes serve what a person marked on the conversations they read. Every
 // route acts on the caller and takes no subject, so there is no way to name
 // someone else, and a conversation the caller cannot read is not found.
-func (s *Server) markRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/marks", s.authed(auth.RunsRead, s.getMarks))
-	mux.HandleFunc("PATCH /api/threads/{id}/marks", s.authed(auth.RunsRead, s.patchThreadMarks))
-	mux.HandleFunc("POST /api/marks/tips", s.authed(auth.RunsRead, s.dismissTip))
-	mux.HandleFunc("POST /api/marks/steps", s.authed(auth.RunsRead, s.dismissStep))
+func (s *Server) markRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/marks", s.authed(auth.RunsRead, s.getMarks))
+	mux.HandleFunc("PATCH /api/v1/sessions/{id}/marks", s.authed(auth.RunsRead, s.patchThreadMarks))
+	mux.HandleFunc("POST /api/v1/marks/tips", s.authed(auth.RunsRead, s.dismissTip))
+	mux.HandleFunc("POST /api/v1/marks/steps", s.authed(auth.RunsRead, s.dismissStep))
 }
 
 func (s *Server) getMarks(w http.ResponseWriter, _ *http.Request, who auth.Principal) {

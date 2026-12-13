@@ -17,7 +17,7 @@ func streamServer(t *testing.T, body string) (*Client, chan http.Header) {
 	t.Helper()
 	headers := make(chan http.Header, 4)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/sessions/s_1/stream" || r.Header.Get("Authorization") != "Bearer tok" {
+		if r.URL.Path != "/api/v1/sessions/s_1/stream" || r.Header.Get("Authorization") != "Bearer tok" {
 			http.NotFound(w, r)
 			return
 		}

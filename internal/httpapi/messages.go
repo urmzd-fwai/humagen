@@ -14,17 +14,16 @@ import (
 
 // messageRoutes are the one way in for every surface: people's messages from
 // an origin, under the root session of its place.
-func (s *Server) messageRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/messages", s.authed(auth.RunsWrite, s.sendMessages))
-	mux.HandleFunc("GET /api/messages", s.authed(auth.RunsRead, s.listMessages))
-	mux.HandleFunc("POST /api/messages/{id}", s.authed(auth.RunsWrite, s.seenMessage(s.sendMessagesUnder)))
-	mux.HandleFunc("GET /api/messages/{id}", s.authed(auth.RunsRead, s.seenMessage(s.getMessage)))
-	mux.HandleFunc("GET /api/messages/{id}/stream", s.authed(auth.RunsRead, s.seenMessage(s.messageEvents)))
-	mux.HandleFunc("GET /api/messages/{id}/trace", s.authed(auth.RunsRead, s.seenMessage(s.messageTrace)))
-	mux.HandleFunc("POST /api/messages/{id}/feedback", s.authed(auth.RunsRead, s.seenMessage(s.messageFeedback)))
-	mux.HandleFunc("POST /api/messages/{id}/stop", s.authed(auth.RunsWrite, s.seenMessage(s.stopMessage)))
-	mux.HandleFunc("POST /api/messages/{id}/answer", s.authed(auth.RunsWrite, s.seenMessage(s.answerToolUse)))
-	mux.HandleFunc("POST /api/messages/{id}/context", s.authed(auth.RunsRead, s.seenMessage(s.messageContext)))
+func (s *Server) messageRoutes(mux *routes) {
+	mux.HandleFunc("POST /api/v1/messages", s.authed(auth.RunsWrite, s.sendMessages))
+	mux.HandleFunc("POST /api/v1/messages/{id}/children", s.authed(auth.RunsWrite, s.seenMessage(s.sendMessagesUnder)))
+	mux.HandleFunc("GET /api/v1/messages/{id}", s.authed(auth.RunsRead, s.seenMessage(s.getMessage)))
+	mux.HandleFunc("GET /api/v1/messages/{id}/stream", s.authed(auth.RunsRead, s.seenMessage(s.messageEvents)))
+	mux.HandleFunc("GET /api/v1/messages/{id}/trace", s.authed(auth.RunsRead, s.seenMessage(s.messageTrace)))
+	mux.HandleFunc("POST /api/v1/messages/{id}/feedback", s.authed(auth.RunsRead, s.seenMessage(s.messageFeedback)))
+	mux.HandleFunc("POST /api/v1/messages/{id}/stop", s.authed(auth.RunsWrite, s.seenMessage(s.stopMessage)))
+	mux.HandleFunc("POST /api/v1/messages/{id}/answer", s.authed(auth.RunsWrite, s.seenMessage(s.answerToolUse)))
+	mux.HandleFunc("POST /api/v1/messages/{id}/context", s.authed(auth.RunsRead, s.seenMessage(s.messageContext)))
 }
 
 // seenMessage answers 404 for a message whose session the caller cannot

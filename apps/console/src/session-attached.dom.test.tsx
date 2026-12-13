@@ -44,7 +44,7 @@ test("a session is attached to the Slack thread it is, then the posts and issues
 });
 
 test("Connectors lists where the session is attached, each opening where it lives", async () => {
-  const net = stubFetch({ "GET /api/me/credentials": () => ({ providers: [] }) });
+  const net = stubFetch({ "GET /api/v1/me/credentials": () => ({ providers: [] }) });
   const summary = withOutputs([
     output("issue", "Rounding is off", "https://github.com/acme/billing/issues/7"),
   ]);

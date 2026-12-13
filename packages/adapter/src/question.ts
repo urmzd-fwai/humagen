@@ -351,7 +351,7 @@ export const answers = (action: UiAction) =>
 
 /** The route an answer is sent to. */
 export const answerPath = (r: AnswerRequest) =>
-  `/api/runs/${encodeURIComponent(r.run)}/questions/${encodeURIComponent(r.question)}/answer`;
+  `/api/v1/runs/${encodeURIComponent(r.run)}/questions/${encodeURIComponent(r.question)}/answer`;
 
 /** A batch card's name (`ApprovalBatch`): its buttons' target. */
 const isBatch = (target?: string) => target?.startsWith("batch:") === true;
@@ -384,7 +384,7 @@ export function batchOfAction(action: UiAction): BatchAnswerRequest | null {
 }
 
 /** The route a batch is sent to. */
-export const batchPath = (r: BatchAnswerRequest) => `/api/runs/${encodeURIComponent(r.run)}/answers`;
+export const batchPath = (r: BatchAnswerRequest) => `/api/v1/runs/${encodeURIComponent(r.run)}/answers`;
 
 /** What became of one call of a batch, as the platform says it (`BatchAnswer`). */
 export interface WireBatchAnswer {

@@ -265,7 +265,7 @@ export function SessionViews({
   );
 }
 
-/** Whether a session's browser can be acted on (`GET /api/sessions/{id}/browser`). */
+/** Whether a session's browser can be acted on (`GET /api/v1/sessions/{id}/browser`). */
 export interface BrowserAvailability {
   available: boolean;
   providers?: string[];
@@ -287,7 +287,7 @@ export function useUnavailableViews(
   } = {
     sandboxes: workspaceFiles.sandboxes,
     browser: (id) =>
-      call<BrowserAvailability>("GET", `/api/sessions/${encodeURIComponent(id)}/browser`),
+      call<BrowserAvailability>("GET", `/api/v1/sessions/${encodeURIComponent(id)}/browser`),
   },
 ): Partial<Record<SessionView, string>> {
   const [off, setOff] = useState<Partial<Record<SessionView, string>>>({});

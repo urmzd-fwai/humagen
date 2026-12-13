@@ -194,7 +194,7 @@ func exerciseReadinessContract(t *testing.T, c *contract) {
 	// A name nobody else in c's workspace goes by: a handle is the first
 	// person's to take.
 	viewer := c.f.person(t, "acme", "00u-ready-rita", "Rita Ready", "humagen-viewers")
-	c.call(viewer, "POST", "/api/me/tell-admin", "/api/me/tell-admin", "", http.StatusConflict)
+	c.call(viewer, "POST", "/api/v1/me/tell-admin", "/api/v1/me/tell-admin", "", http.StatusConflict)
 	f := newFixture(t)
 	on := &contract{t: t, f: f, spec: c.spec, seen: c.seen}
 	admin := f.person(t, "acme", "00u-ready-ana", "Ana", "humagen-admins")

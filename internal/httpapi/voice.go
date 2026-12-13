@@ -17,25 +17,25 @@ import (
 // not kept; the person reads the words in the composer and sends them. The
 // voice provider is set up by whoever manages the workspace's clients: it
 // holds a key, and everyone in the workspace spends it.
-func (s *Server) voiceRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/voice", s.authed(auth.SpeechWrite, s.getVoice))
-	mux.HandleFunc("POST /api/voice/transcriptions", s.authed(auth.SpeechWrite, s.transcribeVoice))
-	mux.HandleFunc("GET /api/voice/provider", s.authed(auth.ClientsWrite, s.getVoiceProvider))
-	mux.HandleFunc("PUT /api/voice/provider", s.authed(auth.ClientsWrite, s.putVoiceProvider))
-	mux.HandleFunc("DELETE /api/voice/provider", s.authed(auth.ClientsWrite, s.deleteVoiceProvider))
-	mux.HandleFunc("POST /api/voice/provider/check", s.authed(auth.ClientsWrite, s.checkVoiceProvider))
+func (s *Server) voiceRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/voice", s.authed(auth.SpeechWrite, s.getVoice))
+	mux.HandleFunc("POST /api/v1/voice/transcriptions", s.authed(auth.SpeechWrite, s.transcribeVoice))
+	mux.HandleFunc("GET /api/v1/voice/provider", s.authed(auth.ClientsWrite, s.getVoiceProvider))
+	mux.HandleFunc("PUT /api/v1/voice/provider", s.authed(auth.ClientsWrite, s.putVoiceProvider))
+	mux.HandleFunc("DELETE /api/v1/voice/provider", s.authed(auth.ClientsWrite, s.deleteVoiceProvider))
+	mux.HandleFunc("POST /api/v1/voice/provider/check", s.authed(auth.ClientsWrite, s.checkVoiceProvider))
 	// Voice mode in a session: what the person said, and the agent's answer
 	// spoken a few sentences at a time.
-	mux.HandleFunc("POST /api/sessions/{id}/voice/transcriptions", s.authed(auth.SpeechWrite, s.seenSession(s.hearInSession)))
-	mux.HandleFunc("POST /api/sessions/{id}/voice/speech", s.authed(auth.SpeechWrite, s.seenSession(s.speakInSession)))
+	mux.HandleFunc("POST /api/v1/sessions/{id}/voice/transcriptions", s.authed(auth.SpeechWrite, s.seenSession(s.hearInSession)))
+	mux.HandleFunc("POST /api/v1/sessions/{id}/voice/speech", s.authed(auth.SpeechWrite, s.seenSession(s.speakInSession)))
 	// Live voice: the person's audio and the agent's spoken answer, both
 	// ways at once, over a WebSocket relayed to the realtime provider.
-	mux.HandleFunc("GET /api/sessions/{id}/voice/live", s.authed(auth.SpeechWrite, s.seenSession(s.liveVoice)))
+	mux.HandleFunc("GET /api/v1/sessions/{id}/voice/live", s.authed(auth.SpeechWrite, s.seenSession(s.liveVoice)))
 	// A finished run's answer as one clip, for a surface that replies with a
 	// file: a Slack thread answers a voice clip with one.
-	mux.HandleFunc("POST /api/runs/{id}/speech", s.authed(auth.SpeechWrite, s.seenRun(s.speakAnswer)))
+	mux.HandleFunc("POST /api/v1/runs/{id}/speech", s.authed(auth.SpeechWrite, s.seenRun(s.speakAnswer)))
 	// A spoken message's words, put right by its author.
-	mux.HandleFunc("PATCH /api/sessions/{id}/messages/{mid}", s.authed(auth.RunsWrite, s.seenSession(s.correctSpoken)))
+	mux.HandleFunc("PATCH /api/v1/sessions/{id}/messages/{mid}", s.authed(auth.RunsWrite, s.seenSession(s.correctSpoken)))
 }
 
 func (s *Server) speakAnswer(w http.ResponseWriter, r *http.Request, who auth.Principal) {

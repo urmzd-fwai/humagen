@@ -17,7 +17,7 @@ afterEach(() => {
   net = undefined;
 });
 
-const base = "/api/threads/thread-1/scratchpads";
+const base = "/api/v1/sessions/thread-1/scratchpads";
 const at = "2026-11-01T10:00:00Z";
 
 /** An in-memory scratchpad server with the API's version and name rules. */
@@ -105,8 +105,8 @@ function Harness({
 }
 
 const files = {
-  "GET /api/threads/thread-1/files": () => ({ files: [], writable: true, retention_days: 7 }),
-  "GET /api/me": () => ({ permissions: ["runs:read", "runs:write"] }),
+  "GET /api/v1/sessions/thread-1/files": () => ({ files: [], writable: true, retention_days: 7 }),
+  "GET /api/v1/me": () => ({ permissions: ["runs:read", "runs:write"] }),
 };
 
 test("a person creates a named scratchpad, edits it and saves from the version read", async () => {
@@ -208,7 +208,7 @@ test("drafts survive closing the panel and switching sections, and guard navigat
   net = stubFetch({
     ...files,
     ...s.routes,
-    "GET /api/threads/thread-1/sandboxes": () => ({
+    "GET /api/v1/sessions/thread-1/sandboxes": () => ({
       session: { isolated: false, files: 0, bytes: 0, retention_days: 7, writable: true },
       runs: [],
       more: false,

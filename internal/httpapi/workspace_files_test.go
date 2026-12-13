@@ -24,19 +24,19 @@ import (
 // schema and stale revisions without replacing either the saved or published file.
 func exerciseWorkspaceFileContract(t *testing.T, c *contract, actor, other string) string {
 	t.Helper()
-	thread := c.call(actor, "POST", "/api/threads", "/api/threads", `{"text":"Workspace files","visibility":"private","post_only":true}`, http.StatusCreated)
+	thread := c.call(actor, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"text":"Workspace files","visibility":"private","post_only":true}`, http.StatusCreated)
 	id := obj(thread.field("thread"))["id"].(string)
-	base := "/api/threads/" + id + "/files"
-	list := "/api/threads/{id}/files"
-	content := "/api/threads/{id}/files/content"
-	publish := "/api/threads/{id}/files/publish"
-	raw := "/api/threads/{id}/files/raw"
+	base := "/api/v1/sessions/" + id + "/files"
+	list := "/api/v1/sessions/{id}/files"
+	content := "/api/v1/sessions/{id}/files/content"
+	publish := "/api/v1/sessions/{id}/files/publish"
+	raw := "/api/v1/sessions/{id}/files/raw"
 	c.call(actor, "GET", list, base, "", http.StatusOK)
-	sandboxes := c.call(actor, "GET", "/api/threads/{id}/sandboxes", "/api/threads/"+id+"/sandboxes", "", http.StatusOK)
+	sandboxes := c.call(actor, "GET", "/api/v1/sessions/{id}/sandboxes", "/api/v1/sessions/"+id+"/sandboxes", "", http.StatusOK)
 	if _, ok := sandboxes.field("session").(map[string]any); !ok {
 		t.Fatalf("sandboxes: %s", sandboxes.raw)
 	}
-	mem := c.call(actor, "GET", "/api/threads/{id}/memory", "/api/threads/"+id+"/memory", "", http.StatusOK)
+	mem := c.call(actor, "GET", "/api/v1/sessions/{id}/memory-use", "/api/v1/sessions/"+id+"/memory-use", "", http.StatusOK)
 	if _, ok := mem.field("conversation").([]any); !ok {
 		t.Fatalf("memory: %s", mem.raw)
 	}
@@ -126,12 +126,12 @@ func exerciseWorkspaceFileHistory(t *testing.T, spec *apiSpec, seen map[string]b
 	c := &contract{t: t, f: f, spec: spec, seen: seen}
 	actor := f.person(t, "acme", "history-author", "File author", "humagen-admins")
 	other := f.person(t, "other", "outsider", "Outsider", "humagen-admins")
-	thread := c.call(actor, "POST", "/api/threads", "/api/threads", `{"text":"Versioned files","visibility":"private","post_only":true}`, http.StatusCreated)
+	thread := c.call(actor, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"text":"Versioned files","visibility":"private","post_only":true}`, http.StatusCreated)
 	id := obj(thread.field("thread"))["id"].(string)
-	base := "/api/threads/" + id + "/files"
-	const content = "/api/threads/{id}/files/content"
-	const history = "/api/threads/{id}/files/history"
-	const restore = "/api/threads/{id}/files/restore"
+	base := "/api/v1/sessions/" + id + "/files"
+	const content = "/api/v1/sessions/{id}/files/content"
+	const history = "/api/v1/sessions/{id}/files/history"
+	const restore = "/api/v1/sessions/{id}/files/restore"
 	first := c.call(actor, "PUT", content, base+"/content", `{"path":"note.md","content":"first","revision":""}`, http.StatusOK)
 	second := c.call(actor, "PUT", content, base+"/content", fmt.Sprintf(`{"path":"note.md","content":"second","revision":%q}`, first.str("revision")), http.StatusOK)
 	c.call(actor, "DELETE", content, base+"/content?path=note.md&revision="+second.str("revision"), "", http.StatusNoContent)
@@ -186,12 +186,12 @@ func exerciseWorkspaceFileHistory(t *testing.T, spec *apiSpec, seen map[string]b
 			t.Fatal(err)
 		}
 		body := fmt.Sprintf(`{"title":%q,"version":%d,"visibility":"shared"}`, current.Title, current.Version)
-		c.call(actor, "PUT", "/api/threads/{id}", "/api/threads/"+id, body, http.StatusOK)
+		c.call(actor, "PATCH", "/api/v1/sessions/{id}", "/api/v1/sessions/"+id, body, http.StatusOK)
 	} else {
-		c.call(actor, "POST", "/api/threads/{id}/share", "/api/threads/"+id+"/share", `{}`, http.StatusOK)
+		c.call(actor, "POST", "/api/v1/sessions/{id}/share", "/api/v1/sessions/"+id+"/share", `{}`, http.StatusOK)
 	}
 	reader := f.person(t, "acme", "history-reader", "Reader", "humagen-admins")
-	list := c.call(reader, "GET", "/api/threads/{id}/files", base, "", http.StatusOK)
+	list := c.call(reader, "GET", "/api/v1/sessions/{id}/files", base, "", http.StatusOK)
 	if list.field("file_history") != nil {
 		t.Fatalf("shared conversation advertises its private file history: %s", list.raw)
 	}
@@ -219,7 +219,7 @@ func exerciseWorkspaceRefusedCopy(t *testing.T, spec *apiSpec, seen map[string]b
 	owner := f.person(t, "acme", "conflict-author", "File author", "humagen-admins")
 	reader := f.person(t, "acme", "conflict-reader", "Reader", "humagen-admins")
 	other := f.person(t, "other", "outsider", "Outsider", "humagen-admins")
-	thread := c.call(owner, "POST", "/api/threads", "/api/threads", `{"text":"Working files","visibility":"private","post_only":true}`, http.StatusCreated)
+	thread := c.call(owner, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"text":"Working files","visibility":"private","post_only":true}`, http.StatusCreated)
 	id := obj(thread.field("thread"))["id"].(string)
 	const name, runID = "chart.png", "conflicting-run"
 	ctx := t.Context()
@@ -262,9 +262,9 @@ func exerciseWorkspaceRefusedCopy(t *testing.T, spec *apiSpec, seen map[string]b
 	if err := f.p.Runs.RecordSandboxActivity("acme", runID, activity.Key, false, nil, []string{name}); err != nil {
 		t.Fatal(err)
 	}
-	base := "/api/threads/" + id
-	const sandboxes = "/api/threads/{id}/sandboxes"
-	const conflictCopy = "/api/threads/{id}/files/conflict"
+	base := "/api/v1/sessions/" + id
+	const sandboxes = "/api/v1/sessions/{id}/sandboxes"
+	const conflictCopy = "/api/v1/sessions/{id}/files/conflict"
 	response := c.call(owner, "GET", sandboxes, base+"/sandboxes", "", http.StatusOK)
 	runRows := sliceOf(response.field("runs"))
 	if len(runRows) != 1 {
@@ -292,7 +292,7 @@ func exerciseWorkspaceRefusedCopy(t *testing.T, spec *apiSpec, seen map[string]b
 	for _, who := range []string{reader, other} {
 		c.call(who, "GET", conflictCopy, download, "", http.StatusNotFound)
 	}
-	if got := c.call(owner, "GET", "/api/threads/{id}/files/raw", base+"/files/raw?path="+name, "", http.StatusOK); string(got.raw) != "current" {
+	if got := c.call(owner, "GET", "/api/v1/sessions/{id}/files/raw", base+"/files/raw?path="+name, "", http.StatusOK); string(got.raw) != "current" {
 		t.Fatalf("current file = %q", got.raw)
 	}
 	// Change the audience using the thread store: the ordinary share flow

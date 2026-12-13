@@ -1,36 +1,36 @@
 import { defaultCopy } from "@humagen/components/copy";
 import type {
   AgentSession,
+  AgentSessionPage,
   AgentSessionSummary,
   Alert,
   AlertCount,
   ChangeAlertStateBody,
   ListAlertsResponse,
-  ListSessionsResponse,
 } from "../../../packages/client/src/generated/types.ts";
 import { call, type ThreadSummary } from "./api.ts";
 import { parse, type Route } from "./route.ts";
 export type { AgentSessionSummary, Alert };
 export const sessionCenter = {
   sessions: (filters: Record<string, string> = {}) =>
-    call<ListSessionsResponse>(
+    call<AgentSessionPage>(
       "GET",
-      `/api/sessions?${new URLSearchParams({ limit: "50", ...filters })}`,
+      `/api/v1/sessions?${new URLSearchParams({ limit: "50", ...filters })}`,
     ),
   alerts: (filters: Record<string, string> = {}) =>
-    call<ListAlertsResponse>("GET", `/api/alerts?${new URLSearchParams(filters)}`).then(
+    call<ListAlertsResponse>("GET", `/api/v1/alerts?${new URLSearchParams(filters)}`).then(
       (r) => r.alerts,
     ),
   /** How many alerts wait on the reader: the count alone, which answers before the alerts do. */
-  waiting: () => call<AlertCount>("GET", "/api/alerts/count").then((r) => r.waiting),
+  waiting: () => call<AlertCount>("GET", "/api/v1/alerts/count").then((r) => r.waiting),
   change: (id: string, body: ChangeAlertStateBody) =>
-    call<Alert>("PATCH", `/api/alerts/${encodeURIComponent(id)}`, body),
+    call<Alert>("PATCH", `/api/v1/alerts/${encodeURIComponent(id)}`, body),
   /** Use an alert's triage priority, or say its triage is not right. */
   judgeTriage: (id: string, verdict: "applied" | "wrong") =>
-    call<Alert>("POST", `/api/alerts/${encodeURIComponent(id)}/triage`, { verdict }),
+    call<Alert>("POST", `/api/v1/alerts/${encodeURIComponent(id)}/triage`, { verdict }),
   /** Open the session where the reader reviews an alert: it starts with the agent's recap. */
   review: (id: string) =>
-    call<AgentSession>("POST", `/api/alerts/${encodeURIComponent(id)}/review`),
+    call<AgentSession>("POST", `/api/v1/alerts/${encodeURIComponent(id)}/review`),
 };
 export const isRootSession = (s: AgentSessionSummary) => !s.parent.startsWith("s_");
 /**

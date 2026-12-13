@@ -145,10 +145,10 @@ A local server with development sign-in needs no token. Each tool is an API oper
 Everything the console does goes through one HTTP API. Start a run and follow its events:
 
 ```sh
-curl -s -X POST http://127.0.0.1:8080/api/runs \
+curl -s -X POST http://127.0.0.1:8080/api/v1/runs \
   -H 'Content-Type: application/json' \
   -d '{"agent": "humagen", "text": "What can you help me do?"}'
-curl -sN "http://127.0.0.1:8080/api/events?run=RUN_ID"
+curl -sN "http://127.0.0.1:8080/api/v1/events?run=RUN_ID"
 ```
 
 | Read | For |

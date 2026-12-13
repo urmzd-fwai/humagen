@@ -19,7 +19,7 @@ provide another conversation's digest or ask the server to fetch an arbitrary UR
 }
 ```
 
-`POST /api/messages` also accepts image, audio, video, document and file content
+`POST /api/v1/messages` also accepts image, audio, video, document and file content
 blocks with `name` and base64 `data`. A malformed file fails the batch before
 earlier messages post. Original bytes are stored under the authenticated tenant;
 the transcript and run carry their content digest and metadata. Later turns use

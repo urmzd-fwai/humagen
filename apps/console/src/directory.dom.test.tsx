@@ -23,7 +23,7 @@ const dana: Person = {
   name: "Dana Scully",
   handle: "dana-scully",
   roles: ["operator"],
-  picture: "/api/people/dana-scully/photo?v=2",
+  picture: "/api/v1/people/dana-scully/photo?v=2",
   projects: [
     { name: "field", title: "Field engineering", role: "member" },
     { name: "ops", role: "owner" },
@@ -74,8 +74,8 @@ function openPeople(
   } = {},
 ) {
   net = stubFetch({
-    "GET /api/people": () => ({ people: [rowan, dana, fox], next: null }),
-    "PUT /api/preferences": (body) => ({ ...prefs, ...(body as object) }),
+    "GET /api/v1/people": () => ({ people: [rowan, dana, fox], next: null }),
+    "PATCH /api/v1/preferences": (body) => ({ ...prefs, ...(body as object) }),
   });
   const can = opts.can ?? ["people:read"];
   render(
@@ -102,7 +102,7 @@ test("People: each by picture or initial, name and handle, with the role at the 
   await screen.findByText("Dana Scully");
   const pictures = document.querySelectorAll("img");
   assert.equal(pictures.length, 1);
-  assert.equal(pictures[0]?.getAttribute("src"), "/api/people/dana-scully/photo?v=2");
+  assert.equal(pictures[0]?.getAttribute("src"), "/api/v1/people/dana-scully/photo?v=2");
   // Fox has no picture: his initial, never an empty circle.
   assert.equal(row("fox").querySelector("[aria-hidden]")?.textContent, "F");
   assert.ok(within(row("fox")).getByText("No role"));
@@ -153,7 +153,7 @@ test("People: the reader's own row says You, and only there they change their ow
   fireEvent.change(field, { target: { value: "  Rowan Vale " } });
   fireEvent.click(within(row("developer")).getByRole("button", { name: words.saveName }));
   await waitFor(() => assert.ok(within(row("developer")).getByText("Rowan Vale")));
-  assert.deepEqual(net?.seen.find((r) => r.method === "PUT")?.body, {
+  assert.deepEqual(net?.seen.find((r) => r.method === "PATCH")?.body, {
     display_name: "Rowan Vale",
     theme: "dark",
     accent: "red",
@@ -170,7 +170,7 @@ test("People: Escape puts the name back as it was, and nothing is saved", async 
   fireEvent.change(field, { target: { value: "Someone else" } });
   fireEvent.keyDown(field, { key: "Escape" });
   assert.ok(within(row("developer")).getByText("Developer"));
-  assert.ok(!net?.seen.some((r) => r.method === "PUT"));
+  assert.ok(!net?.seen.some((r) => r.method === "PATCH"));
 });
 
 test("People: until the reader's preferences are read, their name cannot be changed", async () => {

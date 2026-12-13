@@ -105,7 +105,7 @@ Humagen now follows the same shape:
   an alert is waiting, remembers its state per browser, and is a flyout in the
   collapsed rail.
 - **Pinned** holds conversations a person pins from the pin beside each task.
-  Pins are saved with their preferences (`pinned` on `PUT /api/preferences`), so
+  Pins are saved with their preferences (`pinned` on `PATCH /api/v1/preferences`), so
   they follow the person to another browser.
 - **Conversations** rows (once called Tasks) are one line: the agent's orb and the title, with the state and
   project in the row's tooltip and read out to screen readers.
@@ -187,7 +187,7 @@ Home now has two boxes under the chat bar, side by side on a desktop and
 stacked on a phone:
 
 - **Needs you** lists the five newest things waiting on the person, each a row
-  with who raised it and when, read with `needs=true` on `GET /api/inbox`. The
+  with who raised it and when, read with `needs=true` on `GET /api/v1/inbox`. The
   heading carries the count of all of them, and Open Inbox goes to the rest.
 - **What's new** lists announcements from the person's projects, unread first
   and marked "Unread" for screen readers as well as by the dot, with where each
@@ -265,7 +265,7 @@ screenshots from `make screens`, in its pull request.
 ## Stable agent colors
 
 AgentMark, agent tints, run strokes and usage bars use a workspace-wide hue
-reservation returned by `GET /api/agents`. Reservations are written through
+reservation returned by `GET /api/v1/agents`. Reservations are written through
 `pkg/state` before use, so every reader gets the same color after a restart
 and adding, removing or renaming other agents never recolors a name. A deleted
 name keeps its reservation, including when it is created again.
@@ -279,9 +279,9 @@ only for readable agents. Each workspace has at most 10,000 reserved names;
 exhaustion or a failed write refuses the list rather than returning colliding
 assignments. A mark reserves its space without drawing an orb until its server
 hue arrives.
-A bounded `GET /api/agent-hues` lookup, behind `runs:read`, batches at most
+A bounded `GET /api/v1/agent-hues` lookup, behind `runs:read`, batches at most
 100 explicitly named readable agents for readers without `agents:read`.
-A second route, `GET /api/project-agent-hues`, uses the same bounded handler
+A second route, `GET /api/v1/agent-hues`, uses the same bounded handler
 behind `projects:read`, for project readers without run or agent permissions.
 The host selects the route the reader may call. Hidden and missing names are
 both omitted. No names are enumerated.

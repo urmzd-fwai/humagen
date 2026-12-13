@@ -19,8 +19,8 @@ const unlinked = {
 test("an agent's own Slack app is created from its manifest and connected from its token", async () => {
   let sent: unknown;
   net = stubFetch({
-    "GET /api/agents/barbara/slack-app": () => unlinked,
-    "POST /api/agents/barbara/slack-app": (body) => {
+    "GET /api/v1/agents/barbara/slack-app": () => unlinked,
+    "POST /api/v1/agents/barbara/slack-app": (body) => {
       sent = body;
       return { ...unlinked, client: "slack-barbara", bot_user: "U0BARB" };
     },
@@ -38,7 +38,7 @@ test("an agent's own Slack app is created from its manifest and connected from i
 });
 
 test("someone who may not connect clients sees whether the agent has its own app, and whom to ask", async () => {
-  net = stubFetch({ "GET /api/agents/barbara/slack-app": () => unlinked });
+  net = stubFetch({ "GET /api/v1/agents/barbara/slack-app": () => unlinked });
   render(<AgentSlackApp name="barbara" canLink={false} />);
   await screen.findByText("Ask a workspace admin to connect one.");
   assert.equal(screen.queryByText("Create in Slack"), null);
@@ -46,7 +46,7 @@ test("someone who may not connect clients sees whether the agent has its own app
 
 test("an old Slack address shows the bot's setup only to someone who may connect one", async () => {
   const { AgentIntegrations } = await import("./AgentIntegrations.tsx");
-  net = stubFetch({ "GET /api/agents/barbara/slack-app": () => unlinked });
+  net = stubFetch({ "GET /api/v1/agents/barbara/slack-app": () => unlinked });
   const view = render(
     <AgentIntegrations
       name="barbara"
@@ -73,7 +73,7 @@ test("an old Slack address shows the bot's setup only to someone who may connect
 
 test("Add Integration offers only what the reader may set up", async () => {
   const { AgentIntegrations } = await import("./AgentIntegrations.tsx");
-  net = stubFetch({ "GET /api/agents/barbara/slack-app": () => unlinked });
+  net = stubFetch({ "GET /api/v1/agents/barbara/slack-app": () => unlinked });
   const view = render(
     <AgentIntegrations
       name="barbara"

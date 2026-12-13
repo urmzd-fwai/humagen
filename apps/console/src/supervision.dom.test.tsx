@@ -99,7 +99,7 @@ const row = (name: string) => {
 
 test("Sessions says what waits on the reader, as a Needs you Pill with what for, and who else is waited on", async () => {
   net = stubFetch({
-    "GET /api/sessions": () => ({ sessions: [mine, theirs, going, done], next: "" }),
+    "GET /api/v1/sessions": () => ({ sessions: [mine, theirs, going, done], next: "" }),
   });
   render(<SessionsPage route={{ page: "sessions" }} go={() => {}} tick={0} />);
   await screen.findByRole("link", { name: /^Work s_mine/ });
@@ -117,7 +117,7 @@ test("Sessions says what waits on the reader, as a Needs you Pill with what for,
 test("the Needs you filter asks for waiting sessions and keeps the reader's, and Stopped asks for stopped ones", async () => {
   const asked: (string | null)[] = [];
   net = stubFetch({
-    "GET /api/sessions": (_body, query) => {
+    "GET /api/v1/sessions": (_body, query) => {
       asked.push(query.get("status"));
       return { sessions: query.get("status") === "waiting" ? [mine, theirs] : [], next: "" };
     },
@@ -141,11 +141,11 @@ test("the Needs you filter asks for waiting sessions and keeps the reader's, and
 test("a session row with work going has Stop in its ⋯, which reads Stopping until the listing has nothing live", async () => {
   let live = true;
   net = stubFetch({
-    "GET /api/sessions": () => ({
+    "GET /api/v1/sessions": () => ({
       sessions: [live ? mine : session("s_mine", "stopped"), done],
       next: "",
     }),
-    "POST /api/sessions/s_mine/stop": () => {
+    "POST /api/v1/sessions/s_mine/stop": () => {
       live = false;
       return undefined;
     },
@@ -163,7 +163,7 @@ test("a session row with work going has Stop in its ⋯, which reads Stopping un
       net?.seen.some(
         (r) =>
           r.method === "POST" &&
-          r.path === "/api/sessions/s_mine/stop" &&
+          r.path === "/api/v1/sessions/s_mine/stop" &&
           (r.body as { children?: boolean }).children === true,
       ),
     ),
@@ -180,7 +180,7 @@ test("a session row with work going has Stop in its ⋯, which reads Stopping un
 });
 
 test("without runs:write no row offers Stop", async () => {
-  net = stubFetch({ "GET /api/sessions": () => ({ sessions: [going], next: "" }) });
+  net = stubFetch({ "GET /api/v1/sessions": () => ({ sessions: [going], next: "" }) });
   render(<SessionsPage route={{ page: "sessions" }} go={() => {}} tick={0} />);
   await screen.findByRole("link", { name: /^Work s_going/ });
   assert.equal(screen.queryByRole("button", { name: "More for Work s_going" }), null);
@@ -188,8 +188,8 @@ test("without runs:write no row offers Stop", async () => {
 
 test("a selection's ⋯ stops the picked sessions that have work going, and only those", async () => {
   net = stubFetch({
-    "GET /api/sessions": () => ({ sessions: [going, done], next: "" }),
-    "POST /api/sessions/s_going/stop": () => undefined,
+    "GET /api/v1/sessions": () => ({ sessions: [going, done], next: "" }),
+    "POST /api/v1/sessions/s_going/stop": () => undefined,
   });
   render(<SessionsPage route={{ page: "sessions" }} go={() => {}} tick={0} canWrite />);
   await screen.findByRole("link", { name: /^Work s_going/ });
@@ -201,7 +201,7 @@ test("a selection's ⋯ stops the picked sessions that have work going, and only
   const stops = net.seen.filter((r) => r.method === "POST");
   assert.deepEqual(
     stops.map((r) => r.path),
-    ["/api/sessions/s_going/stop"],
+    ["/api/v1/sessions/s_going/stop"],
   );
 });
 
@@ -236,12 +236,12 @@ function Bar({ changes, can = me.permissions }: { changes: number; can?: string[
 test("a sidebar row with work going has Stop in its menu, Stopping until the list has none", async () => {
   let active = 1;
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/threads": () => ({
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions?view=thread": () => ({
       threads: [conversation("t1", { title: "Deploy the docs", active })],
       next: null,
     }),
-    "POST /api/sessions/t1/stop": () => {
+    "POST /api/v1/sessions/t1/stop": () => {
       active = 0;
       return undefined;
     },
@@ -250,7 +250,7 @@ test("a sidebar row with work going has Stop in its menu, Stopping until the lis
   fireEvent.click(await screen.findByRole("button", { name: "Manage Deploy the docs" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Stop" }));
   await waitFor(() =>
-    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/sessions/t1/stop")),
+    assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/v1/sessions/t1/stop")),
   );
   await screen.findByRole("link", { name: /^Deploy the docs/, description: "Stopping" });
   fireEvent.click(screen.getByRole("button", { name: "Manage Deploy the docs" }));
@@ -271,8 +271,8 @@ test("a sidebar row with work going has Stop in its menu, Stopping until the lis
 
 test("a sidebar row offers no Stop to a reader who may not write runs, or when nothing goes", async () => {
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/threads": () => ({
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions?view=thread": () => ({
       threads: [
         conversation("t1", { title: "Running", active: 1 }),
         conversation("t2", { title: "Quiet" }),
@@ -327,7 +327,7 @@ test("a failure that names its fix offers the page that does it to a reader who 
   ];
   for (const [error, permission, label, path] of cases) {
     forgetFailureFixes();
-    net = stubFetch({ "GET /api/me": () => signedIn([permission]) });
+    net = stubFetch({ "GET /api/v1/me": () => signedIn([permission]) });
     render(<Failed error={error} />);
     const link = await screen.findByRole("link", { name: label });
     assert.equal(new URL((link as HTMLAnchorElement).href).pathname, path, label);
@@ -343,8 +343,8 @@ test("a reader who may not fix a model provider may tell the admins, once, and n
   forgetFailureFixes();
   let told = 0;
   net = stubFetch({
-    "GET /api/me": () => signedIn(["runs:read", "runs:write"]),
-    "POST /api/me/tell-admin": () => {
+    "GET /api/v1/me": () => signedIn(["runs:read", "runs:write"]),
+    "POST /api/v1/me/tell-admin": () => {
       told++;
       return { cause: "no_provider", at: now };
     },
@@ -365,8 +365,8 @@ test("a reader who may not fix a model provider may tell the admins, once, and n
   // Agents can answer by the time they ask: there is nothing to tell.
   forgetFailureFixes();
   net = stubFetch({
-    "GET /api/me": () => signedIn(["runs:read"]),
-    "POST /api/me/tell-admin": () =>
+    "GET /api/v1/me": () => signedIn(["runs:read"]),
+    "POST /api/v1/me/tell-admin": () =>
       new Response(JSON.stringify({ error: "agents can answer" }), { status: 409 }),
   });
   render(<Failed error="agent writer needs a model provider: none is enabled" />);
@@ -377,10 +377,10 @@ test("a reader who may not fix a model provider may tell the admins, once, and n
 
   // A spending limit is billing's to raise: no page, and no one else to tell from here.
   forgetFailureFixes();
-  net = stubFetch({ "GET /api/me": () => signedIn(["runs:read", "runs:write"]) });
+  net = stubFetch({ "GET /api/v1/me": () => signedIn(["runs:read", "runs:write"]) });
   render(<Failed error="run budget exceeded: spend limit reached" />);
   await screen.findByText(/An admin can raise the limit/);
-  await waitFor(() => assert.ok(net?.seen.some((r) => r.path === "/api/me")));
+  await waitFor(() => assert.ok(net?.seen.some((r) => r.path === "/api/v1/me")));
   await new Promise((done) => setTimeout(done, 20));
   assert.equal(screen.queryByRole("link", { name: "Open Limits" }), null);
   assert.equal(screen.queryByRole("button", { name: "Tell an Admin" }), null);
@@ -388,11 +388,11 @@ test("a reader who may not fix a model provider may tell the admins, once, and n
 
 test("a failure no page fixes asks nothing more of the reader's permissions", async () => {
   forgetFailureFixes();
-  net = stubFetch({ "GET /api/me": () => signedIn(["clients:write", "billing:write"]) });
+  net = stubFetch({ "GET /api/v1/me": () => signedIn(["clients:write", "billing:write"]) });
   render(<Failed error="model call failed: rate limit exceeded (429)" />);
   await screen.findByRole("button", { name: /Retry/ });
   assert.equal(document.querySelector("[data-failure-fix]"), null);
-  assert.equal(net.seen.filter((r) => r.path === "/api/me").length, 0);
+  assert.equal(net.seen.filter((r) => r.path === "/api/v1/me").length, 0);
 });
 
 const writePlan: Approval = {
@@ -492,7 +492,7 @@ test("an Alerts row names the agent as people see it, its source in plain words,
   };
   // A handle that only begins a longer word is not the agent.
   const other: Alert = { ...failed, id: "a3", agent: "lead", title: "leader board is stale" };
-  net = stubFetch({ "GET /api/alerts": () => ({ alerts: [health, failed, other] }) });
+  net = stubFetch({ "GET /api/v1/alerts": () => ({ alerts: [health, failed, other] }) });
   render(
     <AlertsPage route={{ page: "alerts" }} go={() => {}} canWrite onChanged={() => {}} tick={0} />,
   );
@@ -585,23 +585,23 @@ function openRoom(
   more: Record<string, (body: unknown) => unknown> = {},
 ) {
   net = stubFetch({
-    [`GET /api/threads/${room}`]: () => page,
-    "GET /api/projects/Globex/agents": () => ({
+    [`GET /api/v1/sessions/${room}?view=thread`]: () => page,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/people": () => ({ people: [], next: null }),
-    "GET /api/runs/r1/events": () => ({ events: [] }),
-    "GET /api/runs/r2/events": () => ({ events: [] }),
-    "GET /api/marks": () => ({
+    "GET /api/v1/people": () => ({ people: [], next: null }),
+    "GET /api/v1/runs/r1/events": () => ({ events: [] }),
+    "GET /api/v1/runs/r2/events": () => ({ events: [] }),
+    "GET /api/v1/marks": () => ({
       archived: [],
       read: lastRead ? { [room]: lastRead } : {},
       tips: [],
       ...(lastRead ? { since: "2026-09-01T00:00:00Z" } : {}),
     }),
-    [`PATCH /api/threads/${room}/marks`]: () => ({
+    [`PATCH /api/v1/sessions/${room}/marks`]: () => ({
       archived: [],
       read: { [room]: new Date().toISOString() },
       tips: [],
@@ -644,7 +644,9 @@ test("a returning reader sees where the new part of a session starts", async () 
   // The session opens there, not at its end: the way back to the latest shows.
   assert.ok(await screen.findByRole("button", { name: "Jump to latest" }));
   // The read is marked only after what the reader had read up to was kept.
-  assert.ok(net?.seen.some((r) => r.method === "PATCH" && r.path === `/api/threads/${room}/marks`));
+  assert.ok(
+    net?.seen.some((r) => r.method === "PATCH" && r.path === `/api/v1/sessions/${room}/marks`),
+  );
 });
 
 test("nothing new, the reader's own words, and a first look draw no rule", async () => {
@@ -692,8 +694,8 @@ test("the session's title menu stops work that waits on a person, Stopping until
   const restoreEvents = stubEventSource();
   try {
     openRoom("2026-10-01T11:00:00Z", waiting, {
-      [`POST /api/sessions/${room}/stop`]: () => undefined,
-      "GET /api/runs/r3/events": () => ({ events: [] }),
+      [`POST /api/v1/sessions/${room}/stop`]: () => undefined,
+      "GET /api/v1/runs/r3/events": () => ({ events: [] }),
     });
     const title = await waitFor(() => {
       const el = document.querySelector<HTMLElement>('h1 button[aria-haspopup="menu"]');
@@ -704,7 +706,7 @@ test("the session's title menu stops work that waits on a person, Stopping until
     fireEvent.click(await screen.findByRole("menuitem", { name: "Stop" }));
     await waitFor(() =>
       assert.ok(
-        net?.seen.some((r) => r.method === "POST" && r.path === `/api/sessions/${room}/stop`),
+        net?.seen.some((r) => r.method === "POST" && r.path === `/api/v1/sessions/${room}/stop`),
       ),
     );
     // Asked, not ended: the menu says so until the session's runs end.
@@ -730,7 +732,7 @@ test("a session with nothing going has no Stop in its title menu", async () => {
 });
 
 test("empty sessions offer a first task or clear the active filters", async () => {
-  net = stubFetch({ "GET /api/sessions": () => ({ sessions: [], next: "" }) });
+  net = stubFetch({ "GET /api/v1/sessions": () => ({ sessions: [], next: "" }) });
   const went: unknown[] = [];
   const go = (route: unknown) => went.push(route);
   const { rerender } = render(

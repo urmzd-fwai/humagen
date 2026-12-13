@@ -60,7 +60,7 @@ test("New Source offers OneDrive and creates a OneDrive folder source", async ()
   let body: unknown;
   const created: string[] = [];
   net = stubFetch({
-    "POST /api/knowledge": (input) => {
+    "POST /api/v1/knowledge": (input) => {
       body = input;
       return { ...source, name: "finance" };
     },
@@ -98,10 +98,10 @@ test("New Source offers OneDrive and creates a OneDrive folder source", async ()
 
 test("a OneDrive source is read with the person's own OneDrive account", async () => {
   net = stubFetch({
-    "GET /api/connections/presets": () => presets(true),
-    "GET /api/me/credentials": () => ({ providers: [], references: [], values: false }),
-    "GET /api/knowledge/finance/dependencies": () => ({ agents: [], projects: [] }),
-    "PUT /api/knowledge/finance/credential": () => source,
+    "GET /api/v1/connections/presets": () => presets(true),
+    "GET /api/v1/me/credentials": () => ({ providers: [], references: [], values: false }),
+    "GET /api/v1/knowledge/finance/dependencies": () => ({ agents: [], projects: [] }),
+    "PUT /api/v1/knowledge/finance/credential": () => source,
   });
   render(<SourceLifecycle source={source} canWrite onChanged={() => {}} />);
   const use = await screen.findByRole("button", { name: "Use my OneDrive account" });
@@ -113,9 +113,9 @@ test("a OneDrive source is read with the person's own OneDrive account", async (
 
 test("an unconnected OneDrive account links to Connections", async () => {
   net = stubFetch({
-    "GET /api/connections/presets": () => presets(false),
-    "GET /api/me/credentials": () => ({ providers: [], references: [], values: false }),
-    "GET /api/knowledge/finance/dependencies": () => ({ agents: [], projects: [] }),
+    "GET /api/v1/connections/presets": () => presets(false),
+    "GET /api/v1/me/credentials": () => ({ providers: [], references: [], values: false }),
+    "GET /api/v1/knowledge/finance/dependencies": () => ({ agents: [], projects: [] }),
   });
   render(<SourceLifecycle source={source} canWrite onChanged={() => {}} />);
   const link = await screen.findByRole("link", { name: "Connect OneDrive" });

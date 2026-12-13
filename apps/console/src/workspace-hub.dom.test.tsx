@@ -17,7 +17,7 @@ afterEach(() => {
   net = undefined;
 });
 
-const base = "/api/threads/thread-1";
+const base = "/api/v1/sessions/thread-1";
 const sandboxes = {
   session: { isolated: true, files: 2, bytes: 2048, retention_days: 7, writable: true },
   more: false,
@@ -56,7 +56,7 @@ const sandboxes = {
 
 function setup() {
   net = stubFetch({
-    "GET /api/me": () => ({ permissions: ["runs:read", "runs:write", "artifacts:write"] }),
+    "GET /api/v1/me": () => ({ permissions: ["runs:read", "runs:write", "artifacts:write"] }),
     [`GET ${base}/sandboxes`]: () => sandboxes,
     [`GET ${base}/files`]: () => ({
       files: [{ path: "report.md", size: 12, revision: "a".repeat(64) }],
@@ -68,7 +68,7 @@ function setup() {
       content: "# Report\n",
       revision: "a".repeat(64),
     }),
-    "GET /api/artifacts": (_body, query) => {
+    "GET /api/v1/artifacts": (_body, query) => {
       assert.equal(query.get("thread"), "thread-1");
       return {
         artifacts: [

@@ -1,9 +1,7 @@
-/** Each lookup route checks exactly one permission without enumerating names. */
-export function agentHuePath(
-  permissions: readonly string[],
-): "/api/agent-hues" | "/api/project-agent-hues" | undefined {
-  if (permissions.includes("runs:read")) return "/api/agent-hues";
-  if (permissions.includes("projects:read")) return "/api/project-agent-hues";
+/** The lookup route opens to runs:read or projects:read, and never enumerates names. */
+export function agentHuePath(permissions: readonly string[]): "/api/v1/agent-hues" | undefined {
+  if (permissions.includes("runs:read") || permissions.includes("projects:read"))
+    return "/api/v1/agent-hues";
   return undefined;
 }
 

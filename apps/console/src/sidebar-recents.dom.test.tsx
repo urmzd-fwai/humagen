@@ -82,8 +82,8 @@ test("Recents selects a shift range, confirms deletion, and retains only refusal
     session("s_last", "Last session", yesterday),
   ];
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/sessions": () => ({
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions": () => ({
       sessions: rows.map((t) => ({
         id: t.id,
         parent: `console://${t.id}`,
@@ -95,12 +95,12 @@ test("Recents selects a shift range, confirms deletion, and retains only refusal
       })),
       next: "",
     }),
-    "POST /api/threads/s_first/archive": () => ({}),
-    "POST /api/threads/s_middle/archive": () =>
+    "POST /api/v1/sessions/s_first/archive": () => ({}),
+    "POST /api/v1/sessions/s_middle/archive": () =>
       new Response(JSON.stringify({ error: "Only the owner can request deletion." }), {
         status: 403,
       }),
-    "POST /api/threads/s_last/archive": () => ({}),
+    "POST /api/v1/sessions/s_last/archive": () => ({}),
   });
   const opened: unknown[] = [];
   render(
@@ -155,9 +155,9 @@ test("Recents is one list by day, today under no heading, then Yesterday and Ear
     turns: 0,
   });
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
     // The page repeats a session, as two pages can when it moves between them.
-    "GET /api/sessions": () => ({
+    "GET /api/v1/sessions": () => ({
       sessions: [deploy, research, health, smoke, research, quarter].map((t) => ({
         id: t.id,
         parent: `console://${t.id}`,
@@ -246,8 +246,8 @@ test("a new session shows its placeholder title at once, then its generated titl
   let source: ThreadSummary["title_source"] = "placeholder";
   const row = () => session("s_sea", title, newest, { title_source: source, active: 1 });
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/sessions": () => ({
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions": () => ({
       sessions: [row()].map((t) => ({
         id: t.id,
         parent: `console://${t.id}`,
@@ -303,9 +303,9 @@ test("an agent's session under a listed one is shown as that row, not as a secon
   // The agent that answered works in a session of its own, under the one the person started.
   const answering = session("s_answering", "Is MD5 fine for passwords?", newest);
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "PUT /api/marks/read/s_answering": () => undefined,
-    "GET /api/sessions": () => ({
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "PUT /api/v1/marks/read/s_answering": () => undefined,
+    "GET /api/v1/sessions": () => ({
       sessions: [
         {
           id: asked.id,
@@ -320,8 +320,8 @@ test("an agent's session under a listed one is shown as that row, not as a secon
       ],
       next: "",
     }),
-    "GET /api/sessions/s_answering": () => ({ id: "s_answering", parent: "s_asked" }),
-    "GET /api/sessions/s_asked": () => ({ id: "s_asked", parent: "console://ada" }),
+    "GET /api/v1/sessions/s_answering": () => ({ id: "s_answering", parent: "s_asked" }),
+    "GET /api/v1/sessions/s_asked": () => ({ id: "s_asked", parent: "console://ada" }),
   });
   render(
     <Sidebar
@@ -358,7 +358,7 @@ test("Sessions lists newest first; an alert marks its row without moving it; ale
     session("s_health", "Agent health: code-reviewer", newest, { messages: 0, turns: 0 }),
   ];
   net = stubFetch({
-    "GET /api/sessions": () => ({
+    "GET /api/v1/sessions": () => ({
       sessions: rows.map((t) => ({
         id: t.id,
         parent: `console://${t.id}`,
@@ -410,13 +410,13 @@ test("Sessions lists newest first; an alert marks its row without moving it; ale
 test("an open session is marked read when it is first listed with a newer answer, and not again for the time it was opened at", async () => {
   const marked: string[] = [];
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/sessions": () => ({ sessions: [], next: "" }),
-    "PATCH /api/threads/s_old/marks": () => {
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions": () => ({ sessions: [], next: "" }),
+    "PATCH /api/v1/sessions/s_old/marks": () => {
       marked.push("s_old");
       return { archived: [], read: {}, tips: [] };
     },
-    "PATCH /api/threads/s_quiet/marks": () => {
+    "PATCH /api/v1/sessions/s_quiet/marks": () => {
       marked.push("s_quiet");
       return { archived: [], read: {}, tips: [] };
     },

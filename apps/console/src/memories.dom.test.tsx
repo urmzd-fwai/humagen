@@ -78,8 +78,8 @@ function Harness({
 
 function setup(value: unknown = memory) {
   net = stubFetch({
-    "GET /api/threads/thread-1/memory": () => value,
-    "GET /api/threads/thread-1/files": () => ({ files: [], writable: true, retention_days: 7 }),
+    "GET /api/v1/sessions/thread-1/memory-use": () => value,
+    "GET /api/v1/sessions/thread-1/files": () => ({ files: [], writable: true, retention_days: 7 }),
   });
 }
 

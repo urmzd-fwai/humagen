@@ -43,7 +43,7 @@ export async function copyArtifactToWorkspace(
 ): Promise<string> {
   if (file.thread !== thread) throw new Error("The artifact is not in this conversation.");
   if (!canEditArtifact(file)) throw new Error("This file cannot be opened as an editable copy.");
-  const response = await fetch(`/api/artifacts/${encodeURIComponent(file.id)}/content`, {
+  const response = await fetch(`/api/v1/artifacts/${encodeURIComponent(file.id)}/content`, {
     credentials: "same-origin",
     signal,
   });
@@ -83,7 +83,7 @@ export async function copyArtifactToWorkspace(
   if (bytes.some((byte) => (byte < 32 && byte !== 9 && byte !== 10 && byte !== 13) || byte === 127))
     throw new Error("Binary files cannot be opened as editable copies.");
   const path = `copies/${crypto.randomUUID()}/${copyTitle(file.title)}`;
-  const saved = await fetch(`/api/threads/${encodeURIComponent(thread)}/files/content`, {
+  const saved = await fetch(`/api/v1/sessions/${encodeURIComponent(thread)}/files/content`, {
     method: "PUT",
     credentials: "same-origin",
     signal,

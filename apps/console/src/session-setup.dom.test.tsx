@@ -351,7 +351,7 @@ test("agents: search has focus, marks matches, Enter picks the first, and the wo
 test("a private session is started with its image and repositories, and the default is not sent", async () => {
   const bodies: unknown[] = [];
   const net = stubFetch({
-    "POST /api/sessions": (body) => {
+    "POST /api/v1/sessions": (body) => {
       bodies.push(body);
       return { id: "s_1", thread: "s_1", messages: [], status: "running" };
     },
@@ -385,8 +385,8 @@ test("a private session is started with its image and repositories, and the defa
 
 test("the panel's Environment names the session's image, pinned, and where it runs", async () => {
   const net = stubFetch({
-    "GET /api/sessions/options": () => options,
-    "GET /api/threads/s_set/sandboxes": () => ({
+    "GET /api/v1/sessions/options": () => options,
+    "GET /api/v1/sessions/s_set/sandboxes": () => ({
       session: {
         isolated: true,
         files: 1,

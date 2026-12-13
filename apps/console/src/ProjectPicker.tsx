@@ -30,7 +30,7 @@ export function ProjectChoices({
   onCreated,
   close,
 }: {
-  /** The tree as GET /api/projects lists it, or null while it loads. */
+  /** The tree as GET /api/v1/projects lists it, or null while it loads. */
   projects: ProjectView[] | null;
   /** The workspace's own kinds, so a project of one is called by its title. */
   kinds?: ProjectKindSpec[];

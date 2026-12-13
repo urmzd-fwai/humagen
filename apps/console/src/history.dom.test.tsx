@@ -46,8 +46,10 @@ afterEach(() => {
 
 test("history lists every source, and a review opens on its pull request tab", async () => {
   net = stubFetch({
-    "GET /api/threads": () => ({ threads: [thread("chat", "api"), thread("pr", "github")] }),
-    "GET /api/pull-requests": () => ({ pulls: [pull] }),
+    "GET /api/v1/sessions?view=thread": () => ({
+      threads: [thread("chat", "api"), thread("pr", "github")],
+    }),
+    "GET /api/v1/pull-requests": () => ({ pulls: [pull] }),
   });
   const routes: unknown[] = [];
   render(<History route={{ page: "history" }} go={(r) => routes.push(r)} />);
@@ -61,8 +63,8 @@ test("history lists every source, and a review opens on its pull request tab", a
 
 test("one origin is filtered by the server", async () => {
   net = stubFetch({
-    "GET /api/threads": () => ({ threads: [] }),
-    "GET /api/pull-requests": () => ({ pulls: [] }),
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [] }),
+    "GET /api/v1/pull-requests": () => ({ pulls: [] }),
   });
   render(<History route={{ page: "history", source: "slack" }} go={() => {}} />);
   await screen.findByText("Nothing matches these filters.");

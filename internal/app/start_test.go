@@ -71,7 +71,7 @@ func TestStartWorksWithNothingConfigured(t *testing.T) {
 	var body []byte
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		resp, err := http.Get("http://" + addr + "/api/agents")
+		resp, err := http.Get("http://" + addr + "/api/v1/agents")
 		if err == nil {
 			body, _ = io.ReadAll(resp.Body)
 			resp.Body.Close()
@@ -79,7 +79,7 @@ func TestStartWorksWithNothingConfigured(t *testing.T) {
 				break
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("GET /api/agents: %d %s", resp.StatusCode, body)
+				t.Fatalf("GET /api/v1/agents: %d %s", resp.StatusCode, body)
 			}
 		} else if time.Now().After(deadline) {
 			t.Fatal(err)
@@ -525,13 +525,13 @@ spec:
 	if !strings.Contains(gotBlock, "calm") {
 		t.Errorf("the registered kind got %q", gotBlock)
 	}
-	if body := get(t, "http://"+addr+"/api/agents"); !strings.Contains(body, `"greeter"`) {
+	if body := get(t, "http://"+addr+"/api/v1/agents"); !strings.Contains(body, `"greeter"`) {
 		t.Errorf("the file's agent is not there: %s", body)
 	}
-	if body := get(t, "http://"+addr+"/api/settings"); !strings.Contains(body, `"workspace_name":"Acme"`) {
+	if body := get(t, "http://"+addr+"/api/v1/settings"); !strings.Contains(body, `"workspace_name":"Acme"`) {
 		t.Errorf("the file's workspace is not applied: %s", body)
 	}
-	if body := get(t, "http://"+addr+"/api/projects/~/agents"); !strings.Contains(body, `"default":"greeter"`) {
+	if body := get(t, "http://"+addr+"/api/v1/projects/~/agents"); !strings.Contains(body, `"default":"greeter"`) {
 		t.Errorf("the file's workspace default is not applied: %s", body)
 	}
 }

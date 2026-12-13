@@ -79,7 +79,7 @@ test("each rule is an item grouped by condition, with its severity as a pill and
 
 test("selecting an item opens it in place; Save sends only what its condition uses", async () => {
   net = stubFetch({
-    "PUT /api/alert-rules/lead-failure-rate-warning": (body) => ({
+    "PUT /api/v1/alert-rules/lead-failure-rate-warning": (body) => ({
       ...(body as object),
       name: "lead-failure-rate-warning",
       updated_at: "2026-12-10T12:00:00Z",
@@ -140,7 +140,7 @@ test("only one item is open at a time", () => {
 });
 
 test("New Rule adds an open item at the top, and several rules may watch one condition", async () => {
-  net = stubFetch({ "POST /api/alert-rules": (body) => body });
+  net = stubFetch({ "POST /api/v1/alert-rules": (body) => body });
   draw();
   fireEvent.click(screen.getByRole("button", { name: "New Rule" }));
   const form = screen.getByRole("form", { name: "New rule" });
@@ -189,8 +189,8 @@ test("New Rule adds an open item at the top, and several rules may watch one con
 
 test("an offered condition's switch makes its rule; a rule's switch pauses or resumes it", async () => {
   net = stubFetch({
-    "POST /api/alert-rules": (body) => body,
-    "PUT /api/alert-rules/lead-fails": (body) => ({ ...(body as object), name: "lead-fails" }),
+    "POST /api/v1/alert-rules": (body) => body,
+    "PUT /api/v1/alert-rules/lead-fails": (body) => ({ ...(body as object), name: "lead-fails" }),
   });
   draw();
   fireEvent.click(switchOf(SLOW));
@@ -218,7 +218,7 @@ test("an offered condition's switch makes its rule; a rule's switch pauses or re
 });
 
 test("Duplicate opens a copy under its original; Delete asks first", async () => {
-  net = stubFetch({ "DELETE /api/alert-rules/lead-failure-rate-critical": () => undefined });
+  net = stubFetch({ "DELETE /api/v1/alert-rules/lead-failure-rate-critical": () => undefined });
   draw();
   const menu = () => {
     fireEvent.click(within(itemOf(RATE_25)).getByRole("button", { name: "More" }));
@@ -247,7 +247,7 @@ test("Duplicate opens a copy under its original; Delete asks first", async () =>
 test("a duplicate keeps its original's project and description, which its form does not show", async () => {
   const posted: unknown[] = [];
   net = stubFetch({
-    "POST /api/alert-rules": (body) => {
+    "POST /api/v1/alert-rules": (body) => {
       posted.push(body);
       return { ...(body as object), created_at: "2026-12-01T00:00:00Z" };
     },
@@ -291,13 +291,13 @@ test("a rule this page changed, then deleted elsewhere, leaves the list when the
     created_at: "2026-11-01T00:00:00Z",
   };
   net = stubFetch({
-    "PUT /api/alert-rules/lead-fails": (body) => ({
+    "PUT /api/v1/alert-rules/lead-fails": (body) => ({
       ...(body as object),
       name: "lead-fails",
       created_at: "2026-11-01T00:00:00Z",
       updated_at: "2026-12-01T00:00:00Z",
     }),
-    "POST /api/alert-rules": (body) => ({
+    "POST /api/v1/alert-rules": (body) => ({
       ...(body as object),
       created_at: "2026-12-01T00:00:00Z",
     }),
@@ -319,7 +319,7 @@ test("a rule this page changed, then deleted elsewhere, leaves the list when the
 
 test("a save that fails keeps the item open with the reason; a wrong number is caught first", async () => {
   net = stubFetch({
-    "PUT /api/alert-rules/lead-failure-rate-warning": () =>
+    "PUT /api/v1/alert-rules/lead-failure-rate-warning": () =>
       new Response(JSON.stringify({ error: "The workspace is read only." }), { status: 409 }),
   });
   draw();

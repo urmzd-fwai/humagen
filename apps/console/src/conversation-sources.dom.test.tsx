@@ -28,7 +28,7 @@ const thread: Thread = {
 
 test("conversation source cards show actual mode, health, scope, owner and retained-copy time", async () => {
   net = stubFetch({
-    "GET /api/projects/Launch/knowledge": () => ({
+    "GET /api/v1/projects/Launch/knowledge": () => ({
       version: 1,
       knowledge: ["hybrid", "live"],
       given: [
@@ -37,7 +37,7 @@ test("conversation source cards show actual mode, health, scope, owner and retai
         { name: "hidden-source", from: "Launch" },
       ],
     }),
-    "GET /api/knowledge": () => ({
+    "GET /api/v1/knowledge": () => ({
       sources: [
         {
           name: "hybrid",
@@ -80,7 +80,7 @@ test("conversation source cards show actual mode, health, scope, owner and retai
         },
       ],
     }),
-    "GET /api/knowledge/hybrid/documents": () => ({ documents: [] }),
+    "GET /api/v1/knowledge/hybrid/documents": () => ({ documents: [] }),
   });
   render(<ConversationInfo panel="context" thread={thread} project="Launch" onClose={() => {}} />);
   assert.ok(await screen.findByText(defaultCopy.sourceLifecycle.modes.hybrid));
@@ -102,7 +102,7 @@ test("conversation source cards show actual mode, health, scope, owner and retai
   details.open = true;
   fireEvent(details, new Event("toggle", { bubbles: true }));
   await waitFor(() =>
-    assert.ok(net?.seen.some((request) => request.path === "/api/knowledge/hybrid/documents")),
+    assert.ok(net?.seen.some((request) => request.path === "/api/v1/knowledge/hybrid/documents")),
   );
   assert.equal(
     net.seen.some((request) => request.path.includes("hidden-source")),
@@ -113,7 +113,7 @@ test("conversation source cards show actual mode, health, scope, owner and retai
 test("conversation Instructions uses the real read-confined composer without requesting source lists", async () => {
   let query: URLSearchParams | undefined;
   net = stubFetch({
-    "GET /api/projects/Launch/context": (_body, params) => {
+    "GET /api/v1/projects/Launch/context": (_body, params) => {
       query = params;
       return {
         layers: [
@@ -162,7 +162,7 @@ test("conversation Instructions uses the real read-confined composer without req
   assert.equal(query?.get("channel"), "planning");
   assert.ok(screen.getByText("One note omitted."));
   assert.equal(
-    net.seen.some((request) => request.path === "/api/knowledge"),
+    net.seen.some((request) => request.path === "/api/v1/knowledge"),
     false,
   );
 });

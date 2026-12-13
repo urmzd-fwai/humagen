@@ -37,7 +37,7 @@ test("session messages and details share one resumable source and release it aft
       reset: (session) => resets.push(session.id),
     });
     assert.equal(sources.length, 1);
-    assert.equal(sources[0]?.url, "/api/sessions/s_stream/stream");
+    assert.equal(sources[0]?.url, "/api/v1/sessions/s_stream/stream");
     sources[0]?.listeners.get("session")?.({ data: JSON.stringify({ id: "s_stream" }) });
     sources[0]?.listeners.get("run")?.({ data: JSON.stringify({ run: "run-one" }) });
     assert.deepEqual(snapshots, ["s_stream"]);

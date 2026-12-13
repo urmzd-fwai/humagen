@@ -63,8 +63,8 @@ func exerciseConnectionContract(t *testing.T, c *contract) {
 		t.Fatal(err)
 	}
 	token := c.f.person(t, tenant, "alice", "Alice", "humagen-admins")
-	c.call(token, "GET", "/api/connections/presets", "/api/connections/presets", "", 200)
-	auth := c.call(token, "POST", "/api/connections/{provider}/authorize", "/api/connections/notion/authorize", "", 200)
+	c.call(token, "GET", "/api/v1/connections/presets", "/api/v1/connections/presets", "", 200)
+	auth := c.call(token, "POST", "/api/v1/connections/{provider}/authorize", "/api/v1/connections/notion/authorize", "", 200)
 	target, err := url.Parse(auth.str("url"))
 	if err != nil {
 		t.Fatal(err)
@@ -78,25 +78,25 @@ func exerciseConnectionContract(t *testing.T, c *contract) {
 	}
 	c.call(token, "POST", "/api/connections/{provider}/callback", "/api/connections/notion/callback", callback("wrong-state"), 400)
 	c.call(token, "POST", "/api/connections/{provider}/callback", "/api/connections/notion/callback", callback(target.Query().Get("state")), 204)
-	c.call(token, "GET", "/api/connections/{provider}", "/api/connections/notion", "", 200)
+	c.call(token, "GET", "/api/v1/connections/{provider}", "/api/v1/connections/notion", "", 200)
 	c.call(token, "POST", "/api/connections/{provider}/callback", "/api/connections/notion/callback", callback(target.Query().Get("state")), 400)
-	c.call(token, "DELETE", "/api/connections/{provider}", "/api/connections/notion", "", 204)
-	c.call(token, "GET", "/api/connections/{provider}", "/api/connections/notion", "", 200)
-	c.call(token, "GET", "/api/connections/{provider}", "/api/connections/unknown", "", 404)
-	c.call(token, "POST", "/api/connections/{provider}/authorize", "/api/connections/unknown/authorize", "", 404)
-	c.call(token, "DELETE", "/api/connections/{provider}", "/api/connections/unknown", "", 404)
+	c.call(token, "DELETE", "/api/v1/connections/{provider}", "/api/v1/connections/notion", "", 204)
+	c.call(token, "GET", "/api/v1/connections/{provider}", "/api/v1/connections/notion", "", 200)
+	c.call(token, "GET", "/api/v1/connections/{provider}", "/api/v1/connections/unknown", "", 404)
+	c.call(token, "POST", "/api/v1/connections/{provider}/authorize", "/api/v1/connections/unknown/authorize", "", 404)
+	c.call(token, "DELETE", "/api/v1/connections/{provider}", "/api/v1/connections/unknown", "", 404)
 
-	c.call(token, "POST", "/api/connections/{provider}/authorize", "/api/connections/other-unknown/authorize", "", 409)
-	refused := c.call(token, "POST", "/api/connections/{provider}/authorize", "/api/connections/notion/authorize", "", 200)
+	c.call(token, "POST", "/api/v1/connections/{provider}/authorize", "/api/v1/connections/other-unknown/authorize", "", 409)
+	refused := c.call(token, "POST", "/api/v1/connections/{provider}/authorize", "/api/v1/connections/notion/authorize", "", 200)
 	refusedURL, _ := url.Parse(refused.str("url"))
 	failToken = true
 	c.call(token, "POST", "/api/connections/{provider}/callback", "/api/connections/notion/callback", callback(refusedURL.Query().Get("state")), 409)
 	failToken = false
 	c.f.p.ConnectionAuth = nil
-	c.call(token, "POST", "/api/connections/{provider}/authorize", "/api/connections/notion/authorize", "", 503)
+	c.call(token, "POST", "/api/v1/connections/{provider}/authorize", "/api/v1/connections/notion/authorize", "", 503)
 	c.call(token, "POST", "/api/connections/{provider}/callback", "/api/connections/notion/callback", callback("unavailable"), 503)
-	c.call(token, "DELETE", "/api/connections/{provider}", "/api/connections/notion", "", 503)
-	c.call("", "GET", "/api/connections/presets", "/api/connections/presets", "", 401)
+	c.call(token, "DELETE", "/api/v1/connections/{provider}", "/api/v1/connections/notion", "", 503)
+	c.call("", "GET", "/api/v1/connections/presets", "/api/v1/connections/presets", "", 401)
 }
 
 func TestConnectionHTTPContract(t *testing.T) {
@@ -132,11 +132,11 @@ func exerciseNamedCredentialContract(t *testing.T, parent *contract, notes *http
 	}
 	id := enroll(fixture.p.ConnectionAuth, tenant, "alice")
 	signed := fixture.person(t, tenant, "alice", "Alice", "humagen-admins")
-	const review = "/api/me/tool-servers/review/{credential_id}"
-	const remove = "/api/connections/{provider}/credentials/{credential_id}"
+	const review = "/api/v1/me/tool-servers/review/{credential_id}"
+	const remove = "/api/v1/connections/{provider}/credentials/{credential_id}"
 	const body = `{"name":"notion","url":"https://mcp.notion.com/mcp","oauth":"notion"}`
 	for _, other := range []string{fixture.person(t, tenant, "bob", "Bob", "humagen-admins"), fixture.person(t, "another-tenant", "alice", "Alice", "humagen-admins")} {
-		for _, probe := range []struct{ method, prefix, input string }{{"POST", "/api/me/tool-servers/review/", body}, {"DELETE", "/api/connections/notion/credentials/", ""}} {
+		for _, probe := range []struct{ method, prefix, input string }{{"POST", "/api/v1/me/tool-servers/review/", body}, {"DELETE", "/api/v1/connections/notion/credentials/", ""}} {
 			code, out := send(t, fixture, other, probe.method, probe.prefix+id, probe.input)
 			missing, absent := send(t, fixture, other, probe.method, probe.prefix+ghost(id), probe.input)
 			if code < 400 || code != missing || out != absent {
@@ -144,11 +144,11 @@ func exerciseNamedCredentialContract(t *testing.T, parent *contract, notes *http
 			}
 		}
 	}
-	path := "/api/me/tool-servers/review/" + id
+	path := "/api/v1/me/tool-servers/review/" + id
 	if got := c.call(signed, "POST", review, path, body, 200); !strings.Contains(string(got.raw), `"lookup"`) {
 		t.Fatal("missing MCP schema")
 	}
-	c.call(signed, "DELETE", remove, "/api/connections/notion/credentials/"+id, "", 204)
+	c.call(signed, "DELETE", remove, "/api/v1/connections/notion/credentials/"+id, "", 204)
 	c.call(signed, "POST", review, path, body, 409)
 }
 

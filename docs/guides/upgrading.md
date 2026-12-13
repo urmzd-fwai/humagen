@@ -44,7 +44,7 @@ muted kind again, use Turn On in Your settings > Notifications, or Undo on
 the dismissal that muted it; only dismissals after that count toward
 muting it again. The kinds are saved in
 the person's preferences as `muted_suggestions`; `unmute_suggestions` on
-`PUT /api/preferences` turns named kinds on and leaves the others as the
+`PATCH /api/v1/preferences` turns named kinds on and leaves the others as the
 server has them.
 
 ## A daily limit on housekeeping
@@ -78,7 +78,7 @@ spec:
 
 A field left out takes its default, and zero starts or spends nothing.
 Removing the `housekeeping` block returns the workspace to the defaults at
-the next start. There is no console control for it yet. `GET /api/usage` reports today's
+the next start. There is no console control for it yet. `GET /api/v1/usage` reports today's
 runs and spend under `housekeeping`.
 
 ## Notification defaults for new people
@@ -250,7 +250,7 @@ app, or a run in their own project with no conversation. Nothing needs to
 be run.
 
 - A shared conversation, a session someone else was brought into, a
-  schedule's session and a run of a shared project (`POST /api/runs`
+  schedule's session and a run of a shared project (`POST /api/v1/runs`
   without a conversation) no longer get them.
 - They are sent for that turn only, ahead of its request. A session's
   transcript and a run's recorded text no longer keep them.
@@ -278,7 +278,7 @@ until a newer binary runs. It never reads such a channel as open.
   An older replica that is still running refuses the workspace from the
   first restriction on.
 - **Rollback:** first remove every channel's `members`, with
-  `PUT /api/projects/{name}/channels/{channel}` and `"members": null`, or
+  `PATCH /api/v1/projects/{name}/channels/{channel}` and `"members": null`, or
   by removing the field from the platform file, and check that no `cm:` or
   `cx:` record is left. A `cx:` record stands for a deleted project whose
   restricted channels its tombstone keeps; it goes only when that name is
@@ -385,7 +385,7 @@ have linked:
    sign-in, so a role held through a group does not count, and on GitHub a
    linked person without it acts for nobody and may not ask.
 3. Check who linked: an administrator lists them on the GitHub or Slack
-   app's sheet, or with `GET /api/clients/{id}/accounts`.
+   app's sheet, or with `GET /api/v1/clients/{id}/accounts`.
 4. Compare the list with the map. A log line `the link wins` names a user
    whose link and map disagree; the link is the one read.
 5. Remove the map: unset `HUMAGEN_GITHUB_PEOPLE`, clear `github.people` or
@@ -417,7 +417,7 @@ grant each one `runs:write`:
 
 1. Map each Slack user id to the person it is, in `slack.people` of an
    enabled Slack client of the same team: on the client itself through
-   `PUT /api/clients/{id}` or Settings, Apps, or on the Slack app's
+   `PUT /api/v1/clients/{id}` or Settings, Apps, or on the Slack app's
    record with `surfaces.slack.people` in the Platform document
    ([clients](../reference/clients.md#people-a-slack-app-answers-for)). A
    client that maps people names a `slack.machine`.
@@ -560,7 +560,7 @@ read by administrators alone. Do the steps in this order:
    set to each GitHub login and the person it is, as
    `login=subject,login=subject`.
 2. Confirm that the GitHub client has the map: read it with
-   `GET /api/clients/<id>` and check that `github.people` lists each login.
+   `GET /api/v1/clients/<id>` and check that `github.people` lists each login.
 3. Back up the database.
 4. Run the dry run in the server's environment. It writes nothing:
 

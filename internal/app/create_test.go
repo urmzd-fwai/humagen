@@ -26,7 +26,7 @@ func TestCreateAPI(t *testing.T) {
 		name                                       string
 		args                                       []string
 		list, method, path, body, response, output string
-		// store is what GET /api/store/packages answers; empty is 404.
+		// store is what GET /api/v1/store/packages answers; empty is 404.
 		store               string
 		force, bearer, json bool
 	}{
@@ -36,7 +36,7 @@ func TestCreateAPI(t *testing.T) {
 		{name: "slack default", args: createSlackArgs(), body: `{"name":"slack","surface":"slack","identity":{"app_id":"A123","team":"T123"},"default_agent":"","slack":{},"credentials":{"token":{"ref":"env:HUMAGEN_SLACK_TOKEN"},"signing_secret":{"ref":"env:HUMAGEN_SLACK_SECRET"}}}`, response: `{"id":"sl-1","name":"slack","surface":"slack"}`, output: "Created slack client slack (id sl-1), answered by the workspace default\nNext: mention the app in Slack\n"},
 		{name: "slack explicit", args: append(createSlackArgs(), "--signing-secret", "keychain:humagen/slack", "--agent", "helper", "--name", "acme"), body: `{"name":"acme","surface":"slack","identity":{"app_id":"A123","team":"T123"},"default_agent":"helper","slack":{},"credentials":{"token":{"ref":"env:HUMAGEN_SLACK_TOKEN"},"signing_secret":{"ref":"keychain:humagen/slack"}}}`, response: `{"id":"sl-2","name":"acme","surface":"slack","default_agent":"helper"}`, output: "Created slack client acme (id sl-2), answered by @helper\nNext: mention @helper in Slack\n", bearer: true},
 		{name: "duplicate", args: createSlackArgs(), list: `{"clients":[{"id":"sl-1","name":"slack","surface":"slack"}]}`, output: "client slack exists; pass --force to update it"},
-		{name: "force", args: createSlackArgs(), list: `{"clients":[{"id":"sl-1","name":"slack","surface":"slack"}]}`, method: http.MethodPut, path: "/api/clients/sl-1", body: `{"name":"slack","surface":"slack","identity":{"app_id":"A123","team":"T123"},"default_agent":"","slack":{},"credentials":{"token":{"ref":"env:HUMAGEN_SLACK_TOKEN"},"signing_secret":{"ref":"env:HUMAGEN_SLACK_SECRET"}}}`, response: `{"id":"sl-1","name":"slack","surface":"slack","extra":"preserved"}`, force: true, json: true},
+		{name: "force", args: createSlackArgs(), list: `{"clients":[{"id":"sl-1","name":"slack","surface":"slack"}]}`, method: http.MethodPut, path: "/api/v1/clients/sl-1", body: `{"name":"slack","surface":"slack","identity":{"app_id":"A123","team":"T123"},"default_agent":"","slack":{},"credentials":{"token":{"ref":"env:HUMAGEN_SLACK_TOKEN"},"signing_secret":{"ref":"env:HUMAGEN_SLACK_SECRET"}}}`, response: `{"id":"sl-1","name":"slack","surface":"slack","extra":"preserved"}`, force: true, json: true},
 		{name: "same name other surface", args: createSlackArgs(), list: `{"clients":[{"id":"gh-1","name":"slack","surface":"github"}]}`, body: `{"name":"slack","surface":"slack","identity":{"app_id":"A123","team":"T123"},"default_agent":"","slack":{},"credentials":{"token":{"ref":"env:HUMAGEN_SLACK_TOKEN"},"signing_secret":{"ref":"env:HUMAGEN_SLACK_SECRET"}}}`, response: `{"id":"sl-1","name":"slack","surface":"slack"}`, json: true},
 	}
 	for _, tt := range tests {
@@ -47,7 +47,7 @@ func TestCreateAPI(t *testing.T) {
 			}
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodGet && r.URL.Path == "/api/store/packages" {
+				if r.Method == http.MethodGet && r.URL.Path == "/api/v1/store/packages" {
 					if tt.store == "" {
 						http.NotFound(w, r)
 						return
@@ -66,7 +66,7 @@ func TestCreateAPI(t *testing.T) {
 				}
 				w.Header().Set("Content-Type", "application/json")
 				if calls == 1 {
-					if r.Method != http.MethodGet || r.URL.Path != "/api/clients" {
+					if r.Method != http.MethodGet || r.URL.Path != "/api/v1/clients" {
 						t.Errorf("list request = %s %s", r.Method, r.URL.Path)
 					}
 					list := tt.list
@@ -81,7 +81,7 @@ func TestCreateAPI(t *testing.T) {
 					method = http.MethodPost
 				}
 				if path == "" {
-					path = "/api/clients"
+					path = "/api/v1/clients"
 				}
 				if r.Method != method || r.URL.Path != path {
 					t.Errorf("write request = %s %s; want %s %s", r.Method, r.URL.Path, method, path)
@@ -301,15 +301,15 @@ func TestCreateSecretReferenceHint(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
 				switch {
-				case r.Method == http.MethodGet && r.URL.Path == "/api/clients":
+				case r.Method == http.MethodGet && r.URL.Path == "/api/v1/clients":
 					fmt.Fprint(w, `{"clients":[]}`)
-				case r.Method == http.MethodGet && r.URL.Path == "/api/me":
+				case r.Method == http.MethodGet && r.URL.Path == "/api/v1/me":
 					if tt.tenant == "" {
 						http.Error(w, "unavailable", http.StatusServiceUnavailable)
 					} else {
 						_ = json.NewEncoder(w).Encode(map[string]any{"principal": map[string]string{"tenant": tt.tenant}})
 					}
-				case r.Method == http.MethodPost && r.URL.Path == "/api/clients":
+				case r.Method == http.MethodPost && r.URL.Path == "/api/v1/clients":
 					w.WriteHeader(http.StatusBadRequest)
 					fmt.Fprint(w, refusal)
 				default:
@@ -341,11 +341,11 @@ func TestCreateOtherBadRequestIsPreserved(t *testing.T) {
 	} {
 		t.Run(fmt.Sprint(tt.status), func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodGet && r.URL.Path == "/api/clients" {
+				if r.Method == http.MethodGet && r.URL.Path == "/api/v1/clients" {
 					fmt.Fprint(w, `{"clients":[]}`)
 					return
 				}
-				if r.URL.Path == "/api/me" {
+				if r.URL.Path == "/api/v1/me" {
 					t.Error("unexpected principal lookup")
 				}
 				w.WriteHeader(tt.status)
@@ -353,7 +353,7 @@ func TestCreateOtherBadRequestIsPreserved(t *testing.T) {
 			}))
 			defer server.Close()
 			err := createCmd(append(createSlackArgs(), "--server", server.URL, "--token", ""), io.Discard)
-			want := fmt.Sprintf("POST /api/clients: HTTP %d: %s", tt.status, tt.body)
+			want := fmt.Sprintf("POST /api/v1/clients: HTTP %d: %s", tt.status, tt.body)
 			if err == nil || err.Error() != want {
 				t.Fatalf("error = %v; want %s", err, want)
 			}

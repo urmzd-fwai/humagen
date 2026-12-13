@@ -38,22 +38,22 @@ func exerciseConnectionHealthContract(t *testing.T, c *contract) {
 	defer func() { c.f.p.ConnectionAuth = previous }()
 	tenant := "connection-health"
 	token := c.f.person(t, tenant, "alice", "Alice", "humagen-admins")
-	a := c.call(token, "POST", "/api/connections/{provider}/authorize", "/api/connections/drive/authorize", `{"scope":"person"}`, 200)
+	a := c.call(token, "POST", "/api/v1/connections/{provider}/authorize", "/api/v1/connections/drive/authorize", `{"scope":"person"}`, 200)
 	u, _ := url.Parse(a.str("url"))
 	callback, _ := json.Marshal(ConnectionCallback{State: u.Query().Get("state"), Code: "offline-code"})
 	c.call(token, "POST", "/api/connections/{provider}/callback", "/api/connections/drive/callback", string(callback), 204)
-	c.call(token, "POST", "/api/connections/{provider}/check", "/api/connections/drive/check", "", 200)
-	c.call(token, "POST", "/api/connections/{provider}/check", "/api/connections/unknown/check", "", 404)
-	c.call(token, "POST", "/api/connections/{provider}/check", "/api/connections/other-missing/check", "", 409)
+	c.call(token, "POST", "/api/v1/connections/{provider}/check", "/api/v1/connections/drive/check", "", 200)
+	c.call(token, "POST", "/api/v1/connections/{provider}/check", "/api/v1/connections/unknown/check", "", 404)
+	c.call(token, "POST", "/api/v1/connections/{provider}/check", "/api/v1/connections/other-missing/check", "", 409)
 	c.f.p.ConnectionAuth = nil
-	c.call(token, "POST", "/api/connections/{provider}/check", "/api/connections/drive/check", "", 503)
+	c.call(token, "POST", "/api/v1/connections/{provider}/check", "/api/v1/connections/drive/check", "", 503)
 	c.f.p.ConnectionAuth = manager
 	_, err = c.f.p.Clients.Create(tenant, clients.Client{ID: "unverified", Name: "Unverified Slack", Surface: clients.Slack, Identity: clients.Identity{Team: "T12345"}, Credentials: clients.Credentials{Token: clients.SecretRef{Set: true}, SigningSecret: clients.SecretRef{Set: true}}}, clients.DefaultCaps(), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.call(token, "POST", "/api/clients/{id}/check", "/api/clients/unverified/check", "", 200)
-	c.call(token, "POST", "/api/clients/{id}/check", "/api/clients/missing/check", "", 404)
+	c.call(token, "POST", "/api/v1/clients/{id}/check", "/api/v1/clients/unverified/check", "", 200)
+	c.call(token, "POST", "/api/v1/clients/{id}/check", "/api/v1/clients/missing/check", "", 404)
 }
 
 func TestConnectionHealthHTTPContract(t *testing.T) {

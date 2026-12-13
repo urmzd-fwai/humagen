@@ -367,7 +367,7 @@ func (i installer) github(args []string) error {
 // clientTarget is the call that creates the client called name on surface, or
 // with force updates the one there is.
 func clientTarget(request func(method, path string, body any) (json.RawMessage, error), name, surface string, force bool) (method, path string, err error) {
-	raw, err := request(http.MethodGet, "/api/clients", nil)
+	raw, err := request(http.MethodGet, "/api/v1/clients", nil)
 	if err != nil {
 		return "", "", err
 	}
@@ -387,9 +387,9 @@ func clientTarget(request func(method, path string, body any) (json.RawMessage, 
 		if old.ID == "" {
 			return "", "", errors.New("existing client has no id")
 		}
-		return http.MethodPut, "/api/clients/" + url.PathEscape(old.ID), nil
+		return http.MethodPut, "/api/v1/clients/" + url.PathEscape(old.ID), nil
 	}
-	return http.MethodPost, "/api/clients", nil
+	return http.MethodPost, "/api/v1/clients", nil
 }
 
 // githubJSON calls GitHub's API and decodes its answer into v.

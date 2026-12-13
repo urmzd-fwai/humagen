@@ -95,6 +95,9 @@ type Server struct {
 	// A2A is a deployment-owned binding. Zero leaves discovery and RPC off.
 	A2A          spec.A2A
 	A2APublicURL string
+
+	// legacy counts and logs calls to the deprecated /api routes.
+	legacy legacyUse
 }
 
 // Handler returns the server's routes.
@@ -113,7 +116,7 @@ func (s *Server) Handlers() (public, machine http.Handler) {
 	if s.Authn != nil {
 		s.Authn.console = s.WebDir != ""
 	}
-	mux := http.NewServeMux()
+	mux := newRoutes(s)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /readyz", s.readyz)
 	mux.HandleFunc("GET /.well-known/agent-card.json", s.a2aCard)
@@ -136,197 +139,197 @@ func (s *Server) Handlers() (public, machine http.Handler) {
 	mux.HandleFunc("GET /auth/callback", s.Authn.handleCallback)
 	mux.HandleFunc("POST /auth/logout", s.Authn.handleLogout)
 
-	mux.HandleFunc("GET /api/agent-roster", s.authed(auth.AgentsRead, s.agentRoster))
-	mux.HandleFunc("GET /api/agent-controls", s.authed(auth.AgentsRead, s.getOperationControl))
-	mux.HandleFunc("PUT /api/agent-controls", s.authed(auth.AgentsWrite, s.putOperationControl))
-	mux.HandleFunc("GET /api/agents/{name}/control", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.getOperationControl))))
-	mux.HandleFunc("PUT /api/agents/{name}/control", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putOperationControl))))
-	mux.HandleFunc("GET /api/action-policy", s.authed(auth.AgentsRead, s.getActionPolicy))
-	mux.HandleFunc("PUT /api/action-policy", s.authed(auth.AgentsWrite, s.putActionPolicy))
-	mux.HandleFunc("GET /api/agents/{name}/action-policy", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.getActionPolicy))))
-	mux.HandleFunc("PUT /api/agents/{name}/action-policy", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putActionPolicy))))
-	mux.HandleFunc("GET /api/projects/{name}/action-policy", s.authed(auth.ProjectsRead, s.seenProject(s.getActionPolicy)))
-	mux.HandleFunc("PUT /api/projects/{name}/action-policy", s.authed(auth.ProjectsWrite, s.seenProject(s.putActionPolicy)))
-	mux.HandleFunc("GET /api/me/background", s.authed(auth.RunsRead, s.listBackground))
-	mux.HandleFunc("POST /api/me/background/{id}/stop", s.authed(auth.RunsWrite, s.stopBackground))
-	mux.HandleFunc("GET /api/me/action-policy", s.authed("", s.getActionPolicy))
-	mux.HandleFunc("PUT /api/me/action-policy", s.authed("", s.putActionPolicy))
-	mux.HandleFunc("GET /api/pull-requests", s.authed(auth.RunsRead, s.listReviewedPulls))
-	mux.HandleFunc("GET /api/assignments", s.authed(auth.RunsRead, s.listAssignments))
-	mux.HandleFunc("POST /api/assignments", s.authed(auth.RunsWrite, s.putAssignment))
-	mux.HandleFunc("GET /api/assignments/{id}", s.authed(auth.RunsRead, s.getAssignment))
-	mux.HandleFunc("PUT /api/assignments/{id}", s.authed(auth.RunsWrite, s.putAssignment))
-	mux.HandleFunc("POST /api/assignments/{id}/run", s.authed(auth.RunsWrite, s.runAssignment))
-	mux.HandleFunc("GET /api/handoffs/{id}", s.authed(auth.RunsRead, s.getHandoff))
-	mux.HandleFunc("PUT /api/handoffs/{id}", s.authed(auth.RunsWrite, s.putHandoff))
-	mux.HandleFunc("GET /api/handoffs", s.authed(auth.RunsRead, s.listHandoffs))
-	mux.HandleFunc("GET /api/agent-network", s.authed(auth.AgentsRead, s.agentNetwork))
-	mux.HandleFunc("GET /api/me", s.authed("", s.me))
+	mux.HandleFunc("GET /api/v1/agent-roster", s.authed(auth.AgentsRead, s.agentRoster))
+	mux.HandleFunc("GET /api/v1/agent-control", s.authed(auth.AgentsRead, s.getOperationControl))
+	mux.HandleFunc("PUT /api/v1/agent-control", s.authed(auth.AgentsWrite, s.putOperationControl))
+	mux.HandleFunc("GET /api/v1/agents/{name}/control", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.getOperationControl))))
+	mux.HandleFunc("PUT /api/v1/agents/{name}/control", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putOperationControl))))
+	mux.HandleFunc("GET /api/v1/action-policy", s.authed(auth.AgentsRead, s.getActionPolicy))
+	mux.HandleFunc("PUT /api/v1/action-policy", s.authed(auth.AgentsWrite, s.putActionPolicy))
+	mux.HandleFunc("GET /api/v1/agents/{name}/action-policy", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.getActionPolicy))))
+	mux.HandleFunc("PUT /api/v1/agents/{name}/action-policy", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putActionPolicy))))
+	mux.HandleFunc("GET /api/v1/projects/{name}/action-policy", s.authed(auth.ProjectsRead, s.seenProject(s.getActionPolicy)))
+	mux.HandleFunc("PUT /api/v1/projects/{name}/action-policy", s.authed(auth.ProjectsWrite, s.seenProject(s.putActionPolicy)))
+	mux.HandleFunc("GET /api/v1/me/background", s.authed(auth.RunsRead, s.listBackground))
+	mux.HandleFunc("POST /api/v1/me/background/{id}/stop", s.authed(auth.RunsWrite, s.stopBackground))
+	mux.HandleFunc("GET /api/v1/me/action-policy", s.authed("", s.getActionPolicy))
+	mux.HandleFunc("PUT /api/v1/me/action-policy", s.authed("", s.putActionPolicy))
+	mux.HandleFunc("GET /api/v1/pull-requests", s.authed(auth.RunsRead, s.listReviewedPulls))
+	mux.HandleFunc("GET /api/v1/assignments", s.authed(auth.RunsRead, s.listAssignments))
+	mux.HandleFunc("POST /api/v1/assignments", s.authed(auth.RunsWrite, s.putAssignment))
+	mux.HandleFunc("GET /api/v1/assignments/{id}", s.authed(auth.RunsRead, s.getAssignment))
+	mux.HandleFunc("PUT /api/v1/assignments/{id}", s.authed(auth.RunsWrite, s.putAssignment))
+	mux.HandleFunc("POST /api/v1/assignments/{id}/run", s.authed(auth.RunsWrite, s.runAssignment))
+	mux.HandleFunc("GET /api/v1/handoffs/{id}", s.authed(auth.RunsRead, s.getHandoff))
+	mux.HandleFunc("PUT /api/v1/handoffs/{id}", s.authed(auth.RunsWrite, s.putHandoff))
+	mux.HandleFunc("GET /api/v1/handoffs", s.authed(auth.RunsRead, s.listHandoffs))
+	mux.HandleFunc("GET /api/v1/agent-network", s.authed(auth.AgentsRead, s.agentNetwork))
+	mux.HandleFunc("GET /api/v1/me", s.authed("", s.me))
 	// A person whose workspace cannot answer tells its admins, at most once
 	// a day: reading runs is all it takes (readiness.go).
-	mux.HandleFunc("POST /api/me/tell-admin", s.authed(auth.RunsRead, s.tellAdmin))
+	mux.HandleFunc("POST /api/v1/me/tell-admin", s.authed(auth.RunsRead, s.tellAdmin))
 	// The humagen MCP: the API's management operations as tools, each served
 	// by its own route below as the caller (mcp.go).
 	mux.HandleFunc("POST /api/mcp", s.authed("", s.mcpEndpoint))
 	s.installDispatch(mux)
 	// Any signed-in caller may ask, and only about themselves: it takes a
 	// permission and no subject.
-	mux.HandleFunc("GET /api/access/explain", s.authed("", s.explainAccess))
+	mux.HandleFunc("GET /api/v1/me/access", s.authed("", s.explainAccess))
 	// The caller's own credentials for the tools that act as them: reading
 	// them needs what reading runs does, and changing them what starting one
 	// does. They take no subject, so nobody can name someone else.
-	mux.HandleFunc("GET /api/me/credentials", s.authed(auth.RunsRead, s.listToolCredentials))
-	mux.HandleFunc("PUT /api/me/credentials/{provider}", s.authed(auth.RunsWrite, s.putToolCredential))
-	mux.HandleFunc("DELETE /api/me/credentials/{provider}", s.authed(auth.RunsWrite, s.deleteToolCredential))
+	mux.HandleFunc("GET /api/v1/me/credentials", s.authed(auth.RunsRead, s.listToolCredentials))
+	mux.HandleFunc("PUT /api/v1/me/credentials/{provider}", s.authed(auth.RunsWrite, s.putToolCredential))
+	mux.HandleFunc("DELETE /api/v1/me/credentials/{provider}", s.authed(auth.RunsWrite, s.deleteToolCredential))
 	// What the caller brings to their own runs: reading it needs what
 	// reading runs does, and changing it what starting one does.
-	mux.HandleFunc("POST /api/me/vault/rows", s.authed(auth.RunsWrite, s.vaultRoute(s.storeVaultRow)))
-	mux.HandleFunc("POST /api/me/vault/lookup", s.authed(auth.RunsRead, s.vaultRoute(s.lookupVaultRow)))
-	mux.HandleFunc("GET /api/me/context", s.authed(auth.RunsRead, s.getPersonContext))
-	mux.HandleFunc("POST /api/me/tool-servers/review", s.authed(auth.RunsWrite, s.reviewPersonTools))
-	mux.HandleFunc("POST /api/me/tool-servers/review/{credential_id}", s.authed(auth.RunsWrite, s.reviewPersonTools))
-	mux.HandleFunc("PUT /api/me/context", s.authed(auth.RunsWrite, s.putPersonContext))
-	mux.HandleFunc("GET /api/agent-hues", s.authed(auth.RunsRead, s.agentHues))
+	mux.HandleFunc("POST /api/v1/me/vault/rows", s.authed(auth.RunsWrite, s.vaultRoute(s.storeVaultRow)))
+	mux.HandleFunc("POST /api/v1/me/vault/lookup", s.authed(auth.RunsRead, s.vaultRoute(s.lookupVaultRow)))
+	mux.HandleFunc("GET /api/v1/me/context", s.authed(auth.RunsRead, s.getPersonContext))
+	mux.HandleFunc("POST /api/v1/me/tool-servers/review", s.authed(auth.RunsWrite, s.reviewPersonTools))
+	mux.HandleFunc("POST /api/v1/me/tool-servers/review/{credential_id}", s.authed(auth.RunsWrite, s.reviewPersonTools))
+	mux.HandleFunc("PUT /api/v1/me/context", s.authed(auth.RunsWrite, s.putPersonContext))
+	// Either permission reads hues on v1; each legacy route keeps its own.
+	mux.HandleFunc("GET /api/v1/agent-hues", s.authedEither(auth.RunsRead, auth.ProjectsRead, s.agentHues))
+	mux.Legacy("GET /api/agent-hues", s.authed(auth.RunsRead, s.agentHues))
+	mux.Legacy("GET /api/project-agent-hues", s.authed(auth.ProjectsRead, s.agentHues))
 	// The deployment's status page: each component, checked at most every 30s.
 	mux.HandleFunc("GET /api/health", s.authed(auth.AlertsRead, func(w http.ResponseWriter, r *http.Request, who auth.Principal) {
 		ok(w, http.StatusOK, s.P.HealthFor(r.Context(), who.Tenant))
 	}))
 	mux.HandleFunc("GET /api/discovery", s.authed("", s.discover))
-	mux.HandleFunc("GET /api/project-templates", s.authed(auth.ProjectsRead, s.listProjectTemplates))
-	mux.HandleFunc("POST /api/projects/{name}/fork", s.authed(auth.ProjectsWrite, s.seenProject(s.forkProject)))
-	mux.HandleFunc("GET /api/project-forks/{name}", s.authed(auth.ProjectsRead, s.projectFork))
-	mux.HandleFunc("GET /api/project-agent-hues", s.authed(auth.ProjectsRead, s.agentHues))
-	mux.HandleFunc("GET /api/model-providers", s.authed(auth.AgentsRead, s.modelProviders))
+	mux.HandleFunc("GET /api/v1/project-templates", s.authed(auth.ProjectsRead, s.listProjectTemplates))
+	mux.HandleFunc("POST /api/v1/projects/{name}/fork", s.authed(auth.ProjectsWrite, s.seenProject(s.forkProject)))
+	mux.HandleFunc("GET /api/v1/projects/{name}/fork", s.authed(auth.ProjectsRead, s.projectFork))
+	mux.HandleFunc("GET /api/v1/model-providers", s.authed(auth.AgentsRead, s.modelProviders))
 	// A workspace's own providers: an administrator sets each up with its key,
 	// as a client is, and agents and routing run on them by name.
-	mux.HandleFunc("PUT /api/model-providers/{name}", s.authed(auth.ClientsWrite, s.putModelProvider))
-	mux.HandleFunc("PATCH /api/model-providers/{name}", s.authed(auth.ClientsWrite, s.patchModelProvider))
-	mux.HandleFunc("DELETE /api/model-providers/{name}", s.authed(auth.ClientsWrite, s.deleteModelProvider))
-	mux.HandleFunc("POST /api/model-providers/{name}/check", s.authed(auth.ClientsWrite, s.checkModelProvider))
-	mux.HandleFunc("GET /api/model-providers/{name}/native-tools", s.authed(auth.AgentsRead, s.modelNativeTools))
-	mux.HandleFunc("GET /api/model-providers/{name}/efforts", s.authed(auth.AgentsRead, s.modelEfforts))
+	mux.HandleFunc("PUT /api/v1/model-providers/{name}", s.authed(auth.ClientsWrite, s.putModelProvider))
+	mux.HandleFunc("PATCH /api/v1/model-providers/{name}", s.authed(auth.ClientsWrite, s.patchModelProvider))
+	mux.HandleFunc("DELETE /api/v1/model-providers/{name}", s.authed(auth.ClientsWrite, s.deleteModelProvider))
+	mux.HandleFunc("POST /api/v1/model-providers/{name}/check", s.authed(auth.ClientsWrite, s.checkModelProvider))
+	mux.HandleFunc("GET /api/v1/model-providers/{name}/native-tools", s.authed(auth.AgentsRead, s.modelNativeTools))
+	mux.HandleFunc("GET /api/v1/model-providers/{name}/efforts", s.authed(auth.AgentsRead, s.modelEfforts))
 
-	mux.HandleFunc("GET /api/agents/{name}/health", s.authed(auth.AgentsRead, s.seenAgent(s.agentHealth)))
-	mux.HandleFunc("GET /api/agents/{name}/changes", s.authed(auth.AgentsRead, s.seenAgent(s.agentChanges)))
-	mux.HandleFunc("GET /api/agents", s.authed(auth.AgentsRead, s.listAgents))
+	mux.HandleFunc("GET /api/v1/agents/{name}/health", s.authed(auth.AgentsRead, s.seenAgent(s.agentHealth)))
+	mux.HandleFunc("GET /api/v1/agents/{name}/changes", s.authed(auth.AgentsRead, s.seenAgent(s.agentChanges)))
+	mux.HandleFunc("GET /api/v1/agents", s.authed(auth.AgentsRead, s.listAgents))
 	s.sessionRoutes(mux)
 	s.messageRoutes(mux)
-	mux.HandleFunc("GET /api/catalog/connectors/bigquery/setup", s.authed(auth.KnowledgeWrite, s.getBigQuerySetup))
-	mux.HandleFunc("POST /api/catalog/connectors/bigquery", s.authed(auth.KnowledgeWrite, s.createBigQueryConnector))
-	mux.HandleFunc("POST /api/catalog/connectors/{name}/reconnect", s.authed(auth.KnowledgeWrite, s.reconnectBigQueryConnector))
-	mux.HandleFunc("POST /api/catalog/connectors/snowflake", s.authed(auth.KnowledgeWrite, s.createSnowflakeConnector))
-	mux.HandleFunc("PUT /api/catalog/connectors/{name}/login", s.authed(auth.KnowledgeRead, s.putCatalogLogin))
-	mux.HandleFunc("DELETE /api/catalog/connectors/{name}/login", s.authed(auth.KnowledgeRead, s.deleteCatalogLogin))
-	mux.HandleFunc("GET /api/connections/presets", s.authed(auth.RunsRead, s.listConnectionPresets))
-	mux.HandleFunc("GET /api/connections/{provider}", s.authed(auth.RunsRead, s.getConnection))
-	mux.HandleFunc("POST /api/connections/{provider}/check", s.authed(auth.RunsWrite, s.checkConnection))
-	mux.HandleFunc("POST /api/clients/{id}/check", s.authed(auth.ClientsWrite, s.checkClientConnection))
-	mux.HandleFunc("POST /api/connections/{provider}/authorize", s.authed(auth.RunsWrite, s.authorizeConnection))
+	mux.HandleFunc("GET /api/v1/catalog/connectors/bigquery/setup", s.authed(auth.KnowledgeWrite, s.getBigQuerySetup))
+	mux.HandleFunc("POST /api/v1/catalog/connectors/bigquery", s.authed(auth.KnowledgeWrite, s.createBigQueryConnector))
+	mux.HandleFunc("POST /api/v1/catalog/connectors/{name}/reconnect", s.authed(auth.KnowledgeWrite, s.reconnectBigQueryConnector))
+	mux.HandleFunc("POST /api/v1/catalog/connectors/snowflake", s.authed(auth.KnowledgeWrite, s.createSnowflakeConnector))
+	mux.HandleFunc("PUT /api/v1/catalog/connectors/{name}/login", s.authed(auth.KnowledgeRead, s.putCatalogLogin))
+	mux.HandleFunc("DELETE /api/v1/catalog/connectors/{name}/login", s.authed(auth.KnowledgeRead, s.deleteCatalogLogin))
+	mux.HandleFunc("GET /api/v1/connections/presets", s.authed(auth.RunsRead, s.listConnectionPresets))
+	mux.HandleFunc("GET /api/v1/connections/{provider}", s.authed(auth.RunsRead, s.getConnection))
+	mux.HandleFunc("POST /api/v1/connections/{provider}/check", s.authed(auth.RunsWrite, s.checkConnection))
+	mux.HandleFunc("POST /api/v1/clients/{id}/check", s.authed(auth.ClientsWrite, s.checkClientConnection))
+	mux.HandleFunc("POST /api/v1/connections/{provider}/authorize", s.authed(auth.RunsWrite, s.authorizeConnection))
 	mux.HandleFunc("POST /api/connections/{provider}/callback", s.authed(auth.RunsWrite, s.completeConnection))
-	mux.HandleFunc("POST /api/connections/consents/end", s.authed(auth.RunsRead, s.endConsent))
-	mux.HandleFunc("DELETE /api/connections/{provider}", s.authed(auth.RunsWrite, s.disconnectConnection))
-	mux.HandleFunc("DELETE /api/connections/{provider}/credentials/{credential_id}", s.authed(auth.RunsWrite, s.disconnectConnection))
+	mux.HandleFunc("POST /api/v1/connections/consents/end", s.authed(auth.RunsRead, s.endConsent))
+	mux.HandleFunc("DELETE /api/v1/connections/{provider}", s.authed(auth.RunsWrite, s.disconnectConnection))
+	mux.HandleFunc("DELETE /api/v1/connections/{provider}/credentials/{credential_id}", s.authed(auth.RunsWrite, s.disconnectConnection))
 	s.agentSetupRoutes(mux)
 	s.outcomeLearningRoutes(mux)
 	s.runFailureRoutes(mux)
-	mux.HandleFunc("POST /api/agents", s.authed(auth.AgentsWrite, s.createAgent))
-	mux.HandleFunc("POST /api/agents/{name}/reset", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.resetAgent))))
-	mux.HandleFunc("DELETE /api/agents/{name}", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.retireAgent))))
-	mux.HandleFunc("GET /api/agent-templates", s.authed(auth.AgentsRead, s.listAgentTemplates))
+	mux.HandleFunc("POST /api/v1/agents", s.authed(auth.AgentsWrite, s.createAgent))
+	mux.HandleFunc("POST /api/v1/agents/{name}/reset", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.resetAgent))))
+	mux.HandleFunc("DELETE /api/v1/agents/{name}", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.retireAgent))))
+	mux.HandleFunc("GET /api/v1/agent-templates", s.authed(auth.AgentsRead, s.listAgentTemplates))
 	s.storeRoutes(mux)
-	mux.HandleFunc("PUT /api/agents/{name}", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.reviseAgent))))
-	mux.HandleFunc("PUT /api/agents/{name}/home", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putAgentHome))))
-	mux.HandleFunc("GET /api/agents/{name}/look", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.getAgentLook))))
-	mux.HandleFunc("PUT /api/agents/{name}/look", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putAgentLook))))
-	mux.HandleFunc("PUT /api/agents/{name}/mark", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putAgentMark))))
-	mux.HandleFunc("GET /api/agents/{name}/slack-app", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.getAgentSlackApp))))
-	mux.HandleFunc("POST /api/agents/{name}/slack-app", s.authed(auth.ClientsWrite, agentNamed(s.seenAgent(s.linkAgentSlackApp))))
-	mux.HandleFunc("GET /api/agents/{name}/history", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.agentHistory))))
-	mux.HandleFunc("GET /api/agents/{name}/skills", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.getAgentSkillDefaults))))
-	mux.HandleFunc("PUT /api/agents/{name}/skills", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putAgentSkillDefaults))))
-	mux.HandleFunc("GET /api/agents/{name}/call-policy", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.getCallPolicy))))
-	mux.HandleFunc("PUT /api/agents/{name}/call-policy", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putCallPolicy))))
-	mux.HandleFunc("GET /api/agents/{name}/reachable", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.reachable))))
-	mux.HandleFunc("GET /api/agents/{name}/memory", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.listMemory))))
-	mux.HandleFunc("POST /api/agents/{name}/memory", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.addMemory))))
-	mux.HandleFunc("DELETE /api/agents/{name}/memory/{id}", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.removeMemory))))
-	mux.HandleFunc("DELETE /api/agents/{name}/memory", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.forgetAgentMemory))))
-	mux.HandleFunc("POST /api/agents/{name}/memory/approve", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.approveMemory))))
-	mux.HandleFunc("POST /api/agents/{name}/memory/ask", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.askAgentMemory))))
-	mux.HandleFunc("GET /api/agents/{name}/memory/settings", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.getAgentMemorySettings))))
-	mux.HandleFunc("PUT /api/agents/{name}/memory/settings", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putAgentMemorySettings))))
-	mux.HandleFunc("PUT /api/me/memory/{id}", s.authed(auth.RunsWrite, s.editPersonalMemory))
-	mux.HandleFunc("PUT /api/agents/{name}/memory/{id}", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.editAgentMemory))))
-	mux.HandleFunc("PUT /api/projects/{name}/memory/{id}", s.authed(auth.ProjectsWrite, s.editProjectMemory))
-	mux.HandleFunc("GET /api/me/memory", s.authed(auth.RunsRead, s.listPersonalMemory))
-	mux.HandleFunc("GET /api/library/memory", s.authed("", s.listMemoryFolders))
-	mux.HandleFunc("POST /api/me/memory/approve", s.authed(auth.RunsWrite, s.approvePersonalMemory))
-	mux.HandleFunc("POST /api/me/memory", s.authed(auth.RunsWrite, s.addPersonalMemory))
-	mux.HandleFunc("DELETE /api/me/memory", s.authed(auth.RunsWrite, s.forgetAllPersonalMemory))
-	mux.HandleFunc("POST /api/me/memory/ask", s.authed(auth.RunsWrite, s.askPersonalMemory))
-	mux.HandleFunc("DELETE /api/me/memory/{id}", s.authed(auth.RunsWrite, s.forgetPersonalMemory))
-	mux.HandleFunc("POST /api/memory/promote", s.authed(auth.ProjectsWrite, s.promoteMemory))
-	mux.HandleFunc("GET /api/memory/pending", s.authed(auth.AgentsRead, s.pendingMemory))
-	mux.HandleFunc("GET /api/memory/files", s.authed(auth.RunsRead, s.listMemoryFiles))
-	mux.HandleFunc("GET /api/memory/files/content", s.authed(auth.RunsRead, s.readMemoryFile))
-	mux.HandleFunc("GET /api/memory/files/history", s.authed(auth.RunsRead, s.memoryHistory))
-	mux.HandleFunc("PUT /api/memory/files/content", s.authed(auth.RunsWrite, s.writeMemoryFile))
-	mux.HandleFunc("DELETE /api/memory/files/content", s.authed(auth.RunsWrite, s.deleteMemoryFile))
-	mux.HandleFunc("POST /api/memory/files/restore", s.authed(auth.RunsWrite, s.restoreMemory))
-	mux.HandleFunc("POST /api/memory/files/proposals/{id}", s.authed(auth.RunsWrite, s.decideMemoryProposal))
-	mux.HandleFunc("GET /api/memory/search", s.authed(auth.RunsRead, s.searchMemory))
-	mux.HandleFunc("GET /api/catalog", s.authed(auth.KnowledgeRead, s.getCatalog))
-	mux.HandleFunc("POST /api/catalog/connectors/{name}/publish", s.authed(auth.KnowledgeWrite, s.publishConnector))
-	mux.HandleFunc("DELETE /api/catalog/connectors/{name}/publish", s.authed(auth.KnowledgeWrite, s.withdrawConnector))
-	mux.HandleFunc("POST /api/catalog/connectors/{name}/crawl", s.authed(auth.KnowledgeWrite, s.crawlConnector))
-	mux.HandleFunc("GET /api/runs", s.authed(auth.RunsRead, s.listRuns))
-	mux.HandleFunc("POST /api/runs", s.authed(auth.RunsWrite, s.createRun))
-	mux.HandleFunc("GET /api/threads", s.authed(auth.RunsRead, s.listThreads))
-	mux.HandleFunc("GET /api/threads/{id}", s.authed(auth.RunsRead, s.seenThread(s.getThread)))
-	mux.HandleFunc("GET /api/join", s.authed(auth.AgentsRead, s.previewJoin))
-	mux.HandleFunc("GET /api/me/notifications", s.authed(auth.RunsRead, s.listNativeNotifications))
-	mux.HandleFunc("POST /api/me/notifications/{id}/ack", s.authed(auth.RunsRead, s.acknowledgeNativeNotification))
-	mux.HandleFunc("GET /api/library/skills", s.authed(auth.ProjectsRead, s.listLibrarySkills))
-	mux.HandleFunc("POST /api/library/skills", s.authed(auth.ProjectsWrite, s.draftLibrarySkill))
-	mux.HandleFunc("GET /api/library/skills/{id}", s.authed(auth.ProjectsRead, s.getLibrarySkill))
-	mux.HandleFunc("GET /api/library/skills/{id}/versions/{version}/agents", s.authed(auth.ProjectsRead, s.listSkillAgents))
-	mux.HandleFunc("POST /api/library/skills/{id}/versions/{version}/test", s.authed(auth.RunsWrite, s.testLibrarySkill))
-	mux.HandleFunc("POST /api/library/skills/{id}/versions/{version}/publish", s.authed(auth.ProjectsWrite, s.publishLibrarySkill))
-	mux.HandleFunc("POST /api/library/skills/{id}/versions/{version}/promote", s.authed(auth.ProjectsWrite, s.promoteLibrarySkill))
-	mux.HandleFunc("POST /api/library/skills/{id}/versions/{version}/propose", s.authed(auth.ProjectsWrite, s.proposeLibrarySkill))
-	mux.HandleFunc("GET /api/library/proposals", s.authed(auth.ProjectsRead, s.listSkillProposals))
-	mux.HandleFunc("GET /api/library/proposals/{id}", s.authed(auth.ProjectsRead, s.getSkillProposal))
-	mux.HandleFunc("POST /api/library/proposals/{id}/approve", s.authed(auth.ProjectsWrite, s.approveSkillProposal))
-	mux.HandleFunc("POST /api/library/proposals/{id}/decline", s.authed(auth.ProjectsWrite, s.declineSkillProposal))
-	mux.HandleFunc("GET /api/audit", s.authed(auth.ProjectsGovern, s.listAudit))
-	mux.HandleFunc("GET /api/read-audit", s.authed(auth.ProjectsGovern, s.listReadAudit))
-	mux.HandleFunc("GET /api/settings", s.authed(auth.AgentsRead, s.getSettings))
-	mux.HandleFunc("PUT /api/settings", s.authed(auth.AgentsWrite, s.putSettings))
-	mux.HandleFunc("PUT /api/settings/router", s.authed(auth.ClientsWrite, s.putRouter))
-	mux.HandleFunc("GET /api/settings/events", s.authed(auth.AgentsRead, s.listSettingsEvents))
-	mux.HandleFunc("GET /api/housekeeping/events", s.authed(auth.RunsRead, s.listHousekeepingEvents))
-	mux.HandleFunc("GET /api/housekeeping/runs", s.authed(auth.RunsRead, s.listHousekeepingRuns))
-	mux.HandleFunc("POST /api/housekeeping/events/{id}/retry", s.authed(auth.AgentsWrite, s.retryDeadEvent))
-	mux.HandleFunc("GET /api/runs/{id}", s.authed(auth.RunsRead, s.getRun))
-	mux.HandleFunc("GET /api/github/source", s.authed(auth.RunsRead, s.getGitHubSource))
-	mux.HandleFunc("GET /api/github/pull", s.authed(auth.RunsRead, s.getGitHubPull))
-	mux.HandleFunc("GET /api/github/issue", s.authed(auth.RunsRead, s.getGitHubIssue))
-	mux.HandleFunc("PUT /api/runs/{id}/feedback", s.authed(auth.RunsRead, s.seenRun(s.putFeedback)))
-	mux.HandleFunc("DELETE /api/runs/{id}/feedback", s.authed(auth.RunsRead, s.seenRun(s.deleteFeedback)))
-	mux.HandleFunc("GET /api/runs/{id}/feedback", s.authed(auth.RunsRead, s.seenRun(s.listFeedback)))
-	mux.HandleFunc("GET /api/runs/{id}/tree", s.authed(auth.RunsRead, s.seenRun(s.runTree)))
-	mux.HandleFunc("POST /api/runs/{id}/calls", s.authed(auth.RunsWrite, s.seenRun(s.createCall)))
-	mux.HandleFunc("POST /api/runs/{id}/stop", s.authed(auth.RunsWrite, s.seenRun(s.stopRun)))
-	mux.HandleFunc("POST /api/runs/{id}/questions/{question}/answer", s.authed(auth.RunsWrite, s.seenRun(s.answerQuestion)))
-	mux.HandleFunc("POST /api/runs/{id}/answers", s.authed(auth.RunsWrite, s.seenRun(s.answerQuestions)))
-	mux.HandleFunc("GET /api/schedules", s.authed(auth.SchedulesRead, s.listSchedules))
-	mux.HandleFunc("POST /api/schedules", s.authed(auth.SchedulesWrite, s.createSchedule))
-	mux.HandleFunc("PUT /api/schedules/{name}", s.authed(auth.SchedulesWrite, s.updateSchedule))
-	mux.HandleFunc("DELETE /api/schedules/{name}", s.authed(auth.SchedulesWrite, s.deleteSchedule))
-	mux.HandleFunc("POST /api/schedules/{name}/pause", s.authed(auth.SchedulesWrite, s.pauseSchedule(true)))
-	mux.HandleFunc("POST /api/schedules/{name}/resume", s.authed(auth.SchedulesWrite, s.pauseSchedule(false)))
-	mux.HandleFunc("POST /api/schedules/{name}/run", s.authed(auth.SchedulesWrite, s.runSchedule))
-	mux.HandleFunc("GET /api/events", s.authed(auth.RunsRead, s.events))
+	mux.HandleFunc("PUT /api/v1/agents/{name}", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.reviseAgent))))
+	mux.HandleFunc("PUT /api/v1/agents/{name}/home", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putAgentHome))))
+	mux.HandleFunc("GET /api/v1/agents/{name}/look", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.getAgentLook))))
+	mux.HandleFunc("PUT /api/v1/agents/{name}/look", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putAgentLook))))
+	mux.HandleFunc("PUT /api/v1/agents/{name}/mark", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putAgentMark))))
+	mux.HandleFunc("GET /api/v1/agents/{name}/slack-app", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.getAgentSlackApp))))
+	mux.HandleFunc("POST /api/v1/agents/{name}/slack-app", s.authed(auth.ClientsWrite, agentNamed(s.seenAgent(s.linkAgentSlackApp))))
+	mux.HandleFunc("GET /api/v1/agents/{name}/history", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.agentHistory))))
+	mux.HandleFunc("GET /api/v1/agents/{name}/skills", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.getAgentSkillDefaults))))
+	mux.HandleFunc("PUT /api/v1/agents/{name}/skills", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putAgentSkillDefaults))))
+	mux.HandleFunc("GET /api/v1/agents/{name}/call-policy", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.getCallPolicy))))
+	mux.HandleFunc("PUT /api/v1/agents/{name}/call-policy", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putCallPolicy))))
+	mux.HandleFunc("GET /api/v1/agents/{name}/reachable", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.reachable))))
+	mux.HandleFunc("GET /api/v1/agents/{name}/memory", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.listMemory))))
+	mux.HandleFunc("POST /api/v1/agents/{name}/memory", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.addMemory))))
+	mux.HandleFunc("DELETE /api/v1/agents/{name}/memory/{id}", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.removeMemory))))
+	mux.HandleFunc("DELETE /api/v1/agents/{name}/memory", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.forgetAgentMemory))))
+	mux.HandleFunc("POST /api/v1/agents/{name}/memory/approve", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.approveMemory))))
+	mux.HandleFunc("POST /api/v1/agents/{name}/memory/ask", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.askAgentMemory))))
+	mux.HandleFunc("GET /api/v1/agents/{name}/memory/settings", s.authed(auth.AgentsRead, agentNamed(s.seenAgent(s.getAgentMemorySettings))))
+	mux.HandleFunc("PUT /api/v1/agents/{name}/memory/settings", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.putAgentMemorySettings))))
+	mux.HandleFunc("PUT /api/v1/me/memory/{id}", s.authed(auth.RunsWrite, s.editPersonalMemory))
+	mux.HandleFunc("PUT /api/v1/agents/{name}/memory/{id}", s.authed(auth.AgentsWrite, agentNamed(s.seenAgent(s.editAgentMemory))))
+	mux.HandleFunc("PUT /api/v1/projects/{name}/memory/{id}", s.authed(auth.ProjectsWrite, s.editProjectMemory))
+	mux.HandleFunc("GET /api/v1/me/memory", s.authed(auth.RunsRead, s.listPersonalMemory))
+	mux.HandleFunc("GET /api/v1/library/memory", s.authed("", s.listMemoryFolders))
+	mux.HandleFunc("POST /api/v1/me/memory/approve", s.authed(auth.RunsWrite, s.approvePersonalMemory))
+	mux.HandleFunc("POST /api/v1/me/memory", s.authed(auth.RunsWrite, s.addPersonalMemory))
+	mux.HandleFunc("DELETE /api/v1/me/memory", s.authed(auth.RunsWrite, s.forgetAllPersonalMemory))
+	mux.HandleFunc("POST /api/v1/me/memory/ask", s.authed(auth.RunsWrite, s.askPersonalMemory))
+	mux.HandleFunc("DELETE /api/v1/me/memory/{id}", s.authed(auth.RunsWrite, s.forgetPersonalMemory))
+	mux.HandleFunc("POST /api/v1/memory/promote", s.authed(auth.ProjectsWrite, s.promoteMemory))
+	mux.HandleFunc("GET /api/v1/memory/pending", s.authed(auth.AgentsRead, s.pendingMemory))
+	mux.HandleFunc("GET /api/v1/memory/files", s.authed(auth.RunsRead, s.listMemoryFiles))
+	mux.HandleFunc("GET /api/v1/memory/files/content", s.authed(auth.RunsRead, s.readMemoryFile))
+	mux.HandleFunc("GET /api/v1/memory/files/history", s.authed(auth.RunsRead, s.memoryHistory))
+	mux.HandleFunc("PUT /api/v1/memory/files/content", s.authed(auth.RunsWrite, s.writeMemoryFile))
+	mux.HandleFunc("DELETE /api/v1/memory/files/content", s.authed(auth.RunsWrite, s.deleteMemoryFile))
+	mux.HandleFunc("POST /api/v1/memory/files/restore", s.authed(auth.RunsWrite, s.restoreMemory))
+	mux.HandleFunc("POST /api/v1/memory/files/proposals/{id}", s.authed(auth.RunsWrite, s.decideMemoryProposal))
+	mux.HandleFunc("GET /api/v1/memory/search", s.authed(auth.RunsRead, s.searchMemory))
+	mux.HandleFunc("GET /api/v1/catalog", s.authed(auth.KnowledgeRead, s.getCatalog))
+	mux.HandleFunc("POST /api/v1/catalog/connectors/{name}/publish", s.authed(auth.KnowledgeWrite, s.publishConnector))
+	mux.HandleFunc("DELETE /api/v1/catalog/connectors/{name}/publish", s.authed(auth.KnowledgeWrite, s.withdrawConnector))
+	mux.HandleFunc("POST /api/v1/catalog/connectors/{name}/crawl", s.authed(auth.KnowledgeWrite, s.crawlConnector))
+	mux.HandleFunc("GET /api/v1/runs", s.authed(auth.RunsRead, s.listRuns))
+	mux.HandleFunc("POST /api/v1/runs", s.authed(auth.RunsWrite, s.createRun))
+	mux.HandleFunc("POST /api/v1/routing-previews", s.authed(auth.AgentsRead, s.previewJoin))
+	mux.HandleFunc("GET /api/v1/me/notifications", s.authed(auth.RunsRead, s.listNativeNotifications))
+	mux.HandleFunc("POST /api/v1/me/notifications/{id}/ack", s.authed(auth.RunsRead, s.acknowledgeNativeNotification))
+	mux.HandleFunc("GET /api/v1/library/skills", s.authed(auth.ProjectsRead, s.listLibrarySkills))
+	mux.HandleFunc("POST /api/v1/library/skills", s.authed(auth.ProjectsWrite, s.draftLibrarySkill))
+	mux.HandleFunc("GET /api/v1/library/skills/{id}", s.authed(auth.ProjectsRead, s.getLibrarySkill))
+	mux.HandleFunc("GET /api/v1/library/skills/{id}/versions/{version}/agents", s.authed(auth.ProjectsRead, s.listSkillAgents))
+	mux.HandleFunc("POST /api/v1/library/skills/{id}/versions/{version}/test", s.authed(auth.RunsWrite, s.testLibrarySkill))
+	mux.HandleFunc("POST /api/v1/library/skills/{id}/versions/{version}/publish", s.authed(auth.ProjectsWrite, s.publishLibrarySkill))
+	mux.HandleFunc("POST /api/v1/library/skills/{id}/versions/{version}/promote", s.authed(auth.ProjectsWrite, s.promoteLibrarySkill))
+	mux.HandleFunc("POST /api/v1/library/skills/{id}/versions/{version}/propose", s.authed(auth.ProjectsWrite, s.proposeLibrarySkill))
+	mux.HandleFunc("GET /api/v1/library/proposals", s.authed(auth.ProjectsRead, s.listSkillProposals))
+	mux.HandleFunc("GET /api/v1/library/proposals/{id}", s.authed(auth.ProjectsRead, s.getSkillProposal))
+	mux.HandleFunc("POST /api/v1/library/proposals/{id}/approve", s.authed(auth.ProjectsWrite, s.approveSkillProposal))
+	mux.HandleFunc("POST /api/v1/library/proposals/{id}/decline", s.authed(auth.ProjectsWrite, s.declineSkillProposal))
+	mux.HandleFunc("GET /api/v1/audit", s.authed(auth.ProjectsGovern, s.listAudit))
+	mux.HandleFunc("GET /api/v1/read-audit", s.authed(auth.ProjectsGovern, s.listReadAudit))
+	mux.HandleFunc("GET /api/v1/settings", s.authed(auth.AgentsRead, s.getSettings))
+	mux.HandleFunc("PUT /api/v1/settings", s.authed(auth.AgentsWrite, s.putSettings))
+	mux.HandleFunc("PUT /api/v1/settings/router", s.authed(auth.ClientsWrite, s.putRouter))
+	mux.HandleFunc("GET /api/v1/settings/events", s.authed(auth.AgentsRead, s.listSettingsEvents))
+	mux.HandleFunc("GET /api/v1/housekeeping/events", s.authed(auth.RunsRead, s.listHousekeepingEvents))
+	mux.HandleFunc("GET /api/v1/housekeeping/runs", s.authed(auth.RunsRead, s.listHousekeepingRuns))
+	mux.HandleFunc("POST /api/v1/housekeeping/events/{id}/retry", s.authed(auth.AgentsWrite, s.retryDeadEvent))
+	mux.HandleFunc("GET /api/v1/runs/{id}", s.authed(auth.RunsRead, s.getRun))
+	mux.HandleFunc("GET /api/v1/github/source", s.authed(auth.RunsRead, s.getGitHubSource))
+	mux.HandleFunc("GET /api/v1/github/pull", s.authed(auth.RunsRead, s.getGitHubPull))
+	mux.HandleFunc("GET /api/v1/github/issue", s.authed(auth.RunsRead, s.getGitHubIssue))
+	mux.HandleFunc("PUT /api/v1/runs/{id}/feedback", s.authed(auth.RunsRead, s.seenRun(s.putFeedback)))
+	mux.HandleFunc("DELETE /api/v1/runs/{id}/feedback", s.authed(auth.RunsRead, s.seenRun(s.deleteFeedback)))
+	mux.HandleFunc("GET /api/v1/runs/{id}/feedback", s.authed(auth.RunsRead, s.seenRun(s.listFeedback)))
+	mux.HandleFunc("GET /api/v1/runs/{id}/tree", s.authed(auth.RunsRead, s.seenRun(s.runTree)))
+	mux.HandleFunc("POST /api/v1/runs/{id}/calls", s.authed(auth.RunsWrite, s.seenRun(s.createCall)))
+	mux.HandleFunc("POST /api/v1/runs/{id}/stop", s.authed(auth.RunsWrite, s.seenRun(s.stopRun)))
+	mux.HandleFunc("POST /api/v1/runs/{id}/questions/{question}/answer", s.authed(auth.RunsWrite, s.seenRun(s.answerQuestion)))
+	mux.HandleFunc("POST /api/v1/runs/{id}/answers", s.authed(auth.RunsWrite, s.seenRun(s.answerQuestions)))
+	mux.HandleFunc("GET /api/v1/schedules", s.authed(auth.SchedulesRead, s.listSchedules))
+	mux.HandleFunc("POST /api/v1/schedules", s.authed(auth.SchedulesWrite, s.createSchedule))
+	mux.HandleFunc("PUT /api/v1/schedules/{name}", s.authed(auth.SchedulesWrite, s.updateSchedule))
+	mux.HandleFunc("DELETE /api/v1/schedules/{name}", s.authed(auth.SchedulesWrite, s.deleteSchedule))
+	mux.HandleFunc("POST /api/v1/schedules/{name}/pause", s.authed(auth.SchedulesWrite, s.pauseSchedule(true)))
+	mux.HandleFunc("POST /api/v1/schedules/{name}/resume", s.authed(auth.SchedulesWrite, s.pauseSchedule(false)))
+	mux.HandleFunc("POST /api/v1/schedules/{name}/run", s.authed(auth.SchedulesWrite, s.runSchedule))
+	mux.HandleFunc("GET /api/v1/events", s.authed(auth.RunsRead, s.events))
 	s.inboxRoutes(mux)
 	s.artifactRoutes(mux)
 	s.workspaceFileRoutes(mux)
@@ -345,9 +348,18 @@ func (s *Server) Handlers() (public, machine http.Handler) {
 	s.clientRoutes(mux)
 	s.githubRepoRoutes(mux)
 	s.brandingRoutes(mux)
-	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		// A path a route serves by another method answers 405 with Allow, as
+		// the mux answers outside /api, where this catch-all does not reach
+		// (muxProblems). A method v1 changed is one such.
+		if allow := mux.allowed(r); len(allow) > 0 {
+			w.Header().Set("Allow", strings.Join(allow, ", "))
+			fail(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
 		failCode(w, http.StatusNotFound, codeNoSuchRoute, "no such route")
 	})
+	mux.check()
 
 	if s.WebDir != "" {
 		mux.Handle("/", spa(s.WebDir, s.Branding))
@@ -360,9 +372,9 @@ func (s *Server) Handlers() (public, machine http.Handler) {
 	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		failCode(w, http.StatusForbidden, "cross_origin_refused", "cross-origin request refused")
 	}))
-	public = s.Metrics.HTTP(s.Log, headers(csrf.Handler(muxProblems(mux)), s.P.VoiceEgressBlocked()))
+	public = s.Metrics.HTTP(s.Log, headers(csrf.Handler(muxProblems(mux.ServeMux)), s.P.VoiceEgressBlocked()))
 	if s.Authn != nil {
-		machine = s.Authn.machineServer(mux, public)
+		machine = s.Authn.machineServer(mux.ServeMux, public)
 	}
 	return public, machine
 }
@@ -405,6 +417,16 @@ func agentNamed(h handler) handler {
 // authed authenticates, authorizes, bounds the body, and records every change.
 // An empty permission means any signed-in caller.
 func (s *Server) authed(perm auth.Permission, h handler) http.HandlerFunc {
+	return s.authedBy(perm, "", h)
+}
+
+// authedEither is authed for a route that either of two permissions opens.
+// A caller with neither is told it needs the first.
+func (s *Server) authedEither(perm, or auth.Permission, h handler) http.HandlerFunc {
+	return s.authedBy(perm, or, h)
+}
+
+func (s *Server) authedBy(perm, or auth.Permission, h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		who, err := s.callerOf(r)
 		if err != nil {
@@ -415,7 +437,7 @@ func (s *Server) authed(perm auth.Permission, h handler) http.HandlerFunc {
 			fail(w, http.StatusUnauthorized, "sign in to continue")
 			return
 		}
-		if perm != "" && !who.Can(perm) {
+		if perm != "" && !who.Can(perm) && (or == "" || !who.Can(or)) {
 			s.Log.Warn("httpapi: denied", "subject", who.Subject, "tenant", who.Tenant, "permission", perm, "path", r.URL.Path)
 			failCode(w, http.StatusForbidden, codePermissionRequired, fmt.Sprintf("you need %s", perm))
 			return
@@ -426,22 +448,23 @@ func (s *Server) authed(perm auth.Permission, h handler) http.HandlerFunc {
 			s.P.SeePerson(who)
 		}
 		bodyLimit := int64(maxBody)
-		switch r.Pattern {
-		case "POST /api/messages", "POST /api/messages/{id}", "POST /api/sessions", "POST /api/sessions/{id}/messages", "POST /api/sessions/{id}/side", "POST /api/threads", "POST /api/threads/{id}/messages":
+		// A legacy route is bounded as its successor is.
+		switch v1Of(r.Pattern) {
+		case "POST /api/v1/messages", "POST /api/v1/messages/{id}/children", "POST /api/v1/sessions", "POST /api/v1/sessions/{id}/messages", "POST /api/v1/sessions/{id}/side":
 			bodyLimit = 4*(platform.MaxUploadBytes/3+1) + maxBody
-		case "POST /api/library/skills":
+		case "POST /api/v1/library/skills":
 			// A package's files travel as base64, beside its other fields.
 			bodyLimit = 4*(library.MaxPackageBytes/3+1) + maxBody
-		case "PUT /api/threads/{id}/files/content":
+		case "PUT /api/v1/sessions/{id}/files/content":
 			// A UTF-8 file can expand to six JSON bytes per input byte.
 			bodyLimit = 6*platform.MaxFileBytes + 4096
-		case "PUT /api/memory/files/content":
+		case "PUT /api/v1/memory/files/content":
 			bodyLimit = memoryWriteBody
-		case "PUT /api/files/raw":
+		case "PUT /api/v1/files/raw":
 			bodyLimit = drive.MaxStorageFileBytes
-		case "POST /api/threads/{id}/scratchpads", "PUT /api/threads/{id}/scratchpads/{pad}":
+		case "POST /api/v1/sessions/{id}/scratchpads", "PUT /api/v1/sessions/{id}/scratchpads/{pad}":
 			bodyLimit = 6*scratchpads.MaxContent + 4096
-		case "POST /api/voice/transcriptions", "POST /api/sessions/{id}/voice/transcriptions":
+		case "POST /api/v1/voice/transcriptions", "POST /api/v1/sessions/{id}/voice/transcriptions":
 			bodyLimit = platform.MaxRecordingBytes
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, bodyLimit)
@@ -449,7 +472,7 @@ func (s *Server) authed(perm auth.Permission, h handler) http.HandlerFunc {
 		read := strings.HasPrefix(r.Pattern, http.MethodGet+" ")
 		// A browser's report of itself changes nothing a person keeps, and
 		// one comes with every screen: it is counted, not logged.
-		if !read && r.Pattern != vitalsPattern {
+		if !read && v1Of(r.Pattern) != vitalsPattern {
 			s.Log.Info("httpapi: change", "subject", who.Subject, "kind", who.Kind, "tenant", who.Tenant,
 				"method", r.Method, "path", r.URL.Path)
 		}
@@ -1165,13 +1188,36 @@ func (s *Server) listThreads(w http.ResponseWriter, r *http.Request, who auth.Pr
 	ok(w, http.StatusOK, map[string]any{"threads": s.P.ShowSummaries(who.Tenant, page), "next": cursor})
 }
 
+// routingPreview is the message a routing preview asks about, and where it
+// would be posted.
+type routingPreview struct {
+	Q       string `json:"q"`
+	Project string `json:"project,omitempty"`
+}
+
+// maxRoutingPreview bounds the message a routing preview reads on v1.
+const maxRoutingPreview = 16 << 10
+
 // previewJoin asks each agent available in a project, "~" or nothing for
 // the workspace, whether it would take a message, without starting
 // anything. Agents the caller may not read are left out.
 func (s *Server) previewJoin(w http.ResponseWriter, r *http.Request, who auth.Principal) {
-	q := r.URL.Query()
+	in := routingPreview{Q: r.URL.Query().Get("q"), Project: r.URL.Query().Get("project")}
+	// v1 takes the message in its body, so its words stay out of URLs and
+	// logs; the legacy GET /api/join, and the HEAD the mux serves with it,
+	// read the query.
+	if r.Method == http.MethodPost {
+		in = routingPreview{}
+		if !decode(w, r, &in) {
+			return
+		}
+		if len(in.Q) > maxRoutingPreview {
+			fail(w, http.StatusBadRequest, fmt.Sprintf("q is at most %d bytes", maxRoutingPreview))
+			return
+		}
+	}
 	seer := s.P.Seer(who)
-	if !seer.Project(projects.NameOf(q.Get("project"))) {
+	if !seer.Project(projects.NameOf(in.Project)) {
 		notFound(w)
 		return
 	}
@@ -1181,7 +1227,7 @@ func (s *Server) previewJoin(w http.ResponseWriter, r *http.Request, who auth.Pr
 	if who.Can(auth.RunsWrite) {
 		route = s.P.Route
 	}
-	ds, err := route(r.Context(), who.Tenant, q.Get("project"), q.Get("q"))
+	ds, err := route(r.Context(), who.Tenant, in.Project, in.Q)
 	if err != nil {
 		s.problem(w, err)
 		return
@@ -1210,7 +1256,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request, who auth.Pr
 		return
 	}
 	if body.Baseline != nil {
-		fail(w, http.StatusBadRequest, "baseline is now the workspace default: set it with PUT /api/projects/~/agents")
+		fail(w, http.StatusBadRequest, "baseline is now the workspace default: set it with PUT /api/v1/projects/~/agents")
 		return
 	}
 	// The router in a settings write is ignored: it changes through

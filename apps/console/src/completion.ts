@@ -53,8 +53,8 @@ export function forgetCompletions(): void {
  * it, on its home's chain: `*` never reaches it. The person typing is never
  * offered: a tag of oneself tells nobody anything.
  *
- * It reads `GET /api/projects/{p}/agents`, `GET /api/people`,
- * `GET /api/skills` and `GET /api/mentions`. A list that cannot be read is
+ * It reads `GET /api/v1/projects/{p}/agents`, `GET /api/v1/people`,
+ * `GET /api/v1/skills` and `GET /api/v1/mentions`. A list that cannot be read is
  * left out, so the rest still complete; topics stand in for sme's items
  * where mention kinds cannot be read.
  */

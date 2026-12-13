@@ -151,7 +151,7 @@ func storeCmd(args []string, out io.Writer) error {
 			}
 		}
 	}
-	method, path := http.MethodGet, "/api/store/packages"
+	method, path := http.MethodGet, "/api/v1/store/packages"
 	switch c.verb {
 	case "install":
 		method, path = http.MethodPost, path+"/"+url.PathEscape(c.name)+"/install"

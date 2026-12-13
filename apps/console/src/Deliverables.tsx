@@ -18,7 +18,7 @@ const words = defaultCopy.conversation;
 const compareWords = defaultCopy.workspace.compare;
 
 async function artifactText(id: string, signal: AbortSignal): Promise<string> {
-  const response = await fetch(`/api/artifacts/${encodeURIComponent(id)}/content`, {
+  const response = await fetch(`/api/v1/artifacts/${encodeURIComponent(id)}/content`, {
     credentials: "same-origin",
     signal,
   });
@@ -80,7 +80,7 @@ export function ArtifactCompare({
     </section>
   );
 }
-const at = (id: string) => `/api/artifacts/${encodeURIComponent(id)}`;
+const at = (id: string) => `/api/v1/artifacts/${encodeURIComponent(id)}`;
 export function revisionPrompt(file: Stored, slide?: number): string {
   const target = href({
     page: "conversation",
@@ -98,7 +98,7 @@ function ExportPDF({ file }: { file: Stored }) {
     setBusy(true);
     setProblem("");
     try {
-      const response = await fetch(`/api/artifacts/${encodeURIComponent(file.id)}/pdf`, {
+      const response = await fetch(`/api/v1/artifacts/${encodeURIComponent(file.id)}/pdf`, {
         credentials: "same-origin",
       });
       if (!response.ok) {
@@ -600,7 +600,7 @@ export function Deliverables({
     setNext(null);
     setMoreBusy(false);
     get<{ artifacts: Stored[]; next?: string | null }>(
-      `/api/artifacts?${new URLSearchParams({ thread, limit: "100" })}`,
+      `/api/v1/artifacts?${new URLSearchParams({ thread, limit: "100" })}`,
       abort.signal,
     )
       .then((response) => {
@@ -660,7 +660,7 @@ export function Deliverables({
     setMoreBusy(true);
     try {
       const page = await get<{ artifacts: Stored[]; next?: string | null }>(
-        `/api/artifacts?${new URLSearchParams({ thread, limit: "100", before: next })}`,
+        `/api/v1/artifacts?${new URLSearchParams({ thread, limit: "100", before: next })}`,
         abort.signal,
       );
       if (!abort.signal.aborted) {

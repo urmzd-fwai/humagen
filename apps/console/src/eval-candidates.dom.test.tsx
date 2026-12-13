@@ -33,7 +33,7 @@ afterEach(() => {
 test("a reviewer adds a rated question to a suite with their own checks, or dismisses it", async () => {
   let changed = 0;
   net = stubFetch({
-    "GET /api/eval-candidates": (_body, query) =>
+    "GET /api/v1/eval-candidates": (_body, query) =>
       query.get("after")
         ? { candidates: [candidate("c3", "Where is the third report?")], next: "" }
         : {
@@ -43,8 +43,8 @@ test("a reviewer adds a rated question to a suite with their own checks, or dism
             ],
             next: "page-2",
           },
-    "POST /api/eval-candidates/c1/accept": () => suite,
-    "DELETE /api/eval-candidates/c2": () => undefined,
+    "POST /api/v1/eval-candidates/c1/accept": () => suite,
+    "DELETE /api/v1/eval-candidates/c2": () => undefined,
   });
   render(<EvalCandidates agent="helper" suites={[suite]} canWrite onChanged={() => changed++} />);
 
@@ -53,7 +53,7 @@ test("a reviewer adds a rated question to a suite with their own checks, or dism
   assert.ok(screen.getAllByText("Wrong").length > 0);
   assert.ok(screen.getAllByText(/It named the old report/).length > 0);
   assert.ok(screen.getAllByText("helper").length > 0);
-  assert.equal(net.seen[0]?.path, "/api/eval-candidates?agent=helper&limit=20");
+  assert.equal(net.seen[0]?.path, "/api/v1/eval-candidates?agent=helper&limit=20");
 
   // The drafted check is empty, so nothing is added until the reviewer writes it.
   fireEvent.click(screen.getAllByRole("button", { name: "Add to Suite" })[0] as HTMLElement);
@@ -83,7 +83,7 @@ test("a reviewer adds a rated question to a suite with their own checks, or dism
 
 test("a reader without evals:write sees the queue and no actions, and an empty queue shows nothing", async () => {
   net = stubFetch({
-    "GET /api/eval-candidates": (_body, query) =>
+    "GET /api/v1/eval-candidates": (_body, query) =>
       query.get("agent") === "helper"
         ? { candidates: [candidate("c1", "Where is the first report?")], next: "" }
         : { candidates: [], next: "" },

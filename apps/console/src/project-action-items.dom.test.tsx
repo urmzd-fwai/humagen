@@ -29,14 +29,14 @@ test("a proposed next action says Proposed, and Send names the item it starts", 
     agent: "helper",
   };
   net = stubFetch({
-    "GET /api/projects/Field/action-items": () => ({
+    "GET /api/v1/projects/Field/action-items": () => ({
       items: [
         { ...base, id: "a-1", text: "Book the venue." },
         { ...base, id: "a-2", text: "Order the badges.", proposed: true },
       ],
       next: "",
     }),
-    "POST /api/projects/Field/action-items/run-1/assign": (body) => {
+    "POST /api/v1/projects/Field/action-items/run-1/assign": (body) => {
       sent.push(body);
       return { ...base, id: "a-2", text: "Order the badges.", proposed: true, state: "requested" };
     },

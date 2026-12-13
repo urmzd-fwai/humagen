@@ -152,7 +152,7 @@ conversation or version answers the same refusal. Scratch-file replacement
 never changes published bytes.
 
 The workbench's PDF download renders this exact saved native model through
-`GET /api/artifacts/{id}/pdf`, behind `artifacts:read` and the artifact read
+`GET /api/v1/artifacts/{id}/pdf`, behind `artifacts:read` and the artifact read
 rule. It creates no new version and runs no agent. PDF uses Windows-1252 text
 and up to 100 pages; unsupported characters and overfull slides are refused
 rather than cut or replaced. The original Office download retains Unicode.
@@ -252,7 +252,7 @@ reserved) through `Workspace`'s `extraTab` and `extraPicks`. Addresses from
 before tabs (`/workspace/sandboxes/{run}`, `/workspace?file=`) open the one
 tab they named.
 
-`GET /api/threads/{id}/sandboxes` answers Sandboxes, behind `runs:read` and
+`GET /api/v1/sessions/{id}/sandboxes` answers Sandboxes, behind `runs:read` and
 the conversation's audience, at most 50 runs. What a run left is recorded on
 the run (`Run.sandbox`, at most 64 files and 16 refusals): when an isolated
 run's instance is copied back, and, unisolated, when its `file_write` lands in
@@ -264,7 +264,7 @@ shown or the panel is closed.
 **Save as Artifact** keeps an agent's answer or a person's message (from its
 message actions), a scratchpad (from its tab) or a file (from Files) as a
 versioned artifact of the conversation, then opens it in a Workspace tab.
-`POST /api/threads/{id}/artifacts` (`artifacts:write`, the conversation's
+`POST /api/v1/sessions/{id}/artifacts` (`artifacts:write`, the conversation's
 audience) takes `{source: run | message | scratchpad, id, title?}` and goes
 through the same publication files take: storage limits, provenance and the
 inbox notice. Repeating the same source, title and content returns the existing
@@ -288,7 +288,7 @@ can show findings in place.
 
 ## Memories by scope
 
-`GET /api/threads/{id}/memory` (`runs:read`, the conversation's audience)
+`GET /api/v1/sessions/{id}/memory-use` (`runs:read`, the conversation's audience)
 answers three scopes:
 
 - **Conversation**: the memory trees it draws on: its project, then each
@@ -312,7 +312,7 @@ agent's Memory tab.
 A conversation holds up to 50 scratchpads (`pkg/scratchpads`), each a name of
 1 to 80 printable characters, unique in the conversation in any case, and up
 to 256 KiB of UTF-8 text. They are kept per request on `pkg/state`, tenant
-first, under `/api/threads/{id}/scratchpads`: listing and reading need
+first, under `/api/v1/sessions/{id}/scratchpads`: listing and reading need
 `runs:read` and the conversation's audience; creating, renaming, editing and
 deleting need `runs:write` and permission to post, in an open conversation,
 and name the version read (a stale one is a conflict that keeps the draft).
@@ -368,7 +368,7 @@ refuses it with the code `file_not_text`, which is how Files knows it from a
 file that is missing or too large: the refusal's words quote the path and are
 not read. Files draws
 it with the previewer an artifact is drawn by and offers Download File. Its
-bytes come from `GET /api/threads/{id}/files/raw`, which checks the same
+bytes come from `GET /api/v1/sessions/{id}/files/raw`, which checks the same
 audience and tenant, follows no link, and serves under the rules a published
 file is served by: a download as `application/octet-stream`, unless `inline=1`
 is asked for and the bytes are an inert type. A file of a type with no preview

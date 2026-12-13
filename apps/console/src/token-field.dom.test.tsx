@@ -139,8 +139,8 @@ const policy = (extra: object = {}) => ({
 
 test("who approves a call waits for a known directory handle and preserves existing subjects", async () => {
   net = stubFetch({
-    "GET /api/agents/boss/call-policy": () => policy({ approvers: ["slack:U1", "role:viewer"] }),
-    "GET /api/people": () => ({
+    "GET /api/v1/agents/boss/call-policy": () => policy({ approvers: ["slack:U1", "role:viewer"] }),
+    "GET /api/v1/people": () => ({
       people: [
         {
           name: "Pat",
@@ -151,7 +151,7 @@ test("who approves a call waits for a known directory handle and preserves exist
         { name: "Sam", handle: "sam", roles: [], picture: null },
       ],
     }),
-    "PUT /api/agents/boss/call-policy": (b) => ({ ...(b as object), agent: "boss", version: 4 }),
+    "PUT /api/v1/agents/boss/call-policy": (b) => ({ ...(b as object), agent: "boss", version: 4 }),
   });
   render(<CallPolicyEditor agent="boss" agents={[]} canWrite />);
   const box = await screen.findByRole("combobox", { name: "Who approves a call" });
@@ -178,7 +178,7 @@ test("who approves a call waits for a known directory handle and preserves exist
 
 test("a saved wait the list does not offer is shown as it is, not as the first choice", async () => {
   net = stubFetch({
-    "GET /api/agents/boss/call-policy": () => policy({ expires_seconds: 7200 }),
+    "GET /api/v1/agents/boss/call-policy": () => policy({ expires_seconds: 7200 }),
   });
   render(<CallPolicyEditor agent="boss" agents={[]} canWrite />);
   const wait = (await screen.findByLabelText("Deny if nobody answers within")) as HTMLSelectElement;

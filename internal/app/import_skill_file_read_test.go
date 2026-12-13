@@ -143,7 +143,7 @@ func finished(t *testing.T, server *httptest.Server, id string) apiRun {
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		var run apiRun
-		api(t, server, "GET", "/api/runs/"+id, nil, &run)
+		api(t, server, "GET", "/api/v1/runs/"+id, nil, &run)
 		switch run.Status {
 		case "completed":
 			return run
@@ -198,7 +198,7 @@ func TestAnImportedSkillsSupportingFileReachesTheAnswer(t *testing.T) {
 				Tools   *[]string `json:"tools"`
 			} `json:"skills"`
 		}
-		if code := api(t, server, "GET", "/api/library/skills?scope=workspace", nil, &list); code != 200 || len(list.Skills) != 1 {
+		if code := api(t, server, "GET", "/api/v1/library/skills?scope=workspace", nil, &list); code != 200 || len(list.Skills) != 1 {
 			t.Fatalf("list = %d %+v", code, list)
 		}
 		skill := list.Skills[0]
@@ -207,7 +207,7 @@ func TestAnImportedSkillsSupportingFileReachesTheAnswer(t *testing.T) {
 		}
 
 		var test apiRun
-		if code := api(t, server, "POST", fmt.Sprintf("/api/library/skills/%s/versions/%d/test", skill.ID, skill.Version), map[string]string{"agent": "reader", "project": "~", "text": "What is the depot code? Use $depot"}, &test); code != 202 {
+		if code := api(t, server, "POST", fmt.Sprintf("/api/v1/library/skills/%s/versions/%d/test", skill.ID, skill.Version), map[string]string{"agent": "reader", "project": "~", "text": "What is the depot code? Use $depot"}, &test); code != 202 {
 			t.Fatalf("test = %d", code)
 		}
 		if got := finished(t, server, test.ID); !strings.Contains(got.Answer, fact) {
@@ -224,7 +224,7 @@ func TestAnImportedSkillsSupportingFileReachesTheAnswer(t *testing.T) {
 		// after the run reads as completed, so it is waited for, not assumed.
 		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			history.Revisions = nil
-			api(t, server, "GET", "/api/library/skills/"+skill.ID, nil, &history)
+			api(t, server, "GET", "/api/v1/library/skills/"+skill.ID, nil, &history)
 			if len(history.Revisions) == 1 && len(history.Revisions[0].TestResults) > 0 {
 				break
 			}
@@ -235,12 +235,12 @@ func TestAnImportedSkillsSupportingFileReachesTheAnswer(t *testing.T) {
 		if len(history.Revisions[0].TestResults) != 1 || history.Revisions[0].TestResults[0].Verdict != "passed" {
 			t.Fatalf("history = %+v", history)
 		}
-		if code := api(t, server, "POST", fmt.Sprintf("/api/library/skills/%s/versions/%d/publish", skill.ID, skill.Version), nil, nil); code != 200 {
+		if code := api(t, server, "POST", fmt.Sprintf("/api/v1/library/skills/%s/versions/%d/publish", skill.ID, skill.Version), nil, nil); code != 200 {
 			t.Fatalf("publish = %d", code)
 		}
 
 		var run apiRun
-		if code := api(t, server, "POST", "/api/runs", map[string]string{"agent": "reader", "text": "$depot What is the depot code?"}, &run); code != 202 {
+		if code := api(t, server, "POST", "/api/v1/runs", map[string]string{"agent": "reader", "text": "$depot What is the depot code?"}, &run); code != 202 {
 			t.Fatalf("run = %d", code)
 		}
 		if got := finished(t, server, run.ID); !strings.Contains(got.Answer, fact) {
@@ -326,13 +326,13 @@ func TestImportSkillsNamesAnAllowedToolsPastTheBound(t *testing.T) {
 		}
 		return d
 	}
-	if code := api(t, server, "POST", "/api/library/skills", map[string]any{"scope": map[string]string{"kind": "workspace"}, "definition": def([]string{"file_list"}), "version": 0, "via": "import"}, nil); code != 400 {
+	if code := api(t, server, "POST", "/api/v1/library/skills", map[string]any{"scope": map[string]string{"kind": "workspace"}, "definition": def([]string{"file_list"}), "version": 0, "via": "import"}, nil); code != 400 {
 		t.Fatalf("an import with a tool list = %d", code)
 	}
 	var saved struct {
 		Tools *[]string `json:"tools"`
 	}
-	if code := api(t, server, "POST", "/api/library/skills", map[string]any{"scope": map[string]string{"kind": "workspace"}, "definition": def([]string{}), "version": 0, "via": "import"}, &saved); code != 201 || saved.Tools == nil || !slices.Equal(*saved.Tools, []string{"file_read"}) {
+	if code := api(t, server, "POST", "/api/v1/library/skills", map[string]any{"scope": map[string]string{"kind": "workspace"}, "definition": def([]string{}), "version": 0, "via": "import"}, &saved); code != 201 || saved.Tools == nil || !slices.Equal(*saved.Tools, []string{"file_read"}) {
 		t.Fatalf("an import as the earlier CLI sent it = %d, tools %v", code, saved.Tools)
 	}
 }

@@ -28,18 +28,18 @@ afterEach(() => {
 function open(canWrite: boolean) {
   const saved: { spec: AgentSpec; expected_rev: number }[] = [];
   net = stubFetch({
-    "GET /api/agents/thinker/history": () => ({ revisions: [revision] }),
-    "GET /api/model-providers": () => ({
+    "GET /api/v1/agents/thinker/history": () => ({ revisions: [revision] }),
+    "GET /api/v1/model-providers": () => ({
       providers: [{ name: "anthropic", declared: true, kind: "anthropic", source: "deployment" }],
       kinds: ["anthropic", "google", "openai"],
     }),
     // What the model takes, which its row offers.
-    "GET /api/model-providers/anthropic/efforts": () => ({
+    "GET /api/v1/model-providers/anthropic/efforts": () => ({
       provider: "anthropic",
       model: "claude-sonnet-5-5",
       efforts: ["low", "medium", "high"],
     }),
-    "PUT /api/agents/thinker": (body) => {
+    "PUT /api/v1/agents/thinker": (body) => {
       saved.push(body as (typeof saved)[number]);
       return { ...revision, rev: 3, spec: saved.at(-1)?.spec };
     },

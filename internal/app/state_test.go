@@ -90,7 +90,7 @@ metadata: {name: default}
 	}
 	create := func(addr string) {
 		body := strings.NewReader(`{"name":"kept","provider":"anthropic","model":"claude-sonnet-5-5","system_prompt":"Stay."}`)
-		resp, err := http.Post("http://"+addr+"/api/agents", "application/json", body)
+		resp, err := http.Post("http://"+addr+"/api/v1/agents", "application/json", body)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,7 +106,7 @@ metadata: {name: default}
 	}()
 	addr, stop := serveUntil(t, Options{}, "-f", path, "-addr", "127.0.0.1:0")
 	defer stop()
-	if body := get(t, "http://"+addr+"/api/agents"); !strings.Contains(body, `"kept"`) {
+	if body := get(t, "http://"+addr+"/api/v1/agents"); !strings.Contains(body, `"kept"`) {
 		t.Fatalf("the agent did not survive the restart: %s", body)
 	}
 }

@@ -32,7 +32,7 @@ export function RouterSettings({
   // Saved on its own route, so a workspace settings save never carries it.
   const onSave = (next: Router) => {
     onProblem(null);
-    call<Router>("PUT", "/api/settings/router", next)
+    call<Router>("PUT", "/api/v1/settings/router", next)
       .then(onSaved)
       .catch((e: unknown) => onProblem(e instanceof ApiError ? e.message : copy.failed));
   };

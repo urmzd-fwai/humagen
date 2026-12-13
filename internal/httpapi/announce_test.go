@@ -304,10 +304,10 @@ func TestNeedsAndNewsPageWhatOpenAndUpdatesCount(t *testing.T) {
 	for i := range 3 {
 		want(t, f, ana, "POST", "/api/projects/Field/announcements", fmt.Sprintf(`{"subject":"News %d","text":"More news."}`, i), http.StatusCreated)
 	}
-	if got := subjects(c.call(ana, "GET", "/api/inbox", "/api/inbox?limit=1", "", http.StatusOK).body.(map[string]any)); !slices.Equal(got, []string{"News 2"}) {
+	if got := subjects(c.call(ana, "GET", "/api/v1/inbox", "/api/v1/inbox?limit=1", "", http.StatusOK).body.(map[string]any)); !slices.Equal(got, []string{"News 2"}) {
 		t.Fatalf("ana's newest = %q", got)
 	}
-	needs := c.call(ana, "GET", "/api/inbox", "/api/inbox?needs=true&limit=1", "", http.StatusOK)
+	needs := c.call(ana, "GET", "/api/v1/inbox", "/api/v1/inbox?needs=true&limit=1", "", http.StatusOK)
 	if got := subjects(needs.body.(map[string]any)); !slices.Equal(got, []string{draft.Subject}) {
 		t.Fatalf("what needs ana = %q, want the draft", got)
 	}
@@ -326,11 +326,11 @@ func TestNeedsAndNewsPageWhatOpenAndUpdatesCount(t *testing.T) {
 	}, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if got := subjects(c.call(ana, "GET", "/api/inbox", "/api/inbox?news=true&limit=1", "", http.StatusOK).body.(map[string]any)); !slices.Equal(got, []string{"News 2"}) {
+	if got := subjects(c.call(ana, "GET", "/api/v1/inbox", "/api/v1/inbox?news=true&limit=1", "", http.StatusOK).body.(map[string]any)); !slices.Equal(got, []string{"News 2"}) {
 		t.Fatalf("ana's news = %q", got)
 	}
 	// Bo is a member of Field, not an owner: the news is his, the draft is not.
-	if got := subjects(c.call(bo, "GET", "/api/inbox", "/api/inbox?needs=true", "", http.StatusOK).body.(map[string]any)); len(got) != 0 {
+	if got := subjects(c.call(bo, "GET", "/api/v1/inbox", "/api/v1/inbox?needs=true", "", http.StatusOK).body.(map[string]any)); len(got) != 0 {
 		t.Fatalf("what needs bo = %q", got)
 	}
 	if got := subjects(want(t, f, bo, "GET", "/api/inbox", "", http.StatusOK)); len(got) != 3 {

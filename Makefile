@@ -166,6 +166,7 @@ client:
 client-check:
 	pnpm install --frozen-lockfile
 	pnpm welcome-copy:check
+	pnpm api-paths:check
 	pnpm --filter @humagen/client typecheck
 	pnpm --filter @humagen/client test
 

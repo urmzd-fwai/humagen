@@ -471,12 +471,12 @@ func TestAProjectWrittenBeforeProjectsHadAgentsIsServedAsTheSpecSays(t *testing.
 	f := newFixtureWith(t, platform.Config{Backends: platform.Backends{State: st}})
 	c := &contract{t: t, f: f, spec: loadSpec(t), seen: map[string]bool{}}
 	tok := f.machine(t, "acme", everything...)
-	c.call(tok, "GET", "/api/projects", "/api/projects", "", http.StatusOK)
-	c.call(tok, "GET", "/api/projects/{name}", "/api/projects/Field", "", http.StatusOK)
-	c.call(tok, "GET", "/api/projects/{name}", "/api/projects/~", "", http.StatusOK)
-	c.call(tok, "GET", "/api/projects/{name}/history", "/api/projects/Field/history", "", http.StatusOK)
+	c.call(tok, "GET", "/api/v1/projects", "/api/v1/projects", "", http.StatusOK)
+	c.call(tok, "GET", "/api/v1/projects/{name}", "/api/v1/projects/Field", "", http.StatusOK)
+	c.call(tok, "GET", "/api/v1/projects/{name}", "/api/v1/projects/~", "", http.StatusOK)
+	c.call(tok, "GET", "/api/v1/projects/{name}/history", "/api/v1/projects/Field/history", "", http.StatusOK)
 	// The upgrade's own change to the root records the root as it read.
-	h := c.call(tok, "GET", "/api/projects/{name}/history", "/api/projects/~/history", "", http.StatusOK)
+	h := c.call(tok, "GET", "/api/v1/projects/{name}/history", "/api/v1/projects/~/history", "", http.StatusOK)
 	if changes, _ := h.field("changes").([]any); len(changes) != 2 {
 		t.Fatalf("the root's history = %s, want the upgrade's change and the creation", h.raw)
 	}

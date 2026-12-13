@@ -41,6 +41,7 @@ type Set struct {
 	inFlight  prometheus.Gauge
 	streams   prometheus.Gauge
 	slow      *prometheus.CounterVec
+	legacy    *prometheus.CounterVec
 	stmts     *prometheus.CounterVec
 	stmtTime  *prometheus.HistogramVec
 	stmtFails *prometheus.CounterVec
@@ -81,6 +82,10 @@ func New() *Set {
 			Name: "humagen_http_slow_requests_total",
 			Help: "Requests that took one second or longer, event streams excepted, by route pattern. Each is also logged.",
 		}, []string{"route"}),
+		legacy: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "humagen_http_legacy_requests_total",
+			Help: "Requests to a deprecated legacy /api route (RFC 0022), by its route pattern and the /api/v1 route that succeeds it.",
+		}, []string{"route", "successor"}),
 		stmts: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "humagen_db_statements_total",
 			Help: "SQL statements sent, by verb and table. For the state table, also by the store's namespace.",
@@ -102,11 +107,21 @@ func New() *Set {
 	s.reg.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		s.requests, s.duration, s.sent, s.inFlight, s.streams, s.slow,
+		s.requests, s.duration, s.sent, s.inFlight, s.streams, s.slow, s.legacy,
 		s.stmts, s.stmtTime, s.stmtFails, s.modelFail,
 	)
 	s.web = newWeb(s.reg)
 	return s
+}
+
+// LegacyRequest counts one request to a deprecated legacy route, by its
+// pattern and its successor's. Both come from the server's fixed route
+// table, so neither is unbounded.
+func (s *Set) LegacyRequest(route, successor string) {
+	if s == nil {
+		return
+	}
+	s.legacy.WithLabelValues(route, successor).Inc()
 }
 
 // ModelFailure counts one failed model call of provider, the name a spec or

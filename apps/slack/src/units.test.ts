@@ -289,7 +289,7 @@ test("createRun sends only the body the route accepts, with the key as a header"
     fetch: fn,
   });
   await c.createRun({ agent: "lead", text: "hello", after: "api-svc-k0" }, "k1");
-  assert.equal(asked[0]?.url, "http://humagen.test/api/runs");
+  assert.equal(asked[0]?.url, "http://humagen.test/api/v1/runs");
   const headers = asked[0]?.init.headers as Record<string, string>;
   assert.equal(headers["Idempotency-Key"], "k1");
   assert.equal(headers.authorization, "Bearer t0k");
@@ -322,8 +322,8 @@ test("a person's projects are read for them through the client, every page", asy
   assert.deepEqual(
     asked.map((a) => a.url),
     [
-      "http://humagen.test/api/projects?act_as_client=app&act_as_user=U0ANA&limit=200",
-      "http://humagen.test/api/projects?act_as_client=app&act_as_user=U0ANA&limit=200&before=c1",
+      "http://humagen.test/api/v1/projects?act_as_client=app&act_as_user=U0ANA&limit=200",
+      "http://humagen.test/api/v1/projects?act_as_client=app&act_as_user=U0ANA&limit=200&before=c1",
     ],
   );
 });
@@ -411,7 +411,7 @@ test("the event stream hands each event on once across a reconnect, and ends on 
     if (item.type === "event" && item.event.type === "run.completed.v1") stop.abort();
   }
   assert.deepEqual(got, ["run.accepted.v1", "inbox:m1", "run.completed.v1"]);
-  assert.equal(asked[0]?.url, "http://humagen.test/api/events?run=r1");
+  assert.equal(asked[0]?.url, "http://humagen.test/api/v1/events?run=r1");
 });
 
 test("the inbox stream says each time it opens, first and after every reconnect, before what it carries", async () => {
@@ -442,7 +442,7 @@ test("the inbox stream says each time it opens, first and after every reconnect,
   assert.deepEqual(seen, ["opened", "m1", "opened", "m2"]);
   assert.equal(asked.length, 3);
   // The inbox is asked for by the contract's flag, with no run.
-  assert.equal(asked[0]?.url, "http://humagen.test/api/events?inbox=true");
+  assert.equal(asked[0]?.url, "http://humagen.test/api/v1/events?inbox=true");
 });
 
 test("a project's announcements are read newest first from its inbox, withdrawn ones too, the workspace's as ~", async () => {
@@ -458,11 +458,11 @@ test("a project's announcements are read newest first from its inbox, withdrawn 
   assert.deepEqual(await c.announcements("", 50), []);
   assert.equal(
     asked[0]?.url,
-    "http://humagen.test/api/projects/Field/inbox?kind=announcement&state=all&limit=50",
+    "http://humagen.test/api/v1/projects/Field/inbox?kind=announcement&state=all&limit=50",
   );
   assert.equal(
     asked[1]?.url,
-    "http://humagen.test/api/projects/~/inbox?kind=announcement&state=all&limit=50",
+    "http://humagen.test/api/v1/projects/~/inbox?kind=announcement&state=all&limit=50",
   );
 });
 

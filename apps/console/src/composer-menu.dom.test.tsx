@@ -25,7 +25,7 @@ afterEach(() => {
 
 test("a conversation's + menu offers files and Agents, never Skills or projects", async () => {
   net = stubFetch({
-    "GET /api/projects/personal/channels": () => ({ channels: [{ name: "general" }] }),
+    "GET /api/v1/projects/personal/channels": () => ({ channels: [{ name: "general" }] }),
   });
   render(<PlusMenu agents={[{ name: "helper" }]} onAttach={() => {}} onClose={() => {}} />);
   const menu = screen.getByRole("dialog", { name: defaultCopy.chat.menu });
@@ -48,9 +48,9 @@ test("a conversation's + menu offers files and Agents, never Skills or projects"
 test("project skill options clear while a new project's skills load and stay empty after denial", async () => {
   let answer: (value: unknown) => void = () => {};
   net = stubFetch({
-    "GET /api/projects/Globex/agents": () => ({ available: { all: true, names: [] } }),
-    "GET /api/projects/Vault/agents": () => ({ available: { all: true, names: [] } }),
-    "GET /api/skills": (_, query) =>
+    "GET /api/v1/projects/Globex/agents": () => ({ available: { all: true, names: [] } }),
+    "GET /api/v1/projects/Vault/agents": () => ({ available: { all: true, names: [] } }),
+    "GET /api/v1/skills": (_, query) =>
       query.get("project") === "Globex"
         ? {
             skills: [
@@ -65,7 +65,7 @@ test("project skill options clear while a new project's skills load and stay emp
         : new Promise((resolve) => {
             answer = resolve;
           }),
-    "GET /api/mentions": () => ({ kinds: [] }),
+    "GET /api/v1/mentions": () => ({ kinds: [] }),
   });
   const { result, rerender } = renderHook(
     ({ project }) => useCompletion(project, [], {}, [], "ada"),
@@ -91,9 +91,9 @@ test("project skill options clear while a new project's skills load and stay emp
 test("a late skill lookup from the previous project cannot enter the current menu or autocomplete", async () => {
   let answer: (value: unknown) => void = () => {};
   net = stubFetch({
-    "GET /api/projects/Globex/agents": () => ({ available: { all: true, names: [] } }),
-    "GET /api/projects/Vault/agents": () => ({ available: { all: true, names: [] } }),
-    "GET /api/skills": (_, query) =>
+    "GET /api/v1/projects/Globex/agents": () => ({ available: { all: true, names: [] } }),
+    "GET /api/v1/projects/Vault/agents": () => ({ available: { all: true, names: [] } }),
+    "GET /api/v1/skills": (_, query) =>
       query.get("project") === "Globex"
         ? new Promise((resolve) => {
             answer = resolve;
@@ -108,14 +108,14 @@ test("a late skill lookup from the previous project cannot enter the current men
               },
             ],
           },
-    "GET /api/mentions": () => ({ kinds: [] }),
+    "GET /api/v1/mentions": () => ({ kinds: [] }),
   });
   const { result, rerender } = renderHook(
     ({ project }) => useCompletion(project, [], {}, [], "ada"),
     { initialProps: { project: "Globex" } },
   );
   await waitFor(() =>
-    assert.ok(net?.seen.some((request) => request.path === "/api/skills?project=Globex")),
+    assert.ok(net?.seen.some((request) => request.path === "/api/v1/skills?project=Globex")),
   );
   rerender({ project: "Vault" });
   await waitFor(() => assert.equal(result.current.skills?.[0]?.name, "vault-check"));
@@ -172,7 +172,7 @@ test("a project's agents and skills read before show at once when its bar is dra
   let reads = 0;
   let answer: (value: unknown) => void = () => {};
   net = stubFetch({
-    "GET /api/projects/Globex/agents": () => {
+    "GET /api/v1/projects/Globex/agents": () => {
       reads++;
       // The second read waits, as on a slow link: what was read before stands in.
       return reads === 1
@@ -184,10 +184,10 @@ test("a project's agents and skills read before show at once when its bar is dra
             answer = resolve;
           });
     },
-    "GET /api/skills": () => ({
+    "GET /api/v1/skills": () => ({
       skills: [{ name: "review", description: "Review", from: "Globex", argument_hint: "" }],
     }),
-    "GET /api/mentions": () => ({ kinds: [] }),
+    "GET /api/v1/mentions": () => ({ kinds: [] }),
   });
   const first = renderHook(() => useCompletion("Globex", [], {}, [], "ada"));
   await waitFor(() => assert.equal(first.result.current.skills?.[0]?.name, "review"));

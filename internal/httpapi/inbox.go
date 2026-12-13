@@ -17,21 +17,21 @@ import (
 // sees in the inbox, and what they may do with each part, is decided per
 // message by the platform: resolving a part needs the right for the thing it
 // does, not the right to open an inbox.
-func (s *Server) inboxRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/inbox", s.authed(auth.RunsRead, s.listInbox))
-	mux.HandleFunc("GET /api/inbox/count", s.authed(auth.RunsRead, s.countInbox))
-	mux.HandleFunc("GET /api/inbox/{id}", s.authed(auth.RunsRead, s.getInbox))
-	mux.HandleFunc("POST /api/inbox/{id}/read", s.authed(auth.RunsRead, s.readInbox))
-	mux.HandleFunc("POST /api/inbox/{id}/dismiss", s.authed(auth.RunsRead, s.dismissInbox))
-	mux.HandleFunc("POST /api/inbox/{id}/snooze", s.authed(auth.RunsRead, s.snoozeInbox))
-	mux.HandleFunc("POST /api/inbox/{id}/unhide", s.authed(auth.RunsRead, s.unhideInbox))
+func (s *Server) inboxRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/inbox", s.authed(auth.RunsRead, s.listInbox))
+	mux.HandleFunc("GET /api/v1/inbox/count", s.authed(auth.RunsRead, s.countInbox))
+	mux.HandleFunc("GET /api/v1/inbox/{id}", s.authed(auth.RunsRead, s.getInbox))
+	mux.HandleFunc("POST /api/v1/inbox/{id}/read", s.authed(auth.RunsRead, s.readInbox))
+	mux.HandleFunc("POST /api/v1/inbox/{id}/dismiss", s.authed(auth.RunsRead, s.dismissInbox))
+	mux.HandleFunc("POST /api/v1/inbox/{id}/snooze", s.authed(auth.RunsRead, s.snoozeInbox))
+	mux.HandleFunc("POST /api/v1/inbox/{id}/unhide", s.authed(auth.RunsRead, s.unhideInbox))
 	// A reader's own marks on many messages at once, and on a whole view.
-	mux.HandleFunc("POST /api/inbox/marks", s.authed(auth.RunsRead, s.markInbox))
-	mux.HandleFunc("POST /api/inbox/read-all", s.authed(auth.RunsRead, s.readAllInbox))
-	mux.HandleFunc("POST /api/inbox/{id}/parts/{part}/resolve", s.authed(auth.RunsRead, s.resolveInbox))
+	mux.HandleFunc("POST /api/v1/inbox/marks", s.authed(auth.RunsRead, s.markInbox))
+	mux.HandleFunc("POST /api/v1/inbox/read-all", s.authed(auth.RunsRead, s.readAllInbox))
+	mux.HandleFunc("POST /api/v1/inbox/{id}/parts/{part}/resolve", s.authed(auth.RunsRead, s.resolveInbox))
 	// A client's machine records where it posted a message. The platform
 	// answers 404 to anyone else.
-	mux.HandleFunc("PUT /api/inbox/{id}/deliveries/{client}", s.authed(auth.RunsWrite, s.deliverInbox))
+	mux.HandleFunc("PUT /api/v1/inbox/{id}/deliveries/{client}", s.authed(auth.RunsWrite, s.deliverInbox))
 }
 
 // deliveryBody is where a client posted a message: the Slack channel and the

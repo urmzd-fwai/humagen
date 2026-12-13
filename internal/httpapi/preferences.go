@@ -17,12 +17,12 @@ import (
 
 // Preferences are a person's own. Every route here acts on the caller and takes
 // no subject, so there is no way to name someone else.
-func (s *Server) preferenceRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/preferences", s.authed("", s.getPreferences))
-	mux.HandleFunc("PUT /api/preferences", s.authed("", s.putPreferences))
-	mux.HandleFunc("GET /api/preferences/photo", s.authed("", s.getPhoto))
-	mux.HandleFunc("PUT /api/preferences/photo", s.authed("", s.putPhoto))
-	mux.HandleFunc("DELETE /api/preferences/photo", s.authed("", s.deletePhoto))
+func (s *Server) preferenceRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/preferences", s.authed("", s.getPreferences))
+	mux.HandleFunc("PATCH /api/v1/preferences", s.authed("", s.putPreferences))
+	mux.HandleFunc("GET /api/v1/preferences/photo", s.authed("", s.getPhoto))
+	mux.HandleFunc("PUT /api/v1/preferences/photo", s.authed("", s.putPhoto))
+	mux.HandleFunc("DELETE /api/v1/preferences/photo", s.authed("", s.deletePhoto))
 }
 
 func (s *Server) getPreferences(w http.ResponseWriter, _ *http.Request, who auth.Principal) {

@@ -1,6 +1,6 @@
 /**
  * Which agents may answer where, in words. Pure: the platform decides what is
- * available (GET /api/projects/{name}/agents), this only reads its answer for
+ * available (GET /api/v1/projects/{name}/agents), this only reads its answer for
  * the composer, a project's Agents tab, an agent's Access tab and the
  * Directory.
  */

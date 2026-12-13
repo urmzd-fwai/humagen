@@ -46,7 +46,7 @@ afterEach(() => {
 
 test("remote resource selection requires complete listing and blocks unsupported resources", async () => {
   net = stubFetch({
-    "GET /api/knowledge/runbooks/resources": () => ({
+    "GET /api/v1/knowledge/runbooks/resources": () => ({
       complete: false,
       resources: [
         {
@@ -100,16 +100,16 @@ test("Add Selected pins exact provider IDs before actual import and preserves ex
     },
   };
   net = stubFetch({
-    "GET /api/knowledge/runbooks/resources": () => ({
+    "GET /api/v1/knowledge/runbooks/resources": () => ({
       complete: true,
       resources: [{ id: "a", name: "Allowed Page", kind: "page", uri: "", supported: true }],
     }),
-    "PUT /api/knowledge/runbooks/configuration": (body) => {
+    "PUT /api/v1/knowledge/runbooks/configuration": (body) => {
       assert.deepEqual(body, { ...sourceConfiguration(configured), resources: ["a"] });
       return configured;
     },
-    "POST /api/knowledge/runbooks/sync": () => source,
-    "PUT /api/knowledge/runbooks/attachment": (body) => {
+    "POST /api/v1/knowledge/runbooks/sync": () => source,
+    "PUT /api/v1/knowledge/runbooks/attachment": (body) => {
       assert.deepEqual(body, { project: "Launch" });
       return { source: "runbooks", project: "Launch" };
     },
@@ -127,7 +127,7 @@ test("Add Selected pins exact provider IDs before actual import and preserves ex
 
 test("snapshot failure shows the backend refusal without claiming a frozen or live source", async () => {
   net = stubFetch({
-    "POST /api/knowledge/runbooks/snapshot": () =>
+    "POST /api/v1/knowledge/runbooks/snapshot": () =>
       new Response(JSON.stringify({ error: "last good copy changed" }), { status: 409 }),
   });
   render(
@@ -145,8 +145,8 @@ test("snapshot failure shows the backend refusal without claiming a frozen or li
 test("context health reads server-filtered sources and addresses selection", async () => {
   const picked: string[] = [];
   net = stubFetch({
-    "GET /api/knowledge": () => ({ sources: [source] }),
-    "GET /api/knowledge/runbooks/dependencies": () => ({ agents: [], projects: [] }),
+    "GET /api/v1/knowledge": () => ({ sources: [source] }),
+    "GET /api/v1/knowledge/runbooks/dependencies": () => ({ agents: [], projects: [] }),
   });
   render(
     <ContextHealth
@@ -165,15 +165,15 @@ test("context health reads server-filtered sources and addresses selection", asy
 test("integrations link rules are persisted with exact input and previews do not link anything", async () => {
   let posted: unknown;
   net = stubFetch({
-    "GET /api/clients": () => ({ clients: [], caps: { max: 20, max_per_surface: 10 } }),
-    "GET /api/knowledge": () => ({ sources: [source] }),
-    "GET /api/source-link-rules": () => [],
-    "GET /api/source-link-suggestions": () => ({ suggestions: [] }),
-    "POST /api/source-link-rules": (body) => {
+    "GET /api/v1/clients": () => ({ clients: [], caps: { max: 20, max_per_surface: 10 } }),
+    "GET /api/v1/knowledge": () => ({ sources: [source] }),
+    "GET /api/v1/source-link-rules": () => [],
+    "GET /api/v1/source-link-suggestions": () => ({ suggestions: [] }),
+    "POST /api/v1/source-link-rules": (body) => {
       posted = body;
       return { id: "new", ...(body as object) };
     },
-    "POST /api/source-link-rules/preview": () => ({
+    "POST /api/v1/source-link-rules/preview": () => ({
       matches: [{ project: "Launch", mode: "suggest", rules: ["rule-a"] }],
     }),
   });
@@ -211,12 +211,12 @@ test("external source creation defaults to live access and includes its project 
   let body: unknown;
   const picked: string[] = [];
   net = stubFetch({
-    "GET /api/projects": () => ({
+    "GET /api/v1/projects": () => ({
       projects: [{ name: "Private Project", title: "Private Project" }],
     }),
-    "GET /api/clients": () => ({ clients: [], caps: { max: 20, max_per_surface: 10 } }),
-    "GET /api/knowledge": () => ({ sources: [] }),
-    "POST /api/knowledge": (input) => {
+    "GET /api/v1/clients": () => ({ clients: [], caps: { max: 20, max_per_surface: 10 } }),
+    "GET /api/v1/knowledge": () => ({ sources: [] }),
+    "POST /api/v1/knowledge": (input) => {
       body = input;
       return { ...source, name: "private-source" };
     },
@@ -270,7 +270,7 @@ test("a collected source saves its selected cadence in the same creation request
   let body: unknown;
   const picked: string[] = [];
   net = stubFetch({
-    "POST /api/knowledge": (input) => {
+    "POST /api/v1/knowledge": (input) => {
       body = input;
       return { ...source, name: "scheduled-source" };
     },
@@ -319,7 +319,7 @@ test("Access changes live mode explicitly and clears indexed resource pins", asy
     lifecycle: { ...source.lifecycle!, resources: ["private-pin"], sync_every_seconds: 3600 },
   };
   net = stubFetch({
-    "PUT /api/knowledge/runbooks/configuration": (body) => {
+    "PUT /api/v1/knowledge/runbooks/configuration": (body) => {
       sent = body;
       return source;
     },
@@ -345,9 +345,9 @@ const client = {
 test("connection limits send exact versioned allow-lists and keep refused edits unsaved", async () => {
   let put: unknown;
   net = stubFetch({
-    "GET /api/clients": () => ({ clients: [client], caps: { max: 20, max_per_surface: 10 } }),
-    "GET /api/knowledge": () => ({ sources: [] }),
-    "GET /api/clients/local/capabilities": () => ({
+    "GET /api/v1/clients": () => ({ clients: [client], caps: { max: 20, max_per_surface: 10 } }),
+    "GET /api/v1/knowledge": () => ({ sources: [] }),
+    "GET /api/v1/clients/local/capabilities": () => ({
       version: 4,
       managed: false,
       legacy: true,
@@ -365,11 +365,11 @@ test("connection limits send exact versioned allow-lists and keep refused edits 
       ],
       deliver_outcomes: true,
     }),
-    "PUT /api/clients/local/capabilities": (body) => {
+    "PUT /api/v1/clients/local/capabilities": (body) => {
       put = body;
       return new Response(JSON.stringify({ error: "connection changed; reload" }), { status: 409 });
     },
-    "GET /api/journal": () => ({ entries: [] }),
+    "GET /api/v1/journal": () => ({ entries: [] }),
   });
   render(<Integrations canWrite canKnowledgeWrite selected="client:local" tab="events" />);
   const mention = await screen.findByRole("checkbox", { name: "App Mentions" });
@@ -391,15 +391,15 @@ test("Slack direction uses latest version while preserving the channel and exact
   let direction = "two_way";
   let put: unknown;
   net = stubFetch({
-    "GET /api/clients": () => ({
+    "GET /api/v1/clients": () => ({
       clients: [{ ...client, managed: "environment" }],
       caps: { max: 20, max_per_surface: 10 },
     }),
-    "GET /api/knowledge": () => ({ sources: [] }),
-    "GET /api/clients/local/bindings": () => ({
+    "GET /api/v1/knowledge": () => ({ sources: [] }),
+    "GET /api/v1/clients/local/bindings": () => ({
       bindings: [{ project: "Launch", channel: "general", slack_channel: "C123", direction }],
     }),
-    "GET /api/projects/Launch/channels": () => ({
+    "GET /api/v1/projects/Launch/channels": () => ({
       channels: [
         {
           name: "general",
@@ -411,7 +411,7 @@ test("Slack direction uses latest version while preserving the channel and exact
         },
       ],
     }),
-    "PUT /api/projects/Launch/channels/general": (body) => {
+    "PATCH /api/v1/projects/Launch/channels/general": (body) => {
       put = body;
       direction = (body as { slack: { direction: string } }).slack.direction;
       return body;
@@ -434,14 +434,14 @@ test("Slack direction uses latest version while preserving the channel and exact
 
 test("a bridge whose direction changed since display is never overwritten with a fresh hidden version", async () => {
   net = stubFetch({
-    "GET /api/clients": () => ({ clients: [client], caps: { max: 20, max_per_surface: 10 } }),
-    "GET /api/knowledge": () => ({ sources: [] }),
-    "GET /api/clients/local/bindings": () => ({
+    "GET /api/v1/clients": () => ({ clients: [client], caps: { max: 20, max_per_surface: 10 } }),
+    "GET /api/v1/knowledge": () => ({ sources: [] }),
+    "GET /api/v1/clients/local/bindings": () => ({
       bindings: [
         { project: "Launch", channel: "general", slack_channel: "C123", direction: "two_way" },
       ],
     }),
-    "GET /api/projects/Launch/channels": () => ({
+    "GET /api/v1/projects/Launch/channels": () => ({
       channels: [
         {
           name: "general",
@@ -480,11 +480,11 @@ const suggestion = {
 test("Link acts only on the persisted verified suggestion and its displayed version", async () => {
   let decision: unknown;
   net = stubFetch({
-    "GET /api/clients": () => ({ clients: [], caps: { max: 20, max_per_surface: 10 } }),
-    "GET /api/knowledge": () => ({ sources: [source] }),
-    "GET /api/source-link-rules": () => [],
-    "GET /api/source-link-suggestions": () => ({ suggestions: [suggestion] }),
-    "POST /api/source-link-suggestions/verified-1/decision": (body) => {
+    "GET /api/v1/clients": () => ({ clients: [], caps: { max: 20, max_per_surface: 10 } }),
+    "GET /api/v1/knowledge": () => ({ sources: [source] }),
+    "GET /api/v1/source-link-rules": () => [],
+    "GET /api/v1/source-link-suggestions": () => ({ suggestions: [suggestion] }),
+    "POST /api/v1/source-link-suggestions/verified-1/decision": (body) => {
       decision = body;
       return { ...suggestion, state: "linked", version: 4 };
     },
@@ -498,11 +498,11 @@ test("Link acts only on the persisted verified suggestion and its displayed vers
 
 test("a refused Ignore keeps the verified suggestion pending and offers no invented success", async () => {
   net = stubFetch({
-    "GET /api/clients": () => ({ clients: [], caps: { max: 20, max_per_surface: 10 } }),
-    "GET /api/knowledge": () => ({ sources: [source] }),
-    "GET /api/source-link-rules": () => [],
-    "GET /api/source-link-suggestions": () => ({ suggestions: [suggestion] }),
-    "POST /api/source-link-suggestions/verified-1/decision": () =>
+    "GET /api/v1/clients": () => ({ clients: [], caps: { max: 20, max_per_surface: 10 } }),
+    "GET /api/v1/knowledge": () => ({ sources: [source] }),
+    "GET /api/v1/source-link-rules": () => [],
+    "GET /api/v1/source-link-suggestions": () => ({ suggestions: [suggestion] }),
+    "POST /api/v1/source-link-suggestions/verified-1/decision": () =>
       new Response(JSON.stringify({ error: "suggestion changed; reload" }), { status: 409 }),
   });
   render(<Integrations canWrite canKnowledgeWrite selected="source:runbooks" tab="links" />);
@@ -515,10 +515,10 @@ test("a refused Ignore keeps the verified suggestion pending and offers no inven
 
 test("Turn Into Rule opens a Suggest draft and never accepts or enables the resource", async () => {
   net = stubFetch({
-    "GET /api/clients": () => ({ clients: [], caps: { max: 20, max_per_surface: 10 } }),
-    "GET /api/knowledge": () => ({ sources: [source] }),
-    "GET /api/source-link-rules": () => [],
-    "GET /api/source-link-suggestions": () => ({ suggestions: [suggestion] }),
+    "GET /api/v1/clients": () => ({ clients: [], caps: { max: 20, max_per_surface: 10 } }),
+    "GET /api/v1/knowledge": () => ({ sources: [source] }),
+    "GET /api/v1/source-link-rules": () => [],
+    "GET /api/v1/source-link-suggestions": () => ({ suggestions: [suggestion] }),
   });
   render(<Integrations canWrite canKnowledgeWrite selected="source:runbooks" tab="links" />);
   fireEvent.click(await screen.findByRole("button", { name: "Turn Into Rule" }));
@@ -534,12 +534,12 @@ test("Turn Into Rule opens a Suggest draft and never accepts or enables the reso
 
 test("failed provider import never attaches context or claims an available copy", async () => {
   net = stubFetch({
-    "GET /api/knowledge/runbooks/resources": () => ({
+    "GET /api/v1/knowledge/runbooks/resources": () => ({
       complete: true,
       resources: [{ id: "a", name: "Allowed Page", kind: "page", uri: "", supported: true }],
     }),
-    "PUT /api/knowledge/runbooks/configuration": () => source,
-    "POST /api/knowledge/runbooks/sync": () =>
+    "PUT /api/v1/knowledge/runbooks/configuration": () => source,
+    "POST /api/v1/knowledge/runbooks/sync": () =>
       new Response(JSON.stringify({ error: "provider unavailable" }), { status: 503 }),
   });
   render(
@@ -569,10 +569,10 @@ test("live context attachment records channel placement without claiming provide
   let attached = false;
   let sent: unknown;
   net = stubFetch({
-    "GET /api/knowledge/runbooks/attachments": () => ({
+    "GET /api/v1/knowledge/runbooks/attachments": () => ({
       attachments: attached ? [{ source: "runbooks", project: "Launch", channel: "planning" }] : [],
     }),
-    "PUT /api/knowledge/runbooks/attachment": (body) => {
+    "PUT /api/v1/knowledge/runbooks/attachment": (body) => {
       sent = body;
       attached = true;
       return { source: "runbooks", ...(body as object) };
@@ -603,10 +603,10 @@ test("live context attachment records channel placement without claiming provide
 test("detaching exact channel context preserves the source and its retained documents", async () => {
   let attached = true;
   net = stubFetch({
-    "GET /api/knowledge/runbooks/attachments": () => ({
+    "GET /api/v1/knowledge/runbooks/attachments": () => ({
       attachments: attached ? [{ source: "runbooks", project: "Launch", channel: "planning" }] : [],
     }),
-    "DELETE /api/knowledge/runbooks/attachment": (_body, query) => {
+    "DELETE /api/v1/knowledge/runbooks/attachment": (_body, query) => {
       assert.equal(query.get("project"), "Launch");
       assert.equal(query.get("channel"), "planning");
       attached = false;
@@ -617,7 +617,7 @@ test("detaching exact channel context preserves the source and its retained docu
   await screen.findByText(defaultCopy.sourceOperations.noAttachments);
   assert.equal(
     net.seen.some(
-      (request) => request.method === "DELETE" && request.path === "/api/knowledge/runbooks",
+      (request) => request.method === "DELETE" && request.path === "/api/v1/knowledge/runbooks",
     ),
     false,
   );
@@ -626,10 +626,10 @@ test("detaching exact channel context preserves the source and its retained docu
 
 test("automatic link history shows inactive relationships without implying current attachment", async () => {
   net = stubFetch({
-    "GET /api/clients": () => ({ clients: [], caps: { max: 20, max_per_surface: 10 } }),
-    "GET /api/knowledge": () => ({ sources: [source] }),
-    "GET /api/source-link-rules": () => [],
-    "GET /api/source-link-suggestions": (_body, query) => {
+    "GET /api/v1/clients": () => ({ clients: [], caps: { max: 20, max_per_surface: 10 } }),
+    "GET /api/v1/knowledge": () => ({ sources: [source] }),
+    "GET /api/v1/source-link-rules": () => [],
+    "GET /api/v1/source-link-suggestions": (_body, query) => {
       assert.equal(query.get("knowledge"), "runbooks");
       assert.equal(query.get("limit"), "200");
       return {
@@ -648,9 +648,9 @@ test("automatic link history shows inactive relationships without implying curre
 
 test("a direction chosen as a binding appears survives its initial effects", async () => {
   net = stubFetch({
-    "GET /api/clients": () => ({ clients: [client], caps: { max: 20, max_per_surface: 10 } }),
-    "GET /api/knowledge": () => ({ sources: [] }),
-    "GET /api/clients/local/bindings": () => ({
+    "GET /api/v1/clients": () => ({ clients: [client], caps: { max: 20, max_per_surface: 10 } }),
+    "GET /api/v1/knowledge": () => ({ sources: [] }),
+    "GET /api/v1/clients/local/bindings": () => ({
       bindings: [
         { project: "Launch", channel: "general", slack_channel: "C123", direction: "two_way" },
       ],
@@ -687,7 +687,7 @@ test("a direction chosen as a binding appears survives its initial effects", asy
 });
 
 test("empty Context Health offers a source action without zero counters or dead detail panes", async () => {
-  net = stubFetch({ "GET /api/knowledge": () => ({ sources: [] }) });
+  net = stubFetch({ "GET /api/v1/knowledge": () => ({ sources: [] }) });
   render(<ContextHealth canWrite />);
   await screen.findByText(defaultCopy.sourceOperations.healthEmptyTitle);
   assert.equal(
@@ -712,7 +712,7 @@ test("the data catalog lists what the reader sees and lets only the owner crawl,
     ...(mine && published ? { published: { by: "ada", at } } : {}),
   });
   net = stubFetch({
-    "GET /api/catalog": (_body, query) => ({
+    "GET /api/v1/catalog": (_body, query) => ({
       connectors: [connector(true), connector(false)],
       entries:
         query.get("q") === "nothing"
@@ -728,15 +728,15 @@ test("the data catalog lists what the reader sees and lets only the owner crawl,
               },
             ],
     }),
-    "POST /api/catalog/connectors/warehouse/publish": () => {
+    "POST /api/v1/catalog/connectors/warehouse/publish": () => {
       published = true;
       return connector(true);
     },
-    "DELETE /api/catalog/connectors/warehouse/publish": () => {
+    "DELETE /api/v1/catalog/connectors/warehouse/publish": () => {
       published = false;
       return connector(true);
     },
-    "POST /api/catalog/connectors/warehouse/crawl": () => connector(true),
+    "POST /api/v1/catalog/connectors/warehouse/crawl": () => connector(true),
   });
   render(<CatalogBrowser />);
   const region = await screen.findByRole("region", { name: catalog.label });

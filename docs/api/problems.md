@@ -127,7 +127,7 @@ with the same status, and it does not change.
 | <a id="stop_unavailable"></a>`stop_unavailable` | `503` | This server cannot interrupt a run. The run starts nothing more and ends when its current work does. |
 | <a id="store_conflict"></a>`store_conflict` | `409` | The store refused a change that conflicts with another. Try again. |
 | <a id="structure_kept"></a>`structure_kept` | `409` | A structure is already kept for this revision of the document. It changes only with the session's text. |
-| <a id="thread_before_sessions"></a>`thread_before_sessions` | `409` | The surface thread started as a conversation. Post to it with `POST /api/threads`, or start a new thread. |
+| <a id="thread_before_sessions"></a>`thread_before_sessions` | `409` | The surface thread started as a conversation. Post to it with `POST /api/v1/sessions?view=thread`, or start a new thread. |
 | <a id="thread_full"></a>`thread_full` | `409` | The thread is full. Start a new thread. |
 | <a id="thread_invalid"></a>`thread_invalid` | `400` | The thread request is not valid. `detail` says why. |
 | <a id="thread_limit"></a>`thread_limit` | `429` | The thread is at a limit. `detail` names it. |

@@ -6,11 +6,11 @@ attention. Recency is preserved within each priority. Snoozed and resolved
 alerts do not raise a session, and another person's private attention is never
 used to sort the reader's list.
 
-`GET /api/alerts` accepts `state`, `priority`, `session`, `mine` and `source`.
+`GET /api/v1/alerts` accepts `state`, `priority`, `session`, `mine` and `source`.
 The source value matches the alert's `kind`, such as `session`, `approval`,
 `clarification`, `connection` or a standing rule's kind. Reads remain confined
-to the current tenant and session audience. `POST /api/sessions/{id}/alerts`
-creates attention; `PATCH /api/alerts/{id}` resolves, snoozes or reopens it.
+to the current tenant and session audience. `POST /api/v1/sessions/{id}/alerts`
+creates attention; `PATCH /api/v1/alerts/{id}` resolves, snoozes or reopens it.
 
 Agents need an explicit `alert_create` or `alert_resolve` tool grant and the
 initiating person's standing alert-write permission. Creation accepts the
@@ -81,7 +81,7 @@ holds only the runs its reader may read in their own right.
 
 Only the people in its `who` see a suggestion, with `mine` or without, and
 only they change or acknowledge it. Anyone else gets 404. It never counts in
-`GET /api/alerts/count`, and it sends no notification. Resolving a
+`GET /api/v1/alerts/count`, and it sends no notification. Resolving a
 suggestion dismisses it: its key stays quiet, and an `agent.flagged` key
 returns only for evidence newer than the dismissal. `state: open` (Undo)
 opens it again and forgets the dismissal. A role recipient shares one row,

@@ -16,6 +16,28 @@ info:
     and `packages/client` is generated from it
     ([API contract](https://docs.withhumagen.com/reference/api/)).
 
+    ## Versions
+
+    Every route is under `/api/v1/v1` (RFC 0022, `docs/rfcs/0022-api-conventions.md`),
+    apart from the stable routes that callers outside Humagen hold, which
+    keep their URL and carry no version: `POST /api/a2a`, `POST /api/mcp`,
+    `GET /api/discovery`, `GET /api/health` and
+    `POST /api/connections/{provider}/callback`, and the sign-in routes under
+    `/auth`.
+
+    The routes the server answered under `/api` before `/api/v1/v1` still
+    answer, as deprecated aliases of their successors, and this contract
+    does not list them. Each legacy answer carries `Deprecation` (RFC 9745),
+    `Sunset` (RFC 8594) and `Link` with `rel="successor-version"` naming its
+    successor, and `rel="deprecation"`
+    ([Versions and deprecation](https://docs.withhumagen.com/api/#versions-and-deprecation)).
+    `internal/httpapi/legacy_routes.go` maps each legacy route to its
+    successor.
+
+    v1 is provisional until the consolidation (RFC 0022): four sessions
+    routes take a `view` that answers as the thread or message route they
+    merged.
+
     ## Rules that hold for every `/api` route
 
     - The tenant comes from the caller's credential. No request names one, and
@@ -166,7 +188,7 @@ security:
   - bearerToken: []
   - sessionCookie: []
 paths:
-  /api/messages:
+  /api/v1/messages:
     post:
       operationId: "sendMessages"
       tags:
@@ -217,40 +239,169 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/ServerError"
+  /api/v1/sessions:
     get:
-      operationId: "listMessages"
+      operationId: "listSessions"
       tags:
-        - "messages"
-      summary: "List root messages"
+        - "sessions"
+      summary: "List sessions"
       description: |
-        The root sessions the caller may read, each as its first message: its
-        place (parent), who started it, the agent that owns it, its status
-        (that of the runs beneath it), how many children it has and when
-        anything beneath it last changed. Newest first by latest_at. roots
-        is required and true, the one listing this route answers. Page with
-        after, the next of the previous page.
+        This route merged the session, thread and message listings (RFC
+        0022). `view` picks the shape until the consolidation picks one:
+        left out, sessions; `thread`, the thread listing, which takes
+        `before`, `origin`, `standing`, `within` and `channel`; `message`,
+        the roots as their first messages, which takes `roots=true`.
       x-permission: "runs:read"
       x-readonly: true
       parameters:
-        - {"name": "roots", "in": "query", "required": true, "description": "true; the one listing this route answers.", "schema": {"type": "boolean"}}
-        - {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}}
-        - {"name": "after", "in": "query", "required": false, "schema": {"type": "string"}}
+        - {name: roots, in: query, required: false, description: "Only root sessions. Required, and true, with `view=message`.", schema: {type: boolean}}
+        - {name: mine, in: query, required: false, schema: {type: boolean}}
+        - {"name": "status", "in": "query", "required": false, "schema": {"type": "string"}}
+        - {"name": "agent", "in": "query", "required": false, "description": "Only sessions this agent owns; with `view=thread`, conversations it took part in.", "schema": {"type": "string"}}
+        - {"name": "project", "in": "query", "required": false, "description": "A project's name, or `~` for the workspace itself. With `view=thread`, a project the workspace does not have answers 404.", "schema": {"type": "string"}}
+        - {"name": "parent", "in": "query", "required": false, "description": "A session's id, or `schedule://<name>` for a schedule's runs.", "schema": {"type": "string"}}
+        - {"name": "after", "in": "query", "required": false, "description": "The `next` of the previous page, for sessions and root messages.", "schema": {"type": "string"}}
+        - {"name": "limit", "in": "query", "required": false, "description": "Page size: at most 200; 50 by default, 200 with `view=thread`.", "schema": {"type": "integer", "minimum": 1}}
+        - {name: before, in: query, required: false, description: "With `view=thread`: the `next` cursor of the previous page.", schema: {type: string}}
+        - {name: origin, in: query, required: false, description: "With `view=thread`: only conversations raised by this trigger, such as `api`, `slack` or `cron`.", schema: {type: string}}
+        - {name: standing, in: query, required: false, description: "With `view=thread`: only conversations with a run in flight, or with a failed run.", schema: {type: string, enum: [running, failed]}}
+        - {name: within, in: query, required: false, description: "With `view=thread`: only conversations filed in this project or in any project below it. `~` is the whole workspace.", schema: {type: string, maxLength: 63}}
+        - {name: channel, in: query, required: false, description: "With `view=thread`: only conversations in this channel of their project.", schema: {type: string, maxLength: 40}}
+        - {name: view, in: query, required: false, description: "Left out for sessions, `thread` for threads, `message` for root messages.", schema: {type: string, enum: [thread, message]}}
       responses:
         "200":
-          description: "A page of roots"
+          description: "One page: of sessions, of threads with `view=thread`, of root messages with `view=message`."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/RootMessagePage"
+                oneOf:
+                  - $ref: "#/components/schemas/AgentSessionPage"
+                  - $ref: "#/components/schemas/ThreadSummaryPage"
+                  - $ref: "#/components/schemas/RootMessagePage"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/messages/{id}:
+    post:
+      operationId: "startSession"
+      tags:
+        - "sessions"
+      summary: "Start session"
+      description: |
+        This route merged starting a session and starting a thread (RFC
+        0022). Left out, `view` starts a session from a `SessionInput`.
+        `view=thread` starts a conversation in a project's channel from a
+        `ThreadInput` and answers what it posted (`ThreadPosted`), as below.
+
+        The message is posted as the caller, or as the person `act_as` names
+        through a client that maps them; no field names an author, and a
+        credential acting for nobody is refused (403). What the message
+        starts follows the tag rules: every agent it tags answers, each
+        bounded by budgets and admission like any run,
+        and a `$skill` with no agent tagged asks the agents; tagging only
+        people or experts notifies them; posted only, nothing answers. A
+        message a person posts as themselves, as the console does, that tags
+        no agent in a thread with selected agents (`agents`, `mode`) is
+        answered by them (rule `routed`): the best fit among them, or each
+        of them; a `$skill` with no agent goes to them too. With none
+        selected, such a message runs only the agents it tags: untagged, it
+        starts nothing (rule `untagged`), whatever the thread's, channel's
+        or project's default. Otherwise,
+        for a message a client posts, the default the thread inherits
+        answers. `visibility` left out, by a person posting as themselves,
+        is `private`: the conversation is its starter's alone until they
+        share it (`shareThread`). A client posting with `act_as` and no
+        `surface` names it (400). Each run
+        it starts acts for the person the message is posted as, never for
+        anyone else in the thread, so a tool that acts as a person uses that
+        person's own credential; the run is sent the room up to the message,
+        what others said there, ahead of it. A `private` thread is read by
+        its participants alone, the person who starts it first; tagging a
+        person in it invites them. A `default` must be able to answer in the
+        project (400). Starting a thread takes a member of the project: the
+        caller, or the person `act_as` names, as their own role there says;
+        a viewer is 403.
+
+        A workspace holds at most 10,000 threads and a project 2,000, a
+        conversation from before threads counting once its record is written
+        (429). A person posts at most 30 messages a minute, here and in
+        `postThreadMessage`, and a project takes at most 120 (429). One
+        message notifies at most 20 people and roles; a tag it reaches nobody
+        for is in `refused`.
+
+        With `surface`, a client's machine posts a person's message from a
+        Slack thread: into the thread that surface already is, or into a new
+        one the platform files from the binding (see SurfaceRef). Posting
+        the same message ts again changes nothing. To any other caller the
+        client is not found (404); a client's home that is gone is 404 too.
+        An agent the client may not route to is refused, never swapped.
+
+        A Slack thread under an announcement the client posted, at the
+        channel and ts its receipt records (`recordInboxDelivery`), is that
+        announcement's: the new thread names it in `announcement` and its
+        turns start with it, from whoever posted it, ahead of the reply,
+        which is the person's own message. It is seeded only where the
+        Slack channel's binding files it in the announcement's project, and
+        there a reply to one that was withdrawn, or to a draft, starts
+        nothing (410). Filed anywhere else, after the Slack channel was bound
+        to another project or unbound, it starts as any other thread.
+      x-permission: "runs:write"
+      parameters:
+        - {name: view, in: query, required: false, description: "Left out to start a session, `thread` to start a thread.", schema: {type: string, enum: [thread]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - $ref: "#/components/schemas/SessionInput"
+                - $ref: "#/components/schemas/ThreadInput"
+      responses:
+        "200":
+          description: "A chat surface's message landed in its thread's root session, which already existed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentSession"
+        "201":
+          description: "The session; with `view=thread`, the thread, its first message and what it started"
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AgentSession"
+                  - $ref: "#/components/schemas/ThreadPosted"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: A conflict with the current state; with `view=thread`, also a message sent with `listen` where nobody is listening, a place with no thread or a thread that did not begin with a message addressed to the app. Nothing is kept.
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
+        "410":
+          description: With `view=thread`, the surface's thread is under an announcement that was withdrawn, or under a draft, in the project its Slack channel is bound to, so a reply there starts nothing.
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/messages/{id}/children:
     post:
       operationId: "sendMessagesUnder"
       tags:
@@ -285,6 +436,7 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/ServerError"
+  /api/v1/messages/{id}:
     get:
       operationId: "getMessage"
       tags:
@@ -326,7 +478,7 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/messages/{id}/feedback:
+  /api/v1/messages/{id}/feedback:
     post:
       operationId: "rateMessage"
       tags:
@@ -361,7 +513,7 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/messages/{id}/stop:
+  /api/v1/messages/{id}/stop:
     post:
       operationId: "stopMessage"
       tags:
@@ -393,7 +545,7 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/messages/{id}/answer:
+  /api/v1/messages/{id}/answer:
     post:
       operationId: answerToolUse
       tags: [messages]
@@ -433,7 +585,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/messages/{id}/context:
+  /api/v1/messages/{id}/context:
     post:
       operationId: "getMessageContext"
       tags:
@@ -481,13 +633,13 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/messages/{id}/stream:
+  /api/v1/messages/{id}/stream:
     get:
       operationId: "streamMessage"
       tags:
         - "messages"
       summary: "Stream message"
-      description: "What happens beneath a message: its session's snapshots and run events, as GET /api/sessions/{id}/stream. Resume with Last-Event-ID."
+      description: "What happens beneath a message: its session's snapshots and run events, as GET /api/v1/sessions/{id}/stream. Resume with Last-Event-ID."
       x-permission: "runs:read"
       parameters:
         - {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
@@ -509,7 +661,7 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/messages/{id}/trace:
+  /api/v1/messages/{id}/trace:
     get:
       operationId: "traceMessage"
       tags:
@@ -546,7 +698,7 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/sessions/{id}/stream:
+  /api/v1/sessions/{id}/stream:
     get:
       operationId: "streamSession"
       tags:
@@ -578,7 +730,7 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
-  "/api/sessions/{id}/messages/{mid}/feedback":
+  "/api/v1/sessions/{id}/messages/{mid}/feedback":
     put:
       operationId: saveSessionFeedback
       tags:
@@ -672,7 +824,7 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '500':
           "$ref": "#/components/responses/ServerError"
-  /api/sessions/{id}/links:
+  /api/v1/sessions/{id}/links:
     post:
       operationId: "linkSession"
       tags:
@@ -711,7 +863,7 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/sessions/{id}/memory:
+  /api/v1/sessions/{id}/memory:
     get:
       operationId: listSessionMemory
       tags: [sessions]
@@ -752,7 +904,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
-  /api/sessions/{id}/memory/approve:
+  /api/v1/sessions/{id}/memory/approve:
     post:
       operationId: approveSessionMemory
       tags: [sessions]
@@ -775,7 +927,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
-  /api/sessions/{id}/memory/{note}:
+  /api/v1/sessions/{id}/memory/{note}:
     delete:
       operationId: forgetSessionMemory
       tags: [sessions]
@@ -790,7 +942,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
-  /api/sessions/{id}/people:
+  /api/v1/sessions/{id}/participants:
     post:
       operationId: "inviteSessionPerson"
       tags:
@@ -830,7 +982,46 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/sessions/{id}/handoff:
+    patch:
+      operationId: updateThreadParticipants
+      tags: [threads]
+      summary: Add and remove a thread's people and agents
+      description: |
+        At most 50 added and removed together, and a change that adds leaves
+        at most 50 participants, counting the ones the caller is shown: an
+        agent they were not shown is kept, and counts toward neither. People
+        who post and agents who answer join on their own past 50, and a
+        thread holds at most 100 in all. An agent added must be available in the thread's
+        project, and a person, named by handle, must be in the workspace's
+        directory (400). The person who started the thread stays in it.
+        Adding takes posting there: a member of the thread's project, and in
+        a private thread a participant. Removing anyone but oneself takes
+        whoever started the thread or an owner of its project (403).
+        `version` is the one the caller read.
+      x-permission: runs:write
+      parameters:
+        - {$ref: "#/components/parameters/ThreadID"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ThreadParticipantsUpdate"}
+      responses:
+        "200":
+          description: The thread as it now stands.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Thread"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/ServerError"}
+
+  /api/v1/sessions/{id}/handoff:
     post:
       operationId: "handOffSession"
       tags:
@@ -880,7 +1071,7 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/sessions/{id}/stop:
+  /api/v1/sessions/{id}/stop:
     post:
       operationId: "stopSession"
       tags:
@@ -912,7 +1103,7 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/sessions/options:
+  /api/v1/sessions/options:
     get:
       operationId: "getSessionOptions"
       tags:
@@ -939,7 +1130,7 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/images:
+  /api/v1/images:
     get:
       operationId: "listImages"
       tags:
@@ -970,7 +1161,7 @@ paths:
       description: |
         Keeps the image, checking, and checks it in the background: pulls it
         through the sandbox's Docker daemon, pins it to its digest, and runs
-        sh in it as the sandbox's user. Poll GET /api/images for the outcome.
+        sh in it as the sandbox's user. Poll GET /api/v1/images for the outcome.
         A workspace keeps at most 20.
       x-permission: "clients:write"
       requestBody:
@@ -994,7 +1185,7 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/images/{id}:
+  /api/v1/images/{id}:
     patch:
       operationId: "changeImage"
       parameters:
@@ -1046,7 +1237,7 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/sessions/{id}/browser:
+  /api/v1/sessions/{id}/browser:
     get:
       operationId: "getSessionBrowser"
       tags:
@@ -1115,28 +1306,63 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: "#/components/schemas/Problem"}
-  /api/sessions/{id}/messages:
+  /api/v1/sessions/{id}/messages:
     post:
       operationId: "postSessionMessage"
       tags:
         - "sessions"
       summary: "Post session message"
+      description: |
+        This route merged posting in a session and posting in a thread (RFC
+        0022). Left out, `view` posts a `SessionPostInput` and answers the
+        session. `view=thread` posts a `ThreadMessageInput` and answers what
+        it posted (`ThreadPosted`), as below.
+
+        Posted as the caller, or as the person `act_as` names through a
+        client that maps them, as for `startThread`, and each run it starts
+        acts for that person. What it starts follows the tag rules of
+        `startThread`: posted as the caller themselves, as the console
+        does, it runs the agents it tags, else the thread's selected agents,
+        and with none selected, untagged, it starts nothing; each run is
+        sent the conversation up to it. `after` is the
+        turn it follows: a message of
+        the thread, a run answering one, or in a conversation from before
+        threads one of its runs; left out, it follows the latest. `answers`
+        records the message as a question's answer, which resumes the run
+        parked on it; who may answer is checked as on every other path, and
+        a refused answer posts nothing. An answer, like a reply, is not
+        answered by the thread's default; the agents it tags answer it, as
+        for any message. An answer is posted only when it is the one the run
+        was given: a question already answered, or whose run stopped, is 409
+        and posts nothing. Posting takes a member of the thread's project,
+        and in a private thread a participant, as starting a thread does,
+        except an answer or a reply that tags no one: a viewer may answer
+        what a run asked them, or reply to a message that tagged them, but
+        tagging an agent, a person or `@sme` takes a member (403 for
+        anything else). A thread holds at most 5,000 messages: past that,
+        409 "start a new thread". The rates and caps of `startThread` hold
+        here too (429).
       x-permission: "runs:write"
       parameters:
         - {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
+        - {name: view, in: query, required: false, description: "Left out to post in the session, `thread` to post as in a thread.", schema: {type: string, enum: [thread]}}
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SessionPostInput"
+              anyOf:
+                - $ref: "#/components/schemas/SessionPostInput"
+                - $ref: "#/components/schemas/ThreadMessageInput"
       responses:
         "201":
-          description: "Successful session operation"
+          description: "The session; with `view=thread`, the message and what it started"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AgentSession"
+                oneOf:
+                  - $ref: "#/components/schemas/AgentSession"
+                  - $ref: "#/components/schemas/ThreadPosted"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1147,17 +1373,19 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "429": {$ref: "#/components/responses/TooMany"}
         "500":
           $ref: "#/components/responses/ServerError"
         "503":
           $ref: "#/components/responses/Unavailable"
-  /api/sessions/{id}/side:
+  /api/v1/sessions/{id}/side:
     post:
       operationId: "openSideThread"
       tags:
         - "sessions"
       summary: "Open a private side thread"
-      description: "Opens a side thread from a session the caller reads and posts in: a private session of the caller's alone with one agent (`agent`, the session's own when it is empty), seeded with the session's history up to now as passive context (`thread.fork`), and posts `text` there as its first message. Only a person opens one. The session shows nothing of it: no message, child, link, usage or notification reaches its other readers, and the side thread answers them 404. It refuses tags of people, experts, roles and other agents, and refuses sharing, invitations and child sessions (400). Post an answer back to the session with POST /api/threads/{id}/bring-back on the side thread."
+      description: "Opens a side thread from a session the caller reads and posts in: a private session of the caller's alone with one agent (`agent`, the session's own when it is empty), seeded with the session's history up to now as passive context (`thread.fork`), and posts `text` there as its first message. Only a person opens one. The session shows nothing of it: no message, child, link, usage or notification reaches its other readers, and the side thread answers them 404. It refuses tags of people, experts, roles and other agents, and refuses sharing, invitations and child sessions (400). Post an answer back to the session with POST /api/v1/sessions/{id}/bring-back on the side thread."
       x-permission: "runs:write"
       parameters:
         - {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
@@ -1186,26 +1414,53 @@ paths:
           $ref: "#/components/responses/TooLarge"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/sessions/{id}:
+  /api/v1/sessions/{id}:
     get:
       operationId: "getSession"
       tags:
         - "sessions"
       summary: "Get session"
+      description: |
+        This route merged reading a session and reading a thread (RFC 0022).
+        Left out, `view` reads the session. `view=thread` reads the thread
+        and one page of its turns (`ThreadPage`), as below, and takes
+        `before` and `limit`.
+
+        A thread's turns are its people's messages and its agents' runs, in
+        the order they were made, oldest first. A run that answers a message
+        names it in `message`; runs answering one message answer it side by
+        side and are not branches. A thread started from an announcement
+        starts with it, as it stands when it is read. A conversation from
+        before threads reads as shared, in `general` of its project, at
+        version 0, and its id is the id of the run that started it.
+
+        The first page is the newest 200 turns, or `limit`. `next` is the
+        cursor for the turns before them, or null at the start: pass it back
+        as `before`. `answers` is who answers an untagged message a client
+        posts here, from Slack or GitHub; a message a person posts as
+        themselves, as the console does, runs only the agents it tags. A run
+        turn whose run is parked on a question a person answers carries
+        `ask`: whether the reader may answer it, and whom it is for, so a
+        surface offers the answer only to the people it is for.
       x-permission: "runs:read"
+      x-readonly: true
       parameters:
         - {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
         - {"name": "since", "in": "query", "required": false, "description": "Opaque cursor for changed messages, ordered by update time. While more is true, request the returned cursor to continue. Cannot be combined with before or around.", "schema": {"type": "string"}}
-        - {"name": "before", "in": "query", "required": false, "schema": {"type": "string"}}
+        - {"name": "before", "in": "query", "required": false, "description": "The `next` cursor of the previous page.", "schema": {"type": "string"}}
         - {"name": "around", "in": "query", "required": false, "description": "Return at most 200 turns around this message or run ID. Cannot be combined with since or before. Unknown anchors return 404; next pages toward older turns.", "schema": {"type": "string", "maxLength": 200}}
         - {"name": "summary", "in": "query", "required": false, "schema": {"type": "boolean"}}
+        - {name: limit, in: query, required: false, description: "With `view=thread`: page size. Defaults to 200, and is at most 200.", schema: {type: integer, minimum: 1, maximum: 200}}
+        - {name: view, in: query, required: false, description: "Left out for the session, `thread` for the thread page.", schema: {type: string, enum: [thread]}}
       responses:
         "200":
-          description: "Successful session operation"
+          description: "The session; with `view=thread`, the thread and one page of its turns"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AgentSession"
+                oneOf:
+                  - $ref: "#/components/schemas/AgentSession"
+                  - $ref: "#/components/schemas/ThreadPage"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1216,90 +1471,45 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/sessions:
-    get:
-      operationId: "listSessions"
-      tags:
-        - "sessions"
-      summary: "List sessions"
-      x-permission: "runs:read"
+    patch:
+      operationId: updateThread
+      tags: [threads]
+      summary: Change a thread's title, visibility and default
+      description: |
+        The body replaces those three as a whole: one left out is cleared.
+        `version` is the one the caller read (0 for a conversation from
+        before threads, whose record this writes), so a change made since
+        answers 409. Made `private`, the thread is read by its participants
+        alone. A `default` must be able to answer in the thread's project
+        (400). Whoever started the thread, while a member of its project, or
+        an owner of its project, changes it (403 for anyone else, and for a
+        starter who is now only a viewer, since its default answers
+        everyone's untagged messages there); a conversation from before
+        threads that no person asked in is changed first by a member, who
+        then owns it.
+      x-permission: runs:write
       parameters:
-        - {name: roots, in: query, required: false, schema: {type: boolean}}
-        - {name: mine, in: query, required: false, schema: {type: boolean}}
-        - {"name": "status", "in": "query", "required": false, "schema": {"type": "string"}}
-        - {"name": "agent", "in": "query", "required": false, "schema": {"type": "string"}}
-        - {"name": "project", "in": "query", "required": false, "description": "A project's name, or `~` for the workspace itself.", "schema": {"type": "string"}}
-        - {"name": "parent", "in": "query", "required": false, "description": "A session's id, or `schedule://<name>` for a schedule's runs.", "schema": {"type": "string"}}
-        - {"name": "after", "in": "query", "required": false, "schema": {"type": "string"}}
-        - {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 200}}
-      responses:
-        "200":
-          description: "Successful session operation"
-          content:
-            application/json:
-              schema:
-                type: "object"
-                additionalProperties: false
-                required:
-                  - "sessions"
-                  - "next"
-                properties:
-                  sessions:
-                    type: "array"
-                    items:
-                      $ref: "#/components/schemas/AgentSessionSummary"
-                  next:
-                    type: "string"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "500":
-          $ref: "#/components/responses/ServerError"
-    post:
-      operationId: "startSession"
-      tags:
-        - "sessions"
-      summary: "Start session"
-      x-permission: "runs:write"
+        - {$ref: "#/components/parameters/ThreadID"}
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              $ref: "#/components/schemas/SessionInput"
+            schema: {$ref: "#/components/schemas/ThreadUpdate"}
       responses:
         "200":
-          description: "A chat surface's message landed in its thread's root session, which already existed"
+          description: The thread as it now stands.
           content:
             application/json:
-              schema:
-                $ref: "#/components/schemas/AgentSession"
-        "201":
-          description: "Successful session operation"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AgentSession"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "500":
-          $ref: "#/components/responses/ServerError"
-        "503":
-          $ref: "#/components/responses/Unavailable"
-  /api/pull-requests:
+              schema: {$ref: "#/components/schemas/Thread"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/ServerError"}
+  /api/v1/pull-requests:
     get:
       operationId: reviewedPulls
       summary: Recent visible agent reviews of pull requests
@@ -1328,7 +1538,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
 
-  /api/clients/{id}/capabilities:
+  /api/v1/clients/{id}/capabilities:
     get:
       parameters:
         - {$ref: '#/components/parameters/ClientID'}
@@ -1376,7 +1586,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '500': {$ref: '#/components/responses/ServerError'}
-  /api/clients/{id}/repositories:
+  /api/v1/clients/{id}/repositories:
     get:
       parameters:
         - {$ref: '#/components/parameters/ClientID'}
@@ -1399,7 +1609,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
-  /api/clients/{id}/repositories/{owner}/{repo}:
+  /api/v1/clients/{id}/repositories/{owner}/{repo}:
     get:
       parameters:
         - {$ref: '#/components/parameters/ClientID'}
@@ -1472,7 +1682,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
-  /api/clients/{id}/repositories/{owner}/{repo}/context:
+  /api/v1/clients/{id}/repositories/{owner}/{repo}/context:
     get:
       operationId: getGitHubRepositoryContext
       parameters:
@@ -1493,16 +1703,16 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
-  /api/clients/{id}/repositories/{owner}/{repo}/context/skills/{name}/import:
+  /api/v1/clients/{id}/repositories/{owner}/{repo}/skill-imports:
     post:
       operationId: importGitHubRepositorySkill
       parameters:
         - {$ref: '#/components/parameters/ClientID'}
         - {name: owner, in: path, required: true, schema: {type: string, maxLength: 39}}
         - {name: repo, in: path, required: true, schema: {type: string, maxLength: 100}}
-        - {name: name, in: path, required: true, schema: {type: string, maxLength: 64}}
       tags: [clients]
       summary: Copy a previewed repository skill into the library as a new draft
+      description: The body names the skill (`name`), which the legacy route named in its path.
       x-permission: projects:write
       requestBody:
         required: true
@@ -1521,7 +1731,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '503': {$ref: '#/components/responses/Unavailable'}
-  /api/clients/{id}/delivery:
+  /api/v1/clients/{id}/delivery:
     get:
       operationId: clientBridgeDelivery
       tags: [clients]
@@ -1546,7 +1756,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
-  /api/memory/promote:
+  /api/v1/memory/promote:
     post:
       operationId: promoteMemory
       tags: [agents]
@@ -1575,7 +1785,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
-  /api/me/notifications:
+  /api/v1/me/notifications:
     get:
       operationId: listNativeNotifications
       tags: [preferences]
@@ -1598,7 +1808,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/TooMany'}
-  /api/me/notifications/{id}/ack:
+  /api/v1/me/notifications/{id}/ack:
     post:
       operationId: acknowledgeNativeNotification
       tags: [preferences]
@@ -1611,7 +1821,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
-  /api/library/memory:
+  /api/v1/library/memory:
     get:
       operationId: listMemoryFolders
       tags: [agents]
@@ -1638,7 +1848,7 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '500': {$ref: '#/components/responses/ServerError'}
-  /api/library/skills:
+  /api/v1/library/skills:
     get:
       operationId: listLibrarySkills
       tags: [projects]
@@ -1703,7 +1913,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
-  /api/library/skills/{id}:
+  /api/v1/library/skills/{id}:
     get:
       operationId: getLibrarySkill
       tags: [projects]
@@ -1728,7 +1938,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
-  /api/library/skills/{id}/versions/{version}/agents:
+  /api/v1/library/skills/{id}/versions/{version}/agents:
     get:
       operationId: listSkillAgents
       tags: [projects]
@@ -1749,7 +1959,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '500': {$ref: '#/components/responses/ServerError'}
-  /api/library/skills/{id}/versions/{version}/test:
+  /api/v1/library/skills/{id}/versions/{version}/test:
     post:
       operationId: testLibrarySkill
       tags: [projects]
@@ -1780,7 +1990,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
-  /api/library/skills/{id}/versions/{version}/publish:
+  /api/v1/library/skills/{id}/versions/{version}/publish:
     post:
       operationId: publishLibrarySkill
       tags: [projects]
@@ -1800,7 +2010,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
-  /api/library/skills/{id}/versions/{version}/promote:
+  /api/v1/library/skills/{id}/versions/{version}/promote:
     post:
       operationId: promoteLibrarySkill
       tags: [projects]
@@ -1830,7 +2040,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
-  /api/library/skills/{id}/versions/{version}/propose:
+  /api/v1/library/skills/{id}/versions/{version}/propose:
     post:
       operationId: proposeLibrarySkill
       tags: [projects]
@@ -1883,7 +2093,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '429': {$ref: '#/components/responses/TooMany'}
-  /api/library/proposals:
+  /api/v1/library/proposals:
     get:
       operationId: listSkillProposals
       tags: [projects]
@@ -1907,7 +2117,7 @@ paths:
                   may_review: {type: boolean, description: Whether the caller may approve and decline proposals.}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
-  /api/library/proposals/{id}:
+  /api/v1/library/proposals/{id}:
     get:
       operationId: getSkillProposal
       tags: [projects]
@@ -1924,7 +2134,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
-  /api/library/proposals/{id}/approve:
+  /api/v1/library/proposals/{id}/approve:
     post:
       operationId: approveSkillProposal
       tags: [projects]
@@ -1967,7 +2177,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
-  /api/library/proposals/{id}/decline:
+  /api/v1/library/proposals/{id}/decline:
     post:
       operationId: declineSkillProposal
       tags: [projects]
@@ -1997,7 +2207,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
-  /api/audit:
+  /api/v1/audit:
     get:
       operationId: listAudit
       tags: [projects]
@@ -2026,7 +2236,7 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
-  /api/read-audit:
+  /api/v1/read-audit:
     get:
       operationId: listReadAudit
       tags: [projects]
@@ -2352,7 +2562,7 @@ paths:
             text/plain:
               schema: {type: string, description: "To a browser, which asked for a page: its Accept names text/html."}
 
-  /api/me:
+  /api/v1/me:
     get:
       operationId: getMe
       tags: [session]
@@ -2366,7 +2576,7 @@ paths:
               schema: {$ref: "#/components/schemas/Me"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/me/tell-admin:
+  /api/v1/me/tell-admin:
     post:
       operationId: tellAdmin
       tags: [session]
@@ -2374,7 +2584,7 @@ paths:
       description: |
         Raises one workspace alert (kind `workspace`, Normal) to `role:admin`,
         saying why the caller's agents cannot answer, as `ready` on
-        `GET /api/me` says it, and opening the page that fixes it. While it is
+        `GET /api/v1/me` says it, and opening the page that fixes it. While it is
         open it is the one alert, whoever asks, and it resolves itself once
         agents can answer. One person asks at most once a day: a second ask
         within the day raises nothing and answers when they asked. A
@@ -2468,7 +2678,7 @@ paths:
         "415": {description: The request body is not application/json.}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/access/explain:
+  /api/v1/me/access:
     get:
       operationId: explainAccess
       tags: [session]
@@ -2491,7 +2701,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/me/tool-servers/review:
+  /api/v1/me/tool-servers/review:
     post:
       operationId: reviewPersonTools
       tags: [credentials]
@@ -2513,7 +2723,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/me/tool-servers/review/{credential_id}:
+  /api/v1/me/tool-servers/review/{credential_id}:
     post:
       operationId: reviewPersonToolsWithCredential
       parameters:
@@ -2542,7 +2752,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/me/vault/rows:
+  /api/v1/me/vault/rows:
     post:
       operationId: storeVaultRow
       tags: [credentials]
@@ -2560,7 +2770,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/me/vault/lookup:
+  /api/v1/me/vault/lookup:
     post:
       operationId: lookupVaultRow
       tags: [credentials]
@@ -2582,7 +2792,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/me/context:
+  /api/v1/me/context:
     get:
       operationId: getPersonContext
       tags: [credentials]
@@ -2631,7 +2841,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/me/background:
+  /api/v1/me/background:
     get:
       operationId: listBackground
       tags: [background]
@@ -2650,7 +2860,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/me/background/{id}/stop:
+  /api/v1/me/background/{id}/stop:
     post:
       operationId: stopBackground
       tags: [background]
@@ -2675,7 +2885,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/me/credentials:
+  /api/v1/me/credentials:
     get:
       operationId: listToolCredentials
       tags: [credentials]
@@ -2704,7 +2914,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/me/credentials/{provider}:
+  /api/v1/me/credentials/{provider}:
     put:
       operationId: putToolCredential
       tags: [credentials]
@@ -2792,13 +3002,14 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
-  /api/agent-hues:
+  /api/v1/agent-hues:
     get:
       operationId: getAgentHues
       x-permission: runs:read
+      x-permission-or: projects:read
       tags: [agents]
-      summary: Resolve hues for named agents in the workspace
-      description: Requires runs:read. Hidden and missing agents are both omitted. Never enumerates names.
+      summary: Resolve hues for named agents
+      description: Requires runs:read or projects:read. Hidden and missing agents are both omitted. Never enumerates names.
       parameters:
         - name: names
           in: query
@@ -2826,41 +3037,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/project-agent-hues:
-    get:
-      operationId: getProjectAgentHues
-      x-permission: projects:read
-      tags: [agents]
-      summary: Resolve hues for named agents in a project
-      description: Requires projects:read. Hidden and missing agents are both omitted. Never enumerates names.
-      parameters:
-        - name: names
-          in: query
-          required: true
-          description: At most 100 comma-separated names, each at most 200 characters.
-          schema: {type: string, maxLength: 20099}
-      responses:
-        "200":
-          description: Stable reservations for the readable agents requested.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [hues]
-                properties:
-                  hues:
-                    type: object
-                    additionalProperties: {type: number, minimum: 0, exclusiveMaximum: 360}
-                  looks:
-                    description: The look of each agent requested that has one other than the default.
-                    type: object
-                    additionalProperties: {$ref: "#/components/schemas/AgentLook"}
-        "400": {$ref: "#/components/responses/BadRequest"}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-        "500": {$ref: "#/components/responses/ServerError"}
-
-  /api/agent-setups:
+  /api/v1/agent-setups:
     post:
       operationId: createAgentSetup
       tags: [agents]
@@ -2884,7 +3061,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agent-setups/{name}:
+  /api/v1/agent-setups/{name}:
     put:
       operationId: amendAgentSetup
       tags: [agents]
@@ -2934,7 +3111,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agent-setups/{name}/resume:
+  /api/v1/agent-setups/{name}/resume:
     post:
       operationId: resumeAgentSetup
       tags: [agents]
@@ -2952,7 +3129,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agent-setups/{name}/test:
+  /api/v1/agent-setups/{name}/test:
     post:
       operationId: testAgentSetup
       tags: [agents]
@@ -2977,7 +3154,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agent-setups/{name}/activate:
+  /api/v1/agent-setups/{name}/activate:
     post:
       operationId: activateAgentSetup
       tags: [agents]
@@ -2997,7 +3174,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/model-providers:
+  /api/v1/model-providers:
     get:
       operationId: listModelProviders
       tags: [agents]
@@ -3058,7 +3235,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/model-providers/{name}:
+  /api/v1/model-providers/{name}:
     put:
       operationId: setModelProvider
       parameters:
@@ -3159,7 +3336,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/model-providers/{name}/native-tools:
+  /api/v1/model-providers/{name}/native-tools:
     get:
       operationId: getModelNativeTools
       parameters:
@@ -3187,7 +3364,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/model-providers/{name}/efforts:
+  /api/v1/model-providers/{name}/efforts:
     get:
       operationId: getModelEfforts
       parameters:
@@ -3212,7 +3389,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/model-providers/{name}/check:
+  /api/v1/model-providers/{name}/check:
     post:
       operationId: checkModelProvider
       parameters:
@@ -3231,7 +3408,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents:
+  /api/v1/agents:
     get:
       operationId: listAgents
       tags: [agents]
@@ -3339,7 +3516,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents/{name}:
+  /api/v1/agents/{name}:
     put:
       operationId: reviseAgent
       tags: [agents]
@@ -3392,7 +3569,7 @@ paths:
         Run Now or Resume before that is 409), and its name stays taken, so
         a create with it is 409 and nothing it left keyed by its name (its
         memory, schedules, action policies, Slack app, look and home) passes
-        to a new agent. Pausing it (`PUT /api/agents/{name}/control`) keeps
+        to a new agent. Pausing it (`PUT /api/v1/agents/{name}/control`) keeps
         it instead. `rev`, when given, is the revision the caller read; one
         written since is 409. The platform's own agents, a Store package's
         and the platform file's are never retired by a person (409). The
@@ -3414,7 +3591,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents/{name}/reset:
+  /api/v1/agents/{name}/reset:
     post:
       operationId: resetAgent
       tags: [agents]
@@ -3444,7 +3621,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/store/packages:
+  /api/v1/store/packages:
     get:
       operationId: listStorePackages
       tags: [agents]
@@ -3484,7 +3661,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/store/packages/{name}/install:
+  /api/v1/store/packages/{name}/install:
     post:
       operationId: installStorePackage
       tags: [agents]
@@ -3514,7 +3691,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/store/packages/{name}:
+  /api/v1/store/packages/{name}:
     delete:
       operationId: removeStorePackage
       tags: [agents]
@@ -3551,7 +3728,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents/{name}/home:
+  /api/v1/agents/{name}/home:
     put:
       operationId: setAgentHome
       tags: [agents]
@@ -3596,7 +3773,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents/{name}/look:
+  /api/v1/agents/{name}/look:
     get:
       operationId: getAgentLook
       tags: [agents]
@@ -3662,7 +3839,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents/{name}/mark:
+  /api/v1/agents/{name}/mark:
     put:
       operationId: setAgentMark
       tags: [agents]
@@ -3693,7 +3870,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents/{name}/slack-app:
+  /api/v1/agents/{name}/slack-app:
     get:
       operationId: getAgentSlackApp
       tags: [agents]
@@ -3759,7 +3936,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents/{name}/history:
+  /api/v1/agents/{name}/history:
     get:
       operationId: listAgentRevisions
       tags: [agents]
@@ -3784,7 +3961,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents/{name}/skills:
+  /api/v1/agents/{name}/skills:
     get:
       operationId: getAgentSkillDefaults
       tags: [agents]
@@ -3827,7 +4004,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents/{name}/call-policy:
+  /api/v1/agents/{name}/call-policy:
     get:
       operationId: getCallPolicy
       tags: [agents]
@@ -3886,7 +4063,7 @@ paths:
         "413": {$ref: "#/components/responses/TooLarge"}
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents/{name}/reachable:
+  /api/v1/agents/{name}/reachable:
     get:
       operationId: listReachableAgents
       tags: [agents]
@@ -3916,7 +4093,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents/{name}/memory:
+  /api/v1/agents/{name}/memory:
     get:
       operationId: listAgentMemory
       tags: [agents]
@@ -3989,7 +4166,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents/{name}/memory/ask:
+  /api/v1/agents/{name}/memory/ask:
     post:
       operationId: askAgentMemory
       tags: [agents]
@@ -4023,7 +4200,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents/{name}/memory/settings:
+  /api/v1/agents/{name}/memory/settings:
     get:
       operationId: getAgentMemorySettings
       tags: [agents]
@@ -4069,7 +4246,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents/{name}/memory/approve:
+  /api/v1/agents/{name}/memory/approve:
     post:
       operationId: approveAgentMemory
       tags: [agents]
@@ -4096,7 +4273,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/agents/{name}/memory/{id}:
+  /api/v1/agents/{name}/memory/{id}:
     put:
       operationId: editAgentMemory
       tags: [agents]
@@ -4138,7 +4315,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/me/memory:
+  /api/v1/me/memory:
     get:
       operationId: listPersonalMemory
       tags: [agents]
@@ -4181,7 +4358,7 @@ paths:
         '204': {description: Deleted}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
-  /api/me/memory/ask:
+  /api/v1/me/memory/ask:
     post:
       operationId: askPersonalMemory
       tags: [agents]
@@ -4205,7 +4382,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '409': {$ref: '#/components/responses/Conflict'}
-  /api/me/memory/approve:
+  /api/v1/me/memory/approve:
     post:
       operationId: approvePersonalMemory
       tags: [agents]
@@ -4225,7 +4402,7 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
-  /api/me/memory/{id}:
+  /api/v1/me/memory/{id}:
     put:
       operationId: editPersonalMemory
       tags: [agents]
@@ -4260,7 +4437,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
-  /api/memory/pending:
+  /api/v1/memory/pending:
     get:
       operationId: listPendingMemory
       tags: [agents]
@@ -4281,7 +4458,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/files/raw:
+  /api/v1/files/raw:
     get:
       operationId: readSavedFile
       tags: [agents]
@@ -4330,7 +4507,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/files/copy:
+  /api/v1/files/copy:
     post:
       operationId: copySavedFile
       tags: [agents]
@@ -4353,7 +4530,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/files/shares:
+  /api/v1/files/shares:
     get:
       operationId: listFileShares
       tags: [agents]
@@ -4394,7 +4571,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/files/shares/{id}:
+  /api/v1/files/shares/{id}:
     delete:
       operationId: revokeFileShare
       tags: [agents]
@@ -4410,7 +4587,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/files/shares/{id}/raw:
+  /api/v1/files/shares/{id}/raw:
     get:
       operationId: readFileShare
       tags: [agents]
@@ -4429,7 +4606,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/memory/files:
+  /api/v1/memory/files:
     get:
       operationId: listMemoryFiles
       tags: [agents]
@@ -4452,7 +4629,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/memory/files/content:
+  /api/v1/memory/files/content:
     get:
       operationId: readMemoryFile
       tags: [agents]
@@ -4525,7 +4702,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/memory/files/history:
+  /api/v1/memory/files/history:
     get:
       operationId: listMemoryHistory
       tags: [agents]
@@ -4557,7 +4734,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/memory/files/restore:
+  /api/v1/memory/files/restore:
     post:
       operationId: restoreMemoryFiles
       tags: [agents]
@@ -4580,7 +4757,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/memory/files/proposals/{id}:
+  /api/v1/memory/files/proposals/{id}:
     post:
       operationId: decideMemoryProposal
       tags: [agents]
@@ -4605,7 +4782,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/memory/search:
+  /api/v1/memory/search:
     get:
       operationId: searchMemory
       tags: [agents]
@@ -4632,7 +4809,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/catalog:
+  /api/v1/catalog:
     get:
       operationId: getCatalog
       tags: [knowledge]
@@ -4657,7 +4834,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/catalog/connectors/{name}/publish:
+  /api/v1/catalog/connectors/{name}/publish:
     post:
       operationId: publishConnector
       parameters:
@@ -4694,7 +4871,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/catalog/connectors/snowflake:
+  /api/v1/catalog/connectors/snowflake:
     post:
       operationId: createSnowflakeConnector
       tags: [knowledge]
@@ -4703,7 +4880,7 @@ paths:
         It holds no credential. Its owner's own login crawls the schema (tables,
         views, columns and comments, never rows); every query runs with the
         reader's own login, so Snowflake's grants, row access and masking apply.
-        Each person gives their login with PUT /api/catalog/connectors/{name}/login.
+        Each person gives their login with PUT /api/v1/catalog/connectors/{name}/login.
       x-permission: knowledge:write
       requestBody:
         required: true
@@ -4722,7 +4899,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/catalog/connectors/{name}/login:
+  /api/v1/catalog/connectors/{name}/login:
     put:
       operationId: putCatalogLogin
       tags: [knowledge]
@@ -4763,7 +4940,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/catalog/connectors/{name}/crawl:
+  /api/v1/catalog/connectors/{name}/crawl:
     post:
       operationId: crawlConnector
       parameters:
@@ -4789,8 +4966,8 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: "#/components/schemas/Problem"}
-  /api/join:
-    get:
+  /api/v1/routing-previews:
+    post:
       operationId: previewJoin
       tags: [agents]
       summary: Preview which agents would take a message on their own
@@ -4805,12 +4982,11 @@ paths:
         router asked; anyone else gets what search found, with nothing
         asked. Agents the caller may not read are left out.
       x-permission: agents:read
-      parameters:
-        - {name: q, in: query, required: true, description: The message., schema: {type: string}}
-        - name: project
-          in: query
-          description: Where the message is posted. Empty or `~` is the workspace itself.
-          schema: {type: string, maxLength: 63}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RoutingPreviewInput"}
       responses:
         "200":
           description: Each agent's answer.
@@ -4823,12 +4999,14 @@ paths:
                   decisions:
                     type: array
                     items: {$ref: "#/components/schemas/JoinDecision"}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/runs:
+  /api/v1/runs:
     get:
       operationId: listRuns
       tags: [runs]
@@ -4851,7 +5029,7 @@ paths:
       description: |
         Starts a conversation, or continues one when `after` names a turn.
         The run is accepted, not finished: follow it on the event stream at
-        `/api/events?run=<id>`, or poll `getRun`.
+        `/api/v1/events?run=<id>`, or poll `getRun`.
 
         Send `Idempotency-Key` to make a retry safe. The run's `tag_id` is
         then `api-<length of subject in bytes>-<subject>-<key>`, its `id` is
@@ -4933,7 +5111,7 @@ paths:
         "429": {$ref: "#/components/responses/Refused"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/runs/{id}/learning:
+  /api/v1/runs/{id}/learning:
     get:
       operationId: previewOutcomeLearning
       tags: [runs]
@@ -4956,7 +5134,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '500': {$ref: '#/components/responses/ServerError'}
-  /api/runs/{id}/skill-draft:
+  /api/v1/runs/{id}/skill-draft:
     post:
       operationId: draftSkillFromOutcome
       tags: [runs]
@@ -4988,7 +5166,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '500': {$ref: '#/components/responses/ServerError'}
-  /api/runs/{id}/decision-memory:
+  /api/v1/runs/{id}/decision-memory:
     post:
       operationId: rememberOutcomeDecision
       tags: [runs]
@@ -5021,7 +5199,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '500': {$ref: '#/components/responses/ServerError'}
-  /api/github/pull:
+  /api/v1/github/pull:
     get:
       operationId: getGitHubPull
       tags: [runs]
@@ -5043,7 +5221,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
         "502": {$ref: "#/components/responses/ServerError"}
-  /api/github/issue:
+  /api/v1/github/issue:
     get:
       operationId: getGitHubIssue
       tags: [runs]
@@ -5065,7 +5243,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
         "502": {$ref: "#/components/responses/ServerError"}
-  /api/github/source:
+  /api/v1/github/source:
     get:
       operationId: getGitHubSource
       tags: [runs]
@@ -5100,7 +5278,7 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: "#/components/schemas/Problem"}
-  /api/runs/{id}:
+  /api/v1/runs/{id}:
     get:
       operationId: getRun
       tags: [runs]
@@ -5127,7 +5305,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  "/api/runs/{id}/feedback":
+  "/api/v1/runs/{id}/feedback":
     delete:
       operationId: deleteRunFeedback
       tags:
@@ -5256,7 +5434,7 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '500':
           "$ref": "#/components/responses/ServerError"
-  /api/runs/{id}/tree:
+  /api/v1/runs/{id}/tree:
     get:
       operationId: getRunTree
       tags: [runs]
@@ -5274,7 +5452,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/runs/{id}/calls:
+  /api/v1/runs/{id}/calls:
     post:
       operationId: createCall
       tags: [runs]
@@ -5310,7 +5488,7 @@ paths:
         "429": {$ref: "#/components/responses/Refused"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/runs/{id}/speech:
+  /api/v1/runs/{id}/speech:
     post:
       operationId: speakAnswer
       tags: [voice]
@@ -5349,7 +5527,7 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: "#/components/schemas/Problem"}
-  /api/runs/{id}/retry:
+  /api/v1/runs/{id}/retry:
     post:
       operationId: retryRun
       tags: [runs]
@@ -5376,14 +5554,14 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/runs/{id}/report:
+  /api/v1/runs/{id}/report:
     post:
       operationId: reportRun
       tags: [runs]
       summary: Report a failed turn as a bug in its project's action items
       description: |
         Files the failed run as an action item of kind `bug` in its project,
-        listed by `GET /api/projects/{name}/action-items` to the people who
+        listed by `GET /api/v1/projects/{name}/action-items` to the people who
         may read its conversation. The report is kept on the run's record
         (`report`) and never leaves the workspace. A run is reported once: a
         second report answers 200 with the first. Only a failed turn in a
@@ -5412,7 +5590,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/runs/{id}/stop:
+  /api/v1/runs/{id}/stop:
     post:
       operationId: stopRun
       tags: [runs]
@@ -5461,7 +5639,7 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: "#/components/schemas/Problem"}
-  /api/runs/{id}/questions/{question}/answer:
+  /api/v1/runs/{id}/questions/{question}/answer:
     post:
       operationId: answerQuestion
       tags: [runs]
@@ -5517,7 +5695,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/runs/{id}/answers:
+  /api/v1/runs/{id}/answers:
     post:
       operationId: answerQuestions
       tags: [runs]
@@ -5578,7 +5756,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/runs/{id}/trace:
+  /api/v1/runs/{id}/trace:
     get:
       operationId: getRunTrace
       tags: [runs]
@@ -5605,7 +5783,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/runs/{id}/events:
+  /api/v1/runs/{id}/events:
     get:
       operationId: listRunEvents
       tags: [runs]
@@ -5634,7 +5812,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/runs/{id}/ag-ui:
+  /api/v1/runs/{id}/ag-ui:
     get:
       operationId: observeRunAGUI
       tags: [runs]
@@ -5657,7 +5835,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
-  /api/runs/{id}/manifest:
+  /api/v1/runs/{id}/manifest:
     get:
       operationId: getRunManifest
       tags: [runs]
@@ -5676,245 +5854,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/threads:
-    get:
-      operationId: listThreads
-      tags: [threads]
-      summary: Page conversations, most recently active first
-      description: |
-        `next` is the cursor for the page after this one, or null at the end.
-        Pass it back as `before`. A cursor is opaque and belongs to the server
-        that issued it.
-      x-permission: runs:read
-      x-readonly: true
-      parameters:
-        - name: limit
-          in: query
-          description: Page size. Defaults to 200, and is capped at 200.
-          schema: {type: integer, minimum: 1}
-        - name: before
-          in: query
-          description: The `next` cursor of the previous page.
-          schema: {type: string}
-        - name: agent
-          in: query
-          description: Only conversations this agent took part in.
-          schema: {type: string}
-        - name: origin
-          in: query
-          description: Only conversations raised by this trigger, such as `api`, `slack` or `cron`.
-          schema: {type: string}
-        - name: standing
-          in: query
-          description: Only conversations with a run in flight, or with a failed run.
-          schema: {type: string, enum: [running, failed]}
-        - name: project
-          in: query
-          description: |
-            Only conversations filed in this project, its sub-projects' left
-            out. `~` is the workspace: conversations filed in no project. A
-            project the workspace does not have answers 404.
-          schema: {type: string, maxLength: 63}
-        - name: within
-          in: query
-          description: |
-            Only conversations filed in this project or in any project below
-            it. `~` is the whole workspace. With `project` as well, a
-            conversation is kept only when both keep it.
-          schema: {type: string, maxLength: 63}
-        - name: channel
-          in: query
-          description: |
-            Only conversations in this channel of their project. A
-            conversation from before threads is in `general`.
-          schema: {type: string, maxLength: 40}
-      responses:
-        "200":
-          description: One page.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [threads, next]
-                properties:
-                  threads:
-                    type: array
-                    items: {$ref: "#/components/schemas/ThreadSummary"}
-                  next: {type: [string, "null"]}
-        "400": {$ref: "#/components/responses/BadRequest"}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
-        "500": {$ref: "#/components/responses/ServerError"}
-    post:
-      operationId: startThread
-      tags: [threads]
-      summary: Start a conversation in a project's channel, with its first message
-      description: |
-        The message is posted as the caller, or as the person `act_as` names
-        through a client that maps them; no field names an author, and a
-        credential acting for nobody is refused (403). What the message
-        starts follows the tag rules: every agent it tags answers, each
-        bounded by budgets and admission like any run,
-        and a `$skill` with no agent tagged asks the agents; tagging only
-        people or experts notifies them; posted only, nothing answers. A
-        message a person posts as themselves, as the console does, that tags
-        no agent in a thread with selected agents (`agents`, `mode`) is
-        answered by them (rule `routed`): the best fit among them, or each
-        of them; a `$skill` with no agent goes to them too. With none
-        selected, such a message runs only the agents it tags: untagged, it
-        starts nothing (rule `untagged`), whatever the thread's, channel's
-        or project's default. Otherwise,
-        for a message a client posts, the default the thread inherits
-        answers. `visibility` left out, by a person posting as themselves,
-        is `private`: the conversation is its starter's alone until they
-        share it (`shareThread`). A client posting with `act_as` and no
-        `surface` names it (400). Each run
-        it starts acts for the person the message is posted as, never for
-        anyone else in the thread, so a tool that acts as a person uses that
-        person's own credential; the run is sent the room up to the message,
-        what others said there, ahead of it. A `private` thread is read by
-        its participants alone, the person who starts it first; tagging a
-        person in it invites them. A `default` must be able to answer in the
-        project (400). Starting a thread takes a member of the project: the
-        caller, or the person `act_as` names, as their own role there says;
-        a viewer is 403.
-
-        A workspace holds at most 10,000 threads and a project 2,000, a
-        conversation from before threads counting once its record is written
-        (429). A person posts at most 30 messages a minute, here and in
-        `postThreadMessage`, and a project takes at most 120 (429). One
-        message notifies at most 20 people and roles; a tag it reaches nobody
-        for is in `refused`.
-
-        With `surface`, a client's machine posts a person's message from a
-        Slack thread: into the thread that surface already is, or into a new
-        one the platform files from the binding (see SurfaceRef). Posting
-        the same message ts again changes nothing. To any other caller the
-        client is not found (404); a client's home that is gone is 404 too.
-        An agent the client may not route to is refused, never swapped.
-
-        A Slack thread under an announcement the client posted, at the
-        channel and ts its receipt records (`recordInboxDelivery`), is that
-        announcement's: the new thread names it in `announcement` and its
-        turns start with it, from whoever posted it, ahead of the reply,
-        which is the person's own message. It is seeded only where the
-        Slack channel's binding files it in the announcement's project, and
-        there a reply to one that was withdrawn, or to a draft, starts
-        nothing (410). Filed anywhere else, after the Slack channel was bound
-        to another project or unbound, it starts as any other thread.
-      x-permission: runs:write
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/ThreadInput"}
-      responses:
-        "201":
-          description: The thread, its first message and what it started.
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ThreadPosted"}
-        "400": {$ref: "#/components/responses/BadRequest"}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
-        "409":
-          description: A message sent with `listen` where nobody is listening, a place with no thread or a thread that did not begin with a message addressed to the app. Nothing is kept.
-          content:
-            application/problem+json:
-              schema: {$ref: "#/components/schemas/Problem"}
-        "410":
-          description: The surface's thread is under an announcement that was withdrawn, or under a draft, in the project its Slack channel is bound to, so a reply there starts nothing.
-          content:
-            application/problem+json:
-              schema: {$ref: "#/components/schemas/Problem"}
-        "413": {$ref: "#/components/responses/TooLarge"}
-        "429": {$ref: "#/components/responses/TooMany"}
-        "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}:
-    get:
-      operationId: getThread
-      tags: [threads]
-      summary: Read a thread and one page of its turns
-      description: |
-        A thread's turns are its people's messages and its agents' runs, in
-        the order they were made, oldest first. A run that answers a message
-        names it in `message`; runs answering one message answer it side by
-        side and are not branches. A thread started from an announcement
-        starts with it, as it stands when it is read. A conversation from
-        before threads reads as shared, in `general` of its project, at
-        version 0, and its id is the id of the run that started it.
-
-        The first page is the newest 200 turns, or `limit`. `next` is the
-        cursor for the turns before them, or null at the start: pass it back
-        as `before`. `answers` is who answers an untagged message a client
-        posts here, from Slack or GitHub; a message a person posts as
-        themselves, as the console does, runs only the agents it tags. A run
-        turn whose run is parked on a question a person answers carries
-        `ask`: whether the reader may answer it, and whom it is for, so a
-        surface offers the answer only to the people it is for.
-      x-permission: runs:read
-      parameters:
-        - {$ref: "#/components/parameters/ThreadID"}
-        - name: before
-          in: query
-          description: The `next` cursor of the previous page.
-          schema: {type: string}
-        - name: limit
-          in: query
-          description: Page size. Defaults to 200, and is at most 200.
-          schema: {type: integer, minimum: 1, maximum: 200}
-      responses:
-        "200":
-          description: The thread and one page of its turns.
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ThreadPage"}
-        "400": {$ref: "#/components/responses/BadRequest"}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
-        "500": {$ref: "#/components/responses/ServerError"}
-    put:
-      operationId: updateThread
-      tags: [threads]
-      summary: Change a thread's title, visibility and default
-      description: |
-        The body replaces those three as a whole: one left out is cleared.
-        `version` is the one the caller read (0 for a conversation from
-        before threads, whose record this writes), so a change made since
-        answers 409. Made `private`, the thread is read by its participants
-        alone. A `default` must be able to answer in the thread's project
-        (400). Whoever started the thread, while a member of its project, or
-        an owner of its project, changes it (403 for anyone else, and for a
-        starter who is now only a viewer, since its default answers
-        everyone's untagged messages there); a conversation from before
-        threads that no person asked in is changed first by a member, who
-        then owns it.
-      x-permission: runs:write
-      parameters:
-        - {$ref: "#/components/parameters/ThreadID"}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/ThreadUpdate"}
-      responses:
-        "200":
-          description: The thread as it now stands.
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Thread"}
-        "400": {$ref: "#/components/responses/BadRequest"}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
-        "409": {$ref: "#/components/responses/Conflict"}
-        "413": {$ref: "#/components/responses/TooLarge"}
-        "429": {$ref: "#/components/responses/TooMany"}
-        "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}/reactions:
+  /api/v1/sessions/{id}/reactions:
     get:
       operationId: getMessageReactions
       tags: [threads]
@@ -5971,60 +5911,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}/messages:
-    post:
-      operationId: postThreadMessage
-      tags: [threads]
-      summary: Post a message in a thread
-      description: |
-        Posted as the caller, or as the person `act_as` names through a
-        client that maps them, as for `startThread`, and each run it starts
-        acts for that person. What it starts follows the tag rules of
-        `startThread`: posted as the caller themselves, as the console
-        does, it runs the agents it tags, else the thread's selected agents,
-        and with none selected, untagged, it starts nothing; each run is
-        sent the conversation up to it. `after` is the
-        turn it follows: a message of
-        the thread, a run answering one, or in a conversation from before
-        threads one of its runs; left out, it follows the latest. `answers`
-        records the message as a question's answer, which resumes the run
-        parked on it; who may answer is checked as on every other path, and
-        a refused answer posts nothing. An answer, like a reply, is not
-        answered by the thread's default; the agents it tags answer it, as
-        for any message. An answer is posted only when it is the one the run
-        was given: a question already answered, or whose run stopped, is 409
-        and posts nothing. Posting takes a member of the thread's project,
-        and in a private thread a participant, as starting a thread does,
-        except an answer or a reply that tags no one: a viewer may answer
-        what a run asked them, or reply to a message that tagged them, but
-        tagging an agent, a person or `@sme` takes a member (403 for
-        anything else). A thread holds at most 5,000 messages: past that,
-        409 "start a new thread". The rates and caps of `startThread` hold
-        here too (429).
-      x-permission: runs:write
-      parameters:
-        - {$ref: "#/components/parameters/ThreadID"}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/ThreadMessageInput"}
-      responses:
-        "201":
-          description: The message and what it started.
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ThreadPosted"}
-        "400": {$ref: "#/components/responses/BadRequest"}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
-        "409": {$ref: "#/components/responses/Conflict"}
-        "413": {$ref: "#/components/responses/TooLarge"}
-        "429": {$ref: "#/components/responses/TooMany"}
-        "500": {$ref: "#/components/responses/ServerError"}
-        "503": {$ref: "#/components/responses/Unavailable"}
-  /api/projects/{name}/action-items:
+  /api/v1/projects/{name}/action-items:
     get:
       operationId: listProjectActionItems
       tags: [projects]
@@ -6045,7 +5932,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/action-items/{run}/close:
+  /api/v1/projects/{name}/action-items/{run}/close:
     post:
       operationId: closeProjectBug
       tags: [projects]
@@ -6060,7 +5947,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/action-items/{run}/assign:
+  /api/v1/projects/{name}/action-items/{run}/assign:
     post:
       operationId: assignProjectActionItem
       tags: [projects]
@@ -6093,7 +5980,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/rollup:
+  /api/v1/projects/{name}/rollup:
     get:
       operationId: getProjectRollup
       tags: [projects]
@@ -6144,7 +6031,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/agent-templates:
+  /api/v1/agent-templates:
     get:
       operationId: listAgentTemplates
       tags: [agents]
@@ -6154,7 +6041,7 @@ paths:
         tools, look and starters a new agent made from it begins with, and
         the model chain it starts on (the entry agent's). A template is a
         starting point: the agent made from one is an ordinary agent, created
-        with `POST /api/agents` and styled with `PUT /api/agents/{name}/look`.
+        with `POST /api/v1/agents` and styled with `PUT /api/v1/agents/{name}/look`.
       x-permission: agents:read
       x-readonly: true
       responses:
@@ -6166,7 +6053,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/project-templates:
+  /api/v1/project-templates:
     get:
       operationId: listProjectTemplates
       tags: [projects]
@@ -6189,7 +6076,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/projects/{name}/fork:
+  /api/v1/projects/{name}/fork:
     post:
       operationId: forkProject
       tags: [projects]
@@ -6230,7 +6117,6 @@ paths:
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/project-forks/{name}:
     get:
       operationId: getProjectFork
       tags: [projects]
@@ -6250,7 +6136,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/threads/{id}/fork:
+  /api/v1/sessions/{id}/forks:
     post:
       operationId: forkThread
       tags: [threads]
@@ -6291,7 +6177,6 @@ paths:
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/threads/{id}/forks:
     get:
       operationId: listThreadForks
       tags: [threads]
@@ -6320,7 +6205,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/threads/{id}/bring-back:
+  /api/v1/sessions/{id}/bring-back:
     post:
       operationId: bringBackThreadResult
       tags: [threads]
@@ -6354,7 +6239,7 @@ paths:
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/threads/{id}/archive:
+  /api/v1/sessions/{id}/archive:
     post:
       operationId: archiveThread
       tags: [threads]
@@ -6401,7 +6286,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/threads/{id}/marks:
+  /api/v1/sessions/{id}/marks:
     patch:
       operationId: markThread
       tags: [preferences]
@@ -6432,7 +6317,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/marks:
+  /api/v1/marks:
     get:
       operationId: getMarks
       tags: [preferences]
@@ -6448,7 +6333,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/marks/steps:
+  /api/v1/marks/steps:
     post:
       operationId: dismissStep
       tags: [preferences]
@@ -6479,7 +6364,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/marks/tips:
+  /api/v1/marks/tips:
     post:
       operationId: dismissTip
       tags: [preferences]
@@ -6506,7 +6391,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/vitals:
+  /api/v1/vitals:
     post:
       operationId: reportVitals
       tags: [observe]
@@ -6531,7 +6416,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/deletions:
+  /api/v1/deletions:
     get:
       operationId: listDeletions
       tags: [threads]
@@ -6556,7 +6441,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/deletions/{id}/approve:
+  /api/v1/deletions/{id}/approve:
     post:
       operationId: approveDeletion
       tags: [threads]
@@ -6573,7 +6458,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/deletions/{id}/reject:
+  /api/v1/deletions/{id}/reject:
     post:
       operationId: rejectDeletion
       tags: [threads]
@@ -6588,47 +6473,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/threads/{id}/participants:
-    put:
-      operationId: updateThreadParticipants
-      tags: [threads]
-      summary: Add and remove a thread's people and agents
-      description: |
-        At most 50 added and removed together, and a change that adds leaves
-        at most 50 participants, counting the ones the caller is shown: an
-        agent they were not shown is kept, and counts toward neither. People
-        who post and agents who answer join on their own past 50, and a
-        thread holds at most 100 in all. An agent added must be available in the thread's
-        project, and a person, named by handle, must be in the workspace's
-        directory (400). The person who started the thread stays in it.
-        Adding takes posting there: a member of the thread's project, and in
-        a private thread a participant. Removing anyone but oneself takes
-        whoever started the thread or an owner of its project (403).
-        `version` is the one the caller read.
-      x-permission: runs:write
-      parameters:
-        - {$ref: "#/components/parameters/ThreadID"}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/ThreadParticipantsUpdate"}
-      responses:
-        "200":
-          description: The thread as it now stands.
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Thread"}
-        "400": {$ref: "#/components/responses/BadRequest"}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
-        "409": {$ref: "#/components/responses/Conflict"}
-        "413": {$ref: "#/components/responses/TooLarge"}
-        "429": {$ref: "#/components/responses/TooMany"}
-        "500": {$ref: "#/components/responses/ServerError"}
-
-  /api/threads/{id}/placement:
+  /api/v1/sessions/{id}/placement:
     get:
       operationId: previewThreadPlacement
       tags: [threads]
@@ -6649,7 +6494,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
-  /api/threads/{id}/publication:
+  /api/v1/sessions/{id}/publication:
     post:
       operationId: publishThreadSummary
       tags: [threads]
@@ -6681,7 +6526,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
-  /api/threads/{id}/who-answers:
+  /api/v1/sessions/{id}/who-answers:
     put:
       operationId: setWhoAnswers
       tags: [threads]
@@ -6720,7 +6565,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}/approval:
+  /api/v1/sessions/{id}/approval:
     put:
       operationId: setApprovalMode
       tags: [threads]
@@ -6772,7 +6617,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/threads/{id}/share:
+  /api/v1/sessions/{id}/share:
     post:
       operationId: shareThread
       tags: [threads]
@@ -6827,7 +6672,7 @@ paths:
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/events:
+  /api/v1/events:
     get:
       operationId: streamEvents
       tags: [events]
@@ -6944,7 +6789,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/settings:
+  /api/v1/settings:
     get:
       operationId: getSettings
       tags: [settings]
@@ -6970,7 +6815,7 @@ paths:
       description: |
         The first save records the caller as the one who set the workspace
         up. `baseline` is gone: the workspace default is the root's
-        `default` (`PUT /api/projects/~/agents`), and a body that names it
+        `default` (`PUT /api/v1/projects/~/agents`), and a body that names it
         is 400. A title or memory agent is an agent the caller may read: one
         that lives in a project they may not read is 400, in the words for
         one that does not exist. One they are not shown is kept when they
@@ -6996,7 +6841,7 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
-  /api/settings/router:
+  /api/v1/settings/router:
     put:
       operationId: updateRouter
       tags: [settings]
@@ -7026,7 +6871,7 @@ paths:
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/settings/events:
+  /api/v1/settings/events:
     get:
       operationId: listSettingsEvents
       tags: [settings]
@@ -7037,7 +6882,7 @@ paths:
         choice for it and the agents that meet the contract, which its
         picker lists. Each event's job shows its runs over 7 days; spend
         only to a caller with `billing:read`. A choice changes through
-        `PUT /api/settings` (`events`).
+        `PUT /api/v1/settings` (`events`).
       x-permission: agents:read
       x-readonly: true
       responses:
@@ -7057,7 +6902,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/housekeeping/events:
+  /api/v1/housekeeping/events:
     get:
       operationId: listHousekeepingEvents
       tags: [housekeeping]
@@ -7089,7 +6934,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/housekeeping/runs:
+  /api/v1/housekeeping/runs:
     get:
       operationId: listHousekeepingRuns
       tags: [housekeeping]
@@ -7133,7 +6978,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/housekeeping/events/{id}/retry:
+  /api/v1/housekeeping/events/{id}/retry:
     post:
       operationId: retryDeadEvent
       tags: [housekeeping]
@@ -7158,7 +7003,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/schedules:
+  /api/v1/schedules:
     get:
       operationId: listSchedules
       tags: [schedules]
@@ -7167,7 +7012,7 @@ paths:
         Every schedule filed where the caller may read, or with `project`
         those filed in one project (`~` is the workspace itself). Each run
         of a schedule is a session in its project, under
-        `schedule://<name>`: `GET /api/sessions?parent=schedule://<name>`
+        `schedule://<name>`: `GET /api/v1/sessions?parent=schedule://<name>`
         lists them. `presets` are the schedules the caller may make there
         with one press: with `project`, that project's Weekly Update;
         without, the caller's Weekly Brief. Each is left out once made.
@@ -7228,7 +7073,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/schedules/{name}:
+  /api/v1/schedules/{name}:
     put:
       operationId: updateSchedule
       tags: [schedules]
@@ -7287,7 +7132,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/schedules/{name}/pause:
+  /api/v1/schedules/{name}/pause:
     post:
       operationId: pauseSchedule
       tags: [schedules]
@@ -7305,7 +7150,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/schedules/{name}/resume:
+  /api/v1/schedules/{name}/resume:
     post:
       operationId: resumeSchedule
       tags: [schedules]
@@ -7324,7 +7169,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/schedules/{name}/run:
+  /api/v1/schedules/{name}/run:
     post:
       operationId: runSchedule
       tags: [schedules]
@@ -7356,7 +7201,7 @@ paths:
         "429": {$ref: "#/components/responses/Refused"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/inbox:
+  /api/v1/inbox:
     get:
       operationId: listInbox
       tags: [inbox]
@@ -7467,7 +7312,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/inbox/count:
+  /api/v1/inbox/count:
     get:
       operationId: getInboxCount
       tags: [inbox]
@@ -7491,7 +7336,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/inbox/{id}:
+  /api/v1/inbox/{id}:
     get:
       operationId: getInboxMessage
       tags: [inbox]
@@ -7534,7 +7379,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/inbox/{id}/read:
+  /api/v1/inbox/{id}/read:
     post:
       operationId: markInboxRead
       tags: [inbox]
@@ -7565,7 +7410,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/inbox/{id}/dismiss:
+  /api/v1/inbox/{id}/dismiss:
     post:
       operationId: dismissInboxMessage
       tags: [inbox]
@@ -7584,7 +7429,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/inbox/{id}/snooze:
+  /api/v1/inbox/{id}/snooze:
     post:
       operationId: snoozeInboxMessage
       tags: [inbox]
@@ -7613,7 +7458,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/inbox/{id}/unhide:
+  /api/v1/inbox/{id}/unhide:
     post:
       operationId: unhideInboxMessage
       tags: [inbox]
@@ -7636,7 +7481,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/inbox/marks:
+  /api/v1/inbox/marks:
     post:
       operationId: markInboxMessages
       tags: [inbox]
@@ -7691,7 +7536,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/inbox/read-all:
+  /api/v1/inbox/read-all:
     post:
       operationId: markInboxViewRead
       tags: [inbox]
@@ -7728,7 +7573,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/inbox/{id}/parts/{part}/resolve:
+  /api/v1/inbox/{id}/parts/{part}/resolve:
     post:
       operationId: resolveInboxPart
       tags: [inbox]
@@ -7796,7 +7641,7 @@ paths:
         "429": {$ref: "#/components/responses/Refused"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/inbox/{id}/deliveries/{client}:
+  /api/v1/inbox/{id}/deliveries/{client}:
     put:
       operationId: recordInboxDelivery
       tags: [inbox]
@@ -7831,7 +7676,7 @@ paths:
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/threads/{id}/artifacts:
+  /api/v1/sessions/{id}/artifacts:
     post:
       operationId: saveArtifact
       tags: [threads]
@@ -7857,7 +7702,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}/memory:
+  /api/v1/sessions/{id}/memory-use:
     get:
       operationId: conversationMemory
       tags: [threads]
@@ -7875,7 +7720,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}/sandboxes:
+  /api/v1/sessions/{id}/sandboxes:
     get:
       operationId: listSandboxes
       tags: [threads]
@@ -7894,7 +7739,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}/sandboxes/commands:
+  /api/v1/sessions/{id}/sandboxes/commands:
     post:
       operationId: runSandboxCommand
       tags: [threads]
@@ -7928,7 +7773,7 @@ paths:
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
         "503": {$ref: "#/components/responses/Unavailable"}
-  /api/threads/{id}/usage:
+  /api/v1/sessions/{id}/usage:
     get:
       operationId: getThreadUsage
       tags: [threads]
@@ -7946,7 +7791,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}/scratchpads:
+  /api/v1/sessions/{id}/scratchpads:
     get:
       operationId: listScratchpads
       tags: [threads]
@@ -7989,7 +7834,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}/scratchpads/{pad}:
+  /api/v1/sessions/{id}/scratchpads/{pad}:
     get:
       operationId: getScratchpad
       tags: [threads]
@@ -8051,7 +7896,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}/files:
+  /api/v1/sessions/{id}/files:
     get:
       operationId: listWorkspaceFiles
       tags: [threads]
@@ -8070,7 +7915,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}/files/history:
+  /api/v1/sessions/{id}/files/history:
     get:
       operationId: listWorkspaceFileHistory
       tags: [threads]
@@ -8099,7 +7944,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}/files/restore:
+  /api/v1/sessions/{id}/files/restore:
     post:
       operationId: restoreWorkspaceFile
       tags: [threads]
@@ -8121,7 +7966,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}/files/content:
+  /api/v1/sessions/{id}/files/content:
     get:
       operationId: readWorkspaceFile
       tags: [threads]
@@ -8186,7 +8031,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}/files/raw:
+  /api/v1/sessions/{id}/files/raw:
     get:
       operationId: getWorkspaceFileBytes
       tags: [threads]
@@ -8222,7 +8067,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}/files/conflict:
+  /api/v1/sessions/{id}/files/conflict:
     get:
       operationId: getWorkspaceConflictBytes
       tags: [threads]
@@ -8251,7 +8096,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/threads/{id}/files/publish:
+  /api/v1/sessions/{id}/files/publish:
     post:
       operationId: publishWorkspaceFile
       tags: [threads]
@@ -8278,7 +8123,7 @@ paths:
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/artifacts:
+  /api/v1/artifacts:
     get:
       operationId: listArtifacts
       tags: [artifacts]
@@ -8316,7 +8161,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/artifacts/{id}:
+  /api/v1/artifacts/{id}:
     get:
       operationId: getArtifact
       tags: [artifacts]
@@ -8348,7 +8193,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/artifacts/{id}/versions:
+  /api/v1/artifacts/{id}/versions:
     get:
       operationId: listArtifactVersions
       tags: [artifacts]
@@ -8372,7 +8217,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/artifacts/{id}/content:
+  /api/v1/artifacts/{id}/content:
     get:
       operationId: getArtifactContent
       tags: [artifacts]
@@ -8403,7 +8248,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/artifacts/{id}/promote-memory:
+  /api/v1/artifacts/{id}/promote-memory:
     post:
       operationId: promoteArtifactMemory
       tags: [artifacts]
@@ -8435,7 +8280,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/artifacts/{id}/promote-knowledge:
+  /api/v1/artifacts/{id}/promote-knowledge:
     post:
       operationId: promoteArtifactKnowledge
       tags: [artifacts]
@@ -8474,7 +8319,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/artifacts/{id}/pdf:
+  /api/v1/artifacts/{id}/pdf:
     get:
       operationId: exportArtifactPDF
       tags: [artifacts]
@@ -8500,7 +8345,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/storage:
+  /api/v1/storage:
     get:
       operationId: getStorage
       tags: [artifacts]
@@ -8516,7 +8361,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/analytics:
+  /api/v1/analytics:
     get:
       operationId: getAnalytics
       tags: [observe]
@@ -8541,7 +8386,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/journal:
+  /api/v1/journal:
     get:
       operationId: queryJournal
       tags: [observe]
@@ -8583,7 +8428,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/alerts:
+  /api/v1/alerts:
     get:
       operationId: listAlerts
       tags: [alerts]
@@ -8616,7 +8461,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/alerts/count:
+  /api/v1/alerts/count:
     get:
       operationId: countAlerts
       tags: [alerts]
@@ -8625,7 +8470,7 @@ paths:
         How many open session alerts are addressed to the caller, urgent or
         normal, in sessions they may read: the number the console shows on
         Home and on its badge. It is the count of what
-        `GET /api/alerts?mine=true&state=open` lists with a session and a
+        `GET /api/v1/alerts?mine=true&state=open` lists with a session and a
         priority other than `low`, without the alerts themselves.
       x-permission: alerts:read
       x-readonly: true
@@ -8638,7 +8483,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/alerts/{id}/ack:
+  /api/v1/alerts/{id}/ack:
     post:
       operationId: acknowledgeAlert
       tags: [alerts]
@@ -8647,7 +8492,7 @@ paths:
         Settles the alert's inbox message too. They are one state. A
         suggestion is acknowledged only by the people in its `who`; anyone
         else gets 404. Acknowledging a suggestion dismisses it, as resolving
-        it does on `PATCH /api/alerts/{id}`.
+        it does on `PATCH /api/v1/alerts/{id}`.
       x-permission: alerts:write
       parameters:
         - {name: id, in: path, required: true, description: The alert's id., schema: {type: string}}
@@ -8661,7 +8506,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/alerts/{id}/triage:
+  /api/v1/alerts/{id}/triage:
     post:
       operationId: judgeAlertTriage
       tags: [alerts]
@@ -8674,7 +8519,7 @@ paths:
         rated-down answer (reason `wrong`). An alert with no triage, or one
         still waiting on its agent, is 400. A suggestion not for the caller
         is 404, and an alert in a conversation the caller may not post in is
-        refused as `PATCH /api/alerts/{id}` refuses it.
+        refused as `PATCH /api/v1/alerts/{id}` refuses it.
       x-permission: alerts:write
       parameters:
         - {name: id, in: path, required: true, description: The alert's id., schema: {type: string}}
@@ -8699,7 +8544,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/alerts/{id}/review:
+  /api/v1/alerts/{id}/review:
     post:
       operationId: reviewAlert
       tags: [alerts]
@@ -8729,7 +8574,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/alert-rules:
+  /api/v1/alert-rules:
     get:
       operationId: listAlertRules
       tags: [alerts]
@@ -8778,7 +8623,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/alert-rules/{name}:
+  /api/v1/alert-rules/{name}:
     put:
       operationId: updateAlertRule
       tags: [alerts]
@@ -8827,7 +8672,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/evals:
+  /api/v1/evals:
     get:
       operationId: listEvalSuites
       tags: [evals]
@@ -8881,7 +8726,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/evals/{name}:
+  /api/v1/evals/{name}:
     put:
       operationId: updateEvalSuite
       tags: [evals]
@@ -8926,7 +8771,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/evals/{name}/run:
+  /api/v1/evals/{name}/run:
     post:
       operationId: runEvalSuite
       tags: [evals]
@@ -8949,7 +8794,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/evals/{name}/runs:
+  /api/v1/evals/{name}/runs:
     get:
       operationId: listEvalRuns
       tags: [evals]
@@ -8974,7 +8819,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/eval-candidates:
+  /api/v1/eval-candidates:
     get:
       operationId: listEvalCandidates
       tags: [evals]
@@ -9013,7 +8858,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/eval-candidates/{id}:
+  /api/v1/eval-candidates/{id}:
     delete:
       operationId: dismissEvalCandidate
       tags: [evals]
@@ -9034,7 +8879,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/eval-candidates/{id}/accept:
+  /api/v1/eval-candidates/{id}/accept:
     post:
       operationId: acceptEvalCandidate
       tags: [evals]
@@ -9069,7 +8914,7 @@ paths:
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/corpora:
+  /api/v1/corpora:
     get:
       operationId: listCorpora
       tags: [knowledge]
@@ -9120,7 +8965,7 @@ paths:
         "413": {$ref: "#/components/responses/TooLarge"}
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/corpora/{name}:
+  /api/v1/corpora/{name}:
     get:
       operationId: getCorpus
       tags: [knowledge]
@@ -9187,7 +9032,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/corpora/{name}/members:
+  /api/v1/corpora/{name}/members:
     post:
       operationId: addCorpusMember
       tags: [knowledge]
@@ -9213,7 +9058,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/corpora/{name}/members/{kind}/{member}:
+  /api/v1/corpora/{name}/members/{kind}/{member}:
     delete:
       operationId: removeCorpusMember
       tags: [knowledge]
@@ -9240,7 +9085,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/corpora/{name}/search:
+  /api/v1/corpora/{name}/search:
     get:
       operationId: searchCorpus
       tags: [knowledge]
@@ -9268,7 +9113,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/corpora/{name}/graph:
+  /api/v1/corpora/{name}/graph:
     get:
       operationId: getCorpusGraph
       tags: [knowledge]
@@ -9293,7 +9138,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/corpora/{name}/graph/build:
+  /api/v1/corpora/{name}/graph/build:
     post:
       operationId: buildCorpusGraph
       tags: [knowledge]
@@ -9312,7 +9157,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/graph:
+  /api/v1/graph:
     get:
       operationId: getWorkspaceGraph
       tags: [knowledge]
@@ -9332,8 +9177,8 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/graph/nodes/{id}/owner:
-    put:
+  /api/v1/graph/nodes/{id}/owner:
+    post:
       operationId: decideGraphOwner
       tags: [knowledge]
       summary: Confirm, decline or hand off who owns a document or system
@@ -9362,7 +9207,7 @@ paths:
         "413": {$ref: "#/components/responses/TooLarge"}
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/corpora/{name}/ontology/infer:
+  /api/v1/corpora/{name}/ontology/infer:
     post:
       operationId: inferCorpusOntology
       tags: [knowledge]
@@ -9387,7 +9232,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/corpora/{name}/ontology/accept:
+  /api/v1/corpora/{name}/ontology/accept:
     post:
       operationId: acceptCorpusOntology
       tags: [knowledge]
@@ -9416,7 +9261,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/corpora/{name}/ontology/discard:
+  /api/v1/corpora/{name}/ontology/discard:
     post:
       operationId: discardCorpusOntology
       tags: [knowledge]
@@ -9435,7 +9280,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge:
+  /api/v1/knowledge:
     get:
       operationId: listKnowledgeSources
       tags: [knowledge]
@@ -9485,7 +9330,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}/dependencies:
+  /api/v1/knowledge/{name}/dependencies:
     get:
       operationId: knowledgeSourceDependencies
       tags: [knowledge]
@@ -9503,7 +9348,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/source-link-suggestions:
+  /api/v1/source-link-suggestions:
     get:
       operationId: listSourceLinkSuggestions
       tags: [clients]
@@ -9524,7 +9369,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/source-link-suggestions/{id}/decision:
+  /api/v1/source-link-suggestions/{id}/decision:
     post:
       operationId: decideSourceLinkSuggestion
       tags: [clients]
@@ -9550,7 +9395,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/source-link-rules:
+  /api/v1/source-link-rules:
     get:
       operationId: listSourceLinkRules
       tags: [clients]
@@ -9589,7 +9434,7 @@ paths:
         "413": {$ref: "#/components/responses/TooLarge"}
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/source-link-rules/{id}:
+  /api/v1/source-link-rules/{id}:
     put:
       operationId: updateSourceLinkRule
       tags: [clients]
@@ -9630,7 +9475,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/source-link-rules/preview:
+  /api/v1/source-link-rules/preview:
     post:
       operationId: previewSourceLinkRules
       tags: [clients]
@@ -9652,7 +9497,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}/attachments:
+  /api/v1/knowledge/{name}/attachments:
     get:
       operationId: listKnowledgeAttachments
       tags: [knowledge]
@@ -9670,7 +9515,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}/attachment:
+  /api/v1/knowledge/{name}/attachment:
     put:
       operationId: attachKnowledgeSource
       tags: [knowledge]
@@ -9712,7 +9557,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}/resources:
+  /api/v1/knowledge/{name}/resources:
     get:
       operationId: listKnowledgeResources
       tags: [knowledge]
@@ -9731,7 +9576,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}/snapshot:
+  /api/v1/knowledge/{name}/snapshot:
     post:
       operationId: snapshotKnowledgeSource
       tags: [knowledge]
@@ -9751,7 +9596,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}/replace:
+  /api/v1/knowledge/{name}/replace:
     post:
       operationId: replaceKnowledgeSource
       tags: [knowledge]
@@ -9771,7 +9616,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}/sync-settings:
+  /api/v1/knowledge/{name}/sync-settings:
     put:
       operationId: setKnowledgeSyncSettings
       tags: [knowledge]
@@ -9797,7 +9642,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
         "413": {$ref: "#/components/responses/TooLarge"}
-  /api/knowledge/{name}/configuration:
+  /api/v1/knowledge/{name}/configuration:
     put:
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -9823,7 +9668,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  "/api/knowledge/{name}/credential":
+  "/api/v1/knowledge/{name}/credential":
     put:
       parameters:
       - name: name
@@ -9882,7 +9727,7 @@ paths:
           "$ref": "#/components/responses/ServerError"
         '503':
           "$ref": "#/components/responses/Unavailable"
-  /api/knowledge/{name}/sync:
+  /api/v1/knowledge/{name}/sync:
     post:
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -9903,7 +9748,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/search:
+  /api/v1/knowledge/search:
     get:
       operationId: searchKnowledge
       tags: [knowledge]
@@ -9942,7 +9787,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}:
+  /api/v1/knowledge/{name}:
     delete:
       operationId: deleteKnowledgeSource
       tags: [knowledge]
@@ -9964,7 +9809,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}/documents:
+  /api/v1/knowledge/{name}/documents:
     get:
       operationId: listKnowledgeDocuments
       tags: [knowledge]
@@ -9994,7 +9839,7 @@ paths:
       operationId: addKnowledgeDocument
       tags: [knowledge]
       summary: Add a document to a source
-      description: The text is sent as a string. Binary uploads are not built. A session's structure is not taken here (400 for a `session` field); an import sends it to `POST /api/knowledge/{name}/imports`.
+      description: The text is sent as a string. Binary uploads are not built. A session's structure is not taken here (400 for a `session` field); an import sends it to `POST /api/v1/knowledge/{name}/imports`.
       x-permission: knowledge:write
       parameters:
         - {$ref: "#/components/parameters/SourceName"}
@@ -10022,8 +9867,8 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}/documents/{id}:
-    put:
+  /api/v1/knowledge/{name}/documents/{id}:
+    patch:
       operationId: setKnowledgeDocumentExcluded
       tags: [knowledge]
       summary: Leave a document out of search, or put it back
@@ -10067,7 +9912,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}/documents/{id}/text:
+  /api/v1/knowledge/{name}/documents/{id}/text:
     put:
       operationId: replaceKnowledgeDocumentText
       tags: [knowledge]
@@ -10103,7 +9948,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}/documents/{id}/continue:
+  /api/v1/knowledge/{name}/documents/{id}/continue:
     post:
       operationId: continueImportedDocument
       tags: [threads]
@@ -10185,7 +10030,7 @@ paths:
         "413": {$ref: "#/components/responses/TooLarge"}
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}/imports:
+  /api/v1/knowledge/{name}/imports:
     post:
       operationId: importKnowledgeDocument
       tags: [knowledge]
@@ -10219,12 +10064,12 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}/imports/{id}:
+  /api/v1/knowledge/{name}/imports/{id}:
     put:
       operationId: reimportKnowledgeDocument
       tags: [knowledge]
       summary: Replace an imported session's document and its structure in place
-      description: "As `PUT /api/knowledge/{name}/documents/{id}/text`, and like the add, needing knowledge:write as well as this route's knowledge:import (403 otherwise, `you need knowledge:write`). When the title and text sent are the ones `digest` names and the document has no trusted structure (none kept, or one an edit left untrusted), only the structure is written (a restore): the document keeps its passages, embeddings and `updated_at`, the source's content version does not move, and the audit record is `source.document.structure.restore` rather than `source.document.reimport`. When a trusted structure is kept for that revision, it is not replaced: 409, `a structure is already kept for this revision of the document; it changes only with the session's text`, and nothing is written. Every outcome is audited once, a body that cannot be read as a reimport. It may replace any document of the source whose `uri` names the session, one a person added included, as an ordinary edit could; the structure then names the caller. It is made only if the document's title and text are still the ones `digest` names, and in the same write the session's structure, kept as the caller's assertion. A refused replacement (409, or 400 for a structure that is not of the document's conversation, thin, or past a bound) changes neither."
+      description: "As `PUT /api/v1/knowledge/{name}/documents/{id}/text`, and like the add, needing knowledge:write as well as this route's knowledge:import (403 otherwise, `you need knowledge:write`). When the title and text sent are the ones `digest` names and the document has no trusted structure (none kept, or one an edit left untrusted), only the structure is written (a restore): the document keeps its passages, embeddings and `updated_at`, the source's content version does not move, and the audit record is `source.document.structure.restore` rather than `source.document.reimport`. When a trusted structure is kept for that revision, it is not replaced: 409, `a structure is already kept for this revision of the document; it changes only with the session's text`, and nothing is written. Every outcome is audited once, a body that cannot be read as a reimport. It may replace any document of the source whose `uri` names the session, one a person added included, as an ordinary edit could; the structure then names the caller. It is made only if the document's title and text are still the ones `digest` names, and in the same write the session's structure, kept as the caller's assertion. A refused replacement (409, or 400 for a structure that is not of the document's conversation, thin, or past a bound) changes neither."
       x-permission: knowledge:import
       parameters:
         - {$ref: "#/components/parameters/SourceName"}
@@ -10256,7 +10101,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}/variants:
+  /api/v1/knowledge/{name}/variants:
     post:
       operationId: saveKnowledgeVariant
       tags: [knowledge]
@@ -10285,7 +10130,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/knowledge/{name}/variants/{variant}:
+  /api/v1/knowledge/{name}/variants/{variant}:
     delete:
       operationId: deleteKnowledgeVariant
       tags: [knowledge]
@@ -10302,7 +10147,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/branding:
+  /api/v1/branding:
     get:
       operationId: getBranding
       tags: [preferences]
@@ -10317,7 +10162,7 @@ paths:
               schema: {$ref: "#/components/schemas/Branding"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/branding/logo:
+  /api/v1/branding/logo:
     get:
       operationId: getBrandingLogo
       tags: [preferences]
@@ -10332,7 +10177,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/branding/logo/dark:
+  /api/v1/branding/logo/dark:
     get:
       operationId: getBrandingLogoDark
       tags: [preferences]
@@ -10347,7 +10192,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/branding/style.css:
+  /api/v1/branding/style.css:
     get:
       operationId: getBrandingStyle
       tags: [preferences]
@@ -10362,7 +10207,7 @@ paths:
               schema: {type: string}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/branding/fonts/{name}:
+  /api/v1/branding/fonts/{name}:
     get:
       operationId: getBrandingFont
       tags: [preferences]
@@ -10380,7 +10225,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/preferences:
+  /api/v1/preferences:
     get:
       operationId: getPreferences
       tags: [preferences]
@@ -10394,7 +10239,7 @@ paths:
               schema: {$ref: "#/components/schemas/Preferences"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "500": {$ref: "#/components/responses/ServerError"}
-    put:
+    patch:
       operationId: updatePreferences
       tags: [preferences]
       summary: Replace the caller's own preferences
@@ -10476,7 +10321,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/preferences/photo:
+  /api/v1/preferences/photo:
     get:
       operationId: getPreferencesPhoto
       tags: [preferences]
@@ -10527,7 +10372,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/find-help:
+  /api/v1/help-suggestions:
     get:
       operationId: findHelp
       tags: [projects]
@@ -10551,7 +10396,7 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-  /api/projects:
+  /api/v1/projects:
     get:
       operationId: listProjects
       tags: [projects]
@@ -10559,7 +10404,7 @@ paths:
       description: |
         Each project comes before its sub-projects, and siblings are ordered by
         name ignoring case. The workspace itself is not in the list:
-        `GET /api/projects/~` reads it. Only the projects the caller has a
+        `GET /api/v1/projects/~` reads it. Only the projects the caller has a
         role in are listed, so a members-only project is listed to its
         members alone, and to `projects:govern`. A workspace has at most 500
         projects. Each view says
@@ -10656,7 +10501,7 @@ paths:
         "413": {$ref: "#/components/responses/TooLarge"}
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}:
+  /api/v1/projects/{name}:
     get:
       operationId: getProject
       tags: [projects]
@@ -10674,7 +10519,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-    put:
+    patch:
       operationId: updateProject
       tags: [projects]
       summary: Change a project's title, description, account, instructions, kind and archiving
@@ -10740,7 +10585,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/agents:
+  /api/v1/projects/{name}/agents:
     get:
       operationId: getProjectAgents
       tags: [projects]
@@ -10809,7 +10654,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/history:
+  /api/v1/projects/{name}/history:
     get:
       operationId: listProjectHistory
       tags: [projects]
@@ -10849,7 +10694,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/memory:
+  /api/v1/projects/{name}/memory:
     get:
       operationId: listProjectMemory
       tags: [projects]
@@ -10902,7 +10747,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/memory/approve:
+  /api/v1/projects/{name}/memory/approve:
     post:
       operationId: approveProjectMemory
       tags: [projects]
@@ -10928,7 +10773,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/memory/{id}:
+  /api/v1/projects/{name}/memory/{id}:
     put:
       operationId: editProjectMemory
       tags: [agents]
@@ -10969,7 +10814,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/projects/{name}/channels:
+  /api/v1/projects/{name}/channels:
     get:
       operationId: listChannels
       tags: [projects]
@@ -11031,8 +10876,8 @@ paths:
         "413": {$ref: "#/components/responses/TooLarge"}
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/channels/{channel}:
-    put:
+  /api/v1/projects/{name}/channels/{channel}:
+    patch:
       operationId: updateChannel
       tags: [projects]
       summary: Change a channel's title, purpose, default and Slack binding
@@ -11089,7 +10934,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/experts:
+  /api/v1/projects/{name}/experts:
     get:
       operationId: getProjectExperts
       tags: [projects]
@@ -11142,7 +10987,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/context:
+  /api/v1/projects/{name}/context:
     get:
       operationId: getProjectContext
       tags: [projects]
@@ -11180,7 +11025,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/projects/{name}/corpora:
+  /api/v1/projects/{name}/corpora:
     get:
       operationId: getProjectCorpora
       tags: [projects]
@@ -11239,7 +11084,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/knowledge:
+  /api/v1/projects/{name}/knowledge:
     get:
       operationId: getProjectKnowledge
       tags: [projects]
@@ -11300,7 +11145,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/skills:
+  /api/v1/projects/{name}/skills:
     get:
       operationId: getProjectSkills
       tags: [projects]
@@ -11362,7 +11207,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/members:
+  /api/v1/projects/{name}/members:
     get:
       operationId: getProjectMembers
       tags: [projects]
@@ -11413,7 +11258,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/move:
+  /api/v1/projects/{name}/move:
     post:
       operationId: moveProject
       tags: [projects]
@@ -11450,7 +11295,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/limits:
+  /api/v1/projects/{name}/limits:
     put:
       operationId: setProjectLimit
       tags: [projects]
@@ -11460,7 +11305,7 @@ paths:
         The limit is written with `authority: owner`. It only tightens: one
         looser than any limit over it is 400, naming the scope that binds. A
         limit an admin set is 409, and changes with `billing:write` on
-        `PUT /api/policies`. The workspace's own limits are 403 here.
+        `PUT /api/v1/policies`. The workspace's own limits are 403 here.
       x-permission: projects:write
       parameters:
         - {$ref: "#/components/parameters/ProjectName"}
@@ -11499,7 +11344,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/projects/{name}/inbox:
+  /api/v1/projects/{name}/inbox:
     get:
       operationId: getProjectInbox
       tags: [projects]
@@ -11561,7 +11406,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/announcements:
+  /api/v1/projects/{name}/announcements:
     post:
       operationId: postAnnouncement
       tags: [projects]
@@ -11594,7 +11439,7 @@ paths:
         "413": {$ref: "#/components/responses/TooLarge"}
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/projects/{name}/announcements/{id}:
+  /api/v1/projects/{name}/announcements/{id}:
     delete:
       operationId: withdrawAnnouncement
       tags: [projects]
@@ -11613,7 +11458,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/skills:
+  /api/v1/skills:
     get:
       operationId: listSkills
       tags: [projects]
@@ -11647,7 +11492,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/skills/suggestions:
+  /api/v1/skills/suggestions:
     post:
       operationId: suggestSkills
       tags: [projects]
@@ -11701,7 +11546,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/mentions:
+  /api/v1/mentions:
     get:
       operationId: listMentions
       tags: [projects]
@@ -11754,7 +11599,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/people:
+  /api/v1/people:
     get:
       operationId: listPeople
       tags: [people]
@@ -11816,7 +11661,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/voice:
+  /api/v1/voice:
     get:
       operationId: getVoice
       tags: [voice]
@@ -11826,7 +11671,7 @@ paths:
         workspace's voice provider, else the System spec's speech kind.
         The console can use browser dictation only when `browser_dictation` is true. `speak` is whether voice mode is on, which takes a
         workspace voice provider; `provider` is its kind. `max_bytes` is the
-        largest recording `POST /api/voice/transcriptions` takes.
+        largest recording `POST /api/v1/voice/transcriptions` takes.
       x-permission: speech:write
       responses:
         "200":
@@ -11836,14 +11681,14 @@ paths:
               schema: {$ref: "#/components/schemas/VoiceSettings"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-  /api/voice/transcriptions:
+  /api/v1/voice/transcriptions:
     post:
       operationId: transcribeVoice
       tags: [voice]
       summary: Transcribe a recording
       description: |
         The body is the recording's own bytes, at most `max_bytes` from
-        `GET /api/voice` (10 MiB). What it is is decided from the bytes, not
+        `GET /api/v1/voice` (10 MiB). What it is is decided from the bytes, not
         the Content-Type. The words come back for the person to read and
         send; the recording is not kept. It is transcribed by the workspace's
         voice provider, whose cost is counted, else the System spec's speech
@@ -11882,7 +11727,7 @@ paths:
             application/problem+json:
               schema: {$ref: "#/components/schemas/Problem"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/sessions/{id}/messages/{mid}/attachments/{n}:
+  /api/v1/sessions/{id}/messages/{mid}/attachments/{n}:
     get:
       operationId: readMessageAttachment
       tags: [sessions]
@@ -11909,7 +11754,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/sessions/{id}/messages/{mid}/attachments/{n}/content:
+  /api/v1/sessions/{id}/messages/{mid}/attachments/{n}/content:
     get:
       operationId: downloadMessageAttachment
       tags: [sessions]
@@ -11932,7 +11777,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/sessions/{id}/messages/{mid}:
+  /api/v1/sessions/{id}/messages/{mid}:
     patch:
       operationId: correctSpokenMessage
       tags: [voice]
@@ -11963,14 +11808,14 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/sessions/{id}/voice/transcriptions:
+  /api/v1/sessions/{id}/voice/transcriptions:
     post:
       operationId: hearInSession
       tags: [voice]
       summary: Hear what a person said in voice mode
       description: |
         The body is the recording's own bytes, at most `max_bytes` from
-        `GET /api/voice`. It is heard by the workspace's voice provider and
+        `GET /api/v1/voice`. It is heard by the workspace's voice provider and
         not kept; the words come back to be sent as a message with `spoken`
         set, or read as an answer to an approval. What it costs is counted in
         the usage ledger and on the session's `voice` usage. 409 when the
@@ -12013,7 +11858,7 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: "#/components/schemas/Problem"}
-  /api/sessions/{id}/voice/speech:
+  /api/v1/sessions/{id}/voice/speech:
     post:
       operationId: speakInSession
       tags: [voice]
@@ -12054,7 +11899,7 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: "#/components/schemas/Problem"}
-  /api/sessions/{id}/voice/live:
+  /api/v1/sessions/{id}/voice/live:
     get:
       operationId: liveVoice
       tags: [voice]
@@ -12108,7 +11953,7 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: "#/components/schemas/Problem"}
-  /api/voice/provider:
+  /api/v1/voice/provider:
     get:
       operationId: getVoiceProvider
       tags: [voice]
@@ -12168,7 +12013,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/voice/provider/check:
+  /api/v1/voice/provider/check:
     post:
       operationId: checkVoiceProvider
       tags: [voice]
@@ -12194,7 +12039,7 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: "#/components/schemas/Problem"}
-  /api/people/{handle}/photo:
+  /api/v1/people/{handle}/photo:
     get:
       operationId: getPersonPhoto
       tags: [people]
@@ -12215,7 +12060,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/policies:
+  /api/v1/policies:
     get:
       operationId: listPolicies
       tags: [billing]
@@ -12287,7 +12132,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/policies/history:
+  /api/v1/policies/history:
     get:
       operationId: listPolicyHistory
       tags: [billing]
@@ -12311,7 +12156,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/usage:
+  /api/v1/usage:
     get:
       operationId: getUsage
       tags: [billing]
@@ -12341,7 +12186,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/usage/notices:
+  /api/v1/usage/notices:
     get:
       operationId: listUsageNotices
       tags: [billing]
@@ -12367,7 +12212,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/clients:
+  /api/v1/clients:
     get:
       operationId: listClients
       tags: [clients]
@@ -12418,7 +12263,7 @@ paths:
         "429": {$ref: "#/components/responses/TooMany"}
         "413": {$ref: "#/components/responses/TooLarge"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/clients/{id}/bindings:
+  /api/v1/clients/{id}/bindings:
     get:
       operationId: listClientBindings
       tags: [clients]
@@ -12447,7 +12292,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/clients/{id}/accounts:
+  /api/v1/clients/{id}/accounts:
     get:
       operationId: listClientLinkedAccounts
       tags: [clients]
@@ -12457,7 +12302,7 @@ paths:
         themselves. A surface user acts for the person who linked them,
         before the client's people map. A Slack client lists its own
         team's. At most 200: to resolve one user, read
-        `/api/clients/{id}/accounts/{account}`.
+        `/api/v1/clients/{id}/accounts/{account}`.
       x-permission: clients:read
       parameters:
         - {$ref: "#/components/parameters/ClientID"}
@@ -12478,7 +12323,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/clients/{id}/accounts/{account}:
+  /api/v1/clients/{id}/accounts/{account}:
     get:
       operationId: getClientLinkedAccount
       tags: [clients]
@@ -12529,7 +12374,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/clients/{id}:
+  /api/v1/clients/{id}:
     get:
       operationId: getClient
       tags: [clients]
@@ -12599,7 +12444,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  "/api/agent-controls":
+  "/api/v1/agent-control":
     get:
       operationId: getWorkspaceControl
       tags:
@@ -12654,7 +12499,7 @@ paths:
           application/json:
             schema:
               "$ref": "#/components/schemas/AgentControlInput"
-  "/api/agents/{name}/control":
+  "/api/v1/agents/{name}/control":
     get:
       operationId: getAgentControl
       tags:
@@ -12727,7 +12572,7 @@ paths:
           application/json:
             schema:
               "$ref": "#/components/schemas/AgentControlInput"
-  "/api/action-policy":
+  "/api/v1/action-policy":
     get:
       operationId: getWorkspaceActionPolicy
       tags:
@@ -12782,7 +12627,7 @@ paths:
           application/json:
             schema:
               "$ref": "#/components/schemas/ActionPolicyInput"
-  "/api/agents/{name}/action-policy":
+  "/api/v1/agents/{name}/action-policy":
     get:
       operationId: getAgentActionPolicy
       tags:
@@ -12853,7 +12698,7 @@ paths:
           application/json:
             schema:
               "$ref": "#/components/schemas/ActionPolicyInput"
-  "/api/projects/{name}/action-policy":
+  "/api/v1/projects/{name}/action-policy":
     get:
       operationId: getProjectActionPolicy
       tags:
@@ -12924,7 +12769,7 @@ paths:
           application/json:
             schema:
               "$ref": "#/components/schemas/ActionPolicyInput"
-  "/api/me/action-policy":
+  "/api/v1/me/action-policy":
     get:
       operationId: getPersonalActionPolicy
       tags:
@@ -12975,7 +12820,7 @@ paths:
           application/json:
             schema:
               "$ref": "#/components/schemas/ActionPolicyInput"
-  "/api/assignments":
+  "/api/v1/assignments":
     get:
       operationId: listAssignments
       tags:
@@ -13048,7 +12893,7 @@ paths:
           application/json:
             schema:
               "$ref": "#/components/schemas/AssignmentInput"
-  "/api/assignments/{id}":
+  "/api/v1/assignments/{id}":
     get:
       operationId: getAssignment
       tags:
@@ -13119,7 +12964,7 @@ paths:
           application/json:
             schema:
               "$ref": "#/components/schemas/AssignmentInput"
-  "/api/assignments/{id}/run":
+  "/api/v1/assignments/{id}/run":
     post:
       operationId: runAssignment
       tags:
@@ -13165,7 +13010,7 @@ paths:
         required: true
         schema:
           type: string
-  "/api/handoffs":
+  "/api/v1/handoffs":
     get:
       operationId: listHandoffs
       tags:
@@ -13197,7 +13042,7 @@ paths:
           minimum: 1
           maximum: 200
           default: 200
-  "/api/agent-network":
+  "/api/v1/agent-network":
     get:
       operationId: getAgentNetwork
       tags:
@@ -13218,9 +13063,8 @@ paths:
         '500':
           "$ref": "#/components/responses/ServerError"
 
-  /api/handoffs/{id}: {"get":{"operationId":"getHandoff","tags":["agents"],"summary":"Read a visible handoff contract","x-permission":"runs:read","parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}],"responses":{"200":{"description":"The visible handoff contract.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HandoffContract"}}}},"401":{"$ref":"#/components/responses/Unauthorized"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"500":{"$ref":"#/components/responses/ServerError"}}},"put":{"operationId":"updateHandoff","tags":["agents"],"summary":"Assign responsibility or record a handoff decision","x-permission":"runs:write","parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}],"responses":{"200":{"description":"The visible handoff contract.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HandoffContract"}}}},"401":{"$ref":"#/components/responses/Unauthorized"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"500":{"$ref":"#/components/responses/ServerError"},"400":{"$ref":"#/components/responses/BadRequest"},"409":{"$ref":"#/components/responses/Conflict"},"413":{"$ref":"#/components/responses/TooLarge"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/HandoffUpdate"}}}}}}
-
-  /api/agent-roster:
+  /api/v1/handoffs/{id}: {"get":{"operationId":"getHandoff","tags":["agents"],"summary":"Read a visible handoff contract","x-permission":"runs:read","parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}],"responses":{"200":{"description":"The visible handoff contract.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HandoffContract"}}}},"401":{"$ref":"#/components/responses/Unauthorized"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"500":{"$ref":"#/components/responses/ServerError"}}},"put":{"operationId":"updateHandoff","tags":["agents"],"summary":"Assign responsibility or record a handoff decision","x-permission":"runs:write","parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}],"responses":{"200":{"description":"The visible handoff contract.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HandoffContract"}}}},"401":{"$ref":"#/components/responses/Unauthorized"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"500":{"$ref":"#/components/responses/ServerError"},"400":{"$ref":"#/components/responses/BadRequest"},"409":{"$ref":"#/components/responses/Conflict"},"413":{"$ref":"#/components/responses/TooLarge"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/HandoffUpdate"}}}}}}
+  /api/v1/agent-roster:
     get:
       operationId: getAgentRoster
       tags: [agents]
@@ -13249,7 +13093,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
 
-  /api/alerts/{id}:
+  /api/v1/alerts/{id}:
     patch:
       operationId: "changeAlertState"
       tags:
@@ -13302,7 +13146,7 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/sessions/{id}/alerts:
+  /api/v1/sessions/{id}/alerts:
     post:
       operationId: "createSessionAlert"
       tags:
@@ -13361,7 +13205,7 @@ paths:
           $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/agents/{name}/changes:
+  /api/v1/agents/{name}/changes:
     get:
       operationId: listAgentChanges
       tags:
@@ -13392,7 +13236,7 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
-  /api/agents/{name}/health:
+  /api/v1/agents/{name}/health:
     get:
       operationId: getAgentHealth
       tags:
@@ -13421,7 +13265,7 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
-  "/api/connections/{provider}/check":
+  "/api/v1/connections/{provider}/check":
     post:
       operationId: checkConnection
       tags:
@@ -13454,7 +13298,7 @@ paths:
           "$ref": "#/components/responses/Unavailable"
         '500':
           "$ref": "#/components/responses/ServerError"
-  "/api/clients/{id}/check":
+  "/api/v1/clients/{id}/check":
     post:
       operationId: checkClientConnection
       tags:
@@ -13483,7 +13327,7 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '500':
           "$ref": "#/components/responses/ServerError"
-  "/api/connections/presets":
+  "/api/v1/connections/presets":
     get:
       operationId: listConnectionPresets
       tags:
@@ -13506,7 +13350,7 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '500':
           "$ref": "#/components/responses/ServerError"
-  "/api/connections/{provider}/authorize":
+  "/api/v1/connections/{provider}/authorize":
     post:
       operationId: authorizeConnection
       tags:
@@ -13586,7 +13430,7 @@ paths:
           "$ref": "#/components/responses/ServerError"
         '503':
           "$ref": "#/components/responses/Unavailable"
-  "/api/connections/consents/end":
+  "/api/v1/connections/consents/end":
     post:
       operationId: endConsent
       tags:
@@ -13614,7 +13458,7 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '500':
           "$ref": "#/components/responses/ServerError"
-  "/api/connections/{provider}":
+  "/api/v1/connections/{provider}":
     get:
       operationId: getConnection
       tags:
@@ -13671,7 +13515,7 @@ paths:
           "$ref": "#/components/responses/ServerError"
         '503':
           "$ref": "#/components/responses/Unavailable"
-  "/api/connections/{provider}/credentials/{credential_id}":
+  "/api/v1/connections/{provider}/credentials/{credential_id}":
     delete:
       operationId: disconnectPersonalCredential
       tags:
@@ -13702,7 +13546,7 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '500':
           "$ref": "#/components/responses/ServerError"
-  "/api/catalog/connectors/bigquery/setup":
+  "/api/v1/catalog/connectors/bigquery/setup":
     get:
       operationId: getBigQuerySetup
       tags:
@@ -13722,7 +13566,7 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         '500':
           "$ref": "#/components/responses/ServerError"
-  "/api/catalog/connectors/bigquery":
+  "/api/v1/catalog/connectors/bigquery":
     post:
       operationId: createBigQueryConnector
       tags:
@@ -13755,7 +13599,7 @@ paths:
           "$ref": "#/components/responses/Conflict"
         '500':
           "$ref": "#/components/responses/ServerError"
-  "/api/catalog/connectors/{name}/reconnect":
+  "/api/v1/catalog/connectors/{name}/reconnect":
     post:
       operationId: reconnectBigQueryConnector
       tags:
@@ -15046,12 +14890,12 @@ components:
             as `invalid_request` (400), `not_found` (404) or `conflict` (409).
             Others name the kind: `version_conflict` is a change to something
             that changed since it was read, `thread_before_sessions` is the
-            conflict of `POST /api/sessions` for a chat surface's thread that
+            conflict of `POST /api/v1/sessions` for a chat surface's thread that
             started as a conversation, which the chat service posts to
-            `POST /api/threads` instead, and `file_not_text` is the refusal of
-            `/api/threads/{id}/files/content` to read or save as text a file
+            `POST /api/v1/sessions?view=thread` instead, and `file_not_text` is the refusal of
+            `/api/v1/sessions/{id}/files/content` to read or save as text a file
             whose bytes are not text; its bytes are at
-            `/api/threads/{id}/files/raw`.
+            `/api/v1/sessions/{id}/files/raw`.
           type: string
           pattern: "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
         error:
@@ -15690,7 +15534,7 @@ components:
         provider: {type: string}
         model: {type: string}
         effort:
-          description: The reasoning effort this model is asked for when it answers, one of the efforts GET /api/model-providers/{name}/efforts lists for it. Empty runs it at its default. The agent's `effort` is its primary's; each fallback carries its own.
+          description: The reasoning effort this model is asked for when it answers, one of the efforts GET /api/v1/model-providers/{name}/efforts lists for it. Empty runs it at its default. The agent's `effort` is its primary's; each fallback carries its own.
           type: string
     ModelEfforts:
       description: The reasoning efforts one model behind one provider takes, as the model catalog lists them.
@@ -15835,9 +15679,10 @@ components:
         chat_agent: {type: string}
     RepositorySkillImport:
       type: object
-      required: [project, sha, hash]
+      required: [name, project, sha, hash]
       additionalProperties: false
       properties:
+        name: {type: string, maxLength: 64, description: The skill's name in the repository's preview.}
         project: {type: string, minLength: 1, maxLength: 512, description: The destination project. Use ~ for workspace scope.}
         sha: {type: string, pattern: '^(?:[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$', description: The default-branch commit from the preview.}
         hash: {type: string, pattern: '^sha256:[a-fA-F0-9]{64}$', description: The package hash from the preview.}
@@ -16011,7 +15856,7 @@ components:
               maxItems: 10
               items: {type: string}
             test_results:
-              description: "The verdict of each finished test of an unpublished revision that the reader may read, in the order tested. Only `GET /api/library/skills/{id}` carries it. A test passes when its run completed, called no tool the run did not have and had no read of the skill's own files refused; `failed` says why one did not in `reason`. Any other failed tool call is a `warnings` entry and does not stop a test passing. The verdict is recorded when the test ends; a test that was stopped or failed is `failed` at once. A completed test whose events are still arriving is left out for up to two minutes; after that, one whose verdict was not recorded and whose events are not whole is `unknown`, and `reason` says whether they are no longer kept or did not all arrive. Neither counts as passed."
+              description: "The verdict of each finished test of an unpublished revision that the reader may read, in the order tested. Only `GET /api/v1/library/skills/{id}` carries it. A test passes when its run completed, called no tool the run did not have and had no read of the skill's own files refused; `failed` says why one did not in `reason`. Any other failed tool call is a `warnings` entry and does not stop a test passing. The verdict is recorded when the test ends; a test that was stopped or failed is `failed` at once. A completed test whose events are still arriving is left out for up to two minutes; after that, one whose verdict was not recorded and whose events are not whole is `unknown`, and `reason` says whether they are no longer kept or did not all arrive. Neither counts as passed."
               type: array
               maxItems: 10
               items:
@@ -17383,10 +17228,10 @@ components:
           items: {type: string}
         mode: {$ref: "#/components/schemas/ThreadMode"}
         who_answers:
-          description: Who answers its messages that tag no agent, as a person chose it with PUT /api/threads/{id}/who-answers. Absent is the conversation's default (see `WhoAnswers`).
+          description: Who answers its messages that tag no agent, as a person chose it with PUT /api/v1/sessions/{id}/who-answers. Absent is the conversation's default (see `WhoAnswers`).
           $ref: "#/components/schemas/WhoAnswersMode"
         handoffs:
-          description: How often a session was handed to another agent (POST /api/sessions/{id}/handoff). Once it was, `default` and `agents` name the agent that answers it now, `session.agent` stays the agent it was started for, and every agent answering it is sent the conversation.
+          description: How often a session was handed to another agent (POST /api/v1/sessions/{id}/handoff). Once it was, `default` and `agents` name the agent that answers it now, `session.agent` stays the agent it was started for, and every agent answering it is sent the conversation.
           type: integer
           minimum: 0
         surface: {$ref: "#/components/schemas/ThreadSurface"}
@@ -17662,7 +17507,7 @@ components:
         run or forked in it.
         A kept structure is what its importer stated (`imported_by`), not a
         verified record. One is started by
-        `POST /api/knowledge/{name}/documents/{id}/continue`.
+        `POST /api/v1/knowledge/{name}/documents/{id}/continue`.
       type: object
       additionalProperties: false
       required: [source, source_id, document, uri, title, structure, document_digest, by, at, context, omitted]
@@ -17904,7 +17749,7 @@ components:
         command: {$ref: "#/components/schemas/ThreadCommand"}
         handoff: {$ref: "#/components/schemas/ThreadHandoff"}
         who_answers:
-          description: The message records a change of who answers the conversation's untagged messages, by its author (PUT /api/threads/{id}/who-answers). It started no run, and its text says the same.
+          description: The message records a change of who answers the conversation's untagged messages, by its author (PUT /api/v1/sessions/{id}/who-answers). It started no run, and its text says the same.
           type: object
           required: [from, to]
           properties:
@@ -17916,7 +17761,7 @@ components:
           enum: [named]
         at: {type: string, format: date-time}
     ThreadHandoff:
-      description: The message records a session handed from one agent to another by its author (POST /api/sessions/{id}/handoff). It started no run. Its text says the same, for the agents that read the conversation.
+      description: The message records a session handed from one agent to another by its author (POST /api/v1/sessions/{id}/handoff). It started no run. Its text says the same, for the agents that read the conversation.
       type: object
       required: [from, to]
       properties:
@@ -18225,7 +18070,7 @@ components:
           description: The person said it in voice mode and the words were transcribed. It only marks the message.
           type: boolean
         command:
-          description: "The text is `!` and a command to run at once, as the caller, in the session's sandbox, under the rules and limits of runSandboxCommand: only where GET /api/sessions/options says `terminal`, only for someone who may post in the session, and only while no work is under way there (409). The message is posted with how the command came out (ThreadMessage.command) and starts no run; the agent reads it with the next message. Refused with uploads, answers, act_as or surface."
+          description: "The text is `!` and a command to run at once, as the caller, in the session's sandbox, under the rules and limits of runSandboxCommand: only where GET /api/v1/sessions/options says `terminal`, only for someone who may post in the session, and only while no work is under way there (409). The message is posted with how the command came out (ThreadMessage.command) and starts no run; the agent reads it with the next message. Refused with uploads, answers, act_as or surface."
           type: boolean
     ThreadMode:
       description: |
@@ -19042,7 +18887,7 @@ components:
           items:
             "$ref": "#/components/schemas/ProjectKindSpec"
         experts:
-          description: Who answers for some topics here and below. Set with `PUT /api/projects/{name}/experts`.
+          description: Who answers for some topics here and below. Set with `PUT /api/v1/projects/{name}/experts`.
           type: array
           maxItems: 50
           items:
@@ -19053,7 +18898,7 @@ components:
           description: |
             The knowledge sources every run filed here and below is grounded
             in, besides its agent's own. Set with `PUT
-            /api/projects/{name}/knowledge`. Absent when it names none, and
+            /api/v1/projects/{name}/knowledge`. Absent when it names none, and
             for a caller without `knowledge:read`.
           type: array
           maxItems: 8
@@ -19064,8 +18909,8 @@ components:
           description: |
             Named instructions a message posted here and below can tell an
             agent to use, by writing `$<name>` or `/<name>`, without their instructions,
-            which `GET /api/projects/{name}/skills` reads. Set with `PUT
-            /api/projects/{name}/skills`. Absent when it declares none. A
+            which `GET /api/v1/projects/{name}/skills` reads. Set with `PUT
+            /api/v1/projects/{name}/skills`. Absent when it declares none. A
             change in the project's history records them the same way.
           type: array
           maxItems: 32
@@ -19074,7 +18919,7 @@ components:
         context:
           description: |
             What every session filed here and below is given besides its
-            instructions. Set with `PUT /api/projects/{name}/corpora`.
+            instructions. Set with `PUT /api/v1/projects/{name}/corpora`.
             Absent when it attaches nothing.
           type: object
           additionalProperties: false
@@ -19206,7 +19051,7 @@ components:
       description: |
         A limit a run filed in the project falls under for being there, and
         the project it is set on. What the limit allows is read from
-        `GET /api/policies`, which needs `billing:read`.
+        `GET /api/v1/policies`, which needs `billing:read`.
       type: object
       required: [scope, from]
       properties:
@@ -20023,7 +19868,7 @@ components:
       description: |
         Workspace settings. The workspace default agent, which answers a
         message that tags none, is the root's `default`
-        (`GET /api/projects/~/agents`).
+        (`GET /api/v1/projects/~/agents`).
       type: object
       required:
         - history
@@ -20080,7 +19925,7 @@ components:
           description: |
             The model providers the workspace's administrators set up, with no
             key. A settings write keeps them as they are; they change through
-            `/api/model-providers/{name}`.
+            `/api/v1/model-providers/{name}`.
           type: array
           maxItems: 16
           items:
@@ -20220,7 +20065,7 @@ components:
       required: [id, type, error, tries, at]
       properties:
         id:
-          description: Names it for `POST /api/housekeeping/events/{id}/retry`.
+          description: Names it for `POST /api/v1/housekeeping/events/{id}/retry`.
           type: string
         type: {type: string}
         error: {type: string}
@@ -20412,14 +20257,14 @@ components:
         is one short, low-effort call about one of the best few agents
         search finds, counted in usage and held to the spend and token
         limits. Always returned. A settings write keeps it as it is; it
-        changes through `PUT /api/settings/router`, which takes
+        changes through `PUT /api/v1/settings/router`, which takes
         `clients:write`.
       type: object
       required: [enabled, provider, model]
       properties:
         enabled: {type: boolean}
         provider:
-          description: A provider from `GET /api/model-providers`. Required when enabled.
+          description: A provider from `GET /api/v1/model-providers`. Required when enabled.
           type: string
           maxLength: 200
         model:
@@ -20613,7 +20458,7 @@ components:
         (`deliver: inbox`). Each fires at a minute past 08:00 in the
         caller's saved zone, and its name ends in 8 hex digits so it is
         unique across workspaces. Send `schedule` as it is to
-        `POST /api/schedules`, which checks it as any other.
+        `POST /api/v1/schedules`, which checks it as any other.
       type: object
       required: [kind, schedule]
       properties:
@@ -21585,7 +21430,7 @@ components:
             read and write conventions as agent approvers. Roles use `role:<name>`. A reader
             sees the message if their subject is listed or they hold a role
             listed. Empty or absent means everyone who may read alerts. Either
-            way only people with `alerts:read` see it, and `GET /api/alerts`
+            way only people with `alerts:read` see it, and `GET /api/v1/alerts`
             lists every alert to them. At most 20 entries.
           type: array
           maxItems: 20
@@ -21714,7 +21559,7 @@ components:
           maxLength: 400
         at: {type: string, format: date-time}
         verdict:
-          description: What a person said of it on `POST /api/alerts/{id}/triage`, absent until someone does. `applied` set the alert's priority to the one it suggests; `wrong` said it is not right.
+          description: What a person said of it on `POST /api/v1/alerts/{id}/triage`, absent until someone does. `applied` set the alert's priority to the one it suggests; `wrong` said it is not right.
           type: string
           enum: [applied, wrong]
         judged_by:
@@ -22324,7 +22169,7 @@ components:
         structure_digest:
           type: string
           pattern: "^[0-9a-f]{64}$"
-          description: The digest of the imported session's structure, recorded by the write that kept the structure with this revision and removed by an ordinary edit. Absent when `structure_bytes` is, and also on a document whose structure an earlier release kept, until it is imported again. With `digest`, it is what `POST /api/knowledge/{name}/documents/{id}/continue` pins. A recorded digest does not by itself make the structure trusted; the continuation checks it again.
+          description: The digest of the imported session's structure, recorded by the write that kept the structure with this revision and removed by an ordinary edit. Absent when `structure_bytes` is, and also on a document whose structure an earlier release kept, until it is imported again. With `digest`, it is what `POST /api/v1/knowledge/{name}/documents/{id}/continue` pins. A recorded digest does not by itself make the structure trusted; the continuation checks it again.
     ImportedSession:
       type: object
       description: "The structure of a session `humagenctl import sessions` wrote a document from: its main path as data. It is the importer's assertion, kept with who sent it and when; the server cannot verify that the session came from the tool it names. It is trusted only for the revision of the document it was written with, and an ordinary edit leaves it untrusted. A structure past a bound is refused with the document (400): the importer cuts and counts what it cut."
@@ -22970,7 +22815,7 @@ components:
             Reviews a pull request when it opens or reopens ready for review,
             leaves draft, or gets a push, by the client's default agent.
             Left out, it is off. Labels start nothing. A repository's
-            settings (`/api/clients/{id}/repositories`) override it there.
+            settings (`/api/v1/clients/{id}/repositories`) override it there.
           type: object
           additionalProperties: false
           properties:
@@ -24616,7 +24461,7 @@ components:
           description: A local session's directory on the server's host, as an absolute path with its links resolved, that its runs work in (docs/reference/sessions.md).
         side:
           type: boolean
-          description: "A private side thread: its starter's conversation with one agent, opened from the session `parent` names with POST /api/sessions/{id}/side. It is always private, no other person ever takes part in it, and it is read only while its starter reads the session it came from."
+          description: "A private side thread: its starter's conversation with one agent, opened from the session `parent` names with POST /api/v1/sessions/{id}/side. It is always private, no other person ever takes part in it, and it is read only while its starter reads the session it came from."
     MessageFeedbackInput:
       type: object
       additionalProperties: false
@@ -24657,7 +24502,7 @@ components:
         ref: {$ref: "#/components/schemas/ExternalRef"}
         stream:
           type: boolean
-          description: Accepted; follow GET /api/messages/{id}/stream for what happens beneath.
+          description: Accepted; follow GET /api/v1/messages/{id}/stream for what happens beneath.
         act_as:
           $ref: "#/components/schemas/ActAs"
           description: The person of a client the message is posted for. Only that client's own machine (its Slack app) may send it, with one message and a slack ref that names the client. The message lands in the Slack thread's root session, which the thread's first message starts.
@@ -24979,6 +24824,34 @@ components:
         latest_at: {type: string, format: date-time}
         children_count: {type: integer, minimum: 0}
         audience: {$ref: "#/components/schemas/MessageAudience"}
+    RoutingPreviewInput:
+      description: The message a routing preview asks about, in the body so its words stay out of URLs and logs. The legacy route read them from its query.
+      type: object
+      additionalProperties: false
+      required: [q]
+      properties:
+        q: {type: string, maxLength: 16384, description: The message.}
+        project: {type: string, maxLength: 63, description: Where the message is posted. Empty or `~` is the workspace itself.}
+    AgentSessionPage:
+      description: A page of sessions (`GET /api/v1/sessions`).
+      type: object
+      additionalProperties: false
+      required: [sessions, next]
+      properties:
+        sessions:
+          type: array
+          items: {$ref: "#/components/schemas/AgentSessionSummary"}
+        next: {type: string}
+    ThreadSummaryPage:
+      description: A page of threads, most recently active first (`GET /api/v1/sessions?view=thread`). `next` is null at the end.
+      type: object
+      additionalProperties: false
+      required: [threads, next]
+      properties:
+        threads:
+          type: array
+          items: {$ref: "#/components/schemas/ThreadSummary"}
+        next: {type: [string, "null"]}
     RootMessagePage:
       description: A page of roots, newest first.
       type: object
@@ -25044,14 +24917,14 @@ components:
         image:
           type: string
           maxLength: 64
-          description: The id of a ready image from GET /api/sessions/options. "" and "default" are the deployment's own. Refused with surface.
+          description: The id of a ready image from GET /api/v1/sessions/options. "" and "default" are the deployment's own. Refused with surface.
         repos:
           type: array
           maxItems: 10
           items: {type: string, maxLength: 200}
-          description: Repositories ("owner/name") the session works on, each listed by GET /api/sessions/options. "owner/name@ref" pins a branch, tag or full commit SHA instead of the default branch's head; a pull request's ref is refused. Each is checked out read only into a run's sandbox. Refused with surface.
+          description: Repositories ("owner/name") the session works on, each listed by GET /api/v1/sessions/options. "owner/name@ref" pins a branch, tag or full commit SHA instead of the default branch's head; a pull request's ref is refused. Each is checked out read only into a run's sandbox. Refused with surface.
         command:
-          description: "Start the session with a command in place of a message to its agent: the text is `!` and the command, run in the new session's sandbox as for SessionPostInput.command. The session's first message is the command and how it came out, and no run starts. Refused with surface, act_as, post_only, listen, parent, source_alert and uploads, and where GET /api/sessions/options does not say `terminal` (409, and no session is made)."
+          description: "Start the session with a command in place of a message to its agent: the text is `!` and the command, run in the new session's sandbox as for SessionPostInput.command. The session's first message is the command and how it came out, and no run starts. Refused with surface, act_as, post_only, listen, parent, source_alert and uploads, and where GET /api/v1/sessions/options does not say `terminal` (409, and no session is made)."
           type: boolean
     BrowserAction:
       description: What a person asks of a session's browser.
@@ -25270,7 +25143,7 @@ components:
           description: The person said it in voice mode and the words were transcribed. It only marks the message.
           type: boolean
         command:
-          description: "The text is `!` and a command to run at once, as the caller, in the session's sandbox, under the rules and limits of runSandboxCommand: only where GET /api/sessions/options says `terminal`, only for someone who may post in the session, and only while no work is under way there (409). The message is posted with how the command came out (ThreadMessage.command) and starts no run; the agent reads it with the next message. Refused with uploads, answers, act_as or surface."
+          description: "The text is `!` and a command to run at once, as the caller, in the session's sandbox, under the rules and limits of runSandboxCommand: only where GET /api/v1/sessions/options says `terminal`, only for someone who may post in the session, and only while no work is under way there (409). The message is posted with how the command came out (ThreadMessage.command) and starts no run; the agent reads it with the next message. Refused with uploads, answers, act_as or surface."
           type: boolean
         agent: {type: string, description: "The @agent in text whose child receives this request."}
         fresh: {type: boolean, description: "Start an independent child instead of continuing its existing session."}
@@ -25441,7 +25314,7 @@ components:
       properties:
         posted:
           $ref: "#/components/schemas/SessionPosted"
-          description: What the message just posted did, on POST /api/sessions with a surface and on POST /api/sessions/{id}/messages.
+          description: What the message just posted did, on POST /api/v1/sessions with a surface and on POST /api/v1/sessions/{id}/messages.
         more:
           type: boolean
           description: More changed messages remain after cursor; continue with since until false.

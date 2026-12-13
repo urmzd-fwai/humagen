@@ -86,12 +86,12 @@ const profile = (over: Partial<Preferences> = {}): Preferences => ({
 
 function settings(prefs: Preferences) {
   net = stubFetch({
-    "GET /api/me": () => ({
+    "GET /api/v1/me": () => ({
       principal: { kind: "user", subject: "ada", tenant: "acme", roles: ["member"] },
       permissions: ["runs:read"],
     }),
-    "GET /api/preferences": () => prefs,
-    "PUT /api/preferences": (body) => ({ ...prefs, ...(body as object) }),
+    "GET /api/v1/preferences": () => prefs,
+    "PATCH /api/v1/preferences": (body) => ({ ...prefs, ...(body as object) }),
   });
   render(<PersonalPreferences section="notifications" />);
 }
@@ -135,7 +135,7 @@ test("Notifications lists the muted kinds of suggestion, and Turn On saves at on
     assert.ok(
       net?.seen.some(
         (r) =>
-          r.method === "PUT" &&
+          r.method === "PATCH" &&
           JSON.stringify((r.body as { unmute_suggestions?: string[] }).unmute_suggestions) ===
             JSON.stringify(["agent.unused"]),
       ),
@@ -171,7 +171,7 @@ test("Browser notifications ask the browser when turned on, and are kept on this
   fireEvent.click(toggle);
   await waitFor(() => assert.equal(toggle.getAttribute("aria-checked"), "false"));
   assert.equal(localStorage.getItem("humagen:browser-notifications"), null);
-  assert.ok(!net?.seen.some((r) => r.method === "PUT"), "nothing is saved with the preferences");
+  assert.ok(!net?.seen.some((r) => r.method === "PATCH"), "nothing is saved with the preferences");
 });
 
 test("a browser that blocks notifications says so, and its switch cannot be turned", async () => {
@@ -259,7 +259,11 @@ test("the browser's zone is saved once, at first sign-in, and never over a zone 
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const saved: Preferences[] = [];
   net = stubFetch({
-    "PUT /api/preferences": (body) => ({ ...profile(), ...(body as object), timezone_set: true }),
+    "PATCH /api/v1/preferences": (body) => ({
+      ...profile(),
+      ...(body as object),
+      timezone_set: true,
+    }),
   });
   const unread = profile();
   const { rerender } = render(
@@ -268,7 +272,7 @@ test("the browser's zone is saved once, at first sign-in, and never over a zone 
   assert.equal(net.seen.length, 0, "nothing is sent before the saved preferences are read");
   rerender(<Zone prefs={unread} read="read" onSaved={(p) => saved.push(p)} />);
   await waitFor(() => assert.equal(saved.length, 1));
-  assert.deepEqual(net.seen.find((r) => r.method === "PUT")?.body, {
+  assert.deepEqual(net.seen.find((r) => r.method === "PATCH")?.body, {
     display_name: "Ada",
     theme: "system",
     accent: "purple",
@@ -360,27 +364,27 @@ test("Alerts > Updates shows the mailbox under Alerts' tabs, with its unread cou
   );
   assert.ok(screen.getAllByRole("link", { name: defaultCopy.notifications.settings }).length > 0);
   // Updates reads no alerts of its own.
-  assert.ok(!net.seen.some((r) => r.path.startsWith("/api/alerts")));
+  assert.ok(!net.seen.some((r) => r.path.startsWith("/api/v1/alerts")));
   fireEvent.click(within(tabs).getByRole("tab", { name: /^Alerts/ }));
   assert.equal(href(went.at(-1) as Route), "/alerts");
 });
 
 test("on the Alerts tab, the Updates tab still says how many are unread, read from the mailbox", async () => {
   net = stubFetch({
-    "GET /api/alerts": () => ({ alerts: [] }),
-    "GET /api/inbox": () => ({ messages: [], next: null, open: 1, unread: 2, updates: 1 }),
+    "GET /api/v1/alerts": () => ({ alerts: [] }),
+    "GET /api/v1/inbox": () => ({ messages: [], next: null, open: 1, unread: 2, updates: 1 }),
   });
   const went = alerts({ page: "alerts", state: "snoozed" });
   const tab = await screen.findByRole("tab", { name: /^Updates/ });
   await waitFor(() => assert.match(tab.textContent ?? "", /3/));
-  assert.ok(net.seen.some((r) => r.path === "/api/inbox?limit=1&view=inbox"));
+  assert.ok(net.seen.some((r) => r.path === "/api/v1/inbox?limit=1&view=inbox"));
   // Updates opens on its own, with none of Alerts' filters.
   fireEvent.click(tab);
   assert.deepEqual(went.at(-1), { page: "alerts", tab: "updates" });
 });
 
 test("an Updates address for a reader with no mailbox reads the Alerts list in its place", async () => {
-  net = stubFetch({ "GET /api/alerts": () => ({ alerts: [] }) });
+  net = stubFetch({ "GET /api/v1/alerts": () => ({ alerts: [] }) });
   render(
     <AlertsPage
       route={{ page: "alerts", tab: "updates" }}
@@ -391,7 +395,7 @@ test("an Updates address for a reader with no mailbox reads the Alerts list in i
       signal={0}
     />,
   );
-  await waitFor(() => assert.ok(net?.seen.some((r) => r.path.startsWith("/api/alerts"))));
+  await waitFor(() => assert.ok(net?.seen.some((r) => r.path.startsWith("/api/v1/alerts"))));
   const tabs = screen.getByRole("tablist", { name: defaultCopy.attention.tabs.label });
   assert.equal(
     within(tabs).getByRole("tab", { selected: true }).textContent?.replace(/\d/g, ""),
@@ -401,7 +405,7 @@ test("an Updates address for a reader with no mailbox reads the Alerts list in i
 
 test("People: Waiting lists who signed in holding no role, with the groups that grant one", async () => {
   net = stubFetch({
-    "GET /api/people": (_, q) =>
+    "GET /api/v1/people": (_, q) =>
       q.get("view") === "waiting"
         ? {
             people: [],
@@ -443,7 +447,7 @@ test("People: Waiting lists who signed in holding no role, with the groups that 
 
 test("People: nobody waiting says so, and People stays the list of everyone", async () => {
   net = stubFetch({
-    "GET /api/people": (_, q) =>
+    "GET /api/v1/people": (_, q) =>
       q.get("view") === "waiting"
         ? { people: [], next: null, waiting: [], grants: [] }
         : { people: [], next: null },

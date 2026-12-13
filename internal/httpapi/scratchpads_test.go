@@ -45,7 +45,7 @@ func TestScratchpadRoutesConfineAndBound(t *testing.T) {
 	c := &contract{t: t, f: f, spec: loadSpec(t), seen: map[string]bool{}}
 	actor := f.person(t, "acme", "pad-author", "Pad author", "humagen-admins")
 	other := f.person(t, "other", "outsider", "Outsider", "humagen-admins")
-	thread := c.call(actor, "POST", "/api/threads", "/api/threads", `{"text":"Scratchpads","visibility":"private","post_only":true}`, http.StatusCreated)
+	thread := c.call(actor, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", `{"text":"Scratchpads","visibility":"private","post_only":true}`, http.StatusCreated)
 	id := obj(thread.field("thread"))["id"].(string)
 	exerciseScratchpadContract(t, c, actor, other, id)
 	viewer := f.person(t, "acme", "viewer", "Viewer", "humagen-viewers")

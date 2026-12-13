@@ -108,7 +108,7 @@ test("Customize previews the bot, then creates the agent from its template and k
   const created: unknown[] = [];
   const styled: { look: Record<string, unknown>; hue?: number }[] = [];
   net = stubFetch({
-    "POST /api/agents": (body) => {
+    "POST /api/v1/agents": (body) => {
       created.push(body);
       return {
         spec: body,
@@ -118,7 +118,7 @@ test("Customize previews the bot, then creates the agent from its template and k
         created_at: "2026-11-20T00:00:00Z",
       };
     },
-    "PUT /api/agents/report-bot/look": (body) => {
+    "PUT /api/v1/agents/report-bot/look": (body) => {
       const b = body as { look: Record<string, unknown>; hue?: number };
       styled.push(b);
       return { agent: "report-bot", look: b.look, hue: b.hue ?? 30, taken: [], choices: {} };
@@ -173,7 +173,7 @@ test("Customize previews the bot, then creates the agent from its template and k
 
 test("a taken name is said plainly, and the agent is not opened", async () => {
   net = stubFetch({
-    "POST /api/agents": () => new Response(JSON.stringify({ error: "taken" }), { status: 409 }),
+    "POST /api/v1/agents": () => new Response(JSON.stringify({ error: "taken" }), { status: 409 }),
   });
   const made: Revision[] = [];
   render(
@@ -194,7 +194,7 @@ test("a taken name is said plainly, and the agent is not opened", async () => {
 test("when the templates cannot be read, the page says so and Retry reads them again", async () => {
   let reads = 0;
   net = stubFetch({
-    "GET /api/agent-templates": () => {
+    "GET /api/v1/agent-templates": () => {
       reads++;
       return reads === 1 ? new Response("{}", { status: 500 }) : catalog;
     },
@@ -224,7 +224,7 @@ test("a look that fails to save keeps the draft, says so, and is retried for the
   let creates = 0;
   let looks = 0;
   net = stubFetch({
-    "POST /api/agents": (body) => {
+    "POST /api/v1/agents": (body) => {
       creates++;
       return {
         spec: body,
@@ -234,7 +234,7 @@ test("a look that fails to save keeps the draft, says so, and is retried for the
         created_at: "2026-11-20T00:00:00Z",
       };
     },
-    "PUT /api/agents/document-writer/look": (body) => {
+    "PUT /api/v1/agents/document-writer/look": (body) => {
       looks++;
       if (looks === 1)
         return new Response(JSON.stringify({ error: "unavailable" }), { status: 503 });
@@ -271,7 +271,7 @@ test("a look that fails to save keeps the draft, says so, and is retried for the
 
 test("a retired name is said as retired, not as someone else's", async () => {
   net = stubFetch({
-    "POST /api/agents": () =>
+    "POST /api/v1/agents": () =>
       new Response(
         JSON.stringify({ error: "@document-writer was retired, and its name stays taken" }),
         {

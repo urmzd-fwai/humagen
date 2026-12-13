@@ -29,8 +29,8 @@ const waiting = (question: Partial<Question>): QueuedApproval => ({
 
 function open(message: QueuedApproval, viewer: string) {
   net = stubFetch({
-    "GET /api/inbox": () => ({ messages: [message], next: null }),
-    "POST /api/runs/run-1/questions/q1/answer": () => ({}),
+    "GET /api/v1/inbox": () => ({ messages: [message], next: null }),
+    "POST /api/v1/runs/run-1/questions/q1/answer": () => ({}),
   });
   render(<Approvals agents={["boss"]} state="waiting" viewer={viewer} onFilter={() => {}} />);
 }
@@ -126,7 +126,7 @@ test("the approval agent's view shows with the workspace's own fields, and nothi
 test("the page lists every agent's held calls, and its filters narrow the read to one agent or to the answered", async () => {
   const asked: string[] = [];
   net = stubFetch({
-    "GET /api/inbox": (_, q) => {
+    "GET /api/v1/inbox": (_, q) => {
       asked.push(q.toString());
       return { messages: [waiting({})], next: null };
     },
@@ -168,7 +168,7 @@ test("the page lists every agent's held calls, and its filters narrow the read t
 
 test("an answered call says how it was settled and by whom, never by subject, and offers no answer", async () => {
   net = stubFetch({
-    "GET /api/inbox": () => ({
+    "GET /api/v1/inbox": () => ({
       messages: [
         {
           ...waiting({}),
@@ -196,7 +196,7 @@ test("an answered call says how it was settled and by whom, never by subject, an
 
 test("a reader who may not answer a call is shown it without Approve or Deny", async () => {
   net = stubFetch({
-    "GET /api/inbox": () => ({
+    "GET /api/v1/inbox": () => ({
       messages: [
         {
           ...waiting({}),

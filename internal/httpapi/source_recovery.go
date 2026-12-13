@@ -6,11 +6,11 @@ import (
 	"net/http"
 )
 
-func (s *Server) sourceRecoveryRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/knowledge/{name}/resources", s.authed(auth.KnowledgeRead, s.seenSource(s.sourceResources)))
-	mux.HandleFunc("POST /api/knowledge/{name}/snapshot", s.authed(auth.KnowledgeWrite, s.seenSource(s.snapshotSource)))
-	mux.HandleFunc("POST /api/knowledge/{name}/replace", s.authed(auth.KnowledgeWrite, s.seenSource(s.replaceSource)))
-	mux.HandleFunc("PUT /api/knowledge/{name}/sync-settings", s.authed(auth.KnowledgeWrite, s.seenSource(s.sourceSyncSettings)))
+func (s *Server) sourceRecoveryRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/knowledge/{name}/resources", s.authed(auth.KnowledgeRead, s.seenSource(s.sourceResources)))
+	mux.HandleFunc("POST /api/v1/knowledge/{name}/snapshot", s.authed(auth.KnowledgeWrite, s.seenSource(s.snapshotSource)))
+	mux.HandleFunc("POST /api/v1/knowledge/{name}/replace", s.authed(auth.KnowledgeWrite, s.seenSource(s.replaceSource)))
+	mux.HandleFunc("PUT /api/v1/knowledge/{name}/sync-settings", s.authed(auth.KnowledgeWrite, s.seenSource(s.sourceSyncSettings)))
 }
 func (s *Server) sourceResources(w http.ResponseWriter, r *http.Request, who auth.Principal) {
 	resources, err := s.P.SourceResources(r.Context(), who, r.PathValue("name"))

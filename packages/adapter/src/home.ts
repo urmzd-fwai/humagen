@@ -1,6 +1,6 @@
 /**
  * The platform's projects as the shared Home shows them, from
- * `GET /api/projects`. The Slack app reads the list for one of its people,
+ * `GET /api/v1/projects`. The Slack app reads the list for one of its people,
  * with `act_as_client` and `act_as_user`, and maps it here. The list holds
  * every project they may see, which names where What's new was posted, and
  * Your projects are the ones it marks `mine`. The console's Home has no Your
@@ -8,7 +8,7 @@
  */
 import { type HomeProject, orderProjects } from "@humagen/core";
 
-/** A project view as `GET /api/projects` lists it: only the fields Home reads. */
+/** A project view as `GET /api/v1/projects` lists it: only the fields Home reads. */
 export interface WireProject {
   name: string;
   title?: string;

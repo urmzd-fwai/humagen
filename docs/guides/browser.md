@@ -212,7 +212,7 @@ person's next message, so the agent reads where the browser was left. What was
 typed is never in that list: it says how many characters, and into what.
 Nothing is sent to the agent before the person sends a message.
 
-The tab calls `POST /api/sessions/{id}/browser` (`runs:write`). It reaches the
+The tab calls `POST /api/v1/sessions/{id}/browser` (`runs:write`). It reaches the
 browser through the provider the session's agent holds a write grant on, on
 the connection the agent's own runs use, and only with the tools an admin
 accepted. It is refused when:
@@ -291,7 +291,7 @@ Color names are visual estimates; this is not a pixel-diff regression service.
 
 The fixture helper below can exercise both steps through the session message
 API. Add `HUMAGEN_BROWSER_COMPARE_UPLOAD=1` to its environment and use a fresh
-capture directory. It uploads the original PNG through `POST /api/sessions`,
+capture directory. It uploads the original PNG through `POST /api/v1/sessions`,
 checks the random visible record and colors with zero tool calls, and posts a
 follow-up to that same session. The approved fixture action really changes
 yellow/purple panels to green/orange. The forwarding observer must see PNG

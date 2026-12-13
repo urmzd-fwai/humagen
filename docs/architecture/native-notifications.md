@@ -23,7 +23,7 @@ them reaches them. Every other kind starts Off, and email still needs their
 own opt-in. Preferences an earlier release saved keep what they say
 (`prefs.DefaultPersonal`). A new person's time zone is their browser's, saved
 once the first time they sign in and only while they have set none
-(`browser_timezone` on `PUT /api/preferences`); until then it is UTC. See
+(`browser_timezone` on `PATCH /api/v1/preferences`); until then it is UTC. See
 [session alerts](../guides/session-alerts.md).
 Immediate updates appear on the next authenticated console poll, every five
 seconds while the console is open. Digests release on the next hourly boundary.
@@ -31,7 +31,7 @@ Quiet hours defer both until the configured local quiet period ends, using the
 person's IANA time zone. [Email](../guides/email-notifications.md) additionally
 requires operator configuration and explicit personal opt-in.
 
-`GET /api/me/notifications` runs the bounded delivery worker with the current
+`GET /api/v1/me/notifications` runs the bounded delivery worker with the current
 human Principal. It discovers at most 500 visible transport references per
 pass, checking a newest page and advancing a durable backfill cursor. Before
 release and every render, it checks current addressing, permissions and `p.Seer`.
@@ -45,7 +45,7 @@ items; a response returns at most 50 visible deliveries. Each person's queue is
 capped at 10,000 references and follows workspace inbox retention. Capacity and
 persistence failures fail closed, leaving authoritative inbox history intact.
 
-`POST /api/me/notifications/{id}/ack` acknowledges only the caller's currently
+`POST /api/v1/me/notifications/{id}/ack` acknowledges only the caller's currently
 visible delivery. A hidden or another person's delivery answers like a missing
 one. A pending item loses delivery eligibility when access is revoked, it is
 resolved or its mode is Off. Reading suppresses legacy transport-only rows;

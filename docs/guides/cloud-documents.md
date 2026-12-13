@@ -68,7 +68,7 @@ not historical content, and provider history can coalesce revisions.
 
 The profile passes `humagenctl config check` with no variables set, and starts
 and stops with throwaway values for the two variables above and no provider
-key. On that server, `GET /api/connections/presets` listed `google-docs` and
+key. On that server, `GET /api/v1/connections/presets` listed `google-docs` and
 `google-drive` as available and the other Google presets as blocked by the
 host ceiling.
 

@@ -18,12 +18,12 @@ func exerciseSavedFiles(c *contract) {
 	owner := f.person(t, "acme", "drive-owner", "Drive Owner", "humagen-admins")
 	recipient := f.person(t, "acme", "drive-recipient", "Drive Recipient", "humagen-admins")
 	outsider := f.person(t, "globex", "drive-recipient", "Other Recipient", "humagen-admins")
-	const raw = "/api/files/raw"
+	const raw = "/api/v1/files/raw"
 	const saved = raw + "?scope=my-files&file=evidence.md"
-	const shares = "/api/files/shares"
+	const shares = "/api/v1/files/shares"
 	const shareRaw = shares + "/{id}/raw"
-	const copy = "/api/files/copy"
-	const memory = "/api/memory/files"
+	const copy = "/api/v1/files/copy"
+	const memory = "/api/v1/memory/files"
 	produce := func(base int, text string, status int) {
 		c.call(owner, "PUT", raw, fmt.Sprintf("%s&base_version=%d", saved, base), text, status, "Content-Type", "application/octet-stream")
 	}
@@ -55,7 +55,7 @@ func exerciseSavedFiles(c *contract) {
 		t.Fatalf("shared %q, want %q", got.raw, content)
 	}
 	attached := fmt.Sprintf(`{"visibility":"private","text":"Verify the attached source.","post_only":true,"uploads":[{"name":"evidence.md","saved":{"share":%q}}]}`, grant.str("id"))
-	posted := c.call(recipient, "POST", "/api/threads", "/api/threads", attached, http.StatusCreated)
+	posted := c.call(recipient, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", attached, http.StatusCreated)
 	message := obj(posted.field("message"))
 	refs := sliceOf(message["attachments"])
 	if len(refs) != 1 || obj(refs[0])["name"] != "evidence.md" {
@@ -63,7 +63,7 @@ func exerciseSavedFiles(c *contract) {
 	}
 	c.call(owner, "DELETE", shares+"/{id}", grantPath, "", http.StatusNoContent)
 	c.call(recipient, "GET", shareRaw, grantPath+"/raw", "", http.StatusNotFound)
-	c.call(recipient, "POST", "/api/threads", "/api/threads", attached, http.StatusNotFound)
+	c.call(recipient, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", attached, http.StatusNotFound)
 
 	c.call(owner, "POST", copy, copy, `{"scope":"my-files","file":"copy.md","base_version":2,"source":{"kind":"my-files","file":"evidence.md","version":1}}`, http.StatusOK)
 	c.call(owner, "POST", copy, copy, `{"scope":"my-files","file":"copy.md","base_version":2,"source":{"kind":"my-files","file":"evidence.md","version":1}}`, http.StatusConflict)

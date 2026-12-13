@@ -306,7 +306,7 @@ func TestAConsoleProjectSurvivesARestartOnPostgres(t *testing.T) {
 	}
 	read := func(addr, name string) projects.Project {
 		var v view
-		if err := json.Unmarshal([]byte(get(t, "http://"+addr+"/api/projects/"+name)), &v); err != nil {
+		if err := json.Unmarshal([]byte(get(t, "http://"+addr+"/api/v1/projects/"+name)), &v); err != nil {
 			t.Fatal(err)
 		}
 		return v.Project.Project
@@ -316,7 +316,7 @@ func TestAConsoleProjectSurvivesARestartOnPostgres(t *testing.T) {
 	func() {
 		addr, stop := serveUntil(t, Options{}, "-f", both, "-addr", "127.0.0.1:0")
 		defer stop()
-		resp, err := http.Post("http://"+addr+"/api/projects", "application/json", strings.NewReader(`{"name":"Console","description":"made by hand"}`))
+		resp, err := http.Post("http://"+addr+"/api/v1/projects", "application/json", strings.NewReader(`{"name":"Console","description":"made by hand"}`))
 		if err != nil {
 			t.Fatal(err)
 		}

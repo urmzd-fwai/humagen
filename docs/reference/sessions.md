@@ -1,7 +1,7 @@
 # Sessions
 
 A session is the conversation people have with agents
-([Vocabulary](../architecture/vocabulary.md)). `POST /api/sessions` starts
+([Vocabulary](../architecture/vocabulary.md)). `POST /api/v1/sessions` starts
 one; [Conversations](../api/conversations.md) lists the routes. This page
 says where a session's agents work: in the conversation's own working
 directory, with the session's repositories beside it, or in a directory on
@@ -10,7 +10,7 @@ the person's machine.
 ## Repositories in the sandbox
 
 A session can choose repositories (`repos`, "owner/name" or
-"owner/name@ref") from `GET /api/sessions/options`. When a run of the
+"owner/name@ref") from `GET /api/v1/sessions/options`. When a run of the
 session leases its sandbox instance, each one is checked out, read only, at
 one commit:
 
@@ -32,7 +32,7 @@ directory. The humagen CLI sends its directory when the local server
 advertises support.
 
 ```http
-POST /api/sessions
+POST /api/v1/sessions
 {"agent": "coder", "text": "Fix the failing test", "workdir": "/home/ana/code/app"}
 ```
 

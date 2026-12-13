@@ -27,7 +27,7 @@ export type {
 };
 export const MAX_WORKSPACE_FILE_BYTES = 2 * 1024 * 1024;
 
-const at = (thread: string) => `/api/threads/${encodeURIComponent(thread)}/files`;
+const at = (thread: string) => `/api/v1/sessions/${encodeURIComponent(thread)}/files`;
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
     method,
@@ -42,7 +42,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return value as T;
 }
 
-const pads = (thread: string) => `/api/threads/${encodeURIComponent(thread)}/scratchpads`;
+const pads = (thread: string) => `/api/v1/sessions/${encodeURIComponent(thread)}/scratchpads`;
 export const scratchpadApi = {
   list: (thread: string) => request<ScratchpadList>("GET", pads(thread)),
   read: (thread: string, id: string) =>
@@ -66,15 +66,18 @@ export interface ArtifactSave {
 
 export const workspaceFiles = {
   save: (thread: string, what: ArtifactSave) =>
-    request<Stored>("POST", `/api/threads/${encodeURIComponent(thread)}/artifacts`, what),
+    request<Stored>("POST", `/api/v1/sessions/${encodeURIComponent(thread)}/artifacts`, what),
   memory: (thread: string) =>
-    request<ConversationMemory>("GET", `/api/threads/${encodeURIComponent(thread)}/memory`),
+    request<ConversationMemory>("GET", `/api/v1/sessions/${encodeURIComponent(thread)}/memory-use`),
   sandboxes: (thread: string) =>
-    request<ConversationSandboxes>("GET", `/api/threads/${encodeURIComponent(thread)}/sandboxes`),
+    request<ConversationSandboxes>(
+      "GET",
+      `/api/v1/sessions/${encodeURIComponent(thread)}/sandboxes`,
+    ),
   artifacts: (thread: string) =>
     request<{ artifacts: Stored[]; next?: string | null }>(
       "GET",
-      `/api/artifacts?${new URLSearchParams({ thread, limit: "100" })}`,
+      `/api/v1/artifacts?${new URLSearchParams({ thread, limit: "100" })}`,
     ),
   list: (thread: string) => request<WorkspaceFileList>("GET", at(thread)),
   history: (thread: string, path: string, before: number, limit: number) =>

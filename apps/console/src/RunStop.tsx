@@ -67,7 +67,7 @@ export type RowStop = "pending" | "stopped";
 
 /**
  * Stop for runs a list names by id, such as Active runs. Each is asked to
- * stop (`POST /api/runs/{id}/stop`) and reads Stopping until the run ledger
+ * stop (`POST /api/v1/runs/{id}/stop`) and reads Stopping until the run ledger
  * records its end, read again each second for a minute, as useRunStop does
  * for an answer's own run. A stop that fails or does not take says so once.
  */

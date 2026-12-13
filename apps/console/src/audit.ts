@@ -7,7 +7,7 @@ import type { ReadAuditRecord } from "./api.ts";
  */
 export const auditLimit = 100;
 
-/** The action GET /api/audit gives a break-glass read, which GET /api/read-audit also returns. */
+/** The action GET /api/v1/audit gives a break-glass read, which GET /api/v1/read-audit also returns. */
 const breakGlassRead = "project.break_glass_read";
 
 const readKey = (who: string, project = "", thread = "", route = "", at = "") =>

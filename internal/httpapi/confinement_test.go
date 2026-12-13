@@ -973,16 +973,17 @@ func sweepGets(t *testing.T, f *fixture, owner, outsider string, inside bool) {
 func sweepGetsOf(t *testing.T, f *fixture, outsider string, h hidden) {
 	t.Helper()
 	s := loadSpec(t)
+	ops := legacyOps(s)
 	defaults := map[string]string{"run": "missing", "channel": "C01PUBLIC", "project": "~", "permission": "runs:read", "q": "hello", "agent": h.agent, "names": "missing", "scope": "project", "file": "notes/missing.md", "path": h.workspaceFile, "revision": h.workspaceRevision, "repo": "acme/missing", "number": "1", "roots": "true", "model": "missing", "job": "naming"}
 	defaults["conflict"] = strings.Repeat("0", 64) + ".0"
 
 	var keys []string
-	for key := range s.ops {
+	for key := range ops {
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
 	for _, key := range keys {
-		op := s.ops[key]
+		op := ops[key]
 		if op.method != http.MethodGet || !strings.HasPrefix(op.path, "/api/") || op.path == "/api/events" {
 			continue
 		}
@@ -1164,14 +1165,15 @@ func sweepWrites(t *testing.T, f *fixture, owner, outsider string, h hidden) {
 		}
 	}
 	var keys []string
-	for key, op := range s.ops {
+	ops := legacyOps(s)
+	for key, op := range ops {
 		if op.method != http.MethodGet && strings.HasPrefix(op.path, "/api/") && len(pathParams(op.path)) > 0 {
 			keys = append(keys, key)
 		}
 	}
 	slices.Sort(keys)
 	for _, key := range keys {
-		op := s.ops[key]
+		op := ops[key]
 		params := pathParams(op.path)
 		if slices.ContainsFunc(params, func(name string) bool { return h.unplaced(op.path, name) }) {
 			continue

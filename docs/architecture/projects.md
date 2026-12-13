@@ -124,7 +124,7 @@ parent.
   most 5, each available in the thread's project) and `mode`, `join` or
   `all`. The console shows them as chips beside the composer, apart from
   mentions, with the project chip, which is the thread's project.
-  `POST /api/threads` takes them, and `PUT /api/threads/{id}` changes them:
+  `POST /api/v1/sessions?view=thread` takes them, and `PATCH /api/v1/sessions/{id}` changes them:
   anyone who may post in the thread selects agents, while the title,
   visibility and default stay its starter's or its project owners'. The same
   PUT moves a private conversation to another project or channel (`project`,
@@ -136,7 +136,7 @@ parent.
   rewrites the selection, while it still fits beside theirs and can answer
   there (otherwise their selection wins, and no refusal names it).
 - A person who reads and posts in a session may open a **side thread** from
-  it (`POST /api/sessions/{id}/side`): their own private conversation with
+  it (`POST /api/v1/sessions/{id}/side`): their own private conversation with
   one agent, the session's unless they name another, which starts with the
   session's history so far as passive context. It is theirs alone for as
   long as it exists: it is never shared, nobody else is invited or told
@@ -538,7 +538,7 @@ a skill package, and the tests hold the two to the Humagen SDK's parser.
 
 - **A project declares skills**, at most 32, in the Platform document
   (`workspace.skills`, `projects[].skills`, the file's when set, even as
-  `[]`) or through `PUT /api/projects/{name}/skills` by an owner (the
+  `[]`) or through `PUT /api/v1/projects/{name}/skills` by an owner (the
   workspace and company projects need `projects:govern`). A change is
   recorded as a `skills` change. Only the project's own record keeps the
   instructions: a change's record, and a project as the API shows it, carry
@@ -643,7 +643,7 @@ from earlier conversations in <project>:", then its workspace-wide notes, the
 two within one 16,000 characters; a turn in another project is sent neither
 project's but the workspace-wide set. They are read where the agent and the
 project both are, and changed by whoever may change the agent's notes and that
-project's notes: `?project=<name>` on `GET`, `POST /api/agents/{name}/memory`,
+project's notes: `?project=<name>` on `GET`, `POST /api/v1/agents/{name}/memory`,
 `POST .../approve`, `PUT` and `DELETE .../{id}` (none, or `~`, is the
 workspace-wide set). A run's files hold the agent's notes where the run is
 filed at `/project/memory/<agent>`, which it proposes to, and its
@@ -662,9 +662,9 @@ A session keeps notes of its own, the `conversation:<thread>` owner over the
 drive tree `thread/<id>`. A thread that is not a session keeps none: nothing
 could list or remove them. They are
 read by whoever reads the conversation and kept, approved or removed by
-whoever may post in it, as a person (`GET`, `POST /api/sessions/{id}/memory`,
-`POST /api/sessions/{id}/memory/approve`, `DELETE
-/api/sessions/{id}/memory/{note}`; the console's Details shows them in a
+whoever may post in it, as a person (`GET`, `POST /api/v1/sessions/{id}/memory`,
+`POST /api/v1/sessions/{id}/memory/approve`, `DELETE
+/api/v1/sessions/{id}/memory/{note}`; the console's Details shows them in a
 Memory section). Every agent answering in the conversation is sent them,
 the session's own and one a message mentions alike. When the workspace has a
 memory agent, it proposes what each turn settled, in a private session as in
@@ -673,8 +673,8 @@ person's own credential or read private context; the same is checked again
 before a proposal is kept. A proposal is sent to nobody until someone approves
 it, unless the workspace keeps the memory agent's notes unasked. A conversation's
 notes never leave it: they are not among the workspace's proposals
-(`GET /api/memory/pending`), not in the inbox, not searched by
-`/api/memory/search`, cannot be promoted, are not mounted into a run's files,
+(`GET /api/v1/memory/pending`), not in the inbox, not searched by
+`/api/v1/memory/search`, cannot be promoted, are not mounted into a run's files,
 and are not part of a fork, an archive, or a link that opens the session for
 someone else. Deleting the conversation removes them first, with their
 versions and proposals, and takes the tree out of the listing; when that
@@ -1042,7 +1042,7 @@ ownership of the project and that the owner may read the corpus, and makes
 no one its reader: a session searches it only as each of its readers may. A
 corpus a reader may not read, or one deleted since, is left out of what they
 are shown and kept when they save, so saving never drops what they were not
-shown (`GET`, `PUT /api/projects/{name}/corpora`).
+shown (`GET`, `PUT /api/v1/projects/{name}/corpora`).
 
 ## Agents in projects
 
@@ -1103,13 +1103,13 @@ where the turn it serves is. A reader's counts are decided as of one moment,
 so a conversation opened while they are read, a housekeeping run's or a
 private thread's, is counted from the next read. Earlier checks use the same
 function and give the same answer sooner: writing a schedule, a default or a
-tag, and `GET /api/join`. An agent the writer may not read is not one they
+tag, and `POST /api/v1/routing-previews`. An agent the writer may not read is not one they
 are told about: naming it answers as naming an agent that does not exist, at
 every one of them.
 
 ### Homes
 
-`PUT /api/agents/{name}/home {project}` sets who sees an agent. It needs
+`PUT /api/v1/agents/{name}/home {project}` sets who sees an agent. It needs
 `agents:write` and ownership of the new home and of the old one, and answers
 409 only while the agent's default skills would not fit the new home.
 Schedules, alert rules, clients and defaults that use the agent hold no
@@ -1153,7 +1153,7 @@ them ([spec](../reference/spec.md#personal-tool-server-grants)).
   and where it can be asked (the mention's `refused`). This holds in every session, whoever owns it; where the
   entry agent cannot run, each mentioned agent answers for itself. A child
   session opens only when a request asks for one by option (`agent` with
-  `fresh` or `label` on `POST /api/sessions/{id}/messages`).
+  `fresh` or `label` on `POST /api/v1/sessions/{id}/messages`).
 - **Why an answer came from where it did is activity.** A root the platform
   chose (a mentioned agent, or a search match standing in for the entry agent)
   says why on its node of the message's trace (`pick`), never as a line of the
@@ -1173,14 +1173,14 @@ them ([spec](../reference/spec.md#personal-tool-server-grants)).
   named. GitHub sessions are unaffected: their
   mode is not chosen (400), and the console offers no control there; nor is
   a thread that is no session. Only a person chooses
-  (`PUT /api/threads/{id}/who-answers`, audited, never a credential):
+  (`PUT /api/v1/sessions/{id}/who-answers`, audited, never a credential):
   anyone who may post in the session for its agent or only when named, and
   whoever started it or an owner of its project for `decide`, which may
   start several runs a message. Each change is a line in the transcript, said
   by who made it. The console shows the mode as quiet text under the
   composer. A tag always wins, and Post Only always posts only.
 - **A session is handed to another agent** from then on with
-  `POST /api/sessions/{id}/handoff`, by whoever started it or an owner of
+  `POST /api/v1/sessions/{id}/handoff`, by whoever started it or an owner of
   its project (only an owner, for a session nobody started), to an agent
   available where it is filed that everyone reading it may read. A child
   session keeps the agent it was opened for. The person who hands it off
@@ -1232,7 +1232,7 @@ A thread on a chat surface, a Slack thread today, has one root session, as a
 console chat does: the place's, keyed by its address
 (`slack://<team>/<channel>/<thread ts>`) and owned by the entry agent (or,
 on a server that ships no agents of its own, by the client's default). The
-chat service (`apps/chat`) posts each person's message to `POST /api/sessions`
+chat service (`apps/chat`) posts each person's message to `POST /api/v1/sessions`
 with `surface` and `act_as`; only the client's own machine may, for a person
 of the client. The first message starts the root (201), filed where the
 Slack channel is bound, else in the client's home (private for a direct
@@ -1311,7 +1311,7 @@ ask refuses the message.
   never one kept in the setting. Each question is one short, low-effort call
   with a deadline, counted in usage and held to the spend and token limits
   of the workspace, the project and the agent asked about; at a limit
-  nothing is asked. It changes through `PUT /api/settings/router`
+  nothing is asked. It changes through `PUT /api/v1/settings/router`
   (`clients:write`); a settings write keeps it. A program built on
   Humagen may supply its own asker through `platform.Config.Router`, which
   comes first; `join.Words` is a deterministic one, with no model, that
@@ -1319,11 +1319,11 @@ ask refuses the message.
 - An asker that fails, or an answer it cannot read, counts as no.
 - A run that joined on its own records `humagen.picked`, "Joined on its own:
   <reason>".
-- `GET /api/join?q=<message>&project=<name>` (`agents:read`) previews each
+- `GET /api/v1/join?q=<message>&project=<name>` (`agents:read`) previews each
   agent's answer, `{decisions: [{agent, join, reason}]}`, without starting
   anything: the agents search found answer, every other one says search
   passed it over. Agents the caller may not read are left out.
-- `POST /api/runs` with `agent` omitted uses the default chain; with none
+- `POST /api/v1/runs` with `agent` omitted uses the default chain; with none
   set, or `agent: "*"` (or `auto`), the message lands as above: the entry
   agent's run, or the first run that joined, is returned and the others
   start in the same conversation. Only a place where no agent may answer
@@ -1342,7 +1342,7 @@ automatic review is the connection's switch. A client's default may be `*`, and 
 in-process connectors may ask for it too; `surface.stamp` then asks the
 agents available where the run is filed that the client may route to, before
 admission, and each that joins gets a tag of its own. The Slack app built on
-the API names the client it answers for: `POST /api/runs` takes `act_as
+the API names the client it answers for: `POST /api/v1/runs` takes `act_as
 {client, user}`, and `Converse` applies that client's allow-list and default,
 asking only the agents the client may route to.
 `stamp` also writes `humagen.project` and `humagen.channel` from the binding, and
@@ -1456,7 +1456,7 @@ the reader cannot see never reaches their stream.
 
 ### Who posts
 
-- **People**: `POST /api/projects/{name}/announcements` with `{subject, text,
+- **People**: `POST /api/v1/projects/{name}/announcements` with `{subject, text,
   severity}`, by anyone whose role is at least `Project.Announce` (owner by
   default). `From{person}`, key `announce:<project>:<seq>`. The author or an
   owner withdraws it.
@@ -1699,50 +1699,50 @@ mirror. `{name}` is `~` for the root (a name cannot start with `~`).
 
 | Route | Permission | Notes |
 |---|---|---|
-| `GET /api/projects` | `projects:read` | `?parent=&within=`. `{projects: ProjectView[]}` in tree order, at most 100. `ProjectView` = Project + `{depth, path: [{name, title, kind}] (<= 4), children, conversations, active, active_at?, schedules, notes, proposed}`. Today's `updated_at`, which meant activity, becomes `active_at` |
-| `POST /api/projects` | `projects:write` | `ProjectInput{name, title?, description?, kind?, parent?, account?, instructions?}` → 201. 400 kind rule or depth; 409 exists; 429 cap |
-| `GET /api/projects/{name}` | `projects:read` | `ProjectDetail{project: ProjectView, ancestors (<= 4), children (<= 100), limits: [{scope, from}]}` |
-| `PUT /api/projects/{name}` | `projects:write` | `ProjectUpdate{version, title, description, account, instructions}`; `name`, `kind`, `parent` are 400. 409 stale version or managed field |
-| `DELETE /api/projects/{name}` | `projects:write` | 204; 409 `ErrInUse` names what still points at it |
-| `GET /api/projects/{name}/history` | `projects:read` | `?limit (<= 200, default 50)&before` → `{changes, next}` |
+| `GET /api/v1/projects` | `projects:read` | `?parent=&within=`. `{projects: ProjectView[]}` in tree order, at most 100. `ProjectView` = Project + `{depth, path: [{name, title, kind}] (<= 4), children, conversations, active, active_at?, schedules, notes, proposed}`. Today's `updated_at`, which meant activity, becomes `active_at` |
+| `POST /api/v1/projects` | `projects:write` | `ProjectInput{name, title?, description?, kind?, parent?, account?, instructions?}` → 201. 400 kind rule or depth; 409 exists; 429 cap |
+| `GET /api/v1/projects/{name}` | `projects:read` | `ProjectDetail{project: ProjectView, ancestors (<= 4), children (<= 100), limits: [{scope, from}]}` |
+| `PATCH /api/v1/projects/{name}` | `projects:write` | `ProjectUpdate{version, title, description, account, instructions}`; `name`, `kind`, `parent` are 400. 409 stale version or managed field |
+| `DELETE /api/v1/projects/{name}` | `projects:write` | 204; 409 `ErrInUse` names what still points at it |
+| `GET /api/v1/projects/{name}/history` | `projects:read` | `?limit (<= 200, default 50)&before` → `{changes, next}` |
 | memory routes | `projects:read` (GET) / `projects:write` | paths and shapes unchanged; regated from `runs:*` |
-| `GET /api/threads` | `runs:read` | gains `project=&within=` |
-| `GET /api/settings`, `PUT /api/settings` | unchanged | `projects` removed; a PUT that names it is 400 |
-| `PUT /api/policies` | `billing:write` | `exists()` reads the store; applied along the chain |
+| `GET /api/v1/sessions?view=thread` | `runs:read` | gains `project=&within=` |
+| `GET /api/v1/settings`, `PUT /api/v1/settings` | unchanged | `projects` removed; a PUT that names it is 400 |
+| `PUT /api/v1/policies` | `billing:write` | `exists()` reads the store; applied along the chain |
 
 ### Phase 2
 
 | Route | Permission | Notes |
 |---|---|---|
-| `GET /api/projects` | `projects:read` | paged: `limit` (<= 200), `before`, `q` (name, title, description, customer), `kind`; the cap rises to 500. Each view adds `access {role, from, via}` and `actions: string[]` |
-| `GET`, `PUT /api/projects/{name}/members` | `projects:read` / `projects:write` | `{version, members (<= 100)}`; GET also lists inherited owners with `from` |
-| `GET`, `PUT /api/projects/{name}/experts` | `projects:read` / `projects:write` | `{version, experts (<= 50)}` |
-| `POST /api/projects/{name}/move` | `projects:write` | `{version, parent}` → ProjectView. 400 cycle, depth, kind, openness; 403 the limit rule; 409 a default, a homed agent or a schedule below it that would lose its agent |
-| `PUT /api/projects/{name}` | `projects:write` | gains `kind`, `archived`; on the root, `kinds` |
-| `PUT`, `DELETE /api/projects/{name}/limits` | `projects:write` | owner of a strict ancestor; writes a project-scope policy with `Authority: owner`; looser than the effective chain is 400 naming the binding scope; an admin policy is 409 |
-| `GET /api/people` | `people:read` | `?q=&limit=` (<= 50)`&before=` → `{people: [{subject?, name?, handle, roles, picture, seen_at?, projects?, projects_more?}], next}`; a subject that holds an address is left out, and so is anyone known only by one, except for a reader with `agents:write` or `alerts:write`, who names people by subject in approvers, answerers and an alert rule's notify and so is given every subject. `projects` is the person's own projects the reader may see (none without `projects:read`), at most 20 |
+| `GET /api/v1/projects` | `projects:read` | paged: `limit` (<= 200), `before`, `q` (name, title, description, customer), `kind`; the cap rises to 500. Each view adds `access {role, from, via}` and `actions: string[]` |
+| `GET`, `PUT /api/v1/projects/{name}/members` | `projects:read` / `projects:write` | `{version, members (<= 100)}`; GET also lists inherited owners with `from` |
+| `GET`, `PUT /api/v1/projects/{name}/experts` | `projects:read` / `projects:write` | `{version, experts (<= 50)}` |
+| `POST /api/v1/projects/{name}/move` | `projects:write` | `{version, parent}` → ProjectView. 400 cycle, depth, kind, openness; 403 the limit rule; 409 a default, a homed agent or a schedule below it that would lose its agent |
+| `PATCH /api/v1/projects/{name}` | `projects:write` | gains `kind`, `archived`; on the root, `kinds` |
+| `PUT`, `DELETE /api/v1/projects/{name}/limits` | `projects:write` | owner of a strict ancestor; writes a project-scope policy with `Authority: owner`; looser than the effective chain is 400 naming the binding scope; an admin policy is 409 |
+| `GET /api/v1/people` | `people:read` | `?q=&limit=` (<= 50)`&before=` → `{people: [{subject?, name?, handle, roles, picture, seen_at?, projects?, projects_more?}], next}`; a subject that holds an address is left out, and so is anyone known only by one, except for a reader with `agents:write` or `alerts:write`, who names people by subject in approvers, answerers and an alert rule's notify and so is given every subject. `projects` is the person's own projects the reader may see (none without `projects:read`), at most 20 |
 
 ### Phase 3
 
 | Route | Permission | Notes |
 |---|---|---|
-| `GET`, `PUT /api/projects/{name}/agents` | `projects:read` / `projects:write` | `{version, enable (<= 64), allow?, default?}`; GET adds `available {all, names (<= 64)}`, `homes`, `default_resolved {agent, from}` |
-| `PUT /api/agents/{name}/home` | `agents:write` | `{project}` ("" is none); 409 in use |
-| `GET /api/agents/{name}` | `agents:read` | gains `home` |
-| `GET /api/join` | `agents:read` | `?q=&project=`, each agent's answer without starting anything; replaces `GET /api/pick` |
-| `POST /api/runs` | `runs:write` | `agent` omitted uses the default chain; none is 409; `*` (or `auto`) asks the best few agents search finds through the workspace's router, and none taking it is 409; not available is 403 |
-| `PUT /api/settings` | `agents:write` | `baseline` removed (400) |
+| `GET`, `PUT /api/v1/projects/{name}/agents` | `projects:read` / `projects:write` | `{version, enable (<= 64), allow?, default?}`; GET adds `available {all, names (<= 64)}`, `homes`, `default_resolved {agent, from}` |
+| `PUT /api/v1/agents/{name}/home` | `agents:write` | `{project}` ("" is none); 409 in use |
+| `GET /api/v1/agents/{name}` | `agents:read` | gains `home` |
+| `POST /api/v1/routing-previews` | `agents:read` | body `{q, project}`, each agent's answer without starting anything; replaces `GET /api/v1/pick` |
+| `POST /api/v1/runs` | `runs:write` | `agent` omitted uses the default chain; none is 409; `*` (or `auto`) asks the best few agents search finds through the workspace's router, and none taking it is 409; not available is 403 |
+| `PUT /api/v1/settings` | `agents:write` | `baseline` removed (400) |
 
 ### Phase 4
 
 | Route | Permission | Notes |
 |---|---|---|
-| `GET /api/projects/{name}/inbox` | `projects:read` | `?kind` (inline enum, repeatable) `&children&state&limit&before` (state open or all) → `{messages, next}`. A `project:` audience entry matches any reader of the project here |
-| `POST /api/projects/{name}/announcements` | `projects:write` | `{subject 1..150, text 1..4000, severity}` (info or warning) → 201 InboxMessage; 429 rate |
-| `DELETE /api/projects/{name}/announcements/{id}` | `projects:write` | 204; 404 for an id that is not an announcement in this project |
-| `GET /api/inbox/count` | `runs:read` | `{open, unread, updates}` |
-| `GET /api/inbox` | `runs:read` | gains `project=`; `InboxKind` gains `announcement` |
-| `PUT /api/preferences` | none | gains `muted` |
+| `GET /api/v1/projects/{name}/inbox` | `projects:read` | `?kind` (inline enum, repeatable) `&children&state&limit&before` (state open or all) → `{messages, next}`. A `project:` audience entry matches any reader of the project here |
+| `POST /api/v1/projects/{name}/announcements` | `projects:write` | `{subject 1..150, text 1..4000, severity}` (info or warning) → 201 InboxMessage; 429 rate |
+| `DELETE /api/v1/projects/{name}/announcements/{id}` | `projects:write` | 204; 404 for an id that is not an announcement in this project |
+| `GET /api/v1/inbox/count` | `runs:read` | `{open, unread, updates}` |
+| `GET /api/v1/inbox` | `runs:read` | gains `project=`; `InboxKind` gains `announcement` |
+| `PATCH /api/v1/preferences` | none | gains `muted` |
 
 ### Phase 5
 
@@ -1755,16 +1755,16 @@ Tools: `project_changes`, `runs_summary(project)`.
 
 | Route | Permission | Notes |
 |---|---|---|
-| `GET /api/projects/{name}/channels` | `projects:read` | at most 20 |
-| `POST /api/projects/{name}/channels` | `projects:write` | `{name, title?, purpose?, default?}`; owner |
-| `PUT`, `DELETE /api/projects/{name}/channels/{channel}` | `projects:write` | DELETE archives; `general` is 409 |
-| `GET /api/threads` | `runs:read` | gains `channel=`; only threads the caller may read |
-| `POST /api/threads` | `runs:write` | `{project, channel, visibility (required), title?, default?, text, post_only?}` → 201 `{thread, message, runs, refused}`. `private` is 409 until phase 7 |
-| `GET /api/threads/{id}` | `runs:read` | `{thread, turns, next}`: messages and runs in order, 200 a page with a cursor (today unbounded) |
-| `POST /api/threads/{id}/messages` | `runs:write` | `{text, after?, post_only?, answers? {run, question}, act_as?}` → 201 `{message, runs, notified, refused}` |
-| `PUT /api/threads/{id}` | `runs:write` | `{version, title?, visibility?, default?}` |
-| `PUT /api/threads/{id}/participants` | `runs:write` | `{version, add?, remove?}` (<= 50 in all) |
-| `GET /api/events` | `runs:read` | new `event: thread` notice `{id, message, at}`, filtered by who may read the thread |
+| `GET /api/v1/projects/{name}/channels` | `projects:read` | at most 20 |
+| `POST /api/v1/projects/{name}/channels` | `projects:write` | `{name, title?, purpose?, default?}`; owner |
+| `PUT`, `DELETE /api/v1/projects/{name}/channels/{channel}` | `projects:write` | DELETE archives; `general` is 409 |
+| `GET /api/v1/sessions?view=thread` | `runs:read` | gains `channel=`; only threads the caller may read |
+| `POST /api/v1/sessions?view=thread` | `runs:write` | `{project, channel, visibility (required), title?, default?, text, post_only?}` → 201 `{thread, message, runs, refused}`. `private` is 409 until phase 7 |
+| `GET /api/v1/sessions/{id}?view=thread` | `runs:read` | `{thread, turns, next}`: messages and runs in order, 200 a page with a cursor (today unbounded) |
+| `POST /api/v1/sessions/{id}/messages?view=thread` | `runs:write` | `{text, after?, post_only?, answers? {run, question}, act_as?}` → 201 `{message, runs, notified, refused}` |
+| `PATCH /api/v1/sessions/{id}` | `runs:write` | `{version, title?, visibility?, default?}` |
+| `PATCH /api/v1/sessions/{id}/participants` | `runs:write` | `{version, add?, remove?}` (<= 50 in all) |
+| `GET /api/v1/events` | `runs:read` | new `event: thread` notice `{id, message, at}`, filtered by who may read the thread |
 
 The inbox gains kind `mention`: To is the tagged person and the key is
 `mention:<message>:<subject>`. Its `mention` part is `{thread, message,
@@ -1781,7 +1781,7 @@ One predicate, `p.Sees(who, place)`, filters every read of:
 - artifacts and their downloads;
 - schedules and the inbox;
 - memory and pending memory;
-- `/api/agents` (homed agents);
+- `/api/v1/agents` (homed agents);
 - the agents a client, a project's lists and the workspace's settings name;
 - the agents a spec may call, its approvals of those calls and who may
   approve them, a call policy's `allow` and `trusted`, a run manifest's
@@ -1803,46 +1803,46 @@ lives only when everyone reads that project.
 
 | Route | Permission | Notes |
 |---|---|---|
-| `PUT /api/projects/{name}/channels/{channel}` | `projects:write` | gains `slack {client, channel}`; owner; the client must be a Slack client in the tenant; binding a Slack channel, or moving a binding, also takes `clients:write` (403), as every new thread there is filed in the project; keeping or removing one takes only the owner. The channel gains `bound_at`: set when a binding is made or moved, kept while it holds, absent while unbound |
-| `GET /api/clients/{id}/bindings` | `clients:read` | `[{slack_channel, project, channel, bound_at}]`, at most 200; `bound_at` is when the binding was made, and the Slack app catches up on nothing announced before it. A binding made before Humagen kept the time reads as bound at its channel's last change |
-| `PUT /api/clients/{id}` | `clients:write` | gains `home {project, channel}` |
-| `POST /api/clients`, `PUT /api/clients/{id}` | `clients:write` | `github` gains `login`, the app's own GitHub login (`humagen[bot]`); one that is not a GitHub login is 400. A comment that mentions it and names no agent asks the client's default, then its home channel's chain (docs/reference/github.md) |
-| `POST /api/threads`, `POST /api/threads/{id}/messages` | `runs:write` | gain `surface {client, channel, ts}`: find or create the thread by surface. The platform files it from the binding, never from a request field, and only for the client's `slack.machine` |
-| `POST /api/threads` | `runs:write` | a surface at the channel and ts of an announcement's Slack post, as the client's receipt records, starts a thread seeded with it where the Slack channel's binding files it in the announcement's project; `Thread` gains `announcement`, its inbox id. There a reply to one that was withdrawn, or to a draft, is 410 and starts nothing. Filed anywhere else, it starts as any other thread |
-| `GET /api/threads/{id}` | `runs:read` | a seeded thread's turns start with the announcement as it stands when read: `ThreadTurn.kind` gains `announcement`, and `ThreadAnnouncement {id, kind (person, agent), by, name?, subject?, text?, withdrawn?, at}`. A withdrawn one says only that |
-| `PUT /api/inbox/{id}/deliveries/{client}` | `runs:write` | `{channel, ts}` → 204; only the client's machine. The same post again after the message changed moves the receipt's `at` on, so it says the post shows it; otherwise it changes nothing |
-| `GET /api/projects/{name}/inbox`, `GET /api/inbox/{id}` | `projects:read` / `runs:read` | show a client's machine its own client's receipts (`deliveries`, and `delivered` in a message's history) and nobody else any, as every inbox read does: the Slack app catches up from the project's inbox |
-| `GET /api/inbox`, `GET /api/inbox/count`, `GET /api/inbox/{id}` | `runs:read` | gain `act_as_client` and `act_as_user` for a client's machine, resolved through `Client.ActsFor`; the person must hold `runs:read` themselves (403) |
-| `GET /api/inbox` | `runs:read` | gains `needs=true`, what `open` counts: posted announcements are left out before the page is cut, and an agent's draft is kept. The Slack Home's Needs you reads it. And `news=true`, what `updates` counts: posted announcements alone, never a draft. What's new reads it, in the console and in Slack |
-| `GET /api/events` | `runs:read` | an `inbox` notice to a client's machine gains `for {client, user}`: the person it maps whom a mention or a question is addressed to, by subject or by a role they hold, one notice for each, at most 20 |
-| `GET /api/projects` | `projects:read` | gains `act_as_client` and `act_as_user` for a client's machine, as the inbox does: the projects that person may see, each as they see it. The person must hold `projects:read` themselves (403); one without the other is 400 |
-| `GET /api/projects`, `GET /api/projects/{name}` | `projects:read` | each `ProjectView` gains `mine`: whether the project names the caller, which is what Your projects lists (see App Home under Slack) |
+| `PATCH /api/v1/projects/{name}/channels/{channel}` | `projects:write` | gains `slack {client, channel}`; owner; the client must be a Slack client in the tenant; binding a Slack channel, or moving a binding, also takes `clients:write` (403), as every new thread there is filed in the project; keeping or removing one takes only the owner. The channel gains `bound_at`: set when a binding is made or moved, kept while it holds, absent while unbound |
+| `GET /api/v1/clients/{id}/bindings` | `clients:read` | `[{slack_channel, project, channel, bound_at}]`, at most 200; `bound_at` is when the binding was made, and the Slack app catches up on nothing announced before it. A binding made before Humagen kept the time reads as bound at its channel's last change |
+| `PUT /api/v1/clients/{id}` | `clients:write` | gains `home {project, channel}` |
+| `POST /api/v1/clients`, `PUT /api/v1/clients/{id}` | `clients:write` | `github` gains `login`, the app's own GitHub login (`humagen[bot]`); one that is not a GitHub login is 400. A comment that mentions it and names no agent asks the client's default, then its home channel's chain (docs/reference/github.md) |
+| `POST /api/v1/sessions?view=thread`, `POST /api/v1/sessions/{id}/messages?view=thread` | `runs:write` | gain `surface {client, channel, ts}`: find or create the thread by surface. The platform files it from the binding, never from a request field, and only for the client's `slack.machine` |
+| `POST /api/v1/sessions?view=thread` | `runs:write` | a surface at the channel and ts of an announcement's Slack post, as the client's receipt records, starts a thread seeded with it where the Slack channel's binding files it in the announcement's project; `Thread` gains `announcement`, its inbox id. There a reply to one that was withdrawn, or to a draft, is 410 and starts nothing. Filed anywhere else, it starts as any other thread |
+| `GET /api/v1/sessions/{id}?view=thread` | `runs:read` | a seeded thread's turns start with the announcement as it stands when read: `ThreadTurn.kind` gains `announcement`, and `ThreadAnnouncement {id, kind (person, agent), by, name?, subject?, text?, withdrawn?, at}`. A withdrawn one says only that |
+| `PUT /api/v1/inbox/{id}/deliveries/{client}` | `runs:write` | `{channel, ts}` → 204; only the client's machine. The same post again after the message changed moves the receipt's `at` on, so it says the post shows it; otherwise it changes nothing |
+| `GET /api/v1/projects/{name}/inbox`, `GET /api/v1/inbox/{id}` | `projects:read` / `runs:read` | show a client's machine its own client's receipts (`deliveries`, and `delivered` in a message's history) and nobody else any, as every inbox read does: the Slack app catches up from the project's inbox |
+| `GET /api/v1/inbox`, `GET /api/v1/inbox/count`, `GET /api/v1/inbox/{id}` | `runs:read` | gain `act_as_client` and `act_as_user` for a client's machine, resolved through `Client.ActsFor`; the person must hold `runs:read` themselves (403) |
+| `GET /api/v1/inbox` | `runs:read` | gains `needs=true`, what `open` counts: posted announcements are left out before the page is cut, and an agent's draft is kept. The Slack Home's Needs you reads it. And `news=true`, what `updates` counts: posted announcements alone, never a draft. What's new reads it, in the console and in Slack |
+| `GET /api/v1/events` | `runs:read` | an `inbox` notice to a client's machine gains `for {client, user}`: the person it maps whom a mention or a question is addressed to, by subject or by a role they hold, one notice for each, at most 20 |
+| `GET /api/v1/projects` | `projects:read` | gains `act_as_client` and `act_as_user` for a client's machine, as the inbox does: the projects that person may see, each as they see it. The person must hold `projects:read` themselves (403); one without the other is 400 |
+| `GET /api/v1/projects`, `GET /api/v1/projects/{name}` | `projects:read` | each `ProjectView` gains `mine`: whether the project names the caller, which is what Your projects lists (see App Home under Slack) |
 
 ### Phase 9
 
 | Route | Permission | Notes |
 |---|---|---|
-| `GET /api/projects/{name}/knowledge` | `projects:read` | `{version, knowledge (<= 8), given: [{name, from}] (<= 16)}`: what the project names, and what a run filed there is given, nearest first. Both empty for a caller without `knowledge:read` |
-| `PUT /api/projects/{name}/knowledge` | `projects:write` | `{version, knowledge}`; owner, and `knowledge:read` (403); each newly named a source the workspace has (400); 409 stale version or a list the file sets |
-| `GET /api/threads/{id}` | `runs:read` | a thread seeded with a release's notes starts with them from humagen: `ThreadAnnouncement.kind` gains `system`, with `by: humagen` and no `name` |
-| `GET /api/inbox/{id}` | `runs:read` | a message retention dropped is 404, as one that never was. Its receipts go with it, so a reply under its Slack post starts a thread as any other (`POST /api/threads`), and a thread seeded with it no longer starts with it |
+| `GET /api/v1/projects/{name}/knowledge` | `projects:read` | `{version, knowledge (<= 8), given: [{name, from}] (<= 16)}`: what the project names, and what a run filed there is given, nearest first. Both empty for a caller without `knowledge:read` |
+| `PUT /api/v1/projects/{name}/knowledge` | `projects:write` | `{version, knowledge}`; owner, and `knowledge:read` (403); each newly named a source the workspace has (400); 409 stale version or a list the file sets |
+| `GET /api/v1/sessions/{id}?view=thread` | `runs:read` | a thread seeded with a release's notes starts with them from humagen: `ThreadAnnouncement.kind` gains `system`, with `by: humagen` and no `name` |
+| `GET /api/v1/inbox/{id}` | `runs:read` | a message retention dropped is 404, as one that never was. Its receipts go with it, so a reply under its Slack post starts a thread as any other (`POST /api/v1/sessions?view=thread`), and a thread seeded with it no longer starts with it |
 
 `Project` gains `knowledge`, left out for a caller without `knowledge:read`,
 and `ProjectChange.what` gains `knowledge`. Release notes and retention add
 no route and change no shape: they are `workspace.release_notes` and
 `workspace.inbox_retention` in the Platform document, and
-`GET /api/inbox/count` answers the same `{open, unread, updates}`, added up
+`GET /api/v1/inbox/count` answers the same `{open, unread, updates}`, added up
 from counters.
 
 ### Conversations in the console
 
 | Route | Permission | Notes |
 |---|---|---|
-| `POST /api/threads` | `runs:write` | `visibility` left out (with no `surface`) is `private`: the starter is the first participant. A message a person posts as themselves runs only the agents it tags; untagged it starts nothing, `rule: untagged` |
-| `POST /api/threads/{id}/messages` | `runs:write` | the same rule: posted as the caller themselves, only tags start runs, and a tagged agent is sent the conversation so far. A client posting with `act_as` keeps the defaults |
-| `POST /api/threads/{id}/share` | `runs:write` | `ThreadShare{project?, channel?, add?: [handle] (<= 50)}` → 200 `ThreadShared`, the thread as `getThread` reads it with `not_added: [{handle, reason}]`. A person who cannot read the target project is not added; each person added is told once in their inbox. Only a participant shares (403); making a private thread shared or moving one also takes its starter, while a member, or an owner of its project (403), and a member of the target project (403, 404 for one the caller cannot see); `project` left out keeps the thread's own, `channel` left out keeps the thread's own in its own project and is `general` in another; an archived channel or a handle nobody goes by is 400; moving a thread that has runs is 409 "a conversation that has runs stays in its project" (or "in its channel"); a default that cannot answer where it moves is cleared; a surface's thread does not move or change visibility (400); a change made meanwhile is 409 |
-| `GET /api/threads/{id}` | `runs:read` | `answers` stays on the wire: who answers an untagged message a client posts. The console no longer shows it. `thread.agents` and `thread.mode` are the selection, without agents the caller may not read |
-| `POST /api/threads`, `PUT /api/threads/{id}` | `runs:write` | gain `agents: [name] (<= 5)` and `mode: join \| all` (`join` when two or more are named and no mode; none with fewer than two; a stored `best_fit` reads as `join`). Each agent must be available in the project (400, one the caller may not read as one that does not exist); `all` over more than 3 is 400. The PUT also takes `project` and `channel`, which move a private conversation while no run has been filed in it (409 after; 400 for a shared or surface thread). A PUT that changes only `agents` and `mode` takes anyone who may post in the thread; a move takes its starter or an owner of its project, as Share does |
+| `POST /api/v1/sessions?view=thread` | `runs:write` | `visibility` left out (with no `surface`) is `private`: the starter is the first participant. A message a person posts as themselves runs only the agents it tags; untagged it starts nothing, `rule: untagged` |
+| `POST /api/v1/sessions/{id}/messages?view=thread` | `runs:write` | the same rule: posted as the caller themselves, only tags start runs, and a tagged agent is sent the conversation so far. A client posting with `act_as` keeps the defaults |
+| `POST /api/v1/sessions/{id}/share` | `runs:write` | `ThreadShare{project?, channel?, add?: [handle] (<= 50)}` → 200 `ThreadShared`, the thread as `getThread` reads it with `not_added: [{handle, reason}]`. A person who cannot read the target project is not added; each person added is told once in their inbox. Only a participant shares (403); making a private thread shared or moving one also takes its starter, while a member, or an owner of its project (403), and a member of the target project (403, 404 for one the caller cannot see); `project` left out keeps the thread's own, `channel` left out keeps the thread's own in its own project and is `general` in another; an archived channel or a handle nobody goes by is 400; moving a thread that has runs is 409 "a conversation that has runs stays in its project" (or "in its channel"); a default that cannot answer where it moves is cleared; a surface's thread does not move or change visibility (400); a change made meanwhile is 409 |
+| `GET /api/v1/sessions/{id}?view=thread` | `runs:read` | `answers` stays on the wire: who answers an untagged message a client posts. The console no longer shows it. `thread.agents` and `thread.mode` are the selection, without agents the caller may not read |
+| `POST /api/v1/sessions?view=thread`, `PATCH /api/v1/sessions/{id}` | `runs:write` | gain `agents: [name] (<= 5)` and `mode: join \| all` (`join` when two or more are named and no mode; none with fewer than two; a stored `best_fit` reads as `join`). Each agent must be available in the project (400, one the caller may not read as one that does not exist); `all` over more than 3 is 400. The PUT also takes `project` and `channel`, which move a private conversation while no run has been filed in it (409 after; 400 for a shared or surface thread). A PUT that changes only `agents` and `mode` takes anyone who may post in the thread; a move takes its starter or an owner of its project, as Share does |
 
 `ThreadRule` gains `untagged` and `routed`. `ThreadMode` is new. `Run` gains
 `routed` (`join` or `all`): set on a run the thread's selection started,
@@ -1852,11 +1852,11 @@ kept with the run whatever the selection becomes, and absent otherwise.
 
 | Route | Permission | Notes |
 |---|---|---|
-| `GET /api/projects/{name}/skills` | `projects:read` | `{version, skills: [{name, description, argument_hint?, instructions}] (<= 32), offered: [{name, description, argument_hint, from}] (<= 128)}`: what the project declares, and what a message posted there can name, nearest first |
-| `PUT /api/projects/{name}/skills` | `projects:write` | `{version, skills}`; owner, `projects:govern` for the workspace and company projects (403); a name twice or a field past its bound is 400; 409 stale version or skills the file declares |
-| `GET /api/skills` | `projects:read` | `?project=` (`~` or left out for the workspace) → `{skills: [{name, description, argument_hint, from}]}` (<= 128), what the console offers after `/`, without instructions. A project the caller cannot see is 404 |
-| `GET /api/mentions` | `projects:read` | `?project=` → `{kinds: [{kind, title, resolves}]}`, the built-in `sme` and `skill` first. With `&kind=K&q=prefix` → `{items: [{name, description?}]}` (<= 20) by name, the items whose name starts with `q`, ignoring case. A kind the workspace does not have, or a project the caller cannot see, is 404; `q` without `kind` is 400; people complete only with `people:read` |
-| `POST /api/threads`, `POST /api/threads/{id}/messages` | `runs:write` | a skill nobody on the chain declares is 400 "there is no skill called ..." before anything is posted, in the console; a console message that names a skill and tags no agent asks the agents, and each that joins is told the skill; a client's message is answered by its default with the skill |
+| `GET /api/v1/projects/{name}/skills` | `projects:read` | `{version, skills: [{name, description, argument_hint?, instructions}] (<= 32), offered: [{name, description, argument_hint, from}] (<= 128)}`: what the project declares, and what a message posted there can name, nearest first |
+| `PUT /api/v1/projects/{name}/skills` | `projects:write` | `{version, skills}`; owner, `projects:govern` for the workspace and company projects (403); a name twice or a field past its bound is 400; 409 stale version or skills the file declares |
+| `GET /api/v1/skills` | `projects:read` | `?project=` (`~` or left out for the workspace) → `{skills: [{name, description, argument_hint, from}]}` (<= 128), what the console offers after `/`, without instructions. A project the caller cannot see is 404 |
+| `GET /api/v1/mentions` | `projects:read` | `?project=` → `{kinds: [{kind, title, resolves}]}`, the built-in `sme` and `skill` first. With `&kind=K&q=prefix` → `{items: [{name, description?}]}` (<= 20) by name, the items whose name starts with `q`, ignoring case. A kind the workspace does not have, or a project the caller cannot see, is 404; `q` without `kind` is 400; people complete only with `people:read` |
+| `POST /api/v1/sessions?view=thread`, `POST /api/v1/sessions/{id}/messages?view=thread` | `runs:write` | a skill nobody on the chain declares is 400 "there is no skill called ..." before anything is posted, in the console; a console message that names a skill and tags no agent asks the agents, and each that joins is told the skill; a client's message is answered by its default with the skill |
 
 `ThreadMention.kind` gains `skill` and `role`; `Project` gains `skills`,
 each without its instructions (`ProjectSkillBrief`), in a view and in a
@@ -2056,13 +2056,13 @@ An unknown tab falls back to the default through `pick`. Names never hold
     "Private" in words;
   - one chat bar, the same as Home's, with completion: `@` over available
     agents (AgentMark), people (never the person typing) and the
-    mention kinds that name people or roles (read from `GET /api/mentions`),
-    which complete further to their items (`GET /api/mentions?kind=`); never
+    mention kinds that name people or roles (read from `GET /api/v1/mentions`),
+    which complete further to their items (`GET /api/v1/mentions?kind=`); never
     a skill, nor `@skill:` or another kind over skills. Tab or Enter picks the
     highlighted item, the arrow keys move, Escape closes. Each kind keeps a
     place in the list's eight. `$` opens nothing;
   - `/` at the start of the message or after a space opens the command
-    menu over the project's skills (`GET /api/skills`), the only way the
+    menu over the project's skills (`GET /api/v1/skills`), the only way the
     console offers them: each row `/name`, its description and the
     kind (Skill), filtered as the name is typed, closest name first, then by
     description, the matched letters highlighted. A skill the message already
@@ -2082,8 +2082,8 @@ An unknown tab falls back to the default through `pick`. Names never hold
     two agents or more, text on that row chooses Each Decides (each of them
     decides whether to take a message, and each that does answers) or All
     of Them (each answers, side by side). The selection is the
-    conversation's: sent with `POST /api/threads` as `agents` and `mode`
-    (`join` or `all`) and saved with `PUT /api/threads/{id}`, so it shows
+    conversation's: sent with `POST /api/v1/sessions?view=thread` as `agents` and `mode`
+    (`join` or `all`) and saved with `PATCH /api/v1/sessions/{id}`, so it shows
     for everyone in it after a reload. An answer an agent gave because it
     was selected, not tagged, says "helper joined on its own", read from
     the run's `routed`,
@@ -2097,7 +2097,7 @@ An unknown tab falls back to the default through `pick`. Names never hold
     opens a dialog at `/conversations/{id}/share`: the project (only while no agent
     has run in it; the server's 409 is said in words), the channel (general
     by default) and people to add, completed as they are typed. It calls
-    `POST /api/threads/{id}/share` and then reads as shared there, with no
+    `POST /api/v1/sessions/{id}/share` and then reads as shared there, with no
     Share, and says who was told in their inbox and who was not added, with
     the platform's reason (`not_added`);
   - a question addressed to an expert shown still, with "Reply".
@@ -2105,7 +2105,7 @@ An unknown tab falls back to the default through `pick`. Names never hold
   Nothing waiting on a person animates; a mark shows thinking only while its
   run is live.
 - **Home.** The prompt-first chat bar, which starts a private conversation
-  (`POST /api/threads`, `visibility: private`, in the picked project's
+  (`POST /api/v1/sessions?view=thread`, `visibility: private`, in the picked project's
   general) and opens it at `/conversations/{id}`; there is no menu of who answers.
   Suggestions sit under the bar as quiet text until the person types; a
   pick writes its words and adds its agent as a chip, as a link with
@@ -2121,14 +2121,14 @@ An unknown tab falls back to the default through `pick`. Names never hold
 - **Inbox.** Announcements sit under What's new with a megaphone template;
   drafts and mentions sit in Needs you. On a broadcast the header reads "Hide
   for Me", with "Hidden for you. Others still see it." and "Show for Me",
-  which brings the reader's own copy back (`POST /api/inbox/{id}/unhide`;
+  which brings the reader's own copy back (`POST /api/v1/inbox/{id}/unhide`;
   `hidden` on the message says the copy is set aside for them alone). The
   author or an owner withdraws an announcement from the message itself, in
   the project it was filed in. A draft is laid out as an announcement but
   reads "Dismiss", which sets it aside for every owner, and offers no
   Withdraw, as it was never announced. The Inbox adopts `Page` for its
   title. The badge counts `open` only.
-- **Composer ProjectPicker.** Reads `GET /api/projects`, shows paths and kind
+- **Composer ProjectPicker.** Reads `GET /api/v1/projects`, shows paths and kind
   words, and searches name, title, description and customer. Completion
   offers only the agents available in the picked project; there is no agent
   menu. "Create Project" in Title Case.
@@ -2193,7 +2193,7 @@ and its total, What's new and Your projects to the same on both renderers.
   the question's answer.
 - **Announcements.** The app's `watchInbox` sees an announcement of a project
   whose `general` channel is bound. It posts it top-level once and records
-  `PUT /api/inbox/{id}/deliveries/{client}`, and the receipt is the record
+  `PUT /api/v1/inbox/{id}/deliveries/{client}`, and the receipt is the record
   of the post. The event stream does not replay, so each time it opens, at
   the start and after every reconnect, the app catches up: it reads each
   bound project's newest 50 announcements in the project's inbox, where its
@@ -2228,8 +2228,8 @@ and its total, What's new and Your projects to the same on both renderers.
   its owners is one, a posted announcement is not, and read with `needs=true`
   so that news newer than them never pushes them off the page), What's new (at
   most 5 posted announcements, read with `news=true`) and Your projects, read
-  as the mapped person through `act_as` (`GET /api/inbox` and `GET
-  /api/projects` with `act_as_client` and `act_as_user`), within the 100-block
+  as the mapped person through `act_as` (`GET /api/v1/inbox` and `GET
+  /api/v1/projects` with `act_as_client` and `act_as_user`), within the 100-block
   budget. Your projects are the projects that name the person (`mine` on each
   view): they are a member or an owner through an entry for their subject or a
   `role:<name>` they hold, on the project or as an owner of a project above
@@ -2349,7 +2349,7 @@ unchanged. `Withdraw` records `by` from now on; old withdrawals read as
 
 No bulk migration. A conversation with no thread record reads as shared, in
 `general` of its project (or of the root), with its runs' actors as
-participants. It gains a record the first time it changes. `POST /api/runs`
+participants. It gains a record the first time it changes. `POST /api/v1/runs`
 keeps working and files a new conversation as a shared thread in `general`.
 
 ### Phase 7: confinement
@@ -2438,7 +2438,7 @@ its parent's limit, and nothing claims privacy.
   merge apply.
 - **Console.** Projects tree grouped by kind; project page with breadcrumbs,
   Sub-projects, the Context tab (instructions, inherited notes) and the chain
-  under Limits; ProjectPicker on `/api/projects` with paths; Settings'
+  under Limits; ProjectPicker on `/api/v1/projects` with paths; Settings'
   projects editor removed; routes and tests.
 - **Tests.**
   - `pkg/projects`:
@@ -2484,14 +2484,14 @@ phase 2 and experts to phase 3, because addressing and threads need them.
 
 | # | Phase | Scope | Size |
 |---|---|---|---|
-| 2 | Explicit addressing, agents in projects, and the directory | `Agents{enable, allow, default}`, homes and the home route, `available(P)`, the one admission check. `@auto` as a reserved built-in over `pkg/pick`, defaults along the chain, the baseline migration. `POST /api/runs` without an agent, `GET /api/pick?project=`, `stamp` resolving `auto`, the Slack app's picker path removed. `pkg/people` and `GET /api/people` (who is in the workspace: name, handle, picture, roles, projects), from sign-ins, client people maps and the policy; a Directory in the console with People, Agents (platform and project agents, where each lives and is enabled, its handle and color) and Projects (the tree, kinds, what each holds), readable by everyone with `people:read`, `agents:read` and `projects:read`. Agents tab, composer menu and `@auto`, agent Access tab; spec `agents` and `agents[].project`. Status row "`@auto`, the built-in router" (once `pkg/pick`), and the new rows "Agents in projects", "Defaults along the chain" and "`pkg/people` and the Directory's people" | M-L |
-| 3 | Channels and shared threads | Channels on the record and their routes. `pkg/threads` with records, human messages, the tag grammar, participants, and defaults per channel and thread. Runs answering messages and the room transcript. Experts on projects (data and routes). Mentions in the inbox with Reply; `@sme` and `ask_person` addressed to experts; replies recorded as answers. Thread SSE and a paged `GET /api/threads/{id}`. Channel and Thread views with the `@` typeahead and Post Only. Shared threads only. Status row "Conversations", and the new rows "Channels on the project record", "Shared threads, tagging and the room", "Experts on projects" and "Mentions in the inbox" | L |
+| 2 | Explicit addressing, agents in projects, and the directory | `Agents{enable, allow, default}`, homes and the home route, `available(P)`, the one admission check. `@auto` as a reserved built-in over `pkg/pick`, defaults along the chain, the baseline migration. `POST /api/v1/runs` without an agent, `GET /api/v1/pick?project=`, `stamp` resolving `auto`, the Slack app's picker path removed. `pkg/people` and `GET /api/v1/people` (who is in the workspace: name, handle, picture, roles, projects), from sign-ins, client people maps and the policy; a Directory in the console with People, Agents (platform and project agents, where each lives and is enabled, its handle and color) and Projects (the tree, kinds, what each holds), readable by everyone with `people:read`, `agents:read` and `projects:read`. Agents tab, composer menu and `@auto`, agent Access tab; spec `agents` and `agents[].project`. Status row "`@auto`, the built-in router" (once `pkg/pick`), and the new rows "Agents in projects", "Defaults along the chain" and "`pkg/people` and the Directory's people" | M-L |
+| 3 | Channels and shared threads | Channels on the record and their routes. `pkg/threads` with records, human messages, the tag grammar, participants, and defaults per channel and thread. Runs answering messages and the room transcript. Experts on projects (data and routes). Mentions in the inbox with Reply; `@sme` and `ask_person` addressed to experts; replies recorded as answers. Thread SSE and a paged `GET /api/v1/sessions/{id}?view=thread`. Channel and Thread views with the `@` typeahead and Post Only. Shared threads only. Status row "Conversations", and the new rows "Channels on the project record", "Shared threads, tagging and the room", "Experts on projects" and "Mentions in the inbox" | L |
 | 4 | People and project roles | Members, `Resolve` and the intersection rule on every project route. Members propose notes and owners approve them. Owner-set tighten-only limits with `Policy.Authority`. Move (subtree check under the lock, the `billing:write` rule) and archive. Custom kinds; paged listing and the 500 cap. People, History and Limits tabs. Every project stays visible: `*` required. Status rows "Limits set by a project's owner" and "Project membership and per-project access" | L |
 | 5 | Project inboxes and announcements | Kind `announcement`, `Broadcast` with per-reader hide and snooze, `project:` audiences and `Reader.Projects`, `Count.updates`, `Withdraw(by)`. The project inbox route, post and withdraw routes with rate limits, `prefs.Muted`. Inbox tab, Home "What's new", Updates and "Hide for Me", adapter templates and parity tests. Status rows "`pkg/inbox`" through "Messages addressed to one person, one role, a project's members or its owners", and the new row "Project inboxes and announcements" | M |
 | 6 | Scheduled agents in projects (recaps) | `deliver` (project or inbox), posting on `ended()`, `agent_posts` and the draft part. `project_changes`, `runs_summary(project)`, the `Summarize` project filter, file-managed schedules in the spec. Schedules tab and "Add Weekly Recap". Status row "Schedule delivery", and the new row "Scheduled agents in projects (recaps)" | M |
 | 7 | Read confinement: members-only projects and private threads | `p.Sees` with 404 on every read path (runs, threads, events, manifest, trace, journal, analytics, artifacts and downloads, schedules, inbox, memory, homed agents). Private threads; members-only projects and the account default; no memory proposals from private threads. A contract sweep reads every GET and the event stream as a non-member. Status row "Project membership and per-project access" built, and the new row "Read confinement" | L, two PRs |
 | 8 | Slack and GitHub coworking | Channel bindings, client home, surface-keyed threads, addressing, the room's messages, mention and expert DMs, the reply modal. Announcements posted top-level with delivery receipts; App Home on the shared Home through `act_as`; GitHub on the same rule; docs/reference/slack.md. Status rows "Slack app (`apps/slack`)", "Questions in Slack" and "Schedule delivery", and the new row "Slack and GitHub coworking in projects" | L |
-| 9 | Release notes, knowledge sources inherited down the tree, inbox retention and per-reader counters | Built. Release notes: `workspace.release_notes` posts a release's breaking changes and features once, in the root's inbox from Humagen (`PostOnce`, keyed `release:<version>`); the Slack app's catch-up brings them to a Slack channel bound to the workspace's general, where a reply starts a thread seeded with them. Knowledge: a project, the workspace included, names at most 8 of the workspace's sources (`Project.Knowledge`, `GET` and `PUT /api/projects/{name}/knowledge`, and the file's `knowledge`), and a run is grounded in its chain's, nearest first, at most 16, pinned at accept as `_humagen.sources` and added through `callExecutor.resolve`. orchestration gained one thing for it: a meta key starting with `_` is the host's and never reaches a model (orchestration#43). The console shows and edits them in the Knowledge section of a project's Context tab. Retention: `workspace.inbox_retention` (90 days by default) drops what was settled for everyone, with its records, at start and every hour, in steps under a cut that replay reads first; `Count` adds up counters kept per bucket of open messages. The inbox is still held whole in memory. Status rows "Release notes in the workspace's inbox", "Knowledge sources inherited down the project tree" and "Inbox retention and per-reader counts" | M |
+| 9 | Release notes, knowledge sources inherited down the tree, inbox retention and per-reader counters | Built. Release notes: `workspace.release_notes` posts a release's breaking changes and features once, in the root's inbox from Humagen (`PostOnce`, keyed `release:<version>`); the Slack app's catch-up brings them to a Slack channel bound to the workspace's general, where a reply starts a thread seeded with them. Knowledge: a project, the workspace included, names at most 8 of the workspace's sources (`Project.Knowledge`, `GET` and `PUT /api/v1/projects/{name}/knowledge`, and the file's `knowledge`), and a run is grounded in its chain's, nearest first, at most 16, pinned at accept as `_humagen.sources` and added through `callExecutor.resolve`. orchestration gained one thing for it: a meta key starting with `_` is the host's and never reaches a model (orchestration#43). The console shows and edits them in the Knowledge section of a project's Context tab. Retention: `workspace.inbox_retention` (90 days by default) drops what was settled for everyone, with its records, at start and every hour, in steps under a cut that replay reads first; `Count` adds up counters kept per bucket of open messages. The inbox is still held whole in memory. Status rows "Release notes in the workspace's inbox", "Knowledge sources inherited down the project tree" and "Inbox retention and per-reader counts" | M |
 
 ## Risks
 
@@ -2559,7 +2559,7 @@ phase 2 and experts to phase 3, because addressing and threads need them.
 - **Membership by IdP group** relies on a policy file with empty roles and
   `grant ... to group`. The default policy has only four roles, and a group
   change applies at the next sign-in. Subjects can be listed directly.
-- **`projects:govern` sees everything**, customer accounts included. Reads allowed only by governance are written before access is granted, with the reader, project, thread, time and server route. Ordinary project roles and private-thread participation are checked first. Audit write failure or the 100,000-record tenant cap refuses the exceptional read. Records share the inbox retention duration, are removed at start and hourly, and survive restart. Workspace admins list at most 500 records from a window of at most 31 days at `GET /api/read-audit`; Settings shows the last day. Writes remain in the `httpapi: change` log.
+- **`projects:govern` sees everything**, customer accounts included. Reads allowed only by governance are written before access is granted, with the reader, project, thread, time and server route. Ordinary project roles and private-thread participation are checked first. Audit write failure or the 100,000-record tenant cap refuses the exceptional read. Records share the inbox retention duration, are removed at start and hourly, and survive restart. Workspace admins list at most 500 records from a window of at most 31 days at `GET /api/v1/read-audit`; Settings shows the last day. Writes remain in the `httpapi: change` log.
 - **Phase 1 is broad**: store, migration, permissions, the policy chain,
   context and the console tree. If review finds it too big, the safe split is
   1a (store, migration, permissions, routes, spec merge) and 1b (the chain
@@ -2610,7 +2610,7 @@ query and scan bounds on the server and return no hidden-object counts.
 
 ### Initiative rollups
 
-`GET /api/projects/{name}/rollup` returns at most 100 readable descendant rows,
+`GET /api/v1/projects/{name}/rollup` returns at most 100 readable descendant rows,
 100 approved unexpired decision/risk notes, and 50 inbox needs for the reader.
 Rows report current-placement conversation/activity counters, the reader's
 unread and actionable inbox counters, and runs started during the preceding

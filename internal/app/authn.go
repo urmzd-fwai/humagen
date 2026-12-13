@@ -243,12 +243,12 @@ func newAuthn(ctx context.Context, c authConfig) (authn *httpapi.Authn, stop fun
 // an issued person ID can be evaluated without sign-in claims on both.
 func checkPersonPolicy(pol *auth.Policy, explicitGroups bool) error {
 	if explicitGroups {
-		return errors.New("primary sign-in: group role mappings are refused; grant roles to person IDs from /api/me")
+		return errors.New("primary sign-in: group role mappings are refused; grant roles to person IDs from /api/v1/me")
 	}
 	if pol != nil {
 		for _, g := range pol.Compiled().Grants() {
 			if g.Subject.Kind != authz.SubjectID || !people.ValidPersonID(g.Subject.Value) {
-				return errors.New("primary sign-in: each grant names only a subject with a person ID from /api/me")
+				return errors.New("primary sign-in: each grant names only a subject with a person ID from /api/v1/me")
 			}
 		}
 	}

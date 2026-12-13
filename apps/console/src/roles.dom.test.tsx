@@ -31,7 +31,7 @@ const news = {
 
 test("an owner changes who holds a role, and the whole list is sent with the version read", async () => {
   net = stubFetch({
-    "GET /api/projects/Field/members": () => ({
+    "GET /api/v1/projects/Field/members": () => ({
       version: 3,
       members: [
         { who: "*", role: "member" },
@@ -39,7 +39,7 @@ test("an owner changes who holds a role, and the whole list is sent with the ver
       ],
       inherited: [],
     }),
-    "PUT /api/projects/Field/members": (body) => ({ ...(body as object), inherited: [] }),
+    "PUT /api/v1/projects/Field/members": (body) => ({ ...(body as object), inherited: [] }),
   });
   const owner = projectView({
     name: "Field",
@@ -67,7 +67,7 @@ test("an owner changes who holds a role, and the whole list is sent with the ver
 
 test("a viewer reads who holds a role, and who owns it from above, with nothing to change", async () => {
   net = stubFetch({
-    "GET /api/projects/Globex/members": () => ({
+    "GET /api/v1/projects/Globex/members": () => ({
       version: 1,
       members: [{ who: "*", role: "viewer" }],
       inherited: [{ who: "ana", from: "Field" }],
@@ -90,7 +90,7 @@ test("a viewer reads who holds a role, and who owns it from above, with nothing 
 
 test("an owner of an account everyone sees is asked to make it members only, and choosing it drops everyone", async () => {
   net = stubFetch({
-    "GET /api/projects/Globex/members": () => ({
+    "GET /api/v1/projects/Globex/members": () => ({
       version: 2,
       members: [
         { who: "*", role: "viewer" },
@@ -98,7 +98,7 @@ test("an owner of an account everyone sees is asked to make it members only, and
       ],
       inherited: [],
     }),
-    "PUT /api/projects/Globex/members": (body) => ({ ...(body as object), inherited: [] }),
+    "PUT /api/v1/projects/Globex/members": (body) => ({ ...(body as object), inherited: [] }),
   });
   const owner = projectView({
     name: "Globex",
@@ -120,7 +120,7 @@ test("an owner of an account everyone sees is asked to make it members only, and
 
 test("an account under a project everyone owns is not offered members only, and says where to name owners", async () => {
   net = stubFetch({
-    "GET /api/projects/Globex/members": () => ({
+    "GET /api/v1/projects/Globex/members": () => ({
       version: 1,
       members: [
         { who: "*", role: "viewer" },
@@ -144,7 +144,7 @@ test("an account under a project everyone owns is not offered members only, and 
 
 test("a company-wide project keeps everyone, so everyone cannot be removed there", async () => {
   net = stubFetch({
-    "GET /api/projects/News/members": () => ({
+    "GET /api/v1/projects/News/members": () => ({
       version: 1,
       members: [
         { who: "*", role: "member" },
@@ -168,8 +168,8 @@ test("a company-wide project keeps everyone, so everyone cannot be removed there
 
 test("a project's inbox lists its announcements, and someone allowed posts one", async () => {
   net = stubFetch({
-    "GET /api/projects/Field/inbox": () => ({ messages: [news], next: null }),
-    "POST /api/projects/Field/announcements": () => news,
+    "GET /api/v1/projects/Field/inbox": () => ({ messages: [news], next: null }),
+    "POST /api/v1/projects/Field/announcements": () => news,
   });
   const owner = projectView({
     name: "Field",
@@ -201,8 +201,8 @@ test("a project's inbox lists its announcements, and someone allowed posts one",
 
 test("an announcement is hidden for the reader alone, and its author withdraws it for everyone", async () => {
   net = stubFetch({
-    "GET /api/projects/Field/inbox": () => ({ messages: [news], next: null }),
-    "DELETE /api/projects/Field/announcements/m-1": () => undefined,
+    "GET /api/v1/projects/Field/inbox": () => ({ messages: [news], next: null }),
+    "DELETE /api/v1/projects/Field/announcements/m-1": () => undefined,
   });
   let cleared = false;
   const member = projectView({
@@ -228,14 +228,14 @@ test("an announcement is hidden for the reader alone, and its author withdraws i
   await waitFor(() => assert.ok(cleared));
   assert.ok(
     net?.seen.some(
-      (s) => s.method === "DELETE" && s.path === "/api/projects/Field/announcements/m-1",
+      (s) => s.method === "DELETE" && s.path === "/api/v1/projects/Field/announcements/m-1",
     ),
   );
 });
 
 test("the People tab calls each person by name, never by subject, and the owners above by their project's title", async () => {
   net = stubFetch({
-    "GET /api/projects/Globex/members": () => ({
+    "GET /api/v1/projects/Globex/members": () => ({
       version: 4,
       members: [
         { who: "*", role: "viewer" },
@@ -247,7 +247,7 @@ test("the People tab calls each person by name, never by subject, and the owners
         { who: "role:field-leads", from: "" },
       ],
     }),
-    "PUT /api/projects/Globex/members": (body) => ({ ...(body as object), inherited: [] }),
+    "PUT /api/v1/projects/Globex/members": (body) => ({ ...(body as object), inherited: [] }),
   });
   const owner = projectView({
     name: "Globex",
@@ -288,8 +288,8 @@ test("the People tab calls each person by name, never by subject, and the owners
 test("an announcement shows its author by name, and the author, known by subject, still withdraws it", async () => {
   const named = { ...news, from: { kind: "person", name: "priya.nair", display: "Priya Nair" } };
   net = stubFetch({
-    "GET /api/projects/Field/inbox": () => ({ messages: [named], next: null }),
-    "DELETE /api/projects/Field/announcements/m-1": () => undefined,
+    "GET /api/v1/projects/Field/inbox": () => ({ messages: [named], next: null }),
+    "DELETE /api/v1/projects/Field/announcements/m-1": () => undefined,
   });
   const member = projectView({
     name: "Field",
@@ -321,11 +321,11 @@ test("hiding the only announcement keeps the inbox and its switch, and Show for 
       : { ...news, unread: false };
   net = stubFetch({
     // Open holds nothing for the reader while their copy is hidden; All holds it.
-    "GET /api/projects/Field/inbox": (_b, q) => ({
+    "GET /api/v1/projects/Field/inbox": (_b, q) => ({
       messages: q.get("state") === "open" && hidden ? [] : [mine()],
       next: null,
     }),
-    "POST /api/inbox/m-1/unhide": () => {
+    "POST /api/v1/inbox/m-1/unhide": () => {
       hidden = false;
       return mine();
     },
@@ -372,14 +372,14 @@ test("hiding the only announcement keeps the inbox and its switch, and Show for 
   assert.ok(!screen.queryByText("Withdraw"), "a member who did not post it withdraws nothing");
   fireEvent.click(screen.getByText("Show for Me"));
   await waitFor(() =>
-    assert.ok(net?.seen.some((s) => s.method === "POST" && s.path === "/api/inbox/m-1/unhide")),
+    assert.ok(net?.seen.some((s) => s.method === "POST" && s.path === "/api/v1/inbox/m-1/unhide")),
   );
   await waitFor(() => assert.ok(!screen.queryByText("Hidden for you. Others still see it.")));
   assert.ok(screen.getAllByText("Hide for Me").length > 0);
 });
 
 test("an open announcement says to hide it, as its button does, and Withdraw sits on the message", async () => {
-  net = stubFetch({ "GET /api/projects/Field/inbox": () => ({ messages: [news], next: null }) });
+  net = stubFetch({ "GET /api/v1/projects/Field/inbox": () => ({ messages: [news], next: null }) });
   const owner = projectView({
     name: "Field",
     access: { role: "owner", from: "Field", via: "ana" },
@@ -420,9 +420,9 @@ test("an open announcement says to hide it, as its button does, and Withdraw sit
 test("a link to an announcement the reader hid opens it in the project's inbox, with Show for Me", async () => {
   const hidden = { ...news, state: "dismissed", hidden: true, unread: false };
   net = stubFetch({
-    "GET /api/projects/Field/inbox": () => ({ messages: [], next: null }),
-    "GET /api/inbox/m-1": () => ({ message: hidden, history: [] }),
-    "POST /api/inbox/m-1/unhide": () => ({ ...news, unread: false }),
+    "GET /api/v1/projects/Field/inbox": () => ({ messages: [], next: null }),
+    "GET /api/v1/inbox/m-1": () => ({ message: hidden, history: [] }),
+    "POST /api/v1/inbox/m-1/unhide": () => ({ ...news, unread: false }),
   });
   const member = projectView({
     name: "Field",
@@ -477,7 +477,9 @@ const draft = {
 };
 
 test("an agent's draft is its owners' to publish, discard or dismiss, never to withdraw or hide for one of them", async () => {
-  net = stubFetch({ "GET /api/projects/Field/inbox": () => ({ messages: [draft], next: null }) });
+  net = stubFetch({
+    "GET /api/v1/projects/Field/inbox": () => ({ messages: [draft], next: null }),
+  });
   const owner = projectView({
     name: "Field",
     access: { role: "owner", from: "Field", via: "ana" },
@@ -510,8 +512,8 @@ test("an agent's draft is its owners' to publish, discard or dismiss, never to w
 
 test("a draft an owner dismissed reads as dismissed, not as withdrawn or hidden", async () => {
   net = stubFetch({
-    "GET /api/projects/Field/inbox": () => ({ messages: [], next: null }),
-    "GET /api/inbox/d-1": () => ({
+    "GET /api/v1/projects/Field/inbox": () => ({ messages: [], next: null }),
+    "GET /api/v1/inbox/d-1": () => ({
       message: { ...draft, state: "dismissed", updated_at: "2026-10-21T09:05:00Z" },
       history: [],
     }),
@@ -540,7 +542,7 @@ test("a draft an owner dismissed reads as dismissed, not as withdrawn or hidden"
 });
 
 test("an empty kind other than announcements keeps the mailbox's own words", async () => {
-  net = stubFetch({ "GET /api/projects/Field/inbox": () => ({ messages: [], next: null }) });
+  net = stubFetch({ "GET /api/v1/projects/Field/inbox": () => ({ messages: [], next: null }) });
   const member = projectView({
     name: "Field",
     access: { role: "member", from: "Field", via: "*" },
@@ -582,11 +584,11 @@ test("an announcement filed in a project below is withdrawn where it was filed",
     source: { project: "Globex" },
   };
   net = stubFetch({
-    "GET /api/projects/Field/inbox": (_b, q) => ({
+    "GET /api/v1/projects/Field/inbox": (_b, q) => ({
       messages: q.get("children") === "true" ? [news, globex] : [news],
       next: null,
     }),
-    "DELETE /api/projects/Globex/announcements/m-2": () => undefined,
+    "DELETE /api/v1/projects/Globex/announcements/m-2": () => undefined,
   });
   let opened: string | null = "m-2";
   const author = projectView({
@@ -615,7 +617,7 @@ test("an announcement filed in a project below is withdrawn where it was filed",
   await waitFor(() => assert.ok(net?.seen.some((s) => s.method === "DELETE")));
   assert.deepEqual(
     net?.seen.filter((s) => s.method === "DELETE").map((s) => s.path),
-    ["/api/projects/Globex/announcements/m-2"],
+    ["/api/v1/projects/Globex/announcements/m-2"],
   );
   // Leaving out the projects below closes the one read from there.
   opened = "m-2";
@@ -625,8 +627,8 @@ test("an announcement filed in a project below is withdrawn where it was filed",
 
 test("a link to a message filed in another project is not shown in this one's inbox", async () => {
   net = stubFetch({
-    "GET /api/projects/Benefits/inbox": () => ({ messages: [], next: null }),
-    "GET /api/inbox/m-1": () => ({ message: news, history: [] }),
+    "GET /api/v1/projects/Benefits/inbox": () => ({ messages: [], next: null }),
+    "GET /api/v1/inbox/m-1": () => ({ message: news, history: [] }),
   });
   const owner = projectView({
     name: "Benefits",
@@ -644,7 +646,7 @@ test("a link to a message filed in another project is not shown in this one's in
       onChanged={() => {}}
     />,
   );
-  await waitFor(() => assert.ok(net?.seen.some((s) => s.path === "/api/inbox/m-1")));
+  await waitFor(() => assert.ok(net?.seen.some((s) => s.path === "/api/v1/inbox/m-1")));
   assert.ok(await screen.findByText("New announcements land here. What you hid is under Done."));
   assert.ok(!screen.queryByText("Field offsite"));
   assert.ok(!screen.queryByText("Withdraw"));

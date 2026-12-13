@@ -3,7 +3,7 @@ import type { VoiceTranscript } from "../../../packages/client/src/generated/typ
 
 /**
  * Voice notes from the composer: a recording the deployment transcribes
- * (POST /api/voice/transcriptions), its words put in the draft for the
+ * (POST /api/v1/voice/transcriptions), its words put in the draft for the
  * person to read and send. Present only when the deployment has a speech
  * kind and the person holds speech:write.
  */

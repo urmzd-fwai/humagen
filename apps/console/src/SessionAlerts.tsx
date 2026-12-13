@@ -283,7 +283,7 @@ export function SessionAlerts({
     setBusy(true);
     setProblem(undefined);
     try {
-      const session = await call<AgentSession>("POST", "/api/sessions", {
+      const session = await call<AgentSession>("POST", "/api/v1/sessions", {
         source_alert: fix.alert.id,
         agent: fix.agent,
         text,

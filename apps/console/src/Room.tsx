@@ -909,7 +909,7 @@ export function ThreadRoom({
   id: string;
   /** The reader's subject: a failed answer is theirs to retry when it acted for them. */
   me: string;
-  /** How the platform names the reader (GET /api/me handle), which a thread names its starter by. */
+  /** How the platform names the reader (GET /api/v1/me handle), which a thread names its starter by. */
   handle?: string;
   /** The page already read, so the room shows at once. */
   initial: ThreadPage;
@@ -1266,7 +1266,7 @@ export function ThreadRoom({
       const run = turns.find((turn) => turn.run?.id === a.payload.turnId)?.run;
       if (!run || !retryRight(run, me, canRun).allowed) return;
       setProblem(null);
-      call<Run>("POST", `/api/runs/${encodeURIComponent(run.id)}/retry`)
+      call<Run>("POST", `/api/v1/runs/${encodeURIComponent(run.id)}/retry`)
         .then(() => onChanged())
         .catch((error) => setProblem(error instanceof Error ? error.message : "Retry failed."));
       return;

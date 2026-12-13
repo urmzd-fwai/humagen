@@ -302,7 +302,7 @@ export function AgentDetail({
   /** Provided by the platform. It can be read and run, and its memory kept, but its spec is not saved here. */
   builtin?: boolean;
   /**
-   * The builder's tools may not change it (`protected` on `GET /api/agents`):
+   * The builder's tools may not change it (`protected` on `GET /api/v1/agents`):
    * the entry agent, the analyst and the approval agent. Its Evals tab offers
    * no Draft a Fix.
    */

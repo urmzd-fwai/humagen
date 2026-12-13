@@ -47,7 +47,7 @@ const jobs: Record<string, AgentJob> = {
   "field-notes": "custom",
 };
 
-/** GET /api/schedules?project=Globex offers this while Globex has no weekly update. */
+/** GET /api/v1/schedules?project=Globex offers this while Globex has no weekly update. */
 const weekly: SchedulePreset = {
   kind: "weekly_update",
   schedule: {
@@ -62,7 +62,7 @@ const weekly: SchedulePreset = {
   },
 };
 
-/** GET /api/schedules offers this while the reader has no weekly brief. */
+/** GET /api/v1/schedules offers this while the reader has no weekly brief. */
 const brief: SchedulePreset = {
   kind: "weekly_brief",
   schedule: {
@@ -84,9 +84,14 @@ const value = (label: string | RegExp, scope: Pick<typeof screen, "getByLabelTex
 /** Automations as App draws it, for a reader with these permissions. */
 function automations(permissions: string[], presets: SchedulePreset[], schedules: ScheduleView[]) {
   net = stubFetch({
-    "GET /api/schedules": () => ({ schedules, presets }),
-    "GET /api/clients": clients,
-    "POST /api/schedules": (body) => ({ ...(body as object), paused: false, next: [], recent: [] }),
+    "GET /api/v1/schedules": () => ({ schedules, presets }),
+    "GET /api/v1/clients": clients,
+    "POST /api/v1/schedules": (body) => ({
+      ...(body as object),
+      paused: false,
+      next: [],
+      recent: [],
+    }),
   });
   // App keeps the open tab in the address; here it is kept in state.
   function Shell() {
@@ -173,8 +178,8 @@ test("Automations with none yet is its title alone for a reader, or once the bri
 test("the schedule form shows the zone, the saved one first, and the runs a day under When; its quick picks start on weekdays at 9:00 and end on every minute", async () => {
   keepCrew({ jobs });
   net = stubFetch({
-    "GET /api/clients": clients,
-    "POST /api/schedules": (body) => body,
+    "GET /api/v1/clients": clients,
+    "POST /api/v1/schedules": (body) => body,
   });
   render(
     <ScheduleForm
@@ -238,8 +243,8 @@ test("a schedule being changed keeps its own zone, and lists say each schedule's
     recent: [],
   };
   net = stubFetch({
-    "GET /api/clients": clients,
-    "PUT /api/schedules/tokyo-standup": (body) => ({ ...tokyo, ...(body as object) }),
+    "GET /api/v1/clients": clients,
+    "PUT /api/v1/schedules/tokyo-standup": (body) => ({ ...tokyo, ...(body as object) }),
   });
   render(
     <ScheduleForm
@@ -272,14 +277,14 @@ function globexPage(
   onSheet?: (sheet: "scheduled" | undefined) => void,
 ) {
   net = stubFetch({
-    "GET /api/projects/Globex": () => globexDetail,
-    "GET /api/sessions": () => ({ sessions: [], next: "" }),
-    "GET /api/projects/Globex/corpora": () => ({ version: 4, corpora: [], given: [] }),
-    "GET /api/corpora": () => ({ corpora: [] }),
-    "GET /api/projects/Globex/memory": () => ({ notes: [] }),
-    "GET /api/projects/Globex/channels": () => ({ channels: [] }),
-    "GET /api/clients": clients,
-    "GET /api/memory/files": () => ({ entries: [], proposals: [], version: 0, can_write: true }),
+    "GET /api/v1/projects/Globex": () => globexDetail,
+    "GET /api/v1/sessions": () => ({ sessions: [], next: "" }),
+    "GET /api/v1/projects/Globex/corpora": () => ({ version: 4, corpora: [], given: [] }),
+    "GET /api/v1/corpora": () => ({ corpora: [] }),
+    "GET /api/v1/projects/Globex/memory": () => ({ notes: [] }),
+    "GET /api/v1/projects/Globex/channels": () => ({ channels: [] }),
+    "GET /api/v1/clients": clients,
+    "GET /api/v1/memory/files": () => ({ entries: [], proposals: [], version: 0, can_write: true }),
     ...routes,
   });
   const can = [
@@ -314,11 +319,11 @@ function globexPage(
 test("the project's Scheduled sheet offers Weekly Update first; one press fills the Automations form, and nothing is made until Create Schedule", async () => {
   let made = false;
   globexPage({
-    "GET /api/schedules": (_body, query) => {
+    "GET /api/v1/schedules": (_body, query) => {
       assert.equal(query.get("project"), "Globex");
       return { schedules: [], presets: made ? [] : [weekly] };
     },
-    "POST /api/schedules": (body) => {
+    "POST /api/v1/schedules": (body) => {
       made = true;
       return { ...(body as object), paused: false, next: [], recent: [] };
     },
@@ -361,8 +366,13 @@ test("the project's Scheduled sheet offers Weekly Update first; one press fills 
 
 test("a Weekly Update whose Its Project is turned off keeps its answer in the session and holds nothing", async () => {
   globexPage({
-    "GET /api/schedules": () => ({ schedules: [], presets: [weekly] }),
-    "POST /api/schedules": (body) => ({ ...(body as object), paused: false, next: [], recent: [] }),
+    "GET /api/v1/schedules": () => ({ schedules: [], presets: [weekly] }),
+    "POST /api/v1/schedules": (body) => ({
+      ...(body as object),
+      paused: false,
+      next: [],
+      recent: [],
+    }),
   });
   const row = await screen.findByRole("listitem", { name: "Scheduled" });
   fireEvent.click(within(row).getByRole("button", { name: "Add Schedule" }));
@@ -380,7 +390,7 @@ test("a Weekly Update whose Its Project is turned off keeps its answer in the se
 
 test("without its Weekly Update to add, the Scheduled sheet is the form alone", async () => {
   globexPage({
-    "GET /api/schedules": () => ({ schedules: [], presets: [] }),
+    "GET /api/v1/schedules": () => ({ schedules: [], presets: [] }),
   });
   const row = await screen.findByRole("listitem", { name: "Scheduled" });
   fireEvent.click(within(row).getByRole("button", { name: "Add Schedule" }));
@@ -405,7 +415,7 @@ test("a weekly update suggestion's button opens its project with the Scheduled s
     who: ["ada"],
     at: now,
   };
-  net = stubFetch({ "GET /api/alerts": () => ({ alerts: [suggestion] }) });
+  net = stubFetch({ "GET /api/v1/alerts": () => ({ alerts: [suggestion] }) });
   const went: Route[] = [];
   render(
     <AlertsPage
@@ -430,7 +440,7 @@ test("a weekly update suggestion's button opens its project with the Scheduled s
   const sheets: ("scheduled" | undefined)[] = [];
   globexPage(
     {
-      "GET /api/schedules": () => ({ schedules: [], presets: [weekly] }),
+      "GET /api/v1/schedules": () => ({ schedules: [], presets: [weekly] }),
     },
     "scheduled",
     (sheet) => sheets.push(sheet),

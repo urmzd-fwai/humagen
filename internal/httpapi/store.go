@@ -9,10 +9,10 @@ import (
 // The agent store: the platform's optional agents as packages a workspace
 // installs and removes (platform/agent_store.go). Whether a package is
 // installed is read from the workspace's agents, never kept apart.
-func (s *Server) storeRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/store/packages", s.authed(auth.AgentsRead, s.listStorePackages))
-	mux.HandleFunc("POST /api/store/packages/{name}/install", s.authed(auth.AgentsWrite, s.installStorePackage))
-	mux.HandleFunc("DELETE /api/store/packages/{name}", s.authed(auth.AgentsWrite, s.removeStorePackage))
+func (s *Server) storeRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/store/packages", s.authed(auth.AgentsRead, s.listStorePackages))
+	mux.HandleFunc("POST /api/v1/store/packages/{name}/install", s.authed(auth.AgentsWrite, s.installStorePackage))
+	mux.HandleFunc("DELETE /api/v1/store/packages/{name}", s.authed(auth.AgentsWrite, s.removeStorePackage))
 }
 
 func (s *Server) listStorePackages(w http.ResponseWriter, r *http.Request, who auth.Principal) {

@@ -23,7 +23,7 @@ const maxAnswer = 32 << 20
 // Me reads who the client's credential acts as.
 func (c *Client) Me(ctx context.Context) (Me, error) {
 	var me Me
-	return me, c.call(ctx, "read the caller", http.MethodGet, "/api/me", nil, nil, &me)
+	return me, c.call(ctx, "read the caller", http.MethodGet, "/api/v1/me", nil, nil, &me)
 }
 
 // Agents lists the agents the caller may see, each with its hue, look, job
@@ -39,7 +39,7 @@ func (c *Client) Agents(ctx context.Context) ([]Agent, error) {
 		Protected []string            `json:"protected"`
 		Jobs      map[string]string   `json:"jobs"`
 	}
-	if err := c.call(ctx, "list agents", http.MethodGet, "/api/agents", nil, nil, &out); err != nil {
+	if err := c.call(ctx, "list agents", http.MethodGet, "/api/v1/agents", nil, nil, &out); err != nil {
 		return nil, err
 	}
 	builtin := set(out.Builtin)
@@ -77,7 +77,7 @@ func (c *Client) AgentMarks(ctx context.Context, names ...string) (AgentMarks, e
 		}
 	}
 	q := url.Values{"names": {strings.Join(names, ",")}}
-	if err := c.call(ctx, "read agent marks", http.MethodGet, "/api/agent-hues", q, nil, &marks); err != nil {
+	if err := c.call(ctx, "read agent marks", http.MethodGet, "/api/v1/agent-hues", q, nil, &marks); err != nil {
 		return AgentMarks{}, err
 	}
 	return marks, nil
@@ -86,7 +86,7 @@ func (c *Client) AgentMarks(ctx context.Context, names ...string) (AgentMarks, e
 // SessionOptions reads what the caller may choose when starting a session.
 func (c *Client) SessionOptions(ctx context.Context) (SessionOptions, error) {
 	var opts SessionOptions
-	return opts, c.call(ctx, "read session options", http.MethodGet, "/api/sessions/options", nil, nil, &opts)
+	return opts, c.call(ctx, "read session options", http.MethodGet, "/api/v1/sessions/options", nil, nil, &opts)
 }
 
 // Sessions lists one page of the sessions the caller may read, latest first.
@@ -107,14 +107,14 @@ func (c *Client) Sessions(ctx context.Context, q SessionQuery) (SessionPage, err
 		v.Set("limit", strconv.Itoa(q.Limit))
 	}
 	var page SessionPage
-	return page, c.call(ctx, "list sessions", http.MethodGet, "/api/sessions", v, nil, &page)
+	return page, c.call(ctx, "list sessions", http.MethodGet, "/api/v1/sessions", v, nil, &page)
 }
 
 // CreateSession starts a session, or a child session under in.Parent, with
 // its first message.
 func (c *Client) CreateSession(ctx context.Context, in SessionInput) (SessionView, error) {
 	var v SessionView
-	return v, c.call(ctx, "start a session", http.MethodPost, "/api/sessions", nil, in, &v)
+	return v, c.call(ctx, "start a session", http.MethodPost, "/api/v1/sessions", nil, in, &v)
 }
 
 // Session reads a session and a page of its messages.
@@ -182,7 +182,7 @@ func (c *Client) Answer(ctx context.Context, runID, questionID string, a Answer)
 	if err != nil {
 		return err
 	}
-	return c.call(ctx, "answer the question", http.MethodPost, "/api/runs/"+run+"/questions/"+question+"/answer", nil, a, nil)
+	return c.call(ctx, "answer the question", http.MethodPost, "/api/v1/runs/"+run+"/questions/"+question+"/answer", nil, a, nil)
 }
 
 // SetApproval sets how the session's gated tool calls are approved: ask, a
@@ -197,7 +197,7 @@ func (c *Client) SetApproval(ctx context.Context, sessionID, mode string) error 
 	in := struct {
 		Mode string `json:"mode"`
 	}{mode}
-	return c.call(ctx, "set the approval mode", http.MethodPut, "/api/threads/"+id+"/approval", nil, in, nil)
+	return c.call(ctx, "set the approval mode", http.MethodPut, "/api/v1/sessions/"+id+"/approval", nil, in, nil)
 }
 
 // Watch opens a session's stream of events. lastEventID, the ID of the last
@@ -235,13 +235,13 @@ func (c *Client) Watch(ctx context.Context, id, lastEventID string) (*SessionStr
 	return newSessionStream(resp.Body), nil
 }
 
-// sessionPath is the path of a session's route: /api/sessions/{id} and rest.
+// sessionPath is the path of a session's route: /api/v1/sessions/{id} and rest.
 func sessionPath(id, rest string) (string, error) {
 	s, err := segment("session ID", id)
 	if err != nil {
 		return "", err
 	}
-	return "/api/sessions/" + s + rest, nil
+	return "/api/v1/sessions/" + s + rest, nil
 }
 
 // segment is an ID escaped as one path segment. An ID that is empty, a dot

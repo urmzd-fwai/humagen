@@ -13,7 +13,7 @@ import { swapped } from "./transition.ts";
  * beacon, outside the reads a change of screen waits on.
  */
 
-/** One page's measurements, as `POST /api/vitals` takes them. Times are milliseconds. */
+/** One page's measurements, as `POST /api/v1/vitals` takes them. Times are milliseconds. */
 export type Vitals = {
   page: string;
   ttfb_ms?: number;
@@ -84,7 +84,7 @@ export function collector(page: string) {
         case "resource": {
           // To the first byte, so an event stream counts as its opening does.
           const path = e.name ? new URL(e.name, "http://x").pathname : "";
-          if (!path.startsWith("/api/") || path === "/api/vitals" || !e.responseStart) break;
+          if (!path.startsWith("/api/") || path === "/api/v1/vitals" || !e.responseStart) break;
           api++;
           apiMs += e.responseStart - e.startTime;
           serverMs += e.serverTiming?.find((t) => t.name === "app")?.duration ?? 0;
@@ -141,7 +141,7 @@ export function startVitals(win: Window = window): void {
     const report = held.take();
     if (report)
       win.navigator.sendBeacon?.(
-        "/api/vitals",
+        "/api/v1/vitals",
         new Blob([JSON.stringify(report)], { type: "application/json" }),
       );
   };

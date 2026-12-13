@@ -119,20 +119,20 @@ function open(
 ) {
   const address = detail.project.name === "" ? "~" : encodeURIComponent(detail.project.name);
   net = stubFetch({
-    [`GET /api/projects/${address}`]: () => detail,
-    "GET /api/sessions": () => ({ sessions: [], next: "" }),
-    [`GET /api/projects/${address}/corpora`]: () => ({
+    [`GET /api/v1/projects/${address}`]: () => detail,
+    "GET /api/v1/sessions": () => ({ sessions: [], next: "" }),
+    [`GET /api/v1/projects/${address}/corpora`]: () => ({
       version: detail.project.version,
       corpora: [],
       given: [],
     }),
-    "GET /api/corpora": () => ({ corpora }),
-    [`GET /api/projects/${address}/memory`]: () => ({ notes: [] }),
-    "GET /api/schedules": () => ({ schedules: [] }),
-    [`GET /api/projects/${address}/channels`]: () => ({ channels: [] }),
-    "GET /api/clients": () => ({ clients: [], caps: { max: 10, max_per_surface: 5 } }),
+    "GET /api/v1/corpora": () => ({ corpora }),
+    [`GET /api/v1/projects/${address}/memory`]: () => ({ notes: [] }),
+    "GET /api/v1/schedules": () => ({ schedules: [] }),
+    [`GET /api/v1/projects/${address}/channels`]: () => ({ channels: [] }),
+    "GET /api/v1/clients": () => ({ clients: [], caps: { max: 10, max_per_surface: 5 } }),
     // The project's own files, none yet, which an owner may add.
-    "GET /api/memory/files": () => ({ entries: [], proposals: [], version: 0, can_write: true }),
+    "GET /api/v1/memory/files": () => ({ entries: [], proposals: [], version: 0, can_write: true }),
     ...opts.routes,
   });
   const can = opts.can ?? everything;
@@ -231,7 +231,7 @@ test("a new project leads with its setup as steps to get started, each done or n
   );
   assert.ok(!screen.queryByRole("heading", { name: "Recents" }), "nothing to resume yet");
   assert.ok(
-    net.seen.every((r) => !r.path.startsWith("/api/sessions")),
+    net.seen.every((r) => !r.path.startsWith("/api/v1/sessions")),
     "Recents is not read for a project with none",
   );
   for (const name of [
@@ -256,7 +256,7 @@ test("a new project leads with its setup as steps to get started, each done or n
       ...globexDetail,
       project: { ...fresh, instructions: "Never promise dates.", notes: 1 },
     },
-    { routes: { "GET /api/projects/Globex/corpora": () => globexCorpora } },
+    { routes: { "GET /api/v1/projects/Globex/corpora": () => globexCorpora } },
   );
   await waitFor(() =>
     assert.equal(document.querySelector("[data-progress]")?.textContent, "3 of 6 set up"),
@@ -274,15 +274,15 @@ test("once everything is set up the setup reads as a summary, with no count of s
     { ...globexDetail, project: { ...globex, instructions: "Never promise dates.", notes: 2 } },
     {
       routes: {
-        "GET /api/projects/Globex/corpora": () => globexCorpora,
-        "GET /api/schedules": () => ({ schedules: [schedule("globex-weekly", "Globex")] }),
-        "GET /api/memory/files": () => ({
+        "GET /api/v1/projects/Globex/corpora": () => globexCorpora,
+        "GET /api/v1/schedules": () => ({ schedules: [schedule("globex-weekly", "Globex")] }),
+        "GET /api/v1/memory/files": () => ({
           entries: [{ path: "/renewal-plan.md", hash: "a", size: 12 }],
           proposals: [],
           version: 1,
           can_write: true,
         }),
-        "GET /api/projects/Globex/channels": () => ({
+        "GET /api/v1/projects/Globex/channels": () => ({
           channels: [
             {
               name: "slack-c0123",
@@ -340,7 +340,7 @@ test("each row's action opens its own sheet beside the page, and closing it retu
     { ...globexDetail, project: { ...globex, conversations: 0 } },
     {
       routes: {
-        "GET /api/projects/Globex/members": () => ({
+        "GET /api/v1/projects/Globex/members": () => ({
           version: 4,
           members: [{ who: "*", role: "member" }],
           inherited: [],
@@ -372,7 +372,7 @@ test("the More menu holds Pin, Edit, Fork, Post Update and History, then Archive
   open(globexDetail, {
     onPin: async () => {},
     onFork: () => {},
-    routes: { "PUT /api/projects/Globex": (body) => (puts.push(body), globex) },
+    routes: { "PATCH /api/v1/projects/Globex": (body) => (puts.push(body), globex) },
   });
   const more = await screen.findByRole("button", { name: "More" });
   fireEvent.keyDown(more, { key: "ArrowDown" });
@@ -427,7 +427,7 @@ test("Delete Project cannot be undone, so it asks twice, and Escape or moving aw
   let deleted = 0;
   open(globexDetail, {
     routes: {
-      "DELETE /api/projects/Globex": () => {
+      "DELETE /api/v1/projects/Globex": () => {
         deleted++;
         return undefined;
       },
@@ -454,12 +454,12 @@ test("Delete Project cannot be undone, so it asks twice, and Escape or moving aw
 });
 
 test("Archive Project can be undone, so it acts at once", async () => {
-  open(globexDetail, { routes: { "PUT /api/projects/Globex": () => globex } });
+  open(globexDetail, { routes: { "PATCH /api/v1/projects/Globex": () => globex } });
   fireEvent.click(await screen.findByRole("button", { name: "More" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Archive Project" }));
   assert.ok(!screen.queryByRole("group", { name: /This cannot be undone/ }));
   await waitFor(() =>
-    assert.ok(net.seen.some((r) => r.method === "PUT" && r.path === "/api/projects/Globex")),
+    assert.ok(net.seen.some((r) => r.method === "PATCH" && r.path === "/api/v1/projects/Globex")),
   );
 });
 
@@ -495,7 +495,7 @@ test("Recents lists the project's own sessions newest first, each opening it, wi
   const asked: URLSearchParams[] = [];
   const { sessions } = open(globexDetail, {
     routes: {
-      "GET /api/sessions": (_body, query) => {
+      "GET /api/v1/sessions": (_body, query) => {
         asked.push(query);
         return query.get("after")
           ? { sessions: [session("s_3", "Kickoff")], next: "" }
@@ -526,7 +526,7 @@ test("Recents lists the project's own sessions newest first, each opening it, wi
 test("each recent session is its title and when it last changed, with its state in words only when it needs a look", async () => {
   open(globexDetail, {
     routes: {
-      "GET /api/sessions": () => ({
+      "GET /api/v1/sessions": () => ({
         sessions: [
           session("s_1", "Renewal question", { origin: "slack", status: "waiting" }),
           session("s_2", "Weekly check", { parent: "schedule://weekly-recap", origin: "cron" }),
@@ -562,7 +562,7 @@ test("Instructions: the row shows their first line, and Edit saves them as a who
   const instructed = { ...globex, instructions: "Never promise dates.\nAnswer in English." };
   open(
     { ...globexDetail, project: instructed },
-    { routes: { "PUT /api/projects/Globex": (body) => (puts.push(body), instructed) } },
+    { routes: { "PATCH /api/v1/projects/Globex": (body) => (puts.push(body), instructed) } },
   );
   const instructions = await row("Instructions");
   assert.match(instructions.textContent ?? "", /Never promise dates\./);
@@ -591,8 +591,8 @@ test("Context: the row counts the corpora, and the sheet saves the list as a who
   const puts: unknown[] = [];
   open(globexDetail, {
     routes: {
-      "GET /api/projects/Globex/corpora": () => globexCorpora,
-      "PUT /api/projects/Globex/corpora": (body) => (
+      "GET /api/v1/projects/Globex/corpora": () => globexCorpora,
+      "PUT /api/v1/projects/Globex/corpora": (body) => (
         puts.push(body),
         {
           ...globexCorpora,
@@ -627,12 +627,12 @@ test("Context: the row counts the corpora, and the sheet saves the list as a who
 test("Context on a server without corpora is empty, with nothing to add", async () => {
   open(globexDetail, {
     routes: {
-      "GET /api/projects/Globex/corpora": () => new Response("{}", { status: 404 }),
-      "GET /api/corpora": () => new Response("{}", { status: 404 }),
+      "GET /api/v1/projects/Globex/corpora": () => new Response("{}", { status: 404 }),
+      "GET /api/v1/corpora": () => new Response("{}", { status: 404 }),
     },
   });
   const context = await row("Context");
-  await waitFor(() => assert.ok(net.seen.some((r) => r.path === "/api/corpora")));
+  await waitFor(() => assert.ok(net.seen.some((r) => r.path === "/api/v1/corpora")));
   assert.equal(context.textContent, "Context");
   assert.ok(!within(context).queryByRole("button"));
 });
@@ -644,8 +644,8 @@ test("Memory: the row counts the notes and what waits, and an owner keeps a wait
     { ...globexDetail, project: { ...globex, notes: 1, proposed: 1 } },
     {
       routes: {
-        "GET /api/projects/Globex/memory": () => ({ notes }),
-        "POST /api/projects/Globex/memory/approve": (body) => {
+        "GET /api/v1/projects/Globex/memory": () => ({ notes }),
+        "POST /api/v1/projects/Globex/memory/approve": (body) => {
           approved.push(body);
           notes = notes.map((n) => ({ ...n, status: "approved" }));
           return { approved: 1 };
@@ -668,19 +668,19 @@ test("Scheduled lists only this project's schedules in words, and Add files a ne
   open(globexDetail, {
     routes: {
       // A server that does not filter by project still shows only this one's.
-      "GET /api/schedules": () => ({
+      "GET /api/v1/schedules": () => ({
         schedules: [
           schedule("globex-weekly", "Globex", { description: "Weekly renewal check" }),
           schedule("field-daily", "Field", { expression: "0 9 * * *" }),
         ],
       }),
-      "POST /api/schedules": (body) => (posts.push(body), schedule("globex-digest", "Globex")),
+      "POST /api/v1/schedules": (body) => (posts.push(body), schedule("globex-digest", "Globex")),
     },
   });
   const scheduled = await row("Scheduled");
   await within(scheduled).findByText("1 schedule");
   assert.ok(
-    net.seen.some((r) => r.path === "/api/schedules?project=Globex"),
+    net.seen.some((r) => r.path === "/api/v1/schedules?project=Globex"),
     "it asks for this project's",
   );
   fireEvent.click(within(scheduled).getByRole("button", { name: "Add Schedule" }));
@@ -711,7 +711,7 @@ test("External references: the row counts linked Slack channels; its sheet names
   const deletes: string[] = [];
   open(globexDetail, {
     routes: {
-      "GET /api/projects/Globex/channels": () => ({
+      "GET /api/v1/projects/Globex/channels": () => ({
         channels: [
           { name: "general", project: "Globex", version: 1 },
           {
@@ -722,15 +722,17 @@ test("External references: the row counts linked Slack channels; its sheet names
           },
         ],
       }),
-      "GET /api/clients": () => ({
+      "GET /api/v1/clients": () => ({
         clients: [
           { id: "acme-slack", name: "Acme Slack", surface: "slack" },
           { id: "acme-github", name: "Acme GitHub", surface: "github" },
         ],
         caps: { max: 10, max_per_surface: 5 },
       }),
-      "POST /api/projects/Globex/channels": (body) => (posts.push(body), { name: "slack-c0456" }),
-      "DELETE /api/projects/Globex/channels/slack-c0123": () => {
+      "POST /api/v1/projects/Globex/channels": (body) => (
+        posts.push(body), { name: "slack-c0456" }
+      ),
+      "DELETE /api/v1/projects/Globex/channels/slack-c0123": () => {
         deletes.push("slack-c0123");
         return undefined;
       },
@@ -768,7 +770,7 @@ test("External references: the row counts linked Slack channels; its sheet names
 test("Access says who can see the project, and an owner changes it from the access editor", async () => {
   open(globexDetail, {
     routes: {
-      "GET /api/projects/Globex/members": () => ({
+      "GET /api/v1/projects/Globex/members": () => ({
         version: 4,
         members: [{ who: "*", role: "member" }],
         inherited: [],
@@ -802,10 +804,10 @@ test("a reader who may not edit the project sees what it holds and no way to cha
     {
       can: ["projects:read", "runs:read", "runs:write", "knowledge:read", "schedules:read"],
       routes: {
-        "GET /api/projects/Globex/memory": () => ({
+        "GET /api/v1/projects/Globex/memory": () => ({
           notes: [note("n1", "Renewals close in March."), note("n2", "Prefers email.", "pending")],
         }),
-        "GET /api/memory/files": () => ({
+        "GET /api/v1/memory/files": () => ({
           entries: [],
           proposals: [],
           version: 0,
@@ -816,8 +818,8 @@ test("a reader who may not edit the project sees what it holds and no way to cha
   );
   const side = await screen.findByRole("complementary", { name: "Project settings" });
   await within(side).findByText("Never promise dates.");
-  await waitFor(() => assert.ok(net.seen.some((r) => r.path.startsWith("/api/schedules"))));
-  await waitFor(() => assert.ok(net.seen.some((r) => r.path.startsWith("/api/memory/files"))));
+  await waitFor(() => assert.ok(net.seen.some((r) => r.path.startsWith("/api/v1/schedules"))));
+  await waitFor(() => assert.ok(net.seen.some((r) => r.path.startsWith("/api/v1/memory/files"))));
   const buttons = within(side)
     .getAllByRole("button")
     .map((b) => b.getAttribute("aria-label") ?? b.textContent);
@@ -845,14 +847,14 @@ test("a reader who may not edit the project still reads which corpora it attache
     { ...globexDetail, project: projectView({ name: "Globex" }) },
     {
       can: ["projects:read", "runs:read", "knowledge:read"],
-      routes: { "GET /api/projects/Globex/corpora": () => globexCorpora },
+      routes: { "GET /api/v1/projects/Globex/corpora": () => globexCorpora },
     },
   );
   fireEvent.click(await screen.findByRole("button", { name: "View Context" }));
   const sheet = await screen.findByRole("dialog", { name: "Context" });
   assert.ok(within(sheet).getByText("Globex contracts, 3 sources"));
   assert.equal(within(sheet).queryByRole("checkbox"), null, "nothing to change");
-  assert.ok(!net.seen.some((r) => r.path === "/api/corpora"), "the corpus list is an editor's");
+  assert.ok(!net.seen.some((r) => r.path === "/api/v1/corpora"), "the corpus list is an editor's");
 });
 
 test("the workspace's page is titled with the workspace's name, and its title is not edited here", async () => {
@@ -867,7 +869,7 @@ test("the workspace's page is titled with the workspace's name, and its title is
   fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
   const recents = await card("Recents");
   assert.ok(await within(recents).findByText("No sessions yet"));
-  const asked = net.seen.find((r) => r.path.startsWith("/api/sessions"));
+  const asked = net.seen.find((r) => r.path.startsWith("/api/v1/sessions"));
   assert.equal(new URLSearchParams(asked?.path.split("?")[1]).get("project"), "~");
 });
 
@@ -1027,7 +1029,9 @@ test("no kind filter shows unless the workspace defines kinds, and then it narro
 test("New Project makes a private project, owned by the one who makes it, then opens it", async () => {
   const posts: unknown[] = [];
   net = stubFetch({
-    "POST /api/projects": (body) => (posts.push(body), view("Q4 launch", { title: "Q4: launch!" })),
+    "POST /api/v1/projects": (body) => (
+      posts.push(body), view("Q4 launch", { title: "Q4: launch!" })
+    ),
   });
   const { made } = list();
   const form = newProject();
@@ -1057,7 +1061,7 @@ test("New Project makes a private project, owned by the one who makes it, then o
 
 test("New Project for the workspace leaves its members to the platform's default", async () => {
   const posts: unknown[] = [];
-  net = stubFetch({ "POST /api/projects": (body) => (posts.push(body), view("Roadmap")) });
+  net = stubFetch({ "POST /api/v1/projects": (body) => (posts.push(body), view("Roadmap")) });
   const { made } = list();
   const form = newProject();
   fireEvent.click(within(form).getByRole("radio", { name: /^Workspace/ }));
@@ -1073,7 +1077,7 @@ test("New Project for the workspace leaves its members to the platform's default
 test("New Project asks for a kind only where the workspace defines its own, and says what it could not do", async () => {
   const posts: unknown[] = [];
   net = stubFetch({
-    "POST /api/projects": (body) => (
+    "POST /api/v1/projects": (body) => (
       posts.push(body),
       new Response(JSON.stringify({ error: 'project "Acme partners" exists' }), { status: 409 })
     ),

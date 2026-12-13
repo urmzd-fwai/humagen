@@ -51,7 +51,7 @@ spec:
 ## Requests
 
 A request is named by the pattern that routed it, such as
-`GET /api/runs/{id}`. The path is never a label, so an id never is. A request
+`GET /api/v1/runs/{id}`. The path is never a label, so an id never is. A request
 no pattern matched is `unmatched`.
 
 | Metric | Type | Labels | Meaning |
@@ -60,6 +60,7 @@ no pattern matched is `unmatched`.
 | `humagen_http_request_duration_seconds` | histogram | `route` | Arrival to the end of the handler. For an event stream, arrival to its response headers |
 | `humagen_http_response_bytes_total` | counter | `route` | Body bytes written, before a proxy compresses them |
 | `humagen_http_slow_requests_total` | counter | `route` | Requests of one second or longer. Event streams are left out |
+| `humagen_http_legacy_requests_total` | counter | `route`, `successor` | Requests to a deprecated legacy `/api` route, by its pattern and its `/api/v1` successor ([Versions and deprecation](../api/index.md#versions-and-deprecation)). Each route is also logged once a minute at most |
 | `humagen_http_requests_in_flight` | gauge | | Requests being handled now |
 | `humagen_http_event_streams_open` | gauge | | Event streams open now |
 
@@ -118,7 +119,7 @@ error's text, which can quote the provider's answer.
 ## The browser
 
 The console measures itself in each tab and tells the server
-(`POST /api/vitals`). One report covers one page a tab showed. It leaves
+(`POST /api/v1/vitals`). One report covers one page a tab showed. It leaves
 when a change of screen begins, when the tab is hidden, and once a minute while a
 page stays on view. It is a beacon, so it never holds a screen up.
 

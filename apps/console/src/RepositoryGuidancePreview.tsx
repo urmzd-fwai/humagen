@@ -15,7 +15,7 @@ type Preview = GitHubRepositoryContextPreview;
 export type ImportProject = { name: string; label: string };
 type Importer = {
   projects: ImportProject[];
-  create: (name: string, input: RepositorySkillImport) => Promise<LibrarySkill>;
+  create: (name: string, input: Omit<RepositorySkillImport, "name">) => Promise<LibrarySkill>;
   open: (draft: LibrarySkill) => void;
 };
 

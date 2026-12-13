@@ -39,8 +39,8 @@ func exerciseBigQueryContract(t *testing.T, c *contract) {
 	c.call(token, "POST", create, create, body, 409)
 	c.call(token, "POST", create, create, `{}`, 400)
 	c.call(token, "POST", create, create, strings.Replace(body, `"cloud"`, `"ungranted-project"`, 1), 403)
-	c.call(token, "POST", "/api/catalog/connectors/{name}/reconnect", "/api/catalog/connectors/missing/reconnect", "", 404)
-	c.call(token, "POST", "/api/catalog/connectors/{name}/reconnect", "/api/catalog/connectors/local-sales/reconnect", "", 403)
+	c.call(token, "POST", "/api/v1/catalog/connectors/{name}/reconnect", "/api/v1/catalog/connectors/missing/reconnect", "", 404)
+	c.call(token, "POST", "/api/v1/catalog/connectors/{name}/reconnect", "/api/v1/catalog/connectors/local-sales/reconnect", "", 403)
 
 	provider := platform.NativeConnectionProvider("bigquery")
 	provider.ClientID, provider.ClientSecret = "registered", "fixture-secret"
@@ -56,7 +56,7 @@ func exerciseBigQueryContract(t *testing.T, c *contract) {
 	previous := c.f.p.ConnectionAuth
 	c.f.p.ConnectionAuth = manager
 	defer func() { c.f.p.ConnectionAuth = previous }()
-	a := c.call(token, "POST", "/api/connections/{provider}/authorize", "/api/connections/bigquery/authorize", "", 200)
+	a := c.call(token, "POST", "/api/v1/connections/{provider}/authorize", "/api/v1/connections/bigquery/authorize", "", 200)
 	u, err := url.Parse(a.str("url"))
 	if err != nil {
 		t.Fatal(err)
@@ -67,9 +67,9 @@ func exerciseBigQueryContract(t *testing.T, c *contract) {
 	body = strings.Replace(body, `"local-sales"`, `"personal-sales"`, 1)
 	body = strings.Replace(body, `"kind":"adc"`, `"kind":"oauth"`, 1)
 	c.call(token, "POST", create, create, body, 201)
-	c.call(token, "POST", "/api/catalog/connectors/{name}/reconnect", "/api/catalog/connectors/personal-sales/reconnect", "", 200)
+	c.call(token, "POST", "/api/v1/catalog/connectors/{name}/reconnect", "/api/v1/catalog/connectors/personal-sales/reconnect", "", 200)
 	foreign := c.f.person(t, "bigquery-other", "analyst", "Analyst", "humagen-admins")
-	c.call(foreign, "POST", "/api/catalog/connectors/{name}/reconnect", "/api/catalog/connectors/personal-sales/reconnect", "", 404)
+	c.call(foreign, "POST", "/api/v1/catalog/connectors/{name}/reconnect", "/api/v1/catalog/connectors/personal-sales/reconnect", "", 404)
 }
 
 func TestBigQuerySetupHTTPContract(t *testing.T) {

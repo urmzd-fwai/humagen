@@ -33,13 +33,13 @@ func storeAPI(t *testing.T, requests *[]string) *httptest.Server {
 			return
 		}
 		switch r.Method + " " + r.URL.EscapedPath() {
-		case "GET /api/store/packages":
+		case "GET /api/v1/store/packages":
 			fmt.Fprint(w, storeListJSON)
-		case "POST /api/store/packages/review/install", "POST /api/store/packages/humagen%2Freview/install":
+		case "POST /api/v1/store/packages/review/install", "POST /api/v1/store/packages/humagen%2Freview/install":
 			fmt.Fprint(w, storeInstallJSON)
-		case "DELETE /api/store/packages/review":
+		case "DELETE /api/v1/store/packages/review":
 			fmt.Fprint(w, storeRemoveJSON)
-		case "DELETE /api/store/packages/core":
+		case "DELETE /api/v1/store/packages/core":
 			if r.URL.Query().Get("force") != "true" {
 				problem(http.StatusConflict, "writer has changes made in the workspace")
 				return
@@ -63,16 +63,16 @@ func TestStoreAPI(t *testing.T) {
 		// fails holds what the error must say; empty is success.
 		fails []string
 	}{
-		{name: "list text", args: []string{"list"}, request: "GET /api/store/packages ", output: "NAME            VERSION  INSTALLED  UPDATE AVAILABLE  MISSING        TITLE\nhumagen/core    1.2.0    yes        writer            -              Core\nhumagen/review  2.0.0    no         -                 code-reviewer  Review\n"},
-		{name: "list json", args: []string{"list", "--json"}, token: "secret-token", request: "GET /api/store/packages Bearer secret-token", output: storeListJSON + "\n"},
-		{name: "install", args: []string{"install", "review"}, request: "POST /api/store/packages/review/install ", output: "Installed humagen/review 2.0.0, added: code-reviewer\n"},
-		{name: "install full name, flag last", args: []string{"install", "humagen/review", "--json"}, request: "POST /api/store/packages/humagen%2Freview/install ", output: storeInstallJSON + "\n"},
-		{name: "remove", args: []string{"remove", "review"}, request: "DELETE /api/store/packages/review ", output: "Removed humagen/review, retired: code-reviewer\n"},
-		{name: "remove json", args: []string{"remove", "--json", "review"}, request: "DELETE /api/store/packages/review ", output: storeRemoveJSON + "\n"},
-		{name: "remove customized", args: []string{"remove", "core"}, request: "DELETE /api/store/packages/core ", fails: []string{"HTTP 409", "writer has changes", "pass --force"}},
-		{name: "remove forced", args: []string{"remove", "core", "--force"}, request: "DELETE /api/store/packages/core?force=true ", output: "Removed humagen/review, retired: code-reviewer\n"},
-		{name: "forbidden", args: []string{"install", "review"}, token: "reader", request: "POST /api/store/packages/review/install Bearer reader", fails: []string{"HTTP 403", "agents:write", "--token REF or HUMAGEN_TOKEN"}},
-		{name: "unknown package", args: []string{"install", "nope"}, request: "POST /api/store/packages/nope/install ", fails: []string{"HTTP 404", "no package named nope", "humagenctl store list"}},
+		{name: "list text", args: []string{"list"}, request: "GET /api/v1/store/packages ", output: "NAME            VERSION  INSTALLED  UPDATE AVAILABLE  MISSING        TITLE\nhumagen/core    1.2.0    yes        writer            -              Core\nhumagen/review  2.0.0    no         -                 code-reviewer  Review\n"},
+		{name: "list json", args: []string{"list", "--json"}, token: "secret-token", request: "GET /api/v1/store/packages Bearer secret-token", output: storeListJSON + "\n"},
+		{name: "install", args: []string{"install", "review"}, request: "POST /api/v1/store/packages/review/install ", output: "Installed humagen/review 2.0.0, added: code-reviewer\n"},
+		{name: "install full name, flag last", args: []string{"install", "humagen/review", "--json"}, request: "POST /api/v1/store/packages/humagen%2Freview/install ", output: storeInstallJSON + "\n"},
+		{name: "remove", args: []string{"remove", "review"}, request: "DELETE /api/v1/store/packages/review ", output: "Removed humagen/review, retired: code-reviewer\n"},
+		{name: "remove json", args: []string{"remove", "--json", "review"}, request: "DELETE /api/v1/store/packages/review ", output: storeRemoveJSON + "\n"},
+		{name: "remove customized", args: []string{"remove", "core"}, request: "DELETE /api/v1/store/packages/core ", fails: []string{"HTTP 409", "writer has changes", "pass --force"}},
+		{name: "remove forced", args: []string{"remove", "core", "--force"}, request: "DELETE /api/v1/store/packages/core?force=true ", output: "Removed humagen/review, retired: code-reviewer\n"},
+		{name: "forbidden", args: []string{"install", "review"}, token: "reader", request: "POST /api/v1/store/packages/review/install Bearer reader", fails: []string{"HTTP 403", "agents:write", "--token REF or HUMAGEN_TOKEN"}},
+		{name: "unknown package", args: []string{"install", "nope"}, request: "POST /api/v1/store/packages/nope/install ", fails: []string{"HTTP 404", "no package named nope", "humagenctl store list"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

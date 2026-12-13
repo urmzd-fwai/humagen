@@ -49,13 +49,13 @@ let net: ReturnType<typeof stubFetch> | undefined;
 
 test("a channel's Plus picker offers explicit Company-home agents and excludes unavailable scoped homes", async () => {
   net = stubFetch({
-    "GET /api/projects/Globex/channels": () => ({
+    "GET /api/v1/projects/Globex/channels": () => ({
       channels: [
         { project: "Globex", name: "renewals", version: 1, created_at: at, updated_at: at },
       ],
     }),
-    "GET /api/threads": () => ({ threads: [], next: null }),
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }),
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
@@ -80,7 +80,7 @@ test("a channel's Plus picker offers explicit Company-home agents and excludes u
     />,
   );
   await waitFor(() =>
-    assert.ok(net?.seen.some((request) => request.path === "/api/projects/Globex/agents")),
+    assert.ok(net?.seen.some((request) => request.path === "/api/v1/projects/Globex/agents")),
   );
   fireEvent.click(await screen.findByRole("button", { name: defaultCopy.chat.plus }));
   const menu = await screen.findByRole("dialog", { name: defaultCopy.chat.menu });
@@ -153,7 +153,7 @@ test("what the person did by hand goes with their next message, shows closed on 
   humanActivity.add(id, { source: "changes", summary: "Discarded the change to route.ts" });
   let refuse = true;
   room({
-    [`POST /api/threads/${id}/messages`]: (body) => {
+    [`POST /api/v1/sessions/${id}/messages?view=thread`]: (body) => {
       if (refuse)
         return new Response(JSON.stringify({ error: "The server is busy." }), { status: 503 });
       return {
@@ -193,7 +193,7 @@ test("what the person did by hand goes with their next message, shows closed on 
   cleanup();
   net?.restore();
   room({
-    [`POST /api/threads/${id}/messages`]: (body) => ({
+    [`POST /api/v1/sessions/${id}/messages?view=thread`]: (body) => ({
       thread: page.thread,
       message: {
         id: "m-9",
@@ -245,20 +245,20 @@ let view: ReturnType<typeof stubOnView> | undefined;
 
 function room(routes: Record<string, (body: unknown) => unknown> = {}, initial: ThreadPage = page) {
   net = stubFetch({
-    "GET /api/threads/th-0123456789abcdef": () => initial,
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => initial,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/people": () => ({
+    "GET /api/v1/people": () => ({
       people: [
         { subject: "00u-dana", name: "Dana Scully", handle: "dana", roles: [], picture: null },
       ],
       next: null,
     }),
-    "GET /api/runs/r1/events": () => ({ events: [] }),
+    "GET /api/v1/runs/r1/events": () => ({ events: [] }),
     ...routes,
   });
   const opened: string[] = [];
@@ -304,14 +304,14 @@ test("a shared thread shows people by name and agents by theirs and where it is 
 
 test("a conversation's floating composer keeps usage in the footer and approval in the plus menu", async () => {
   room({
-    "GET /api/threads/th-0123456789abcdef/usage": () => ({
+    "GET /api/v1/sessions/th-0123456789abcdef/usage": () => ({
       runs: 0,
       usage: {},
       agents: [],
       working: 0,
       truncated: false,
     }),
-    "GET /api/usage": () => ({ scopes: [] }),
+    "GET /api/v1/usage": () => ({ scopes: [] }),
   });
   await screen.findByRole("article", { name: "Message from Ana" });
   const footer = screen.getByRole("group", { name: defaultCopy.dock.footer });
@@ -339,7 +339,7 @@ test("reopening the plus menu keeps pending and saved approval modes", async () 
     releaseAuto = resolve;
   });
   room({
-    "PUT /api/threads/th-0123456789abcdef/approval": async (body) => {
+    "PUT /api/v1/sessions/th-0123456789abcdef/approval": async (body) => {
       const mode = (body as { mode: string }).mode;
       requested.push(mode);
       if (mode === "auto") await autoReply;
@@ -377,7 +377,7 @@ test("reopening the plus menu keeps pending and saved approval modes", async () 
 });
 
 test("Talk Live radios toggle the composer control without changing workspace voice", async () => {
-  room({ "GET /api/voice": () => ({ live: true, max_bytes: 16000 }) });
+  room({ "GET /api/v1/voice": () => ({ live: true, max_bytes: 16000 }) });
   const label = defaultCopy.liveVoice.open;
   await screen.findByRole("button", { name: label });
   fireEvent.click(screen.getByRole("button", { name: defaultCopy.chat.plus }));
@@ -551,16 +551,16 @@ test("under *, the typeahead never offers an agent that lives in another project
     rev: 1,
   } as unknown as Revision;
   net = stubFetch({
-    "GET /api/threads/th-0123456789abcdef": () => page,
+    "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => page,
     // The platform lists the project agents on Globex's chain: globex-bot.
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: ["globex-bot"] },
       homes: ["globex-bot"],
       default_resolved: null,
     }),
-    "GET /api/people": () => ({ people: [], next: null }),
-    "GET /api/runs/r1/events": () => ({ events: [] }),
+    "GET /api/v1/people": () => ({ people: [], next: null }),
+    "GET /api/v1/runs/r1/events": () => ({ events: [] }),
   });
   render(
     <ThreadRoom
@@ -579,7 +579,9 @@ test("under *, the typeahead never offers an agent that lives in another project
     />,
   );
   const box = (await screen.findByPlaceholderText(words.message)) as HTMLTextAreaElement;
-  await waitFor(() => assert.ok(net?.seen.some((s) => s.path === "/api/projects/Globex/agents")));
+  await waitFor(() =>
+    assert.ok(net?.seen.some((s) => s.path === "/api/v1/projects/Globex/agents")),
+  );
   fireEvent.change(box, { target: { value: "ask @" } });
   const list = await screen.findByRole("listbox");
   await waitFor(() => assert.ok(list.textContent?.includes("@globex-bot"), list.textContent ?? ""));
@@ -599,7 +601,7 @@ test("@ opens completion, Enter picks the highlighted, and an untagged message p
     at,
   };
   room({
-    "POST /api/threads/th-0123456789abcdef/messages": () => ({
+    "POST /api/v1/sessions/th-0123456789abcdef/messages?view=thread": () => ({
       thread: page.thread,
       message: noted,
       runs: [],
@@ -629,7 +631,7 @@ test("@ opens completion, Enter picks the highlighted, and an untagged message p
 
 test("a channel lists its threads, and its composer starts a shared thread there", async () => {
   net = stubFetch({
-    "GET /api/projects/Globex/channels": () => ({
+    "GET /api/v1/projects/Globex/channels": () => ({
       channels: [
         {
           project: "Globex",
@@ -642,7 +644,7 @@ test("a channel lists its threads, and its composer starts a shared thread there
         },
       ],
     }),
-    "GET /api/threads": () => ({
+    "GET /api/v1/sessions?view=thread": () => ({
       threads: [
         {
           id: "th-0123456789abcdef",
@@ -665,13 +667,13 @@ test("a channel lists its threads, and its composer starts a shared thread there
       ],
       next: null,
     }),
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "POST /api/threads": () => ({
+    "POST /api/v1/sessions?view=thread": () => ({
       thread: { ...page.thread, id: "th-00000000000000ff" },
       message: page.turns[0]?.message,
       runs: [],
@@ -705,7 +707,9 @@ test("a channel lists its threads, and its composer starts a shared thread there
   fireEvent.keyDown(box, { key: "Enter" });
   await waitFor(() => assert.equal(opened.length, 2));
   assert.deepEqual(opened, ["th-0123456789abcdef", "th-00000000000000ff"]);
-  const started = net?.seen.find((s) => s.method === "POST" && s.path === "/api/threads");
+  const started = net?.seen.find(
+    (s) => s.method === "POST" && s.path === "/api/v1/sessions?view=thread",
+  );
   assert.deepEqual(started?.body, {
     project: "Globex",
     channel: "renewals",
@@ -722,7 +726,7 @@ test("a viewer of a project reads its channel and its threads, and is offered no
       : p,
   );
   net = stubFetch({
-    "GET /api/projects/Globex/channels": () => ({
+    "GET /api/v1/projects/Globex/channels": () => ({
       channels: [
         {
           project: "Globex",
@@ -735,16 +739,16 @@ test("a viewer of a project reads its channel and its threads, and is offered no
         },
       ],
     }),
-    "GET /api/threads": () => ({ threads: [], next: null }),
-    "GET /api/threads/th-0123456789abcdef": () => page,
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }),
+    "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => page,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/people": () => ({ people: [], next: null }),
-    "GET /api/runs/r1/events": () => ({ events: [] }),
+    "GET /api/v1/people": () => ({ people: [], next: null }),
+    "GET /api/v1/runs/r1/events": () => ({ events: [] }),
   });
   render(
     <ChannelPage
@@ -788,18 +792,18 @@ test("a viewer of a project reads its channel and its threads, and is offered no
 
 test("a private thread says so where a shared one says where it is shared", async () => {
   net = stubFetch({
-    "GET /api/threads/th-0123456789abcdef": () => ({
+    "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => ({
       ...page,
       thread: { ...page.thread, visibility: "private" },
     }),
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/people": () => ({ people: [], next: null }),
-    "GET /api/runs/r1/events": () => ({ events: [] }),
+    "GET /api/v1/people": () => ({ people: [], next: null }),
+    "GET /api/v1/runs/r1/events": () => ({ events: [] }),
   });
   render(
     <ThreadRoom
@@ -828,7 +832,7 @@ test("a private thread says so where a shared one says where it is shared", asyn
 
 test("a channel's chat bar offers no Private and no Post Only, and a private thread's row says it is private", async () => {
   net = stubFetch({
-    "GET /api/projects/Globex/channels": () => ({
+    "GET /api/v1/projects/Globex/channels": () => ({
       channels: [
         {
           project: "Globex",
@@ -840,7 +844,7 @@ test("a channel's chat bar offers no Private and no Post Only, and a private thr
         },
       ],
     }),
-    "GET /api/threads": () => ({
+    "GET /api/v1/sessions?view=thread": () => ({
       threads: [
         {
           id: "th-0123456789abcdef",
@@ -863,13 +867,13 @@ test("a channel's chat bar offers no Private and no Post Only, and a private thr
       ],
       next: null,
     }),
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "POST /api/threads": () => ({
+    "POST /api/v1/sessions?view=thread": () => ({
       thread: { ...page.thread, id: "th-00000000000000ff", visibility: "private" },
       message: page.turns[0]?.message,
       runs: [],
@@ -903,7 +907,7 @@ test("a channel's chat bar offers no Private and no Post Only, and a private thr
 test("a project's channels open their pages, and a new one is made with a name that cannot change", async () => {
   const made: unknown[] = [];
   net = stubFetch({
-    "GET /api/projects/Globex/channels": () => ({
+    "GET /api/v1/projects/Globex/channels": () => ({
       channels: [
         {
           project: "Globex",
@@ -916,7 +920,7 @@ test("a project's channels open their pages, and a new one is made with a name t
         },
       ],
     }),
-    "POST /api/projects/Globex/channels": (body) => {
+    "POST /api/v1/projects/Globex/channels": (body) => {
       made.push(body);
       return {
         project: "Globex",
@@ -971,14 +975,14 @@ test("a run waiting on a person, such as an expert's answer, is shown still", as
         turns: [page.turns[0] as ThreadTurn, { kind: "run", run: run(status) }],
       };
       net = stubFetch({
-        "GET /api/threads/th-0123456789abcdef": () => waiting,
-        "GET /api/projects/Globex/agents": () => ({
+        "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => waiting,
+        "GET /api/v1/projects/Globex/agents": () => ({
           version: 1,
           available: { all: true, names: [] },
           homes: [],
           default_resolved: null,
         }),
-        "GET /api/runs/r1/events": () => ({ events: [] }),
+        "GET /api/v1/runs/r1/events": () => ({ events: [] }),
       });
       render(
         <ThreadRoom
@@ -1030,15 +1034,19 @@ test("a room offers Retry only to whom the inbox would, and says who may to anyo
         turns: [page.turns[0] as ThreadTurn, { kind: "run", run }],
       };
       net = stubFetch({
-        "GET /api/threads/th-0123456789abcdef": () => shown,
-        "GET /api/projects/Globex/agents": () => ({
+        "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => shown,
+        "GET /api/v1/projects/Globex/agents": () => ({
           version: 1,
           available: { all: true, names: [] },
           homes: [],
           default_resolved: null,
         }),
-        "GET /api/runs/r1/events": () => ({ events: [] }),
-        "POST /api/runs/r1/retry": () => ({ ...(failed as object), id: "r2", status: "accepted" }),
+        "GET /api/v1/runs/r1/events": () => ({ events: [] }),
+        "POST /api/v1/runs/r1/retry": () => ({
+          ...(failed as object),
+          id: "r2",
+          status: "accepted",
+        }),
       });
       render(
         <ThreadRoom
@@ -1063,9 +1071,11 @@ test("a room offers Retry only to whom the inbox would, and says who may to anyo
         // Retry asks the same turn again here, through the inbox's rule, and waits while it starts.
         fireEvent.click(button);
         await waitFor(() =>
-          assert.ok(net?.seen.some((r) => r.method === "POST" && r.path === "/api/runs/r1/retry")),
+          assert.ok(
+            net?.seen.some((r) => r.method === "POST" && r.path === "/api/v1/runs/r1/retry"),
+          ),
         );
-        assert.ok(!net?.seen.some((r) => r.method === "POST" && r.path.endsWith("/messages")));
+        assert.ok(!net?.seen.some((r) => r.method === "POST" && r.path.includes("/messages")));
       }
       cleanup();
       net.restore();
@@ -1104,14 +1114,14 @@ test("a failed turn that acted for nobody is retried here by anyone who may star
           turns: [{ kind: "run", run: { ...before, actor } as never }],
         };
         net = stubFetch({
-          "GET /api/threads/th-0123456789abcdef": () => shown,
-          "GET /api/projects/Globex/agents": () => ({
+          "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => shown,
+          "GET /api/v1/projects/Globex/agents": () => ({
             version: 1,
             available: { all: true, names: [] },
             homes: [],
             default_resolved: null,
           }),
-          "GET /api/runs/r1/events": () => ({ events: [] }),
+          "GET /api/v1/runs/r1/events": () => ({ events: [] }),
         });
         render(
           <ThreadRoom
@@ -1165,11 +1175,11 @@ test("turns read earlier stay when the newest page moves on", async () => {
   const moved: ThreadPage = { ...page, turns: [message(3), message(4)], next: "c3" };
   let reads = 0;
   net = stubFetch({
-    "GET /api/threads/th-0123456789abcdef": (_, q) => {
+    "GET /api/v1/sessions/th-0123456789abcdef?view=thread": (_, q) => {
       if (q.get("before") === "c2") return { ...page, turns: [message(1)], next: null };
       return reads++ === 0 ? newest : moved;
     },
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
@@ -1227,14 +1237,14 @@ function seeded(announcement: NonNullable<ThreadTurn["announcement"]>): ThreadPa
 
 function seededRoom(p: ThreadPage) {
   net = stubFetch({
-    "GET /api/threads/th-0123456789abcdef": () => p,
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => p,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/people": () => ({ people: [], next: null }),
+    "GET /api/v1/people": () => ({ people: [], next: null }),
   });
   render(
     <ThreadRoom
@@ -1371,14 +1381,14 @@ function questionRoom(
     turns: [page.turns[0] as ThreadTurn, { kind: "run", run: parked, ask }],
   };
   net = stubFetch({
-    "GET /api/threads/th-0123456789abcdef": () => waiting,
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => waiting,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/runs/r1/events": () => ({ events: [] }),
+    "GET /api/v1/runs/r1/events": () => ({ events: [] }),
     ...routes,
   });
   render(
@@ -1421,7 +1431,7 @@ test("an expert's typed answer is posted in the room as their own message, and r
       rule: "reply",
     };
     questionRoom(forBilling, "priya", {
-      "POST /api/threads/th-0123456789abcdef/messages": () => posted,
+      "POST /api/v1/sessions/th-0123456789abcdef/messages?view=thread": () => posted,
     });
     const decision = await within(screen.getByRole("log", { name: "Thread" })).findByRole(
       "region",
@@ -1436,7 +1446,7 @@ test("an expert's typed answer is posted in the room as their own message, and r
     const sent = net?.seen.filter((r) => r.method === "POST") ?? [];
     assert.deepEqual(
       sent.map((r) => r.path),
-      ["/api/threads/th-0123456789abcdef/messages"],
+      ["/api/v1/sessions/th-0123456789abcdef/messages?view=thread"],
       "the answer is a message in the room, not a click on the run",
     );
     assert.deepEqual(sent[0]?.body, {
@@ -1492,7 +1502,7 @@ test("an answer the platform refuses says why under the question, and keeps the 
   const restore = stubEventSource();
   try {
     questionRoom(forBilling, "priya", {
-      "POST /api/threads/th-0123456789abcdef/messages": () =>
+      "POST /api/v1/sessions/th-0123456789abcdef/messages?view=thread": () =>
         new Response(JSON.stringify({ error: "forbidden" }), { status: 403 }),
     });
     const box = (await screen.findByRole("textbox", {
@@ -1561,7 +1571,7 @@ test("a typed answer answers the question on the card it was typed in, though th
       rule: "reply",
     };
     questionRoom(forBilling, "priya", {
-      "POST /api/threads/th-0123456789abcdef/messages": () => posted,
+      "POST /api/v1/sessions/th-0123456789abcdef/messages?view=thread": () => posted,
     });
     await screen.findByRole("textbox", { name: defaultCopy.conversation.replyPlaceholder });
     // q1 is answered and the run parks on q2, on its stream, before the
@@ -1583,7 +1593,7 @@ test("a typed answer answers the question on the card it was typed in, though th
     const sent = net?.seen.filter((r) => r.method === "POST") ?? [];
     assert.deepEqual(
       sent.map((r) => r.path),
-      ["/api/threads/th-0123456789abcdef/messages"],
+      ["/api/v1/sessions/th-0123456789abcdef/messages?view=thread"],
       "it is said in the room",
     );
     assert.deepEqual(sent[0]?.body, {
@@ -1599,7 +1609,7 @@ test("a refusal said under a question goes once someone else settles it", async 
   const live = liveEventSource();
   try {
     questionRoom(forBilling, "priya", {
-      "POST /api/threads/th-0123456789abcdef/messages": () =>
+      "POST /api/v1/sessions/th-0123456789abcdef/messages?view=thread": () =>
         new Response(JSON.stringify({ error: "forbidden" }), { status: 403 }),
     });
     await screen.findByRole("textbox", { name: defaultCopy.conversation.replyPlaceholder });
@@ -1726,7 +1736,7 @@ test("a settled question precedes its answer, work follows the outcome, and type
 
 test("the typeahead never offers the person writing", async () => {
   room({
-    "GET /api/people": () => ({
+    "GET /api/v1/people": () => ({
       people: [
         { subject: "ana", name: "Ana", handle: "ana", roles: [], picture: null },
         { subject: "00u-dana", name: "Dana Scully", handle: "dana", roles: [], picture: null },
@@ -1775,8 +1785,8 @@ test("a thread started in Slack says so, and so does each message posted there; 
       ],
     };
     net = stubFetch({
-      "GET /api/threads/th-0123456789abcdef": () => slack,
-      "GET /api/projects/Globex/agents": () => ({
+      "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => slack,
+      "GET /api/v1/projects/Globex/agents": () => ({
         version: 1,
         available: { all: true, names: [] },
         homes: [],
@@ -1858,8 +1868,8 @@ test("a session from a GitHub pull request or issue says so with GitHub's mark, 
         },
       };
       net = stubFetch({
-        "GET /api/threads/th-0123456789abcdef": () => github,
-        "GET /api/projects/Globex/agents": () => ({
+        "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => github,
+        "GET /api/v1/projects/Globex/agents": () => ({
           version: 1,
           available: { all: true, names: [] },
           homes: [],
@@ -1933,7 +1943,7 @@ test("retained uploads remain visible on the author's and another reader's messa
     };
     for (const me of ["ana", "ben"]) {
       net = stubFetch({
-        "GET /api/threads/th-0123456789abcdef": () => uploaded,
+        "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => uploaded,
       });
       const view = render(
         <ThreadRoom
@@ -1986,14 +1996,14 @@ test("a run a message in the room answered is read from its journal, so its ques
     };
     const later: ThreadPage = { ...page, turns: [...page.turns, answeredBy] };
     net = stubFetch({
-      "GET /api/threads/th-0123456789abcdef": () => later,
-      "GET /api/projects/Globex/agents": () => ({
+      "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => later,
+      "GET /api/v1/projects/Globex/agents": () => ({
         version: 1,
         available: { all: true, names: [] },
         homes: [],
         default_resolved: null,
       }),
-      "GET /api/runs/r1/events": () => ({ events: [] }),
+      "GET /api/v1/runs/r1/events": () => ({ events: [] }),
     });
     render(
       <ThreadRoom
@@ -2013,7 +2023,7 @@ test("a run a message in the room answered is read from its journal, so its ques
     await screen.findByText("Only the duplicated line.");
     await waitFor(() =>
       assert.ok(
-        net?.seen.some((r) => r.path === "/api/runs/r1/events"),
+        net?.seen.some((r) => r.path === "/api/v1/runs/r1/events"),
         "the answered run's journal is read",
       ),
     );
@@ -2025,7 +2035,7 @@ test("a run a message in the room answered is read from its journal, so its ques
 test("a channel of a project the reader may not see reads as the project's own page does: no channel, no threads, no composer", async () => {
   // Initech is members only and the reader is not one: every read of it
   // answers 404, which stubFetch gives a route it was not told.
-  net = stubFetch({ "GET /api/people": () => ({ people: [], next: null }) });
+  net = stubFetch({ "GET /api/v1/people": () => ({ people: [], next: null }) });
   let back = 0;
   render(
     <ChannelPage
@@ -2057,7 +2067,7 @@ test("a channel of a project the reader may not see reads as the project's own p
 
 test("a channel its project does not hold says so, and offers no composer", async () => {
   net = stubFetch({
-    "GET /api/projects/Globex/channels": () => ({
+    "GET /api/v1/projects/Globex/channels": () => ({
       channels: [
         {
           project: "Globex",
@@ -2069,14 +2079,14 @@ test("a channel its project does not hold says so, and offers no composer", asyn
         },
       ],
     }),
-    "GET /api/threads": () => ({ threads: [], next: null }),
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }),
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/people": () => ({ people: [], next: null }),
+    "GET /api/v1/people": () => ({ people: [], next: null }),
   });
   let back = 0;
   render(
@@ -2173,21 +2183,21 @@ const people = {
 
 test("/ offers the project's skills as commands, $ opens nothing, and @kind: completes a role kind's items but never @skill:; Tab picks and Escape closes", async () => {
   net = stubFetch({
-    "GET /api/threads/th-00000000000000aa": () => mine,
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => mine,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/people": () => ({ people: [], next: null }),
-    "GET /api/skills": () => ({
+    "GET /api/v1/people": () => ({ people: [], next: null }),
+    "GET /api/v1/skills": () => ({
       skills: [
         { name: "review", description: "Reviews a change", argument_hint: "<pr>", from: "" },
         { name: "triage", description: "Sorts issues", argument_hint: "", from: "Globex" },
       ],
     }),
-    "GET /api/mentions": (_, q) =>
+    "GET /api/v1/mentions": (_, q) =>
       q.get("kind") === "team"
         ? {
             items: [{ name: "sre" }, { name: "support", description: "Support team" }].filter((i) =>
@@ -2205,10 +2215,10 @@ test("/ offers the project's skills as commands, $ opens nothing, and @kind: com
   render(<Sharing initial={mine} />);
   const box = (await screen.findByPlaceholderText(words.message)) as HTMLTextAreaElement;
   await waitFor(() =>
-    assert.ok(net?.seen.some((s) => s.path.startsWith("/api/skills?project=Globex"))),
+    assert.ok(net?.seen.some((s) => s.path.startsWith("/api/v1/skills?project=Globex"))),
   );
   await waitFor(() =>
-    assert.ok(net?.seen.some((s) => s.path.startsWith("/api/mentions?project=Globex"))),
+    assert.ok(net?.seen.some((s) => s.path.startsWith("/api/v1/mentions?project=Globex"))),
   );
 
   // / offers skills alone, as commands.
@@ -2287,14 +2297,14 @@ test("a message that tags an agent starts its run, shown with the agent's answer
       updated_at: at,
     } as never;
     net = stubFetch({
-      "GET /api/threads/th-00000000000000aa": () => mine,
-      "GET /api/projects/Globex/agents": () => ({
+      "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => mine,
+      "GET /api/v1/projects/Globex/agents": () => ({
         version: 1,
         available: { all: true, names: [] },
         homes: [],
         default_resolved: null,
       }),
-      "POST /api/threads/th-00000000000000aa/messages": () => ({
+      "POST /api/v1/sessions/th-00000000000000aa/messages?view=thread": () => ({
         thread: mine.thread,
         message: asked,
         runs: [run],
@@ -2302,7 +2312,7 @@ test("a message that tags an agent starts its run, shown with the agent's answer
         refused: [],
         rule: "tagged",
       }),
-      "GET /api/runs/r2/events": () => ({ events: [] }),
+      "GET /api/v1/runs/r2/events": () => ({ events: [] }),
     });
     render(<Sharing initial={mine} />);
     const box = (await screen.findByPlaceholderText(words.message)) as HTMLTextAreaElement;
@@ -2336,20 +2346,20 @@ test("Share at the top of a private conversation moves it into a project's chann
     },
   };
   net = stubFetch({
-    "GET /api/threads/th-00000000000000aa": () => mine,
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => mine,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/projects/Initech/agents": () => ({
+    "GET /api/v1/projects/Initech/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/projects/Globex/channels": () => ({
+    "GET /api/v1/projects/Globex/channels": () => ({
       channels: [
         {
           project: "Globex",
@@ -2361,7 +2371,7 @@ test("Share at the top of a private conversation moves it into a project's chann
         },
       ],
     }),
-    "GET /api/projects/Initech/channels": () => ({
+    "GET /api/v1/projects/Initech/channels": () => ({
       channels: ["general", "deals"].map((name) => ({
         project: "Initech",
         name,
@@ -2371,8 +2381,8 @@ test("Share at the top of a private conversation moves it into a project's chann
         answers: { agent: "", from: "" },
       })),
     }),
-    "GET /api/people": () => people,
-    "GET /api/threads/th-00000000000000aa/placement": (_body, query) => ({
+    "GET /api/v1/people": () => people,
+    "GET /api/v1/sessions/th-00000000000000aa/placement": (_body, query) => ({
       thread: mine.thread.id,
       project: query.get("project"),
       channel: query.get("channel"),
@@ -2382,7 +2392,7 @@ test("Share at the top of a private conversation moves it into a project's chann
       token: "empty-conversation-token",
       exclusions: [],
     }),
-    "POST /api/threads/th-00000000000000aa/share": () => ({ ...shared, not_added: [] }),
+    "POST /api/v1/sessions/th-00000000000000aa/share": () => ({ ...shared, not_added: [] }),
   });
   render(<Sharing initial={mine} onShared={(o) => opened.push(o)} />);
   // Private needs no word: Share at the top says it is not shared yet.
@@ -2415,7 +2425,7 @@ test("Share at the top of a private conversation moves it into a project's chann
   fireEvent.click(within(dialog).getByRole("button", { name: words.share }));
   await waitFor(() => assert.ok(net?.seen.some((s) => s.method === "POST")));
   const sent = net?.seen.find((s) => s.method === "POST");
-  assert.equal(sent?.path, "/api/threads/th-00000000000000aa/share");
+  assert.equal(sent?.path, "/api/v1/sessions/th-00000000000000aa/share");
   assert.deepEqual(sent?.body, {
     project: "Initech",
     channel: "general",
@@ -2433,17 +2443,17 @@ test("Share at the top of a private conversation moves it into a project's chann
 test("completed work requires destination review, and an unseen run refresh invalidates the old review", async () => {
   const ran: ThreadPage = { ...mine, turns: [...mine.turns, page.turns[1] as ThreadTurn] };
   net = stubFetch({
-    "GET /api/threads/th-00000000000000aa": () => ran,
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => ran,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/projects/Globex/channels": () => ({ channels: [] }),
-    "GET /api/projects/Initech/channels": () => ({ channels: [] }),
-    "GET /api/runs/r1/events": () => ({ events: [] }),
-    "GET /api/threads/th-00000000000000aa/placement": () => ({
+    "GET /api/v1/projects/Globex/channels": () => ({ channels: [] }),
+    "GET /api/v1/projects/Initech/channels": () => ({ channels: [] }),
+    "GET /api/v1/runs/r1/events": () => ({ events: [] }),
+    "GET /api/v1/sessions/th-00000000000000aa/placement": () => ({
       thread: mine.thread.id,
       project: "Globex",
       channel: "renewals",
@@ -2452,7 +2462,7 @@ test("completed work requires destination review, and an unseen run refresh inva
       token: "review-token",
       exclusions: [],
     }),
-    "POST /api/threads/th-00000000000000aa/share": () => ({
+    "POST /api/v1/sessions/th-00000000000000aa/share": () => ({
       ...ran,
       thread: { ...ran.thread, visibility: "shared" },
       not_added: [],
@@ -2484,16 +2494,16 @@ test("completed work requires destination review, and an unseen run refresh inva
   let placementReads = 0;
   let shares = 0;
   net = stubFetch({
-    "GET /api/threads/th-00000000000000aa": () => mine,
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => mine,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/projects/Globex/channels": () => ({ channels: [] }),
-    "GET /api/projects/Initech/channels": () => ({ channels: [] }),
-    "GET /api/threads/th-00000000000000aa/placement": (_body, query) => ({
+    "GET /api/v1/projects/Globex/channels": () => ({ channels: [] }),
+    "GET /api/v1/projects/Initech/channels": () => ({ channels: [] }),
+    "GET /api/v1/sessions/th-00000000000000aa/placement": (_body, query) => ({
       thread: mine.thread.id,
       project: query.get("project"),
       channel: query.get("channel"),
@@ -2503,7 +2513,7 @@ test("completed work requires destination review, and an unseen run refresh inva
       token: `unseen-run-${++placementReads}`,
       exclusions: [],
     }),
-    "POST /api/threads/th-00000000000000aa/share": () => {
+    "POST /api/v1/sessions/th-00000000000000aa/share": () => {
       shares++;
       return new Response(JSON.stringify({ error: "placement changed" }), {
         status: 409,
@@ -2553,8 +2563,8 @@ test("scratch-only sharing waits for the file audience preview, sends its token,
     exclusions: [],
   });
   net = stubFetch({
-    "GET /api/projects/Globex/channels": () => ({ channels: [] }),
-    "GET /api/threads/th-00000000000000aa/placement": () => {
+    "GET /api/v1/projects/Globex/channels": () => ({ channels: [] }),
+    "GET /api/v1/sessions/th-00000000000000aa/placement": () => {
       previewReads++;
       return previewReads === 1
         ? new Promise((resolve) => {
@@ -2562,7 +2572,7 @@ test("scratch-only sharing waits for the file audience preview, sends its token,
           })
         : preview(3, "scratch-three-files");
     },
-    "POST /api/threads/th-00000000000000aa/share": (body) => {
+    "POST /api/v1/sessions/th-00000000000000aa/share": (body) => {
       publications.push(body);
       return publications.length === 1
         ? Response.json({ error: "placement changed" }, { status: 409 })
@@ -2640,16 +2650,16 @@ test("an agent picked in a conversation's + menu is @mentioned in the box, never
     } as unknown as Revision;
     let current = mine;
     net = stubFetch({
-      "GET /api/threads/th-00000000000000aa": () => current,
-      "GET /api/projects/Globex/agents": () => ({
+      "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => current,
+      "GET /api/v1/projects/Globex/agents": () => ({
         version: 1,
         available: { all: true, names: [] },
         homes: [],
         default_resolved: null,
       }),
-      "GET /api/projects/Globex/channels": () => ({ channels: [] }),
-      "PUT /api/threads/th-00000000000000aa": () => saved,
-      "GET /api/runs/r3/events": () => ({ events: [] }),
+      "GET /api/v1/projects/Globex/channels": () => ({ channels: [] }),
+      "PATCH /api/v1/sessions/th-00000000000000aa": () => saved,
+      "GET /api/v1/runs/r3/events": () => ({ events: [] }),
     });
     render(
       <ThreadRoom
@@ -2736,8 +2746,8 @@ test("someone added to a private conversation is not offered Share: its starter,
       : p,
   );
   net = stubFetch({
-    "GET /api/threads/th-00000000000000aa": () => added,
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => added,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
@@ -2814,7 +2824,7 @@ test("two quick moves of a conversation are saved one after the other, the secon
   const puts: unknown[] = [];
   const th = { ...mine.thread, agents: ["helper"], mode: "all" as const };
   net = stubFetch({
-    "PUT /api/threads/th-00000000000000aa": (body) => {
+    "PATCH /api/v1/sessions/th-00000000000000aa": (body) => {
       puts.push(body);
       const b = body as { version: number; channel: string };
       const answer = { ...th, channel: b.channel, version: b.version + 1 };
@@ -2887,14 +2897,14 @@ test("someone added to a private conversation may change its agents, and the com
       : p,
   );
   net = stubFetch({
-    "GET /api/threads/th-00000000000000aa": () => added,
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => added,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/projects/Globex/channels": () => ({ channels: [] }),
+    "GET /api/v1/projects/Globex/channels": () => ({ channels: [] }),
   });
   render(
     <ThreadRoom
@@ -2958,8 +2968,8 @@ test("an answer says why its agent joined, and never where a message was routed:
       ],
     };
     net = stubFetch({
-      "GET /api/threads/th-00000000000000aa": () => read,
-      "GET /api/projects/Globex/agents": () => ({
+      "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => read,
+      "GET /api/v1/projects/Globex/agents": () => ({
         version: 1,
         available: { all: true, names: [] },
         homes: [],
@@ -3047,14 +3057,14 @@ test("Share preserves the selected channel and invalidates consent after a stale
     turns: [...mine.turns, page.turns[1] as ThreadTurn],
   };
   net = stubFetch({
-    "GET /api/threads/th-00000000000000aa": () => ran,
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => ran,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/projects/Globex/channels": () => ({
+    "GET /api/v1/projects/Globex/channels": () => ({
       channels: ["general", "deals"].map((name) => ({
         project: "Globex",
         name,
@@ -3064,8 +3074,8 @@ test("Share preserves the selected channel and invalidates consent after a stale
         answers: { agent: "", from: "" },
       })),
     }),
-    "GET /api/runs/r1/events": () => ({ events: [] }),
-    "GET /api/threads/th-00000000000000aa/placement": () => ({
+    "GET /api/v1/runs/r1/events": () => ({ events: [] }),
+    "GET /api/v1/sessions/th-00000000000000aa/placement": () => ({
       thread: mine.thread.id,
       project: "Globex",
       channel: "deals",
@@ -3074,7 +3084,7 @@ test("Share preserves the selected channel and invalidates consent after a stale
       token: "channel-token",
       exclusions: [],
     }),
-    "POST /api/threads/th-00000000000000aa/share": () =>
+    "POST /api/v1/sessions/th-00000000000000aa/share": () =>
       new Response(JSON.stringify({ error: "a conversation that has runs stays in its channel" }), {
         status: 409,
       }),
@@ -3100,11 +3110,11 @@ test("Share preserves the selected channel and invalidates consent after a stale
 test("a move someone else beat says so in words and reads the conversation again", async () => {
   let reads = 0;
   net = stubFetch({
-    "GET /api/threads/th-00000000000000aa": () => {
+    "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => {
       reads++;
       return { ...mine, thread: { ...mine.thread, version: 3 } };
     },
-    "PUT /api/threads/th-00000000000000aa": () =>
+    "PATCH /api/v1/sessions/th-00000000000000aa": () =>
       new Response(
         JSON.stringify({
           error:
@@ -3147,8 +3157,8 @@ test("an answer routed to the one agent a message went to has no routing line", 
       ],
     };
     net = stubFetch({
-      "GET /api/threads/th-00000000000000aa": () => lone,
-      "GET /api/projects/Globex/agents": () => ({
+      "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => lone,
+      "GET /api/v1/projects/Globex/agents": () => ({
         version: 1,
         available: { all: true, names: [] },
         homes: [],
@@ -3180,7 +3190,7 @@ test("an answer routed to the one agent a message went to has no routing line", 
 
 test("the + menu returns focus to Agents when leaving its pane, and has no Skills", async () => {
   net = stubFetch({
-    "GET /api/projects/Globex/channels": () => ({ channels: [] }),
+    "GET /api/v1/projects/Globex/channels": () => ({ channels: [] }),
   });
   render(
     <PlusMenu
@@ -3209,14 +3219,14 @@ test("the + menu returns focus to Agents when leaving its pane, and has no Skill
 
 test("a mention kind that resolves to people never offers the person typing", async () => {
   net = stubFetch({
-    "GET /api/threads/th-00000000000000aa": () => mine,
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => mine,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/mentions": (_, q) =>
+    "GET /api/v1/mentions": (_, q) =>
       q.get("kind") === "who"
         ? {
             items: [
@@ -3225,7 +3235,7 @@ test("a mention kind that resolves to people never offers the person typing", as
             ],
           }
         : { kinds: [{ kind: "who", title: "People", resolves: "people" }] },
-    "GET /api/people": () => ({
+    "GET /api/v1/people": () => ({
       people: [{ subject: "ana", name: "Ana", handle: "ana-s", picture: null }],
     }),
   });
@@ -3246,7 +3256,7 @@ test("a mention kind that resolves to people never offers the person typing", as
   );
   const box = (await screen.findByPlaceholderText(words.message)) as HTMLTextAreaElement;
   await waitFor(() =>
-    assert.ok(net?.seen.some((s) => s.path.startsWith("/api/mentions?project="))),
+    assert.ok(net?.seen.some((s) => s.path.startsWith("/api/v1/mentions?project="))),
   );
   fireEvent.change(box, { target: { value: "@who:" } });
   const list = await screen.findByRole("listbox");
@@ -3269,16 +3279,16 @@ test("a starter whose subject holds an address is known by their handle: Share a
       : p,
   );
   net = stubFetch({
-    "GET /api/threads/th-00000000000000aa": () => pats,
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => pats,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/projects/Globex/channels": () => ({ channels: [] }),
+    "GET /api/v1/projects/Globex/channels": () => ({ channels: [] }),
     // The directory leaves out a subject that holds an address.
-    "GET /api/people": () => ({
+    "GET /api/v1/people": () => ({
       people: [
         { handle: "pat", name: "Pat", picture: null },
         { subject: "00u-dana", handle: "dana", name: "Dana", picture: null },
@@ -3326,16 +3336,16 @@ test("Share says who the platform did not add, and why, beside who was told", as
   };
   const shared: ThreadPage = { ...mine, thread: { ...mine.thread, visibility: "shared" } };
   net = stubFetch({
-    "GET /api/threads/th-00000000000000aa": () => mine,
-    "GET /api/projects/Globex/agents": () => ({
+    "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => mine,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/projects/Globex/channels": () => ({ channels: [] }),
-    "GET /api/people": () => people2,
-    "GET /api/threads/th-00000000000000aa/placement": () => ({
+    "GET /api/v1/projects/Globex/channels": () => ({ channels: [] }),
+    "GET /api/v1/people": () => people2,
+    "GET /api/v1/sessions/th-00000000000000aa/placement": () => ({
       thread: mine.thread.id,
       project: "Globex",
       channel: "general",
@@ -3345,7 +3355,7 @@ test("Share says who the platform did not add, and why, beside who was told", as
       token: "add-people-token",
       exclusions: [],
     }),
-    "POST /api/threads/th-00000000000000aa/share": () => ({
+    "POST /api/v1/sessions/th-00000000000000aa/share": () => ({
       ...shared,
       not_added: [
         { handle: "eve", reason: "they cannot read this project, so they were not added" },
@@ -3415,8 +3425,11 @@ function StopFixture() {
 test("Stop on the agent's mark waits for the ledger, rather than inventing a stopped turn", async () => {
   let terminal = false;
   net = stubFetch({
-    "POST /api/runs/r1/stop": () => ({ ...page.turns[1]?.run, status: "running" }),
-    "GET /api/runs/r1": () => ({ ...page.turns[1]?.run, status: terminal ? "stopped" : "running" }),
+    "POST /api/v1/runs/r1/stop": () => ({ ...page.turns[1]?.run, status: "running" }),
+    "GET /api/v1/runs/r1": () => ({
+      ...page.turns[1]?.run,
+      status: terminal ? "stopped" : "running",
+    }),
   });
   render(<StopFixture />);
   const agent = page.turns[1]?.run?.agent ?? "";
@@ -3504,8 +3517,8 @@ test("private source history publishes only a reviewed summary and stale consent
   let published = "";
   let posts = 0;
   net = stubFetch({
-    "GET /api/projects/Globex/channels": () => ({ channels: [] }),
-    "GET /api/threads/th-00000000000000aa/placement": () => ({
+    "GET /api/v1/projects/Globex/channels": () => ({ channels: [] }),
+    "GET /api/v1/sessions/th-00000000000000aa/placement": () => ({
       thread: mine.thread.id,
       project: "Globex",
       channel: "general",
@@ -3515,7 +3528,7 @@ test("private source history publishes only a reviewed summary and stale consent
       exclusions: ["Private source history stays private"],
       summary_required: true,
     }),
-    "POST /api/threads/th-00000000000000aa/publication": () =>
+    "POST /api/v1/sessions/th-00000000000000aa/publication": () =>
       ++posts === 1
         ? new Response(JSON.stringify({ error: "placement changed" }), { status: 409 })
         : { ...mine.thread, id: "published-summary", visibility: "shared" },
@@ -3567,9 +3580,9 @@ test("private source history publishes only a reviewed summary and stale consent
 test("human and completed-agent fork actions are in their message menus", async () => {
   const points: string[] = [];
   net = stubFetch({
-    [`GET /api/threads/${page.thread.id}`]: () => page,
-    "GET /api/runs/r1/events": () => ({ events: [] }),
-    "GET /api/projects/Globex/agents": () => ({
+    [`GET /api/v1/sessions/${page.thread.id}?view=thread`]: () => page,
+    "GET /api/v1/runs/r1/events": () => ({ events: [] }),
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
@@ -3622,8 +3635,8 @@ test("a read-only conversation archive presents saved context and exposes no com
     turns: [],
   };
   net = stubFetch({
-    [`GET /api/threads/${archive.thread.id}`]: () => archive,
-    "GET /api/projects/Globex/agents": () => ({
+    [`GET /api/v1/sessions/${archive.thread.id}?view=thread`]: () => archive,
+    "GET /api/v1/projects/Globex/agents": () => ({
       version: 1,
       available: { all: true, names: [] },
       homes: [],
@@ -3673,7 +3686,7 @@ test("multiple replies by the same agent each retain one accessible Copy footer"
     },
   } as ThreadTurn;
   room(
-    { "GET /api/runs/r2/events": () => ({ events: [] }) },
+    { "GET /api/v1/runs/r2/events": () => ({ events: [] }) },
     { ...page, turns: [...page.turns, followup, secondRun] },
   );
   const agents = await screen.findAllByRole("article", { name: "Helper message" });
@@ -3696,26 +3709,26 @@ test("multiple replies by the same agent each retain one accessible Copy footer"
 for (const kind of ["conversation", "channel"] as const) {
   test(`the ${kind} composer writes a project skill typed with / without submitting the draft`, async () => {
     net = stubFetch({
-      "GET /api/threads/th-00000000000000aa": () => mine,
-      "GET /api/threads": () => ({ threads: [], next: null }),
-      "GET /api/projects/Globex/agents": () => ({
+      "GET /api/v1/sessions/th-00000000000000aa?view=thread": () => mine,
+      "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }),
+      "GET /api/v1/projects/Globex/agents": () => ({
         version: 1,
         available: { all: true, names: [] },
         homes: [],
         default_resolved: null,
       }),
-      "GET /api/projects/Globex/channels": () => ({
+      "GET /api/v1/projects/Globex/channels": () => ({
         channels: [
           { name: "renewals", project: "Globex", version: 1, created_at: at, updated_at: at },
         ],
       }),
-      "GET /api/skills": () => ({
+      "GET /api/v1/skills": () => ({
         skills: [
           { name: "review", description: "Review the change", argument_hint: "", from: "Globex" },
         ],
       }),
-      "GET /api/mentions": () => ({ kinds: [] }),
-      "POST /api/threads/th-00000000000000aa/messages": () => ({
+      "GET /api/v1/mentions": () => ({ kinds: [] }),
+      "POST /api/v1/sessions/th-00000000000000aa/messages?view=thread": () => ({
         thread: mine.thread,
         message: {
           id: "skill-message",
@@ -3731,7 +3744,7 @@ for (const kind of ["conversation", "channel"] as const) {
         refused: [],
         rule: "people",
       }),
-      "POST /api/threads": () => ({
+      "POST /api/v1/sessions?view=thread": () => ({
         thread: { ...mine.thread, id: "skill-thread" },
         message: {
           id: "skill-message",
@@ -3797,7 +3810,9 @@ for (const kind of ["conversation", "channel"] as const) {
     const posted = net.seen.find((request) => request.method === "POST");
     assert.equal(
       posted?.path,
-      kind === "conversation" ? `/api/threads/${mine.thread.id}/messages` : "/api/threads",
+      kind === "conversation"
+        ? `/api/v1/sessions/${mine.thread.id}/messages?view=thread`
+        : "/api/v1/sessions?view=thread",
     );
     assert.equal((posted?.body as { text: string }).text, "/review Keep this request.");
   });
@@ -3819,11 +3834,11 @@ test("a stream of run state changes hears a run start and end, and none of its t
 });
 
 test("the journal is asked for each type prefix once", async () => {
-  net = stubFetch({ "GET /api/journal": () => ({ entries: [] }) });
+  net = stubFetch({ "GET /api/v1/journal": () => ({ entries: [] }) });
   await api.journal({ window: "1h", type: ["run.completed.v1", "run.failed.v1"] });
   assert.equal(
     net.seen[0]?.path,
-    "/api/journal?window=1h&type=run.completed.v1&type=run.failed.v1",
+    "/api/v1/journal?window=1h&type=run.completed.v1&type=run.failed.v1",
   );
 });
 
@@ -3881,7 +3896,9 @@ test("a conversation follows its own room, and a page reads its newest turns aga
       ],
     };
     let reads = 0;
-    room({ "GET /api/threads/th-0123456789abcdef": () => (++reads > 1 ? newer : page) });
+    room({
+      "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => (++reads > 1 ? newer : page),
+    });
     await waitFor(() => assert.equal(reads, 1));
     const stream = es.open.find((s) => s.url.includes("thread="));
     assert.ok(stream, "the conversation opened its own stream");
@@ -3967,9 +3984,9 @@ test("Retry on a failed call asks its own agent alone, for the person the run ac
   };
   room(
     {
-      "GET /api/runs/r1/events": () => failedCall("r1", "deployer", brief),
-      "GET /api/runs/r2/events": () => failedCall("r2", "deployer", brief),
-      "POST /api/threads/th-0123456789abcdef/messages": () => ({
+      "GET /api/v1/runs/r1/events": () => failedCall("r1", "deployer", brief),
+      "GET /api/v1/runs/r2/events": () => failedCall("r2", "deployer", brief),
+      "POST /api/v1/sessions/th-0123456789abcdef/messages?view=thread": () => ({
         thread: page.thread,
         message: { ...(page.turns[0] as unknown as { message: object }).message, id: "m-2" },
         runs: [],
@@ -3987,14 +4004,14 @@ test("Retry on a failed call asks its own agent alone, for the person the run ac
   assert.equal(screen.getAllByTestId("connect-card").length, 1);
   fireEvent.click(screen.getByRole("button", { name: retryName }));
   await waitFor(() =>
-    assert.ok(net?.seen.some((s) => s.method === "POST" && s.path.endsWith("/messages"))),
+    assert.ok(net?.seen.some((s) => s.method === "POST" && s.path.includes("/messages"))),
   );
-  const posted = net?.seen.filter((s) => s.method === "POST" && s.path.endsWith("/messages"));
+  const posted = net?.seen.filter((s) => s.method === "POST" && s.path.includes("/messages"));
   assert.deepEqual(
     posted?.map((s) => [s.path, (s.body as { text: string }).text]),
     [
       [
-        "/api/threads/th-0123456789abcdef/messages",
+        "/api/v1/sessions/th-0123456789abcdef/messages?view=thread",
         "@deployer Check CI, then ask releaser to ship it.",
       ],
     ],
@@ -4005,7 +4022,7 @@ test("Retry on a failed call asks its own agent alone, for the person the run ac
 
 test("Share marks a channel restricted to its members, and says who reads it once chosen", async () => {
   net = stubFetch({
-    "GET /api/projects/Globex/channels": () => ({
+    "GET /api/v1/projects/Globex/channels": () => ({
       channels: [
         { project: "Globex", name: "general", version: 0, created_at: at, updated_at: at },
         {
@@ -4019,7 +4036,7 @@ test("Share marks a channel restricted to its members, and says who reads it onc
         { project: "Globex", name: "renewals", version: 1, created_at: at, updated_at: at },
       ],
     }),
-    "GET /api/threads/th-00000000000000aa/placement": () => ({
+    "GET /api/v1/sessions/th-00000000000000aa/placement": () => ({
       thread: mine.thread.id,
       project: "Globex",
       channel: "pricing",
@@ -4062,8 +4079,9 @@ test("an answer's journal is read when the answer comes on view, and not again w
       ...page,
       turns: [page.turns[0] as ThreadTurn, owned("r-view", "ana")],
     };
-    const reads = () => net?.seen.filter((r) => r.path === "/api/runs/r-view/events").length ?? 0;
-    room({ "GET /api/runs/r-view/events": () => journal }, withAnswer);
+    const reads = () =>
+      net?.seen.filter((r) => r.path === "/api/v1/runs/r-view/events").length ?? 0;
+    room({ "GET /api/v1/runs/r-view/events": () => journal }, withAnswer);
     const shown = () =>
       waitFor(() => {
         const el = document.getElementById("turn-r-view");
@@ -4086,7 +4104,7 @@ test("an answer's journal is read when the answer comes on view, and not again w
     net?.restore();
     view.restore();
     view = stubOnView();
-    room({ "GET /api/runs/r-view/events": () => journal }, withAnswer);
+    room({ "GET /api/v1/runs/r-view/events": () => journal }, withAnswer);
     await shown();
     await new Promise((r) => setTimeout(r, 80));
     assert.equal(reads(), 0, "an ended run's journal is not read a second time");

@@ -14,19 +14,19 @@ import (
 // through. Anyone in the workspace can see which exist. Only an admin can
 // create or change one, because that hands the workspace's agents a
 // credential. A secret is written and never read back: no response carries one.
-func (s *Server) clientRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/clients/{id}/delivery", s.authed(auth.ClientsRead, s.clientBridgeDelivery))
-	mux.HandleFunc("GET /api/clients/{id}/capabilities", s.authed(auth.ClientsRead, s.getClientCapabilities))
-	mux.HandleFunc("PUT /api/clients/{id}/capabilities", s.authed(auth.ClientsWrite, s.putClientCapabilities))
-	mux.HandleFunc("GET /api/clients", s.authed(auth.ClientsRead, s.listClients))
-	mux.HandleFunc("POST /api/clients", s.authed(auth.ClientsWrite, s.createClient))
-	mux.HandleFunc("GET /api/clients/{id}", s.authed(auth.ClientsRead, s.getClient))
-	mux.HandleFunc("GET /api/clients/{id}/bindings", s.authed(auth.ClientsRead, s.clientBindings))
-	mux.HandleFunc("GET /api/clients/{id}/accounts", s.authed(auth.ClientsRead, s.clientLinkedAccounts))
-	mux.HandleFunc("GET /api/clients/{id}/accounts/{account}", s.authed(auth.ClientsRead, s.clientLinkedAccount))
-	mux.HandleFunc("DELETE /api/clients/{id}/accounts/{account}", s.authed(auth.ClientsWrite, s.unlinkClientAccount))
-	mux.HandleFunc("PUT /api/clients/{id}", s.authed(auth.ClientsWrite, s.updateClient))
-	mux.HandleFunc("DELETE /api/clients/{id}", s.authed(auth.ClientsWrite, s.deleteClient))
+func (s *Server) clientRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/clients/{id}/delivery", s.authed(auth.ClientsRead, s.clientBridgeDelivery))
+	mux.HandleFunc("GET /api/v1/clients/{id}/capabilities", s.authed(auth.ClientsRead, s.getClientCapabilities))
+	mux.HandleFunc("PUT /api/v1/clients/{id}/capabilities", s.authed(auth.ClientsWrite, s.putClientCapabilities))
+	mux.HandleFunc("GET /api/v1/clients", s.authed(auth.ClientsRead, s.listClients))
+	mux.HandleFunc("POST /api/v1/clients", s.authed(auth.ClientsWrite, s.createClient))
+	mux.HandleFunc("GET /api/v1/clients/{id}", s.authed(auth.ClientsRead, s.getClient))
+	mux.HandleFunc("GET /api/v1/clients/{id}/bindings", s.authed(auth.ClientsRead, s.clientBindings))
+	mux.HandleFunc("GET /api/v1/clients/{id}/accounts", s.authed(auth.ClientsRead, s.clientLinkedAccounts))
+	mux.HandleFunc("GET /api/v1/clients/{id}/accounts/{account}", s.authed(auth.ClientsRead, s.clientLinkedAccount))
+	mux.HandleFunc("DELETE /api/v1/clients/{id}/accounts/{account}", s.authed(auth.ClientsWrite, s.unlinkClientAccount))
+	mux.HandleFunc("PUT /api/v1/clients/{id}", s.authed(auth.ClientsWrite, s.updateClient))
+	mux.HandleFunc("DELETE /api/v1/clients/{id}", s.authed(auth.ClientsWrite, s.deleteClient))
 }
 
 // clientBody is a client as a caller writes it. It has no field for the

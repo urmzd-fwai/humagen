@@ -290,8 +290,8 @@ function SessionStopFixture({ runs, background }: { runs: Run[]; background: Bac
 
 test("the session's Stop stops every run in it and its child sessions, and the background work it started", async () => {
   const { seen, restore } = stubFetch({
-    "POST /api/sessions/s1/stop": () => undefined,
-    "POST /api/me/background/bg_1/stop": () => work({ state: "stopped", working: false }),
+    "POST /api/v1/sessions/s1/stop": () => undefined,
+    "POST /api/v1/me/background/bg_1/stop": () => work({ state: "stopped", working: false }),
   });
   try {
     render(
@@ -302,12 +302,12 @@ test("the session's Stop stops every run in it and its child sessions, and the b
     );
     assert.equal(screen.getByLabelText("busy").textContent, "true");
     fireEvent.click(screen.getByRole("button", { name: "Stop all" }));
-    await waitFor(() => assert.ok(seen.some((s) => s.path === "/api/sessions/s1/stop")));
-    const session = seen.find((s) => s.path === "/api/sessions/s1/stop");
+    await waitFor(() => assert.ok(seen.some((s) => s.path === "/api/v1/sessions/s1/stop")));
+    const session = seen.find((s) => s.path === "/api/v1/sessions/s1/stop");
     assert.deepEqual(session?.body, { children: true });
-    assert.ok(seen.some((s) => s.path === "/api/me/background/bg_1/stop"));
+    assert.ok(seen.some((s) => s.path === "/api/v1/me/background/bg_1/stop"));
     assert.ok(
-      !seen.some((s) => s.path === "/api/me/background/bg_2/stop"),
+      !seen.some((s) => s.path === "/api/v1/me/background/bg_2/stop"),
       "only work still going",
     );
   } finally {
@@ -380,11 +380,11 @@ function ItemsFixture({ onAgentStop }: { onAgentStop: () => void }) {
 test("a call to another agent has its own Stop, which stops that agent's run and then reads Stopped, not Failed", async () => {
   let ended = false;
   const { seen, restore } = stubFetch({
-    "POST /api/runs/child-1/stop": () => {
+    "POST /api/v1/runs/child-1/stop": () => {
       ended = true;
       return run({ id: "child-1", agent: "helper", status: "stopped" });
     },
-    "GET /api/runs/child-1": () =>
+    "GET /api/v1/runs/child-1": () =>
       run({ id: "child-1", agent: "helper", status: ended ? "stopped" : "running" }),
   });
   try {
@@ -395,13 +395,13 @@ test("a call to another agent has its own Stop, which stops that agent's run and
     assert.equal(stop.textContent?.trim(), dock.stop, "a visible word, not a hover icon");
     fireEvent.click(stop);
     await waitFor(() =>
-      assert.ok(seen.some((s) => s.method === "POST" && s.path === "/api/runs/child-1/stop")),
+      assert.ok(seen.some((s) => s.method === "POST" && s.path === "/api/v1/runs/child-1/stop")),
     );
     await waitFor(() => assert.equal(call.dataset.status, "stopped"));
     assert.ok(within(call).getByLabelText(dock.stoppedLabel("helper")));
     assert.equal(within(call).queryByText("Failed"), null);
     // Stopping the helper opened nothing: Stop is its own action, not the row's.
-    assert.ok(!seen.some((s) => s.path.startsWith("/api/runs/child-1/events")));
+    assert.ok(!seen.some((s) => s.path.startsWith("/api/v1/runs/child-1/events")));
   } finally {
     restore();
   }
@@ -409,14 +409,16 @@ test("a call to another agent has its own Stop, which stops that agent's run and
 
 test("background work a step started is stopped from that step's line", async () => {
   const { seen, restore } = stubFetch({
-    "POST /api/me/background/bg_1/stop": () => work({ state: "stopped", working: false }),
+    "POST /api/v1/me/background/bg_1/stop": () => work({ state: "stopped", working: false }),
   });
   try {
     render(<ItemsFixture onAgentStop={() => {}} />);
     const what = dock.backgroundWork("task", "run the migration dry run");
     fireEvent.click(await screen.findByRole("button", { name: dock.stopLabel(what) }));
     await waitFor(() =>
-      assert.ok(seen.some((s) => s.method === "POST" && s.path === "/api/me/background/bg_1/stop")),
+      assert.ok(
+        seen.some((s) => s.method === "POST" && s.path === "/api/v1/me/background/bg_1/stop"),
+      ),
     );
     await waitFor(() => assert.ok(screen.getByLabelText(dock.stoppedLabel(what))));
   } finally {
@@ -473,8 +475,8 @@ function open() {
 
 test("the usage popover is one grid of names and values, then each limit with when it resets, with no link and no close button", async () => {
   const { restore } = stubFetch({
-    "GET /api/threads/s1/usage": () => usage(),
-    "GET /api/usage": () => ({ scopes: [scope()] }),
+    "GET /api/v1/sessions/s1/usage": () => usage(),
+    "GET /api/v1/usage": () => ({ scopes: [scope()] }),
   });
   try {
     render(<SessionUsageButton thread="s1" project="Launch" agents={["lead"]} version={1} />);
@@ -507,8 +509,8 @@ test("the usage popover is one grid of names and values, then each limit with wh
 test("usage loads as skeleton bars, and with no limits says so", async () => {
   let answer: (v: unknown) => void = () => {};
   const { restore } = stubFetch({
-    "GET /api/threads/s1/usage": () => new Promise((r) => (answer = r)),
-    "GET /api/usage": () => ({ scopes: [] }),
+    "GET /api/v1/sessions/s1/usage": () => new Promise((r) => (answer = r)),
+    "GET /api/v1/usage": () => ({ scopes: [] }),
   });
   try {
     render(<SessionUsageButton thread="s1" agents={[]} version={1} />);
@@ -524,8 +526,8 @@ test("usage loads as skeleton bars, and with no limits says so", async () => {
 
 test("near a limit the ring takes a color and says which; over it the popover says what is blocked and when it resets", async () => {
   const { restore } = stubFetch({
-    "GET /api/threads/s1/usage": () => usage(),
-    "GET /api/usage": () => ({
+    "GET /api/v1/sessions/s1/usage": () => usage(),
+    "GET /api/v1/usage": () => ({
       scopes: [
         scope({ tokens: { used: 900_000, limit: 1_000_000 }, state: "warn" }),
         scope({
@@ -554,9 +556,9 @@ test("near a limit the ring takes a color and says which; over it the popover sa
 test("usage that cannot be read offers Retry, and a reader without billing sees the session alone", async () => {
   let fail = true;
   const { seen, restore } = stubFetch({
-    "GET /api/threads/s1/usage": () =>
+    "GET /api/v1/sessions/s1/usage": () =>
       fail ? new Response(JSON.stringify({ error: "down" }), { status: 500 }) : usage(),
-    "GET /api/usage": () =>
+    "GET /api/v1/usage": () =>
       fail
         ? new Response(JSON.stringify({ error: "down" }), { status: 500 })
         : new Response(JSON.stringify({ error: "no" }), { status: 403 }),
@@ -568,7 +570,7 @@ test("usage that cannot be read offers Retry, and a reader without billing sees 
     fail = false;
     fireEvent.click(retry);
     await waitFor(() => assert.ok(within(pop).getByText(dock.usage.limitsHidden)));
-    assert.equal(seen.filter((s) => s.path === "/api/threads/s1/usage").length, 2);
+    assert.equal(seen.filter((s) => s.path === "/api/v1/sessions/s1/usage").length, 2);
   } finally {
     restore();
   }
@@ -576,8 +578,8 @@ test("usage that cannot be read offers Retry, and a reader without billing sees 
 
 test("Esc puts the usage popover away and gives focus back to the ring", async () => {
   const { restore } = stubFetch({
-    "GET /api/threads/s1/usage": () => usage(),
-    "GET /api/usage": () => ({ scopes: [] }),
+    "GET /api/v1/sessions/s1/usage": () => usage(),
+    "GET /api/v1/usage": () => ({ scopes: [] }),
   });
   try {
     render(<SessionUsageButton thread="s1" agents={[]} version={1} />);
@@ -594,8 +596,8 @@ test("Esc puts the usage popover away and gives focus back to the ring", async (
 
 test("an Escape that is part of composing text leaves the usage popover open", async () => {
   const { restore } = stubFetch({
-    "GET /api/threads/s1/usage": () => usage(),
-    "GET /api/usage": () => ({ scopes: [] }),
+    "GET /api/v1/sessions/s1/usage": () => usage(),
+    "GET /api/v1/usage": () => ({ scopes: [] }),
   });
   try {
     render(<SessionUsageButton thread="s1" agents={[]} version={1} />);

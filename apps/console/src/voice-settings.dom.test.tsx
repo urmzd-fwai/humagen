@@ -49,8 +49,8 @@ afterEach(() => {
 test("an admin sets OpenAI up with a pasted key and a voice; the key is not shown again", async () => {
   let provider: VoiceProvider | undefined;
   net = stubFetch({
-    "GET /api/voice/provider": () => ({ provider, kinds }),
-    "PUT /api/voice/provider": () => {
+    "GET /api/v1/voice/provider": () => ({ provider, kinds }),
+    "PUT /api/v1/voice/provider": () => {
       provider = openai;
       return openai;
     },
@@ -81,8 +81,8 @@ test("an admin sets OpenAI up with a pasted key and a voice; the key is not show
 
 test("a changed price is sent in micro-USD, and a price that is not one is refused", async () => {
   net = stubFetch({
-    "GET /api/voice/provider": () => ({ kinds }),
-    "PUT /api/voice/provider": () => ({ ...openai, kind: "groq" }),
+    "GET /api/v1/voice/provider": () => ({ kinds }),
+    "PUT /api/v1/voice/provider": () => ({ ...openai, kind: "groq" }),
   });
   render(<VoiceSettings canEdit />);
   fireEvent.click((await screen.findAllByRole("button", { name: "Set Up" }))[0] as HTMLElement);
@@ -120,14 +120,14 @@ test("Try Voice plays the sample and says what was heard; Turn Off asks first", 
   } as unknown as typeof Audio;
   let provider: VoiceProvider | undefined = openai;
   net = stubFetch({
-    "GET /api/voice/provider": () => ({ provider, kinds }),
-    "POST /api/voice/provider/check": () => ({
+    "GET /api/v1/voice/provider": () => ({ provider, kinds }),
+    "POST /api/v1/voice/provider/check": () => ({
       audio: "SUQz",
       media_type: "audio/mpeg",
       heard: "Voice is set up.",
       cost_micros: 1102,
     }),
-    "DELETE /api/voice/provider": () => {
+    "DELETE /api/v1/voice/provider": () => {
       provider = undefined;
       return undefined;
     },
@@ -145,7 +145,7 @@ test("Try Voice plays the sample and says what was heard; Turn Off asks first", 
 
 test("someone who cannot manage connections is told so, with nothing to press", async () => {
   net = stubFetch({
-    "GET /api/voice/provider": () =>
+    "GET /api/v1/voice/provider": () =>
       new Response(JSON.stringify({ error: "you need clients:write" }), { status: 403 }),
   });
   render(<VoiceSettings canEdit={false} />);
@@ -155,7 +155,7 @@ test("someone who cannot manage connections is told so, with nothing to press", 
 
 test("a blocked saved provider can be removed but cannot be tested or edited", async () => {
   net = stubFetch({
-    "GET /api/voice/provider": () => ({ provider: openai, kinds, blocked_by_policy: true }),
+    "GET /api/v1/voice/provider": () => ({ provider: openai, kinds, blocked_by_policy: true }),
   });
   render(<VoiceSettings canEdit />);
   assert.ok(await screen.findByText("Blocked"));

@@ -69,8 +69,8 @@ const alert = (
 test("Home keeps the composer clear with no decisions", async () => {
   const asked: string[] = [];
   net = stubFetch({
-    "GET /api/sessions": () => ({ sessions: [session("s_root")], next: "" }),
-    "GET /api/artifacts": () => {
+    "GET /api/v1/sessions": () => ({ sessions: [session("s_root")], next: "" }),
+    "GET /api/v1/artifacts": () => {
       asked.push("artifacts");
       return { artifacts: [], next: null };
     },
@@ -94,9 +94,9 @@ test("Home keeps the composer clear with no decisions", async () => {
 test("the badge's count comes from the count alone, before the alerts are read", async () => {
   // The alerts never answer here: the badge's number still shows.
   net = stubFetch({
-    "GET /api/alerts/count": () => ({ waiting: 4 }),
-    "GET /api/alerts": () => new Promise(() => {}),
-    "GET /api/sessions": () => ({ sessions: [], next: "" }),
+    "GET /api/v1/alerts/count": () => ({ waiting: 4 }),
+    "GET /api/v1/alerts": () => new Promise(() => {}),
+    "GET /api/v1/sessions": () => ({ sessions: [], next: "" }),
   });
   function Badge() {
     const attention = useSessionAttention(true, null);
@@ -104,18 +104,20 @@ test("the badge's count comes from the count alone, before the alerts are read",
   }
   render(<Badge />);
   await waitFor(() => assert.equal(screen.getByLabelText("badge").textContent, "4"));
-  await waitFor(() => assert.ok(net?.seen.some((r) => r.path.startsWith("/api/alerts?"))));
+  await waitFor(() => assert.ok(net?.seen.some((r) => r.path.startsWith("/api/v1/alerts?"))));
   const asked = net.seen.map((r) => r.path);
-  assert.ok(asked.includes("/api/alerts/count"), `asked ${asked.join(", ")}`);
+  assert.ok(asked.includes("/api/v1/alerts/count"), `asked ${asked.join(", ")}`);
   // The count is asked for before the alerts, so it is first in line for a connection.
-  assert.ok(asked.indexOf("/api/alerts/count") < asked.indexOf("/api/alerts?mine=true&state=open"));
+  assert.ok(
+    asked.indexOf("/api/v1/alerts/count") < asked.indexOf("/api/v1/alerts?mine=true&state=open"),
+  );
 });
 
 test("once the alerts are read the count is theirs, and the count alone is not asked for again", async () => {
   let listed = 0;
   net = stubFetch({
-    "GET /api/alerts/count": () => ({ waiting: 9 }),
-    "GET /api/alerts": () => {
+    "GET /api/v1/alerts/count": () => ({ waiting: 9 }),
+    "GET /api/v1/alerts": () => {
       listed++;
       return { alerts: [alert("a"), alert("b", "urgent"), alert("low", "low")] };
     },
@@ -131,13 +133,13 @@ test("once the alerts are read the count is theirs, and the count alone is not a
   again();
   await waitFor(() => assert.equal(listed, 2));
   assert.equal(screen.getByLabelText("badge").textContent, "2");
-  assert.equal(net.seen.filter((r) => r.path === "/api/alerts/count").length, 1);
+  assert.equal(net.seen.filter((r) => r.path === "/api/v1/alerts/count").length, 1);
 });
 
 test("alert source filters reach the server and do not expose another source", async () => {
   let source: string | null = null;
   net = stubFetch({
-    "GET /api/alerts": (_body, query) => {
+    "GET /api/v1/alerts": (_body, query) => {
       source = query.get("source");
       return { alerts: [alert("failure"), { ...alert("eval"), kind: "eval_regression" }] };
     },
@@ -158,7 +160,7 @@ test("alert source filters reach the server and do not expose another source", a
 
 test("session rows retain readable project context and age on narrow surfaces", async () => {
   net = stubFetch({
-    "GET /api/sessions": () => ({
+    "GET /api/v1/sessions": () => ({
       sessions: [
         { ...session("s_private"), project: "personal-7e5222" },
         { ...session("s_launch"), project: "launch" },
@@ -185,7 +187,7 @@ test("session rows retain readable project context and age on narrow surfaces", 
 });
 test("Alerts opens the decision for review", async () => {
   net = stubFetch({
-    "GET /api/alerts": () => ({ alerts: [{ ...alert("approval"), action: "approve" }] }),
+    "GET /api/v1/alerts": () => ({ alerts: [{ ...alert("approval"), action: "approve" }] }),
   });
   const went: unknown[] = [];
   render(
@@ -216,7 +218,7 @@ test("an alert's suggested triage shows on its row and opens under it, at an add
     at: now,
   };
   net = stubFetch({
-    "GET /api/alerts": () => ({ alerts: [{ ...alert("al-2"), triage }, alert("al-3")] }),
+    "GET /api/v1/alerts": () => ({ alerts: [{ ...alert("al-2"), triage }, alert("al-3")] }),
   });
   const went: unknown[] = [];
   const { rerender } = render(
@@ -264,7 +266,7 @@ test("an alert's suggested triage shows on its row and opens under it, at an add
 
 test("an alert title takes two lines in a stacked row and one in the table", async () => {
   const title = "Spend for launch is a lower bound: some model calls have no price in US dollars";
-  net = stubFetch({ "GET /api/alerts": () => ({ alerts: [{ ...alert("long"), title }] }) });
+  net = stubFetch({ "GET /api/v1/alerts": () => ({ alerts: [{ ...alert("long"), title }] }) });
   render(
     <AlertsPage route={{ page: "alerts" }} go={() => {}} canWrite onChanged={() => {}} tick={0} />,
   );
@@ -292,8 +294,8 @@ test("Alerts resolves selected records and Undo reopens only successful changes"
   let rows = [alert("one"), alert("two", "urgent")];
   const sent: unknown[] = [];
   net = stubFetch({
-    "GET /api/alerts": () => ({ alerts: rows }),
-    "PATCH /api/alerts/one": (body) => {
+    "GET /api/v1/alerts": () => ({ alerts: rows }),
+    "PATCH /api/v1/alerts/one": (body) => {
       sent.push(body);
       rows = rows.map((a) => (a.id === "one" ? { ...a, ...(body as object) } : a));
       return rows[0];
@@ -320,12 +322,12 @@ test("Alerts has one box that selects every row, and the bulk actions show only 
   const rows = [alert("one"), alert("two", "urgent")];
   const sent: string[] = [];
   net = stubFetch({
-    "GET /api/alerts": () => ({ alerts: rows }),
-    "PATCH /api/alerts/one": () => {
+    "GET /api/v1/alerts": () => ({ alerts: rows }),
+    "PATCH /api/v1/alerts/one": () => {
       sent.push("one");
       return rows[0];
     },
-    "PATCH /api/alerts/two": () => {
+    "PATCH /api/v1/alerts/two": () => {
       sent.push("two");
       return rows[1];
     },
@@ -352,7 +354,7 @@ test("Alerts has one box that selects every row, and the bulk actions show only 
 });
 test("Sessions fetches mine roots, one card each, with nothing listed beneath a session", async () => {
   net = stubFetch({
-    "GET /api/sessions": () => ({ sessions: [session("s_root")], next: "" }),
+    "GET /api/v1/sessions": () => ({ sessions: [session("s_root")], next: "" }),
   });
   render(<SessionsPage route={{ page: "sessions" }} go={() => {}} tick={0} />);
   const card = await screen.findByRole("link", { name: /Work s_root/ });
@@ -365,8 +367,8 @@ test("Sessions fetches mine roots, one card each, with nothing listed beneath a 
 });
 test("the main navigation has seven destinations, including Files, Projects and Automations, and one alert count", async () => {
   net = stubFetch({
-    "GET /api/sessions": () => ({ sessions: [], next: "" }),
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions": () => ({ sessions: [], next: "" }),
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
   });
   render(
     <Sidebar
@@ -446,7 +448,7 @@ test("Home links only to decisions the reader can answer", async () => {
   });
   const other = session("s_other");
   other.conversation.waiting = 1;
-  net = stubFetch({ "GET /api/sessions": () => ({ sessions: [other, mine], next: "" }) });
+  net = stubFetch({ "GET /api/v1/sessions": () => ({ sessions: [other, mine], next: "" }) });
   render(<HomeStarted tick={1} onHasSessions={() => {}} />);
   const link = await screen.findByRole("link", { name: /Publish the briefing/ });
   assert.equal(link.getAttribute("href"), "/messages/s_mine");

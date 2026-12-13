@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { HOME_PROJECTS_MAX } from "@humagen/core";
 import { projectsOf, type WireProject } from "./home.ts";
 
-/** Projects as `GET /api/projects` lists them, in the tree's order. */
+/** Projects as `GET /api/v1/projects` lists them, in the tree's order. */
 const views: WireProject[] = [
   { name: "Field", title: "Field engineering", kind: "team", path: [{ name: "Field", title: "Field engineering" }], active: 1, active_at: "2026-10-20T09:00:00Z", mine: true },
   {

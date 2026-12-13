@@ -78,13 +78,13 @@ spec:
 	}()
 
 	// No credential is no one, where dev sign-in would be an admin.
-	resp, err := http.Get("http://" + addr + "/api/me")
+	resp, err := http.Get("http://" + addr + "/api/v1/me")
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("GET /api/me with no credential: %d, want 401", resp.StatusCode)
+		t.Fatalf("GET /api/v1/me with no credential: %d, want 401", resp.StatusCode)
 	}
 
 	// A machine signed in through the provider sees no agents: none
@@ -103,7 +103,7 @@ spec:
 	if err != nil || grant.AccessToken == "" {
 		t.Fatalf("token: %d %v", tok.StatusCode, err)
 	}
-	req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/api/agents", nil)
+	req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/api/v1/agents", nil)
 	req.Header.Set("Authorization", "Bearer "+grant.AccessToken)
 	resp, err = http.DefaultClient.Do(req)
 	if err != nil {
@@ -112,7 +112,7 @@ spec:
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/agents as a machine: %d %s", resp.StatusCode, body)
+		t.Fatalf("GET /api/v1/agents as a machine: %d %s", resp.StatusCode, body)
 	}
 	for _, name := range []string{`"lead"`, `"helper"`, `"from-home"`} {
 		if strings.Contains(string(body), name) {

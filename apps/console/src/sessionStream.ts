@@ -21,7 +21,7 @@ export function followSession(id: string, listener: Listener): () => void {
     const listeners = new Set<Listener>();
     // With no connection to spare, the session is read as it stands instead.
     const poll = () => {
-      fetch(`/api/sessions/${encodeURIComponent(id)}`, { credentials: "same-origin" })
+      fetch(`/api/v1/sessions/${encodeURIComponent(id)}`, { credentials: "same-origin" })
         .then((res) => (res.ok ? (res.json() as Promise<AgentSession>) : undefined))
         .then((session) => {
           if (!session) return;
@@ -32,7 +32,7 @@ export function followSession(id: string, listener: Listener): () => void {
         })
         .catch(() => {});
     };
-    const path = `/api/sessions/${encodeURIComponent(id)}/stream`;
+    const path = `/api/v1/sessions/${encodeURIComponent(id)}/stream`;
     const stop = openStream(
       path,
       (source, resumed) => {

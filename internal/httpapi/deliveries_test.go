@@ -232,13 +232,13 @@ func TestAnAnnouncementsSlackThreadIsReadAsTheSpecSays(t *testing.T) {
 		return `{"text":"<@UAPP> what does it mean?","act_as":{"client":"one","user":"U01ANA"},"surface":{"client":"one","channel":"C01VAULT","ts":"` + ts + `","message":"` + message + `","app_user":"UAPP"}}`
 	}
 	news := posted("Vault audit", "1700000000.000100")
-	started := c.call(app, "POST", "/api/threads", "/api/threads", reply("1700000000.000100", "1700000000.000200"), http.StatusCreated)
+	started := c.call(app, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", reply("1700000000.000100", "1700000000.000200"), http.StatusCreated)
 	th := obj(started.field("thread"))
 	if th["announcement"] != news || th["project"] != "Vault" || obj(started.field("message"))["by"] != "ana" {
 		t.Fatalf("the reply started %s", started.raw)
 	}
-	path := "/api/threads/" + th["id"].(string)
-	page := c.call(ana, "GET", "/api/threads/{id}", path, "", http.StatusOK)
+	path := "/api/v1/sessions/" + th["id"].(string)
+	page := c.call(ana, "GET", "/api/v1/sessions/{id}", path+"?view=thread", "", http.StatusOK)
 	turns := sliceOf(page.field("turns"))
 	if len(turns) < 2 || obj(turns[0])["kind"] != "announcement" || obj(turns[1])["kind"] != "message" {
 		t.Fatalf("the thread reads %s", page.raw)
@@ -246,17 +246,17 @@ func TestAnAnnouncementsSlackThreadIsReadAsTheSpecSays(t *testing.T) {
 	if a := obj(obj(turns[0])["announcement"]); a["id"] != news || a["kind"] != "person" || a["by"] != "ana" || a["name"] != "Ana" || a["subject"] != "Vault audit" {
 		t.Fatalf("its first turn is %v", a)
 	}
-	c.call(app, "GET", "/api/threads/{id}", path, "", http.StatusOK)
-	c.call(bo, "GET", "/api/threads/{id}", path, "", http.StatusNotFound)
+	c.call(app, "GET", "/api/v1/sessions/{id}", path+"?view=thread", "", http.StatusOK)
+	c.call(bo, "GET", "/api/v1/sessions/{id}", path+"?view=thread", "", http.StatusNotFound)
 
 	want(t, f, ana, "DELETE", "/api/projects/Vault/announcements/"+news, "", http.StatusNoContent)
-	page = c.call(ana, "GET", "/api/threads/{id}", path, "", http.StatusOK)
+	page = c.call(ana, "GET", "/api/v1/sessions/{id}", path+"?view=thread", "", http.StatusOK)
 	if a := obj(obj(sliceOf(page.field("turns"))[0])["announcement"]); a["withdrawn"] != true || a["subject"] != nil || a["text"] != nil {
 		t.Fatalf("a withdrawn announcement reads %v", a)
 	}
 	gone := posted("Vault closed", "1700000000.000500")
 	want(t, f, ana, "DELETE", "/api/projects/Vault/announcements/"+gone, "", http.StatusNoContent)
-	c.call(app, "POST", "/api/threads", "/api/threads", reply("1700000000.000500", "1700000000.000600"), http.StatusGone)
+	c.call(app, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", reply("1700000000.000500", "1700000000.000600"), http.StatusGone)
 }
 
 // A reply under the post of humagen's own release notes, in the workspace's
@@ -277,12 +277,12 @@ func TestReleaseNotesSeedAThreadAsTheSpecSays(t *testing.T) {
 	}
 	want(t, f, app, "PUT", "/api/inbox/"+notes.ID+"/deliveries/one", `{"channel":"C01ALL","ts":"1700000000.000100"}`, http.StatusNoContent)
 	reply := `{"text":"<@UAPP> what is catch-up?","post_only":true,"act_as":{"client":"one","user":"U01ANA"},"surface":{"client":"one","channel":"C01ALL","ts":"1700000000.000100","message":"1700000000.000200","app_user":"UAPP"}}`
-	started := c.call(app, "POST", "/api/threads", "/api/threads", reply, http.StatusCreated)
+	started := c.call(app, "POST", "/api/v1/sessions", "/api/v1/sessions"+"?view=thread", reply, http.StatusCreated)
 	th := obj(started.field("thread"))
 	if th["announcement"] != notes.ID || th["project"] != "" {
 		t.Fatalf("the reply started %s", started.raw)
 	}
-	page := c.call(ana, "GET", "/api/threads/{id}", "/api/threads/"+th["id"].(string), "", http.StatusOK)
+	page := c.call(ana, "GET", "/api/v1/sessions/{id}", "/api/v1/sessions/"+th["id"].(string)+"?view=thread", "", http.StatusOK)
 	turns := sliceOf(page.field("turns"))
 	if len(turns) < 2 || obj(turns[0])["kind"] != "announcement" {
 		t.Fatalf("the thread reads %s", page.raw)

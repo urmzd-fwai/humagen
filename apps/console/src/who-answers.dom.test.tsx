@@ -19,7 +19,7 @@ const agents = [{ name: "lead" }, { name: "helper" }];
 test("handing off posts to the session and gives back the session as it now reads", async () => {
   const page: ThreadPage[] = [];
   net = stubFetch({
-    "POST /api/sessions/s_1/handoff": () => ({
+    "POST /api/v1/sessions/s_1/handoff": () => ({
       id: "s_1",
       agent: "helper",
       parent: "console://x",

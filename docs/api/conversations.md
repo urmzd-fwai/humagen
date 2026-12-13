@@ -6,19 +6,19 @@ child sessions it starts. These routes start, continue and read them. The
 
 ## Agent sessions
 
-`POST /api/sessions` starts or continues one agent's session. The list and detail
+`POST /api/v1/sessions` starts or continues one agent's session. The list and detail
 routes return its real conversation metadata, messages, children, evidence links,
-and usage. Post to `/api/sessions/{id}/messages` to continue it, or select an agent
+and usage. Post to `/api/v1/sessions/{id}/messages` to continue it, or select an agent
 and `fresh` to start an independent child. People, links, stop, and feedback routes
 share the same ancestor-aware access checks as transcript reads.
 
-`GET /api/sessions/{id}/stream` supports `Last-Event-ID` with one cursor per run.
+`GET /api/v1/sessions/{id}/stream` supports `Last-Event-ID` with one cursor per run.
 A `session-reset` event supplies the authoritative snapshot when completed run
 cursors are compacted; clients replace transient stream state with that snapshot.
 
 ## Messages while an agent works
 
-A message posted to `/api/threads/{id}/messages` or `/api/sessions/{id}/messages`
+A message posted to `/api/v1/sessions/{id}/messages` or `/api/v1/sessions/{id}/messages`
 that would start agent work, while a top-level run its poster may stop is working
 in the conversation, is a follow-up. It starts nothing at once. Posting answers
 with `rule` `followup`, and the message carries `followup`:

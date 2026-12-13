@@ -54,8 +54,8 @@ section lists that session's watches, goals and tasks, still running first.
 Each row shows its kind, its agent, how often it checks or which turn it is
 on, and its state. Choose **Stop** on a row to end one that is still running.
 A session with no background work has no such section, and no page lists
-every session's together. The API is `GET /api/me/background` and
-`POST /api/me/background/{id}/stop`; nobody sees or stops another person's.
+every session's together. The API is `GET /api/v1/me/background` and
+`POST /api/v1/me/background/{id}/stop`; nobody sees or stops another person's.
 
 ## How it reaches people
 

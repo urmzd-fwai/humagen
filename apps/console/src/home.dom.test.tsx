@@ -248,8 +248,9 @@ test("each step's controls are described by the step, so one step's ⋯ is told 
 test("a step the server refuses to dismiss comes back, and Home says it could not be dismissed", async () => {
   rendered = true;
   const net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [], steps: [] }),
-    "POST /api/marks/steps": () => new Response(JSON.stringify({ error: "no" }), { status: 500 }),
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [], steps: [] }),
+    "POST /api/v1/marks/steps": () =>
+      new Response(JSON.stringify({ error: "no" }), { status: 500 }),
   });
   const step = {
     thread: "th-a",

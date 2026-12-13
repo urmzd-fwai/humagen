@@ -37,7 +37,7 @@ export function SessionRelations({ id, canWrite = false }: { id: string; canWrit
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionProblem, setActionProblem] = useState("");
-  const path = `/api/sessions/${encodeURIComponent(id)}`;
+  const path = `/api/v1/sessions/${encodeURIComponent(id)}`;
   const catchUp = async () => {
     setBusy(true);
     setActionProblem("");
@@ -79,7 +79,7 @@ export function SessionRelations({ id, canWrite = false }: { id: string; canWrit
       setData({ children: [], links: [] });
       return;
     }
-    call<SessionLinks>("GET", `/api/sessions/${encodeURIComponent(id)}`).then(
+    call<SessionLinks>("GET", `/api/v1/sessions/${encodeURIComponent(id)}`).then(
       (next) => {
         if (live) setData(next);
       },

@@ -180,7 +180,7 @@ claim that completed conversations can already move between projects.
 
 Company homes are explicit stored root records. Missing legacy homes migrate
 idempotently in registry pages without changing enable or allow rules.
-`GET /api/me` provisions a human's personal project and returns its address;
+`GET /api/v1/me` provisions a human's personal project and returns its address;
 provisioning errors are returned, never replaced with Company. The project
 store retains a random identity and immutable `personal_owner`, serializes
 concurrent provisioning, and restores the association on memory and Postgres
@@ -205,7 +205,7 @@ content-and-audience token prevents stale consent and makes retries idempotent.
 The original conversation and all accounting remain private.
 
 The welcome copy is generated from `packages/components/src/copy.ts` by
-`pnpm welcome-copy`; `pnpm welcome-copy:check` checks freshness. `GET /api/me`
+`pnpm welcome-copy`; `pnpm welcome-copy:check` checks freshness. `GET /api/v1/me`
 returns its retained announcement ID, so Home selects the actual Company
 welcome and uses existing per-reader read/hide state. The banner component
 precedes the greeting and empty Home boxes no longer duplicate it. Host wiring

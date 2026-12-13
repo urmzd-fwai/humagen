@@ -8,12 +8,12 @@ import (
 	"net/http"
 )
 
-func (s *Server) sourceRuleRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/source-link-rules", s.authed(auth.ClientsRead, s.listSourceRules))
-	mux.HandleFunc("POST /api/source-link-rules", s.authed(auth.ClientsWrite, s.saveSourceRule))
-	mux.HandleFunc("PUT /api/source-link-rules/{id}", s.authed(auth.ClientsWrite, s.seenSourceRule(s.saveSourceRule)))
-	mux.HandleFunc("DELETE /api/source-link-rules/{id}", s.authed(auth.ClientsWrite, s.seenSourceRule(s.deleteSourceRule)))
-	mux.HandleFunc("POST /api/source-link-rules/preview", s.authed(auth.ClientsRead, s.previewSourceRules))
+func (s *Server) sourceRuleRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/source-link-rules", s.authed(auth.ClientsRead, s.listSourceRules))
+	mux.HandleFunc("POST /api/v1/source-link-rules", s.authed(auth.ClientsWrite, s.saveSourceRule))
+	mux.HandleFunc("PUT /api/v1/source-link-rules/{id}", s.authed(auth.ClientsWrite, s.seenSourceRule(s.saveSourceRule)))
+	mux.HandleFunc("DELETE /api/v1/source-link-rules/{id}", s.authed(auth.ClientsWrite, s.seenSourceRule(s.deleteSourceRule)))
+	mux.HandleFunc("POST /api/v1/source-link-rules/preview", s.authed(auth.ClientsRead, s.previewSourceRules))
 }
 func (s *Server) listSourceRules(w http.ResponseWriter, r *http.Request, who auth.Principal) {
 	rules, err := s.P.SourceRulesAs(who)

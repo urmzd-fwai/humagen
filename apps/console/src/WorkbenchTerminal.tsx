@@ -63,7 +63,7 @@ async function ask<T>(method: string, path: string, body?: unknown): Promise<T> 
   return value as T;
 }
 
-const at = (thread: string) => `/api/threads/${encodeURIComponent(thread)}/sandboxes`;
+const at = (thread: string) => `/api/v1/sessions/${encodeURIComponent(thread)}/sandboxes`;
 const server: TerminalApi = {
   sandboxes: (thread) => ask<ConversationSandboxes>("GET", at(thread)),
   run: (thread, command) =>

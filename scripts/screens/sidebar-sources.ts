@@ -7,10 +7,11 @@ import type { Page } from "playwright-core";
  * Personal and workspace groups. The seeded sessions are kept and the rest
  * are added in the browser only, so nothing here is presented as real work.
  */
-const SESSIONS = /\/api\/sessions\?/;
-const PREFERENCES = /\/api\/preferences$/;
+// The session list; its thread view (view=thread) is another list.
+const SESSIONS = /\/api\/v1\/sessions\?(?!view=)/;
+const PREFERENCES = /\/api\/v1\/preferences$/;
 // The reader's marks, read once and sent back by every mark the page makes.
-const MARKS = /\/api\/(?:marks|threads\/[^/]+\/marks)$/;
+const MARKS = /\/api\/v1\/(?:marks|sessions\/[^/]+\/marks)$/;
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 

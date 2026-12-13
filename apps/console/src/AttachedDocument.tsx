@@ -13,7 +13,7 @@ type Attached = { name?: string; alt?: string; media_type: string };
 const words = defaultCopy.attachedDocument;
 
 export const messageAttachmentPath = (session: string, message: string, index: number) =>
-  `/api/sessions/${encodeURIComponent(session)}/messages/${encodeURIComponent(message)}/attachments/${index}`;
+  `/api/v1/sessions/${encodeURIComponent(session)}/messages/${encodeURIComponent(message)}/attachments/${index}`;
 
 /** Whether a file attached to a message is text a reader can open in the console. */
 export const opensAsDocument = (file: Attached) => {

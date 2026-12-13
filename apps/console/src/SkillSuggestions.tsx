@@ -58,7 +58,7 @@ export function SkillSuggestions({
     }
     let live = true;
     const timer = setTimeout(() => {
-      call<{ enabled: boolean; skills: SuggestedSkill[] }>("POST", "/api/skills/suggestions", {
+      call<{ enabled: boolean; skills: SuggestedSkill[] }>("POST", "/api/v1/skills/suggestions", {
         project: project === "" ? "~" : project,
         ...(thread ? { thread } : { visibility }),
         text: draft.slice(0, MAX_DRAFT),

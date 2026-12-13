@@ -27,8 +27,8 @@ const menu = (point: string, onOpen: (id: string) => void) => (
 
 test("Replay With forks at the selected finished turn and sends it to the chosen agent", async () => {
   net = stubFetch({
-    "POST /api/threads/th-1/fork": () => ({ id: "th-fork" }),
-    "POST /api/threads/th-fork/messages": () => ({ message: { id: "m" } }),
+    "POST /api/v1/sessions/th-1/forks": () => ({ id: "th-fork" }),
+    "POST /api/v1/sessions/th-fork/messages?view=thread": () => ({ message: { id: "m" } }),
   });
   const opened: string[] = [];
   render(menu("r0", (id) => opened.push(id)));
@@ -45,8 +45,8 @@ test("Replay With forks at the selected finished turn and sends it to the chosen
   await waitFor(() => assert.deepEqual(opened, ["th-fork"]));
   const posts = net.seen.filter((r) => r.method === "POST").map((r) => [r.path, r.body]);
   assert.deepEqual(posts, [
-    ["/api/threads/th-1/fork", { through: "r0" }],
-    ["/api/threads/th-fork/messages", { text: "@writer draft the launch note" }],
+    ["/api/v1/sessions/th-1/forks", { through: "r0" }],
+    ["/api/v1/sessions/th-fork/messages?view=thread", { text: "@writer draft the launch note" }],
   ]);
 });
 
@@ -63,7 +63,7 @@ test("a refused replay says so and opens nothing", async () => {
 
 test("a refused prompt post reports an error without navigating", async () => {
   net = stubFetch({
-    "POST /api/threads/th-1/fork": () => ({ id: "th-fork" }),
+    "POST /api/v1/sessions/th-1/forks": () => ({ id: "th-fork" }),
   });
   const opened: string[] = [];
   render(menu("first-run", (id) => opened.push(id)));
@@ -72,7 +72,7 @@ test("a refused prompt post reports an error without navigating", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Start replay" }));
   await screen.findByRole("alert");
   assert.deepEqual(opened, []);
-  assert.deepEqual(net.seen.find((r) => r.path.endsWith("/fork"))?.body, { through: "first-run" });
+  assert.deepEqual(net.seen.find((r) => r.path.endsWith("/forks"))?.body, { through: "first-run" });
 });
 
 test("the picker closes with Escape and returns focus to Replay With", async () => {

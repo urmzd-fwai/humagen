@@ -23,8 +23,8 @@ const control = {
 
 test("workspace pause leaves reminder drafts for Save Changes", async () => {
   net = stubFetch({
-    "GET /api/agent-controls": () => control,
-    "PUT /api/agent-controls": (body) => ({ ...control, ...(body as object), version: 3 }),
+    "GET /api/v1/agent-control": () => control,
+    "PUT /api/v1/agent-control": (body) => ({ ...control, ...(body as object), version: 3 }),
   });
   render(<AgentControls canWrite />);
   const reminder = await screen.findByLabelText<HTMLInputElement>(
@@ -62,8 +62,8 @@ test("workspace pause leaves reminder drafts for Save Changes", async () => {
 
 test("a refused pause keeps accepting-work state and shows the server refusal", async () => {
   net = stubFetch({
-    "GET /api/agent-controls": () => control,
-    "PUT /api/agent-controls": () =>
+    "GET /api/v1/agent-control": () => control,
+    "PUT /api/v1/agent-control": () =>
       new Response(JSON.stringify({ error: "reload the version" }), { status: 409 }),
   });
   render(<AgentControls canWrite />);
@@ -84,8 +84,8 @@ test("action policies save explicit tightening rules, never an invented tool gra
     updated_at: control.updated_at,
   };
   net = stubFetch({
-    "GET /api/action-policy": () => policy,
-    "PUT /api/action-policy": (body) => ({ ...policy, ...(body as object), version: 5 }),
+    "GET /api/v1/action-policy": () => policy,
+    "PUT /api/v1/action-policy": (body) => ({ ...policy, ...(body as object), version: 5 }),
   });
   render(<ActionPolicies canWrite />);
   const select = await screen.findByRole("combobox", { name: "Call agents" });
@@ -115,8 +115,8 @@ test("an assignment opens the actual returned run and keeps its recorded state",
     created_at: control.updated_at,
   };
   net = stubFetch({
-    "GET /api/assignments": () => [assignment],
-    "POST /api/assignments/a/run": () => ({ id: "real-run" }),
+    "GET /api/v1/assignments": () => [assignment],
+    "POST /api/v1/assignments/a/run": () => ({ id: "real-run" }),
   });
   let opened = "";
   render(
@@ -138,11 +138,11 @@ test("an assignment opens the actual returned run and keeps its recorded state",
 
 test("the network uses recorded visible edges and links to the exact handoff run", async () => {
   net = stubFetch({
-    "GET /api/agent-network": () => ({
+    "GET /api/v1/agent-network": () => ({
       edges: [{ from: "lead", to: "helper", handoffs: 2, waiting: 1, blocked: 1 }],
       truncated: false,
     }),
-    "GET /api/handoffs": () => [
+    "GET /api/v1/handoffs": () => [
       {
         id: "h",
         from: "lead",
@@ -172,7 +172,7 @@ test("the network uses recorded visible edges and links to the exact handoff run
 
 test("local resume never reports accepting work beneath a workspace pause", async () => {
   net = stubFetch({
-    "GET /api/agents/helper/control": () => ({
+    "GET /api/v1/agents/helper/control": () => ({
       ...control,
       agent: "helper",
       effective_paused: true,
@@ -188,7 +188,7 @@ test("local resume never reports accepting work beneath a workspace pause", asyn
 
 test("policy editor shows the inherited effective Never and locks weaker choices", async () => {
   net = stubFetch({
-    "GET /api/agents/helper/action-policy": () => ({
+    "GET /api/v1/agents/helper/action-policy": () => ({
       scope: { kind: "agent", name: "helper" },
       rules: { external_messages: "allow" },
       version: 1,
@@ -211,8 +211,8 @@ test("policy editor shows the inherited effective Never and locks weaker choices
 
 test("reminder controls save bounded native timer values in seconds", async () => {
   net = stubFetch({
-    "GET /api/agent-controls": () => control,
-    "PUT /api/agent-controls": (body) => ({ ...control, ...(body as object), version: 3 }),
+    "GET /api/v1/agent-control": () => control,
+    "PUT /api/v1/agent-control": (body) => ({ ...control, ...(body as object), version: 3 }),
   });
   render(<AgentControls canWrite />);
   const unanswered = await screen.findByLabelText(
@@ -257,8 +257,8 @@ test("an expired deadline is corrected with its recorded version before retry", 
     version: 3,
   };
   net = stubFetch({
-    "GET /api/assignments": () => [assignment],
-    "PUT /api/assignments/late": (body) => ({ ...assignment, ...(body as object), version: 4 }),
+    "GET /api/v1/assignments": () => [assignment],
+    "PUT /api/v1/assignments/late": (body) => ({ ...assignment, ...(body as object), version: 4 }),
   });
   render(<Assignments agents={["helper"]} projects={[]} subject="ada" canWrite onRun={() => {}} />);
   await screen.findByText("This deadline has passed. Review it before starting or resuming work.");
@@ -281,11 +281,11 @@ test("an expired deadline is corrected with its recorded version before retry", 
 
 test("handoff review exposes its owner and immutable input references", async () => {
   net = stubFetch({
-    "GET /api/agent-network": () => ({
+    "GET /api/v1/agent-network": () => ({
       edges: [{ from: "lead", to: "helper", handoffs: 1, waiting: 1, blocked: 0 }],
       truncated: false,
     }),
-    "GET /api/handoffs": () => [
+    "GET /api/v1/handoffs": () => [
       {
         id: "h",
         from: "lead",
@@ -331,7 +331,7 @@ test("handoff review exposes its owner and immutable input references", async ()
 
 test("Agent Detail assignments filter on the server and preselect the same agent", async () => {
   net = stubFetch({
-    "GET /api/assignments": (_body, query) => {
+    "GET /api/v1/assignments": (_body, query) => {
       assert.equal(query.get("agent"), "helper");
       return [];
     },
@@ -358,7 +358,7 @@ test("controls refresh effective pause without overwriting a reviewed draft", as
     effective_paused: false,
     pause_reason: undefined as string | undefined,
   };
-  net = stubFetch({ "GET /api/agents/helper/control": () => current });
+  net = stubFetch({ "GET /api/v1/agents/helper/control": () => current });
   const original = window.setInterval;
   let refresh: (() => void) | undefined;
   window.setInterval = ((callback: () => void, delay: number) => {
@@ -396,7 +396,7 @@ test("controls refresh effective pause without overwriting a reviewed draft", as
 
 test("stale default bindings expose a review link without granting a resume or deleting bindings", async () => {
   net = stubFetch({
-    "GET /api/agents/reviewer/control": () => ({
+    "GET /api/v1/agents/reviewer/control": () => ({
       ...control,
       state: "needs_review",
       needs_skill_review: true,
@@ -435,7 +435,7 @@ test("an assignment shows the checks its answer is held to and opens the run it 
     updated_at: control.updated_at,
     created_at: control.updated_at,
   };
-  net = stubFetch({ "GET /api/assignments": () => [assignment] });
+  net = stubFetch({ "GET /api/v1/assignments": () => [assignment] });
   let run = "";
   let message = "";
   render(
@@ -467,7 +467,7 @@ test("an assignment shows the checks its answer is held to and opens the run it 
 
 test("an assignment without checks shows none", async () => {
   net = stubFetch({
-    "GET /api/assignments": () => [
+    "GET /api/v1/assignments": () => [
       {
         id: "plain",
         agent: "helper",

@@ -34,14 +34,14 @@ test("fork submits a real saved turn and explicit empty source scope without cop
   let posted: unknown;
   let opened: Thread | undefined;
   net = stubFetch({
-    "GET /api/projects/Launch/agents": () => ({
+    "GET /api/v1/projects/Launch/agents": () => ({
       available: { all: true, names: [] },
       homes: [],
       version: 1,
     }),
-    "GET /api/agents": () => ({ agents: [{ spec: { name: "helper" } }] }),
-    "GET /api/knowledge": () => ({ sources: [] }),
-    "POST /api/threads/th-0123456789abcdef/fork": (body) => {
+    "GET /api/v1/agents": () => ({ agents: [{ spec: { name: "helper" } }] }),
+    "GET /api/v1/knowledge": () => ({ sources: [] }),
+    "POST /api/v1/sessions/th-0123456789abcdef/forks": (body) => {
       posted = body;
       return { ...source, id: "th-1111111111111111" };
     },
@@ -87,7 +87,7 @@ test("fork history is read-only and bring-back requires an explicit post", async
   cleanup();
   let posted: unknown;
   net = stubFetch({
-    "POST /api/threads/th-0123456789abcdef/bring-back": (body) => {
+    "POST /api/v1/sessions/th-0123456789abcdef/bring-back": (body) => {
       posted = body;
       return { id: "m-3" };
     },
@@ -109,13 +109,13 @@ test("fork history is read-only and bring-back requires an explicit post", async
 test("People & Access changes membership with the recorded version and explains shared visibility", async () => {
   let posted: unknown;
   net = stubFetch({
-    "GET /api/me": () => ({
+    "GET /api/v1/me": () => ({
       principal: { subject: "ana" },
       handle: "ana",
       permissions: ["runs:write"],
     }),
-    "GET /api/projects/Launch": () => ({ project: { access: { role: "owner" } } }),
-    "PUT /api/threads/th-0123456789abcdef/participants": (body) => {
+    "GET /api/v1/projects/Launch": () => ({ project: { access: { role: "owner" } } }),
+    "PATCH /api/v1/sessions/th-0123456789abcdef/participants": (body) => {
       posted = body;
       return {
         ...source,
@@ -140,17 +140,17 @@ test("People searches the workspace and adds a person from a result", async () =
   let posted: unknown;
   let asked: string | null = null;
   net = stubFetch({
-    "GET /api/me": () => ({
+    "GET /api/v1/me": () => ({
       principal: { subject: "ana" },
       handle: "ana",
       permissions: ["runs:write"],
     }),
-    "GET /api/projects/Launch": () => ({ project: { access: { role: "owner" } } }),
-    "GET /api/people": (_body, url) => {
+    "GET /api/v1/projects/Launch": () => ({ project: { access: { role: "owner" } } }),
+    "GET /api/v1/people": (_body, url) => {
       asked = url.get("q");
       return { people: [{ subject: "u-cy", name: "Cy Park", handle: "cy", picture: null }] };
     },
-    "PUT /api/threads/th-0123456789abcdef/participants": (body) => {
+    "PATCH /api/v1/sessions/th-0123456789abcdef/participants": (body) => {
       posted = body;
       return {
         ...source,
@@ -192,14 +192,14 @@ test("project fork copies only selected confirmed memory and does not navigate b
   const bodies: unknown[] = [];
   const opened: string[] = [];
   net = stubFetch({
-    "GET /api/projects/Launch/memory": () => ({
+    "GET /api/v1/projects/Launch/memory": () => ({
       notes: [
         { id: "n1", text: "Confirmed decision", status: "approved" },
         { id: "n2", text: "Pending proposal", status: "pending" },
       ],
     }),
-    "GET /api/knowledge": () => ({ sources: [] }),
-    "POST /api/projects/Launch/fork": (body) => {
+    "GET /api/v1/knowledge": () => ({ sources: [] }),
+    "POST /api/v1/projects/Launch/fork": (body) => {
       bodies.push(body);
       calls++;
       return {
@@ -275,7 +275,7 @@ test("global discovery navigates real agent and conversation results using bound
 
 test("initiative rollup opens original child work and never invents progress", async () => {
   net = stubFetch({
-    "GET /api/projects/Strategy/rollup": () => ({
+    "GET /api/v1/projects/Strategy/rollup": () => ({
       project: "Strategy",
       since: at,
       projects: [

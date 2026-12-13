@@ -64,7 +64,7 @@ test("a stream gives its connection back once its tab has been hidden, and takes
   try {
     const page = fakePage();
     const wired: boolean[] = [];
-    const stop = openStream("/api/events", (_, resumed) => wired.push(resumed), {
+    const stop = openStream("/api/v1/events", (_, resumed) => wired.push(resumed), {
       page,
       graceMs: 1000,
     });
@@ -95,7 +95,7 @@ test("a tab shown again within the grace keeps the stream it had", () => {
   const { sources, restore } = fakeSources();
   try {
     const page = fakePage();
-    const stop = openStream("/api/events", () => {}, { page, graceMs: 1000 });
+    const stop = openStream("/api/v1/events", () => {}, { page, graceMs: 1000 });
     page.hide();
     mock.timers.tick(500);
     page.show();
@@ -115,7 +115,7 @@ test("a tab opened in the background holds its stream only for the grace", () =>
   try {
     const page = fakePage();
     page.visibilityState = "hidden";
-    const stop = openStream("/api/events", () => {}, { page, graceMs: 1000 });
+    const stop = openStream("/api/v1/events", () => {}, { page, graceMs: 1000 });
     assert.equal(sources.length, 1);
     mock.timers.tick(1000);
     assert.equal(sources[0]?.closed, true);
@@ -197,13 +197,13 @@ test("streams across tabs never hold more than the shared slots, and the rest po
     const page = fakePage();
     const stops: (() => void)[] = [];
     for (let i = 0; i < STREAM_SLOTS; i++)
-      stops.push(openStream(`/api/events?tab=${i}`, () => {}, { page, locks }));
+      stops.push(openStream(`/api/v1/events?tab=${i}`, () => {}, { page, locks }));
     await turn();
     assert.equal(sources.length, STREAM_SLOTS);
 
     let polls = 0;
     const wired: boolean[] = [];
-    const stop = openStream("/api/events?tab=late", (_, resumed) => wired.push(resumed), {
+    const stop = openStream("/api/v1/events?tab=late", (_, resumed) => wired.push(resumed), {
       page,
       locks,
       pollMs: 5,
@@ -237,7 +237,7 @@ test("a hidden tab gives its slot back with its connection", async () => {
   try {
     const locks = fakeLocks();
     const page = fakePage();
-    const stop = openStream("/api/events", () => {}, { page, locks, graceMs: 1000 });
+    const stop = openStream("/api/v1/events", () => {}, { page, locks, graceMs: 1000 });
     await turn();
     assert.equal(locks.held.size, 1);
     page.hide();

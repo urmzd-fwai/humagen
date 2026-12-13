@@ -151,13 +151,13 @@ func (s *importServer) start(t *testing.T) *httptest.Server {
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		who := r.Header.Get("Authorization")
-		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/"), "/")
+		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v1/"), "/")
 		// The import routes write as the ordinary ones do, with the
 		// session's structure, which the ordinary ones refuse.
 		importing := len(parts) >= 3 && parts[0] == "knowledge" && parts[2] == "imports"
 		replacing := r.Method == http.MethodPut && (strings.HasSuffix(r.URL.Path, "/text") || importing)
 		s.mu.Lock()
-		if r.Method == http.MethodPost && r.URL.Path == "/api/library/skills" && s.skillGate > 0 {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/library/skills" && s.skillGate > 0 {
 			s.gateWaiting++
 			if s.gateWaiting == s.skillGate {
 				close(s.gateOpen)
@@ -250,13 +250,13 @@ func (s *importServer) start(t *testing.T) *httptest.Server {
 			return true
 		}
 		switch {
-		case r.Method == "GET" && r.URL.Path == "/api/knowledge":
+		case r.Method == "GET" && r.URL.Path == "/api/v1/knowledge":
 			var sources []map[string]string
 			for name := range s.docs {
 				sources = append(sources, map[string]string{"name": name, "description": s.said[name]})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"sources": sources})
-		case r.Method == "POST" && r.URL.Path == "/api/knowledge":
+		case r.Method == "POST" && r.URL.Path == "/api/v1/knowledge":
 			var body struct{ Name, Description string }
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			if said, ok := s.late[body.Name]; ok {
@@ -352,7 +352,7 @@ func (s *importServer) start(t *testing.T) *httptest.Server {
 			s.docs[parts[1]] = append(s.docs[parts[1]], doc)
 			w.WriteHeader(201)
 			fmt.Fprintf(w, `{"id":%q}`, doc["id"])
-		case r.Method == "GET" && r.URL.Path == "/api/projects":
+		case r.Method == "GET" && r.URL.Path == "/api/v1/projects":
 			// Two to a page, as the real list pages at its limit.
 			from, _ := strconv.Atoi(r.URL.Query().Get("before"))
 			out := []map[string]string{}
@@ -429,9 +429,9 @@ func (s *importServer) start(t *testing.T) *httptest.Server {
 			default:
 				problem(404, "no such route")
 			}
-		case r.Method == "GET" && r.URL.Path == "/api/agents":
+		case r.Method == "GET" && r.URL.Path == "/api/v1/agents":
 			_ = json.NewEncoder(w).Encode(map[string]any{"agents": s.agents})
-		case r.Method == "POST" && r.URL.Path == "/api/agents":
+		case r.Method == "POST" && r.URL.Path == "/api/v1/agents":
 			var spec map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&spec)
 			if spec["name"] == "taken" {
@@ -441,7 +441,7 @@ func (s *importServer) start(t *testing.T) *httptest.Server {
 			s.agents = append(s.agents, map[string]any{"spec": spec})
 			w.WriteHeader(201)
 			fmt.Fprint(w, `{}`)
-		case r.Method == "GET" && r.URL.Path == "/api/library/skills":
+		case r.Method == "GET" && r.URL.Path == "/api/v1/library/skills":
 			rows, unreadable, err := s.lib.List(importTenant, importScope(r.URL.Query().Get("scope")))
 			if err != nil {
 				problem(500, err.Error())
@@ -478,7 +478,7 @@ func (s *importServer) start(t *testing.T) *httptest.Server {
 				out = append(out, skillRow(row))
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"revisions": out})
-		case r.Method == "POST" && r.URL.Path == "/api/library/skills":
+		case r.Method == "POST" && r.URL.Path == "/api/v1/library/skills":
 			var body struct {
 				Scope      library.Scope
 				Definition library.Definition
@@ -665,7 +665,7 @@ func TestImportSessionsDryRunSendsNothingAndAFailureIsReported(t *testing.T) {
 	t.Setenv("IMPORT_TOKEN", "writer")
 	var buf bytes.Buffer
 	err = importCmd([]string{"sessions", "--home", home, "--server", server.URL, "--token", "env:IMPORT_TOKEN"}, &buf)
-	if err == nil || err.Error() != "1 sessions were not added" || !strings.Contains(buf.String(), "failed claude:c-2: POST /api/knowledge/sessions-claude-2026-10/imports: HTTP 413") || !strings.Contains(buf.String(), "Added 3 sessions") {
+	if err == nil || err.Error() != "1 sessions were not added" || !strings.Contains(buf.String(), "failed claude:c-2: POST /api/v1/knowledge/sessions-claude-2026-10/imports: HTTP 413") || !strings.Contains(buf.String(), "Added 3 sessions") {
 		t.Fatalf("err = %v\n%s", err, buf.String())
 	}
 	for _, got := range api.auth {
@@ -837,7 +837,7 @@ func TestImportAgentsCreatesEachFileOnTheNamedModel(t *testing.T) {
 		"Created 2 agents on anthropic claude-test; 1 already there, 3 failed.",
 		"failed empty: empty.md has no text to be the system prompt",
 		"failed plain: plain.md does not start with YAML frontmatter",
-		"failed taken: POST /api/agents: HTTP 409",
+		"failed taken: POST /api/v1/agents: HTTP 409",
 		"Next: each agent has no tools. Grant what it needs under Agents.",
 	} {
 		if !strings.Contains(out, want) {
@@ -1844,7 +1844,7 @@ func TestImportSessionsProjectAttachesWithTheCallersRights(t *testing.T) {
 		}
 		reasons = append(reasons, res.Failed[0].Reason)
 	}
-	if reasons[0] != reasons[1] || !strings.Contains(reasons[0], "PUT /api/knowledge/sessions-in-app/attachment: HTTP 403") {
+	if reasons[0] != reasons[1] || !strings.Contains(reasons[0], "PUT /api/v1/knowledge/sessions-in-app/attachment: HTTP 403") {
 		t.Fatalf("reasons = %q", reasons)
 	}
 }
@@ -2553,7 +2553,7 @@ func TestImportSessionsReportsACorpusFailureApartFromSessions(t *testing.T) {
 		t.Fatalf("err = %v\n%s", err, out)
 	}
 	out, err = runImport(t, args...)
-	if err != nil || !strings.Contains(out, "Could not file the sources in a corpus sessions: GET /api/corpora/sessions: HTTP 500") || strings.Contains(out, "were not added") {
+	if err != nil || !strings.Contains(out, "Could not file the sources in a corpus sessions: GET /api/v1/corpora/sessions: HTTP 500") || strings.Contains(out, "were not added") {
 		t.Fatalf("err = %v\n%s", err, out)
 	}
 }

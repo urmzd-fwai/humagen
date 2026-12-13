@@ -1,6 +1,6 @@
 /**
  * A person acting on a session's browser by hand: POST
- * /api/sessions/{id}/browser. The server holds the call to what the agent's
+ * /api/v1/sessions/{id}/browser. The server holds the call to what the agent's
  * own is held to (internal/platform/browser_view.go) and answers with the
  * page afterwards. Nothing here is sent to the agent.
  */
@@ -23,4 +23,4 @@ export type BrowserView = Omit<WireView, "screenshot"> & {
 export type BrowserAct = (session: string, action: BrowserAction) => Promise<BrowserView>;
 
 export const sessionBrowser: BrowserAct = (session, action) =>
-  call<BrowserView>("POST", `/api/sessions/${encodeURIComponent(session)}/browser`, action);
+  call<BrowserView>("POST", `/api/v1/sessions/${encodeURIComponent(session)}/browser`, action);

@@ -4,7 +4,7 @@ import type { Route } from "./route.ts";
 import { noteSetupOpen } from "./settingsLinks.tsx";
 
 /**
- * Whether the workspace's agents can answer, as `ready` on GET /api/me says
+ * Whether the workspace's agents can answer, as `ready` on GET /api/v1/me says
  * it (RFC 0019). It is read with the session, again when Home opens while
  * they cannot, and every 30 seconds after that until they can. `fix` is the
  * page that fixes why not, for someone who may fix it there: Set up for a
@@ -18,7 +18,7 @@ let known: Readiness | undefined;
 let readAt = 0;
 const watchers = new Set<() => void>();
 
-/** Keep what GET /api/me said. */
+/** Keep what GET /api/v1/me said. */
 export function knowReadiness(me: Pick<Me, "ready" | "permissions">): void {
   const r = me.ready;
   readAt = Date.now();

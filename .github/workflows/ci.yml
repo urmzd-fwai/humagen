@@ -448,6 +448,8 @@ jobs:
           node-version: 24
       - name: Lint the spec
         run: make spec-lint
+      - name: First-party clients call /api/v1, never a legacy route
+        run: node scripts/api-v1-paths.mjs
       - name: Install oag (pinned, sha256 checked)
         run: |
           make oag-install OAG_DIR="$RUNNER_TEMP/bin"

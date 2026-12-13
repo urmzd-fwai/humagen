@@ -60,13 +60,14 @@ func (s *Server) putOperationControl(w http.ResponseWriter, r *http.Request, who
 	ok(w, http.StatusOK, view)
 }
 func operationScope(r *http.Request, who auth.Principal) operations.Scope {
-	if r.Pattern == "GET /api/me/action-policy" || r.Pattern == "PUT /api/me/action-policy" {
+	route := v1Of(r.Pattern)
+	if route == "GET /api/v1/me/action-policy" || route == "PUT /api/v1/me/action-policy" {
 		return operations.Scope{Kind: "personal", Name: who.Subject}
 	}
 	if r.PathValue("name") == "" {
 		return operations.Scope{Kind: "workspace"}
 	}
-	if r.Pattern == "GET /api/projects/{name}/action-policy" || r.Pattern == "PUT /api/projects/{name}/action-policy" {
+	if route == "GET /api/v1/projects/{name}/action-policy" || route == "PUT /api/v1/projects/{name}/action-policy" {
 		return operations.Scope{Kind: "project", Name: projects.NameOf(r.PathValue("name"))}
 	}
 	return operations.Scope{Kind: "agent", Name: r.PathValue("name")}

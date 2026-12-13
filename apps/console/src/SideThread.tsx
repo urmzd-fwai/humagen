@@ -60,7 +60,7 @@ export function SideThreadSheet({
     event.preventDefault();
     setSaving(true);
     setProblem(null);
-    call<{ id: string }>("POST", `/api/sessions/${encodeURIComponent(thread.id)}/side`, {
+    call<{ id: string }>("POST", `/api/v1/sessions/${encodeURIComponent(thread.id)}/side`, {
       text,
       ...(agent && agent !== own ? { agent } : {}),
     })

@@ -138,7 +138,7 @@ test("a command draft is held while it has files attached or nothing after the !
 
 test("on Home, a ! first message starts the session with its setup and runs the command, and nothing is asked of an agent", async () => {
   net = stubFetch({
-    "GET /api/projects/~/agents": () => ({
+    "GET /api/v1/projects/~/agents": () => ({
       version: 2,
       enable: ["*"],
       available: { all: true, names: [] },
@@ -146,11 +146,11 @@ test("on Home, a ! first message starts the session with its setup and runs the 
       homes: [],
       default_resolved: null,
     }),
-    "GET /api/people": () => ({ people: [] }),
-    "GET /api/skills": () => ({ skills: [] }),
-    "GET /api/mentions": () => ({ kinds: [] }),
-    "GET /api/sessions/options": () => options,
-    "POST /api/sessions": (body) =>
+    "GET /api/v1/people": () => ({ people: [] }),
+    "GET /api/v1/skills": () => ({ skills: [] }),
+    "GET /api/v1/mentions": () => ({ kinds: [] }),
+    "GET /api/v1/sessions/options": () => options,
+    "POST /api/v1/sessions": (body) =>
       sessionOf([commandMessage("m-1", (body as { text: string }).text, "hello\n")]),
   });
   const opened: string[] = [];
@@ -172,7 +172,7 @@ test("on Home, a ! first message starts the session with its setup and runs the 
       agentsRead
     />,
   );
-  await waitFor(() => assert.ok(net?.seen.some((s) => s.path === "/api/sessions/options")));
+  await waitFor(() => assert.ok(net?.seen.some((s) => s.path === "/api/v1/sessions/options")));
   fireEvent.change(box(), { target: { value: "!" } });
   await waitFor(() => assert.equal(note(), words.empty));
   fireEvent.change(box(), { target: { value: "!echo hello" } });
@@ -181,7 +181,7 @@ test("on Home, a ! first message starts the session with its setup and runs the 
   await waitFor(() => assert.deepEqual(opened, ["s_bang"]));
   const sent = posts();
   assert.equal(sent.length, 1);
-  assert.equal(sent[0]?.path, "/api/sessions");
+  assert.equal(sent[0]?.path, "/api/v1/sessions");
   assert.deepEqual(
     {
       text: (sent[0]?.body as { text: string }).text,
@@ -211,10 +211,10 @@ const sessionPage: ThreadPage = {
 function sessionRoom(page: ThreadPage, routes: Record<string, (body: unknown) => unknown> = {}) {
   restoreEvents = stubEventSource();
   net = stubFetch({
-    [`GET /api/sessions/${page.thread.id}`]: () => sessionOf([]),
-    [`GET /api/threads/${page.thread.id}`]: () => page,
-    "GET /api/sessions/options": () => options,
-    "GET /api/people": () => ({ people: [], next: null }),
+    [`GET /api/v1/sessions/${page.thread.id}`]: () => sessionOf([]),
+    [`GET /api/v1/sessions/${page.thread.id}?view=thread`]: () => page,
+    "GET /api/v1/sessions/options": () => options,
+    "GET /api/v1/people": () => ({ people: [], next: null }),
     ...routes,
   });
   render(
@@ -236,7 +236,7 @@ function sessionRoom(page: ThreadPage, routes: Record<string, (body: unknown) =>
 
 test("in a session, a ! message posts with command: true and shows as a command block with its output", async () => {
   sessionRoom(sessionPage, {
-    "POST /api/sessions/s_bang/messages": (body) =>
+    "POST /api/v1/sessions/s_bang/messages": (body) =>
       sessionOf([
         commandMessage("m-1", "!echo hello", "hello\n"),
         commandMessage("m-2", (body as { text: string }).text, "a.txt\nb.txt\n", 2),
@@ -251,7 +251,7 @@ test("in a session, a ! message posts with command: true and shows as a command 
   fireEvent.keyDown(box(), { key: "Enter" });
   await waitFor(() => assert.equal(posts().length, 1));
   const sent = posts()[0];
-  assert.equal(sent?.path, "/api/sessions/s_bang/messages");
+  assert.equal(sent?.path, "/api/v1/sessions/s_bang/messages");
   assert.deepEqual(sent?.body, { text: "!ls; exit 2", command: true });
   const second = await screen.findByRole("article", { name: words.label(words.you, "ls; exit 2") });
   assert.equal(within(second).getByTestId("command-output").textContent, "a.txt\nb.txt");
@@ -274,7 +274,9 @@ test("in a shared thread a ! message is plain text: it is posted as words, with 
       },
     ],
   } as unknown as ThreadPage;
-  sessionRoom(shared, { "POST /api/threads/th-00000000000000cd/messages": () => ({ runs: [] }) });
+  sessionRoom(shared, {
+    "POST /api/v1/sessions/th-00000000000000cd/messages?view=thread": () => ({ runs: [] }),
+  });
   await screen.findByText("hello");
   fireEvent.change(box(), { target: { value: "!!! deploy done" } });
   await new Promise((r) => setTimeout(r, 50));

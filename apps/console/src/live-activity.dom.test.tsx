@@ -213,7 +213,7 @@ test("an ended answer whose trace was read ahead is drawn in its first frame, an
   const { readTrace } = await import("./responseSource.ts");
   const { stubFetch } = await import("./dom.ts");
   const net = stubFetch({
-    "GET /api/messages/s_1%3Ar_ahead/trace": () => ({
+    "GET /api/v1/messages/s_1%3Ar_ahead/trace": () => ({
       ...trace(node("completed", [tool(1, 5), tool(2, 5)])),
       message: "s_1:r_ahead",
     }),
@@ -246,7 +246,7 @@ test("a response drawn at once does not stand for the next one: back on it, it i
   const { readTrace } = await import("./responseSource.ts");
   const { stubFetch } = await import("./dom.ts");
   const net = stubFetch({
-    "GET /api/messages/s_1%3Ar_done/trace": () => ({
+    "GET /api/v1/messages/s_1%3Ar_done/trace": () => ({
       ...trace(node("completed", [tool(1, 5)])),
       message: "s_1:r_done",
     }),

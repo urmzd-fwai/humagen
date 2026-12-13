@@ -17,11 +17,53 @@ response and a request sample.
 ## Base URL
 
 A local server answers at `http://127.0.0.1:8080`. A deployment answers at its
-`server.public_url`. Every route is under `/api`, and the path has no version
-prefix. The contract is
+`server.public_url`. Every route is under `/api/v1`, apart from the stable
+routes in [Versions and deprecation](#versions-and-deprecation). The contract is
 [`api/openapi.yaml`](https://github.com/urmzd/humagen/blob/main/api/openapi.yaml)
 (OpenAPI 3.2). Download it from [`/api/openapi.yaml`](openapi.yaml) on this
 site to generate a client in another language.
+
+## Versions and deprecation
+
+The major version is the first segment after `/api`: `/api/v1`
+([RFC 0022](https://github.com/urmzd/humagen/blob/main/docs/rfcs/0022-api-conventions.md)).
+Within v1 a change only adds. A breaking change needs `/api/v2`. v1 is
+provisional until the consolidation that RFC 0022 plans: until then, four
+`sessions` routes take a `view` that answers as the thread or message route
+they merged.
+
+These routes keep their URL, have no version and are never deprecated. A
+caller outside Humagen holds each one.
+
+| Route | Why it stays |
+|-------|--------------|
+| `POST /api/connections/{provider}/callback` | Registered with an OAuth provider |
+| `POST /api/a2a` | The Agent2Agent endpoint |
+| `POST /api/mcp` | The MCP endpoint |
+| `GET /api/discovery` | Read by outside agents |
+| `GET /api/health` | Read by monitors |
+| `/auth/*`, `/healthz`, `/readyz`, `/.well-known/agent-card.json` | Sign-in, probes and discovery, outside `/api` |
+
+Every route the server answered under `/api` before `/api/v1` still answers,
+as a deprecated alias of its successor. The contract does not list the
+aliases. Each answer from one carries three headers:
+
+```http
+Deprecation: @1797120000
+Sunset: Fri, 11 Jun 2027 00:00:00 GMT
+Link: </api/v1/sessions/s_abc?view=thread>; rel="successor-version", <https://docs.withhumagen.com/api/#versions-and-deprecation>; rel="deprecation"
+```
+
+1. `Deprecation` is the day the alias was deprecated, 2026-12-13
+   ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)).
+2. `Sunset` is the earliest day it may stop answering, 180 days later
+   ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)).
+3. `Link` names the v1 route to call instead.
+
+Most aliases only lose the `/v1`. The renamed ones are listed in
+[`legacy_routes.go`](https://github.com/urmzd/humagen/blob/main/internal/httpapi/legacy_routes.go)
+and RFC 0022. Move to the successor before the Sunset date. The server counts
+the calls to each alias in `humagen_http_legacy_requests_total`.
 
 ## Authenticate
 
@@ -65,19 +107,19 @@ identity provider.
 Start a local server with `make dev`, then ask who you are:
 
 ```sh
-curl -s http://127.0.0.1:8080/api/me
+curl -s http://127.0.0.1:8080/api/v1/me
 ```
 
 Against a deployment, send your token:
 
 ```sh
-curl -s -H "Authorization: Bearer $HUMAGEN_TOKEN" https://humagen.example.com/api/me
+curl -s -H "Authorization: Bearer $HUMAGEN_TOKEN" https://humagen.example.com/api/v1/me
 ```
 
 Start a run. The server answers `202 Accepted` with the run, and its `id`:
 
 ```sh
-curl -s -X POST http://127.0.0.1:8080/api/runs \
+curl -s -X POST http://127.0.0.1:8080/api/v1/runs \
   -H 'Content-Type: application/json' \
   -d '{"agent": "humagen", "text": "What can you help me do?"}'
 ```
@@ -86,7 +128,7 @@ Follow the run's events as they happen. Each event is one `data:` line of
 server-sent events:
 
 ```sh
-curl -sN "http://127.0.0.1:8080/api/events?run=RUN_ID"
+curl -sN "http://127.0.0.1:8080/api/v1/events?run=RUN_ID"
 ```
 
 The agent needs a model. Without one the run fails with
@@ -94,7 +136,7 @@ The agent needs a model. Without one the run fails with
 providers**, or with the `set_model_provider` tool of the
 [Humagen MCP](../ai/mcp.md).
 
-Send `Idempotency-Key` with `POST /api/runs` to make a retry safe. A second
+Send `Idempotency-Key` with `POST /api/v1/runs` to make a retry safe. A second
 request with the same key from the same caller joins the run the first one
 started.
 

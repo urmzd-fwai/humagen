@@ -69,9 +69,9 @@ function serve({
   artifacts?: unknown[];
 } = {}) {
   net = stubFetch({
-    "GET /api/corpora": () => ({ corpora }),
-    "GET /api/memory/files": () => tree(files),
-    "GET /api/files/shares": (_, q) =>
+    "GET /api/v1/corpora": () => ({ corpora }),
+    "GET /api/v1/memory/files": () => tree(files),
+    "GET /api/v1/files/shares": (_, q) =>
       q.get("outgoing")
         ? { shares: [], next: "" }
         : {
@@ -80,11 +80,11 @@ function serve({
             ],
             next: "",
           },
-    "GET /api/artifacts": (_, q) => ({
+    "GET /api/v1/artifacts": (_, q) => ({
       artifacts: q.get("q") ? [] : artifacts,
       next: null,
     }),
-    "GET /api/storage": () => ({
+    "GET /api/v1/storage": () => ({
       used_bytes: 0,
       count: 0,
       limit_bytes: null,
@@ -179,18 +179,18 @@ test("a filter keeps what matches: Knowledge shows the corpora alone", async () 
   await waitFor(() => assert.equal(screen.queryByRole("table", { name: words.files }), null));
   assert.equal(screen.queryByText("Board update.pptx"), null);
   // Deliverables are no kind of knowledge, so none are asked for.
-  assert.ok(!net?.seen.some((r) => r.path.startsWith("/api/artifacts?")));
+  assert.ok(!net?.seen.some((r) => r.path.startsWith("/api/v1/artifacts?")));
 });
 
 test("nothing yet and nothing matching say different things, and only no match offers a way back", async () => {
   serve({ corpora: [], files: [], artifacts: [] });
   net?.restore();
   net = stubFetch({
-    "GET /api/corpora": () => ({ corpora: [] }),
-    "GET /api/memory/files": () => tree([]),
-    "GET /api/files/shares": () => ({ shares: [], next: "" }),
-    "GET /api/artifacts": () => ({ artifacts: [], next: null }),
-    "GET /api/storage": () => ({
+    "GET /api/v1/corpora": () => ({ corpora: [] }),
+    "GET /api/v1/memory/files": () => tree([]),
+    "GET /api/v1/files/shares": () => ({ shares: [], next: "" }),
+    "GET /api/v1/artifacts": () => ({ artifacts: [], next: null }),
+    "GET /api/v1/storage": () => ({
       used_bytes: 0,
       count: 0,
       limit_bytes: null,

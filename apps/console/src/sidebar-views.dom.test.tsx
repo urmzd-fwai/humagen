@@ -98,8 +98,8 @@ test("Recent lists sessions newest first with their source, time, and compact st
   const since = new Date(Date.now() - 24 * hour).toISOString();
   const marks: Marks = { archived: [], read: {}, tips: [], since };
   net = stubFetch({
-    "GET /api/marks": () => marks,
-    "GET /api/threads": () => ({
+    "GET /api/v1/marks": () => marks,
+    "GET /api/v1/sessions?view=thread": () => ({
       threads: [
         // Each row has a time of its own. Left to the fixture's default, two
         // rows made a millisecond apart could trade places.
@@ -179,8 +179,8 @@ test("a row's second line says how long ago it moved and where it started, in wo
     task("s_web", "Launch plan"),
   ];
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/sessions": () => ({
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions": () => ({
       sessions: rows.map((conversation) => ({
         id: conversation.id,
         parent: "console:ada",
@@ -258,8 +258,8 @@ test("status badges distinguish approvals, questions, failures, and running work
     task("s6", "Deploying", { active: 1 }),
   ];
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [], since }),
-    "GET /api/sessions": () => ({
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [], since }),
+    "GET /api/v1/sessions": () => ({
       sessions: rows.map((conversation) => ({
         id: conversation.id,
         parent: "console:ada",
@@ -328,8 +328,8 @@ test("a parked session the reader's inbox holds nothing of waits on someone, nev
     waiting_on_you: false,
   };
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/sessions": () => ({
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions": () => ({
       sessions: [
         {
           id: delegating.id,
@@ -370,8 +370,8 @@ test("a screen reader hears each row's source once, and Unread beside its status
     task("s2", "Plain", { source: "slack" }),
   ];
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [], since }),
-    "GET /api/sessions": () => ({
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [], since }),
+    "GET /api/v1/sessions": () => ({
       sessions: rows.map((conversation) => ({
         id: conversation.id,
         parent: "console:ada",
@@ -419,8 +419,8 @@ test("sessions someone else started that the reader joined have their own sectio
     task("s_pin", "Pinned review"),
   ];
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/sessions": () => ({
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions": () => ({
       sessions: rows.map((conversation) => ({
         id: conversation.id,
         parent: "console:ada",
@@ -455,8 +455,8 @@ test("sessions someone else started that the reader joined have their own sectio
 test("the sidebar's edge resizes it between its bounds, by drag or arrow keys, and remembers the width", async () => {
   window.localStorage.removeItem("humagen.sidebar.width");
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/threads": () => ({ threads: [], next: null }),
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }),
   });
   render(<Bar />);
   // It is drawn no wider than a third of the window, and the edge says what is drawn.
@@ -504,8 +504,8 @@ test("on a window too narrow for the remembered width, touching the edge without
     window.localStorage.setItem("humagen.sidebar.width", "400");
     resizeTo(810);
     net = stubFetch({
-      "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-      "GET /api/threads": () => ({ threads: [], next: null }),
+      "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+      "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }),
     });
     render(<Bar />);
     const edge = await screen.findByRole("separator", { name: "Resize sidebar" });
@@ -587,8 +587,8 @@ test("a session waiting on someone else never reads as waiting for you, as the l
     },
   ];
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/sessions": () =>
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions": () =>
       JSON.parse(
         JSON.stringify({
           sessions: json.map((conversation) => ({
@@ -646,13 +646,16 @@ test("a session waiting on someone else never reads as waiting for you, as the l
 test("the row menu archives a session, and Archived brings it back", async () => {
   let marks: Marks = { archived: [], read: {}, tips: [] };
   net = stubFetch({
-    "GET /api/marks": () => marks,
-    "PATCH /api/threads/t1/marks": (body) => {
+    "GET /api/v1/marks": () => marks,
+    "PATCH /api/v1/sessions/t1/marks": (body) => {
       const on = (body as { archived: boolean }).archived;
       marks = { ...marks, archived: on ? ["t1"] : [] };
       return marks;
     },
-    "GET /api/threads": () => ({ threads: [task("t1", "Put me away")], next: null }),
+    "GET /api/v1/sessions?view=thread": () => ({
+      threads: [task("t1", "Put me away")],
+      next: null,
+    }),
   });
   render(<Bar />);
   fireEvent.click(await screen.findByRole("button", { name: "Manage Put me away" }));
@@ -679,8 +682,8 @@ test("Projects groups by project, folds an empty one to No conversations, and ca
     task(`t${i}`, `Launch task ${i}`, { project: "Launch" }),
   );
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/threads": () => ({ threads: many, next: null }),
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions?view=thread": () => ({ threads: many, next: null }),
   });
   render(
     <Bar
@@ -704,9 +707,9 @@ test("Projects groups by project, folds an empty one to No conversations, and ca
 
 test("a project group that rendered before its rows arrived opens when they do, unless the reader folded it", async () => {
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
     // The rows arrive after the Projects view has drawn its groups.
-    "GET /api/threads": async () => {
+    "GET /api/v1/sessions?view=thread": async () => {
       await new Promise((r) => setTimeout(r, 50));
       return { threads: [task("t1", "Ops review", { project: "Ops" })], next: null };
     },
@@ -781,8 +784,8 @@ for (const c of [
 }[])
   test(`an empty Recents says one short, true thing and draws nothing else: ${c.name}`, async () => {
     net = stubFetch({
-      "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-      "GET /api/threads": (_body, query) => ({
+      "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+      "GET /api/v1/sessions?view=thread": (_body, query) => ({
         threads: query.get("standing") ? (c.filtered ?? []) : c.threads,
         next: null,
       }),
@@ -819,13 +822,13 @@ for (const c of [
 
 test("opening a conversation marks it read", async () => {
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "PATCH /api/threads/t1/marks": () => ({
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "PATCH /api/v1/sessions/t1/marks": () => ({
       archived: [],
       read: { t1: new Date().toISOString() },
       tips: [],
     }),
-    "GET /api/threads": () => ({ threads: [task("t1", "Open me")], next: null }),
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [task("t1", "Open me")], next: null }),
   });
   render(<Bar route={{ page: "conversation", id: "t1" }} />);
   await waitFor(() =>
@@ -833,7 +836,7 @@ test("opening a conversation marks it read", async () => {
       net?.seen.some(
         (r) =>
           r.method === "PATCH" &&
-          r.path === "/api/threads/t1/marks" &&
+          r.path === "/api/v1/sessions/t1/marks" &&
           (r.body as { read?: boolean }).read === true,
       ),
     ),
@@ -843,12 +846,12 @@ test("opening a conversation marks it read", async () => {
 test("search has one way in: the Search row, with no tip card repeating it", async () => {
   let marks: Marks = { archived: [], read: {}, tips: [] };
   net = stubFetch({
-    "GET /api/marks": () => marks,
-    "POST /api/marks/tips": (body) => {
+    "GET /api/v1/marks": () => marks,
+    "POST /api/v1/marks/tips": (body) => {
       marks = { ...marks, tips: [...marks.tips, (body as { name: string }).name] };
       return marks;
     },
-    "GET /api/threads": () => ({ threads: [], next: null }),
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }),
   });
   const noop = () => {};
   const bar = () => (
@@ -878,8 +881,8 @@ test("search has one way in: the Search row, with no tip card repeating it", asy
 
 test("choosing a sidebar filter returns keyboard focus to its disclosure", async () => {
   net = stubFetch({
-    "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }),
-    "GET /api/threads": () => ({ threads: [task("t1", "A session")], next: null }),
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [task("t1", "A session")], next: null }),
   });
   render(<Bar />);
   fireEvent.click(await screen.findByRole("button", { name: "Filter conversations" }));

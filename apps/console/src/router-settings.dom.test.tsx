@@ -35,13 +35,13 @@ const model = () => screen.getByLabelText("Router model") as HTMLInputElement;
 /** The router bodies sent to its route, in order. */
 const sent = () =>
   (net?.seen ?? [])
-    .filter((r) => r.method === "PUT" && r.path === "/api/settings/router")
+    .filter((r) => r.method === "PUT" && r.path === "/api/v1/settings/router")
     .map((r) => r.body as Router);
 
 test("the router is off, cannot be turned on until a provider and a model are chosen, and saves on its own route", async () => {
   net = stubFetch({
-    "GET /api/model-providers": () => setup,
-    "PUT /api/settings/router": (body) => body,
+    "GET /api/v1/model-providers": () => setup,
+    "PUT /api/v1/settings/router": (body) => body,
   });
   let shown: Router | undefined;
   const view = () => (
@@ -73,8 +73,8 @@ test("the router is off, cannot be turned on until a provider and a model are ch
 
 test("a refused save says why", async () => {
   net = stubFetch({
-    "GET /api/model-providers": () => setup,
-    "PUT /api/settings/router": () =>
+    "GET /api/v1/model-providers": () => setup,
+    "PUT /api/v1/settings/router": () =>
       new Response(JSON.stringify({ error: "the router's provider is not set up" }), {
         status: 400,
       }),
@@ -94,7 +94,7 @@ test("a refused save says why", async () => {
 });
 
 test("someone who cannot manage model providers sees the router and is told why it is off", async () => {
-  net = stubFetch({ "GET /api/model-providers": () => setup });
+  net = stubFetch({ "GET /api/v1/model-providers": () => setup });
   render(
     <RouterSettings
       router={{ enabled: true, provider: "gone", model: "tiny-1" }}
@@ -108,7 +108,7 @@ test("someone who cannot manage model providers sees the router and is told why 
   // A saved provider no longer offered is still shown as saved.
   assert.equal(provider().value, "gone");
   assert.ok(screen.getByText(/Only someone who can manage model providers can change routing/));
-  await waitFor(() => assert.ok(net?.seen.some((r) => r.path === "/api/model-providers")));
+  await waitFor(() => assert.ok(net?.seen.some((r) => r.path === "/api/v1/model-providers")));
   assert.equal(sent().length, 0);
 });
 
@@ -137,8 +137,8 @@ const workspace: Workspace = {
 
 test("a workspace settings save never carries the router, so it cannot put back another admin's", async () => {
   net = stubFetch({
-    "GET /api/model-providers": () => setup,
-    "PUT /api/settings": (body) => ({ ...workspace, ...(body as object) }),
+    "GET /api/v1/model-providers": () => setup,
+    "PUT /api/v1/settings": (body) => ({ ...workspace, ...(body as object) }),
   });
   const noop = () => {};
   render(
@@ -157,7 +157,7 @@ test("a workspace settings save never carries the router, so it cannot put back 
   );
   fireEvent.click(screen.getByRole("switch", { name: "Carry the conversation forward" }));
   await waitFor(() => assert.ok(net?.seen.some((r) => r.method === "PUT")));
-  const put = net.seen.find((r) => r.method === "PUT" && r.path === "/api/settings");
+  const put = net.seen.find((r) => r.method === "PUT" && r.path === "/api/v1/settings");
   assert.ok(put, "the settings were saved");
   assert.equal((put.body as Record<string, unknown>).history, "none");
   assert.ok(!("router" in (put.body as object)), "a settings save sent the router");

@@ -372,7 +372,7 @@ export class Humagen extends ApiClient {
 
   override getArtifactContentRaw(id: string, inline?: "1", options?: RequestOptions): Promise<ApiResponse<Blob>> {
     const query = inline === undefined ? "" : `?inline=${encodeURIComponent(inline)}`;
-    return this.#bytes(`/api/artifacts/${encodeURIComponent(id)}/content${query}`, options);
+    return this.#bytes(`/api/v1/artifacts/${encodeURIComponent(id)}/content${query}`, options);
   }
 
   override async getPreferencesPhoto(options?: RequestOptions): Promise<Blob> {
@@ -380,7 +380,7 @@ export class Humagen extends ApiClient {
   }
 
   override getPreferencesPhotoRaw(options?: RequestOptions): Promise<ApiResponse<Blob>> {
-    return this.#bytes("/api/preferences/photo", options);
+    return this.#bytes("/api/v1/preferences/photo", options);
   }
 
   async #bytes(path: string, options?: RequestOptions): Promise<ApiResponse<Blob>> {

@@ -11,7 +11,7 @@ import (
 // TestTheClientMirrorsEverySessionViewField in internal/httpapi fails when
 // the server's session types gain, lose or change a field this file does not.
 
-// Me is the caller as the server knows them (GET /api/me).
+// Me is the caller as the server knows them (GET /api/v1/me).
 type Me struct {
 	Principal   Principal `json:"principal"`
 	Permissions []string  `json:"permissions"`
@@ -48,7 +48,7 @@ type Readiness struct {
 	Cause string `json:"cause,omitempty"`
 }
 
-// Agent is an agent's latest revision (GET /api/agents), with what the
+// Agent is an agent's latest revision (GET /api/v1/agents), with what the
 // listing says of it beside the revision.
 type Agent struct {
 	Package         json.RawMessage `json:"package,omitempty"`
@@ -98,7 +98,7 @@ type AgentSpec struct {
 	TaggedOnly bool `json:"tagged_only,omitempty"`
 }
 
-// AgentMarks are how agents are drawn (GET /api/agent-hues): each agent's
+// AgentMarks are how agents are drawn (GET /api/v1/agent-hues): each agent's
 // hue in degrees, and the look of each that has one.
 type AgentMarks struct {
 	Hues  map[string]float64 `json:"hues"`
@@ -129,7 +129,7 @@ type Starter struct {
 }
 
 // SessionOptions are what a person may choose when starting a session
-// (GET /api/sessions/options).
+// (GET /api/v1/sessions/options).
 type SessionOptions struct {
 	// Images are the deployment's default first, then the workspace's own;
 	// only a ready one may be chosen.
@@ -156,7 +156,7 @@ type SessionImage struct {
 	Default bool     `json:"default"`
 }
 
-// SessionQuery filters a listing of sessions (GET /api/sessions). Zero
+// SessionQuery filters a listing of sessions (GET /api/v1/sessions). Zero
 // values filter nothing. Limit is 1 to 200; 0 is the server's 50.
 type SessionQuery struct {
 	// Roots lists only sessions that are no other session's child, and Mine
@@ -173,7 +173,7 @@ type SessionPage struct {
 	Next     string           `json:"next"`
 }
 
-// SessionRead pages a session's messages (GET /api/sessions/{id}). Since is
+// SessionRead pages a session's messages (GET /api/v1/sessions/{id}). Since is
 // a view's Cursor, and reads what came after it; Before is a view's Next,
 // and reads the page before it. Both empty read the latest page.
 type SessionRead struct {
@@ -235,7 +235,7 @@ type ThreadSummary struct {
 }
 
 // SessionView is a session with a page of its messages
-// (GET /api/sessions/{id}, and every session write).
+// (GET /api/v1/sessions/{id}, and every session write).
 type SessionView struct {
 	SessionSummary
 	Usage    *RunUsage        `json:"usage,omitempty"`
@@ -659,7 +659,7 @@ type ContextUsage struct {
 	Tokens int    `json:"tokens,omitempty"`
 }
 
-// SessionInput starts a session (POST /api/sessions). Agent "" lets the
+// SessionInput starts a session (POST /api/v1/sessions). Agent "" lets the
 // workspace choose who answers. Parent, a session's ID, starts a child
 // session under it.
 type SessionInput struct {
@@ -686,7 +686,7 @@ type SessionInput struct {
 	Workdir string `json:"workdir,omitempty"`
 }
 
-// MessageInput posts a message in a session (POST /api/sessions/{id}/messages).
+// MessageInput posts a message in a session (POST /api/v1/sessions/{id}/messages).
 // Agent names the agent to answer it; with Fresh, a new child session of that
 // agent answers, under Label. Answers records the message as the reply to a
 // question.

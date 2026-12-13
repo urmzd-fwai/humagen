@@ -3,7 +3,7 @@ import type { AgentJob } from "../../../packages/client/src/generated/types.ts";
 export type { AgentJob };
 
 /**
- * Each agent's job, as GET /api/agents marks it, and the workspace's default
+ * Each agent's job, as GET /api/v1/agents marks it, and the workspace's default
  * agent (RFC 0019). App keeps them, and every picker reads them (workers.ts).
  */
 export const crew: {

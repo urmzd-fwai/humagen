@@ -283,7 +283,7 @@ func createCmd(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	raw, err := request(http.MethodGet, "/api/clients", nil)
+	raw, err := request(http.MethodGet, "/api/v1/clients", nil)
 	if err != nil {
 		return err
 	}
@@ -293,7 +293,7 @@ func createCmd(args []string, out io.Writer) error {
 	if err := json.Unmarshal(raw, &list); err != nil {
 		return fmt.Errorf("decode clients: %w", err)
 	}
-	method, path, verb := http.MethodPost, "/api/clients", "Created"
+	method, path, verb := http.MethodPost, "/api/v1/clients", "Created"
 	for _, old := range list.Clients {
 		if old.Name != c.name || string(old.Surface) != c.kind {
 			continue
@@ -304,7 +304,7 @@ func createCmd(args []string, out io.Writer) error {
 		if old.ID == "" {
 			return errors.New("existing client has no id")
 		}
-		method, path, verb = http.MethodPut, "/api/clients/"+url.PathEscape(old.ID), "Updated"
+		method, path, verb = http.MethodPut, "/api/v1/clients/"+url.PathEscape(old.ID), "Updated"
 		break
 	}
 	body := createClientBody{Name: c.name, Surface: clients.Surface(c.kind), Identity: clients.Identity{AppID: c.appID}, DefaultAgent: c.agent}
@@ -329,7 +329,7 @@ func createCmd(args []string, out io.Writer) error {
 					Tenant string `json:"tenant"`
 				} `json:"principal"`
 			}
-			if raw, meErr := request(http.MethodGet, "/api/me", nil); meErr == nil {
+			if raw, meErr := request(http.MethodGet, "/api/v1/me", nil); meErr == nil {
 				_ = json.Unmarshal(raw, &me)
 			}
 			return c.secretRefHint(me.Principal.Tenant)
@@ -368,7 +368,7 @@ func storePackageFor(request func(method, path string, body any) (json.RawMessag
 	if agent == "" {
 		return ""
 	}
-	raw, err := request(http.MethodGet, "/api/store/packages", nil)
+	raw, err := request(http.MethodGet, "/api/v1/store/packages", nil)
 	if err != nil {
 		return ""
 	}

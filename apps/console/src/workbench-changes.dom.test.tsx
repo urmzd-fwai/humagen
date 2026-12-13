@@ -29,7 +29,7 @@ import {
 
 const words = defaultCopy.workbenchChanges;
 const thread = "s_changes";
-const base = `/api/threads/${thread}`;
+const base = `/api/v1/sessions/${thread}`;
 let net: ReturnType<typeof stubFetch> | undefined;
 afterEach(() => {
   cleanup();

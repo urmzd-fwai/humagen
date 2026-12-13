@@ -19,7 +19,7 @@ test("views that open together read once", async () => {
     await Promise.all([api.voice(), api.voice(), api.modelProviders(), api.modelProviders()]);
     // One that opens a moment later takes the read that just arrived.
     await api.voice();
-    assert.deepEqual(net.asked, ["GET /api/voice", "GET /api/model-providers"]);
+    assert.deepEqual(net.asked, ["GET /api/v1/voice", "GET /api/v1/model-providers"]);
   } finally {
     net.restore();
   }
@@ -28,11 +28,11 @@ test("views that open together read once", async () => {
 test("a view opening shares a read the console made, but a read for a change never shares", async () => {
   const net = counting();
   try {
-    const first = call("GET", "/api/agents");
+    const first = call("GET", "/api/v1/agents");
     const mounted = api.agents();
-    const changed = call("GET", "/api/agents");
+    const changed = call("GET", "/api/v1/agents");
     await Promise.all([first, mounted, changed]);
-    assert.deepEqual(net.asked, ["GET /api/agents", "GET /api/agents"]);
+    assert.deepEqual(net.asked, ["GET /api/v1/agents", "GET /api/v1/agents"]);
   } finally {
     net.restore();
   }
@@ -41,16 +41,16 @@ test("a view opening shares a read the console made, but a read for a change nev
 test("a write forgets what was read of what it wrote to, and nothing else", async () => {
   const net = counting();
   try {
-    await opening("/api/voice");
-    await opening("/api/agents");
-    await call("PUT", "/api/voice", {});
-    await opening("/api/voice");
-    await opening("/api/agents");
+    await opening("/api/v1/voice");
+    await opening("/api/v1/agents");
+    await call("PUT", "/api/v1/voice", {});
+    await opening("/api/v1/voice");
+    await opening("/api/v1/agents");
     assert.deepEqual(net.asked, [
-      "GET /api/voice",
-      "GET /api/agents",
-      "PUT /api/voice",
-      "GET /api/voice",
+      "GET /api/v1/voice",
+      "GET /api/v1/agents",
+      "PUT /api/v1/voice",
+      "GET /api/v1/voice",
     ]);
   } finally {
     net.restore();
@@ -58,14 +58,20 @@ test("a write forgets what was read of what it wrote to, and nothing else", asyn
 });
 
 test("installing or removing a package and activating a setup change the agents", () => {
-  assert.deepEqual(writtenBy("/api/store/packages/core/install"), ["/api/store", "/api/agents"]);
-  assert.deepEqual(writtenBy("/api/store/packages/core?force=true"), ["/api/store", "/api/agents"]);
-  assert.deepEqual(writtenBy("/api/agent-setups/lead/activate"), [
-    "/api/agent-setups",
-    "/api/agents",
+  assert.deepEqual(writtenBy("/api/v1/store/packages/core/install"), [
+    "/api/v1/store",
+    "/api/v1/agents",
   ]);
-  assert.deepEqual(writtenBy("/api/agent-setups/lead/test"), ["/api/agent-setups"]);
-  assert.deepEqual(writtenBy("/api/voice"), ["/api/voice"]);
+  assert.deepEqual(writtenBy("/api/v1/store/packages/core?force=true"), [
+    "/api/v1/store",
+    "/api/v1/agents",
+  ]);
+  assert.deepEqual(writtenBy("/api/v1/agent-setups/lead/activate"), [
+    "/api/v1/agent-setups",
+    "/api/v1/agents",
+  ]);
+  assert.deepEqual(writtenBy("/api/v1/agent-setups/lead/test"), ["/api/v1/agent-setups"]);
+  assert.deepEqual(writtenBy("/api/v1/voice"), ["/api/v1/voice"]);
 });
 
 test("a read begun while a write is in flight is not shared after it settles", async () => {
@@ -80,15 +86,15 @@ test("a read begun while a write is in flight is not shared after it settles", a
   }) as typeof fetch;
   forgetReads();
   try {
-    const write = call("POST", "/api/store/packages/core/install");
+    const write = call("POST", "/api/v1/store/packages/core/install");
     await api.agents();
     finish();
     await write;
     await api.agents();
     assert.deepEqual(asked, [
-      "POST /api/store/packages/core/install",
-      "GET /api/agents",
-      "GET /api/agents",
+      "POST /api/v1/store/packages/core/install",
+      "GET /api/v1/agents",
+      "GET /api/v1/agents",
     ]);
   } finally {
     globalThis.fetch = real;

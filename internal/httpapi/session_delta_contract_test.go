@@ -14,8 +14,8 @@ func TestSessionChangesUseBoundedResponseContract(t *testing.T) {
 	c := &contract{t: t, f: f, spec: loadSpec(t), seen: map[string]bool{}}
 	const tenant = "session-delta-contract"
 	token := f.person(t, tenant, "ana", "Ana", "humagen-admins")
-	c.call(token, "POST", "/api/agents", "/api/agents", helperSpec, 201)
-	root := c.call(token, "POST", "/api/sessions", "/api/sessions", `{"agent":"helper","project":"~","text":"Begin"}`, 201)
+	c.call(token, "POST", "/api/v1/agents", "/api/v1/agents", helperSpec, 201)
+	root := c.call(token, "POST", "/api/v1/sessions", "/api/v1/sessions", `{"agent":"helper","project":"~","text":"Begin"}`, 201)
 	id := root.str("id")
 	person, err := f.p.People.ByHandle(tenant, "ana")
 	if err != nil {
@@ -27,9 +27,9 @@ func TestSessionChangesUseBoundedResponseContract(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	page := c.call(token, "GET", "/api/sessions/{id}", "/api/sessions/"+id+"?since="+root.str("cursor"), "", 200)
+	page := c.call(token, "GET", "/api/v1/sessions/{id}", "/api/v1/sessions/"+id+"?since="+root.str("cursor"), "", 200)
 	if page.field("more") != true || len(sliceOf(page.field("messages"))) != platform.MaxTurnPage {
 		t.Fatal("changed-message page lost its continuation contract")
 	}
-	c.call(token, "GET", "/api/sessions/{id}", "/api/sessions/"+id+"?since="+page.str("cursor"), "", 200)
+	c.call(token, "GET", "/api/v1/sessions/{id}", "/api/v1/sessions/"+id+"?since="+page.str("cursor"), "", 200)
 }

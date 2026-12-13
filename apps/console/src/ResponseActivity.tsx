@@ -312,7 +312,7 @@ function Ask({
     setBusy(true);
     setFailed(false);
     try {
-      await call("POST", `/api/messages/${encodeURIComponent(messageId)}/answer`, {
+      await call("POST", `/api/v1/messages/${encodeURIComponent(messageId)}/answer`, {
         tool_use_id: tool.id,
         answer: body,
       });

@@ -381,7 +381,7 @@ function partFrom(raw: unknown, at: string, updated: string): MessagePart | null
           ...(typeof a.version === "number" ? { version: a.version } : {}),
           ...(str(a.description) ? { description: str(a.description) } : {}),
           ...(fileId
-            ? { downloadUrl: `/api/artifacts/${encodeURIComponent(fileId)}/content` }
+            ? { downloadUrl: `/api/v1/artifacts/${encodeURIComponent(fileId)}/content` }
             : {}),
         },
         allowed,
@@ -704,7 +704,7 @@ export class MailError extends Error {
 /** One authenticated JSON call to the platform. A surface supplies it: a cookie in the console, a bearer token for a machine. */
 export type Http = <T>(method: string, path: string, json?: unknown) => Promise<T>;
 
-const at = (id: string) => `/api/inbox/${encodeURIComponent(id)}`;
+const at = (id: string) => `/api/v1/inbox/${encodeURIComponent(id)}`;
 
 /** The inbox's routes, over a surface's own way of calling the platform. */
 export function mailTransport(http: Http): Transport {
@@ -727,7 +727,7 @@ export function mailTransport(http: Http): Transport {
         updates?: number;
         inbox?: number;
         hidden?: number;
-      }>("GET", `/api/inbox?${params}`);
+      }>("GET", `/api/v1/inbox?${params}`);
       return {
         messages: (page.messages ?? []).map(fromServer),
         next: page.next ?? null,
@@ -741,7 +741,7 @@ export function mailTransport(http: Http): Transport {
     mark: async (ids, mark) => {
       const out = await http<{ messages?: unknown[]; skipped?: unknown[]; counts?: unknown }>(
         "POST",
-        "/api/inbox/marks",
+        "/api/v1/inbox/marks",
         { ids, mark },
       );
       return {
@@ -753,7 +753,7 @@ export function mailTransport(http: Http): Transport {
     readAll: async (view, kind) => {
       const out = await http<{ marked?: number; more?: boolean; counts?: unknown }>(
         "POST",
-        "/api/inbox/read-all",
+        "/api/v1/inbox/read-all",
         kind ? { view, kind } : { view },
       );
       return { marked: out.marked ?? 0, more: out.more === true, counts: countsOf(out.counts) };
@@ -779,7 +779,7 @@ export function mailTransport(http: Http): Transport {
 
 /** A project's address in a route: `~` is the workspace. */
 const projectAt = (project: string) =>
-  `/api/projects/${project === "" || project === "~" ? "~" : encodeURIComponent(project)}`;
+  `/api/v1/projects/${project === "" || project === "~" ? "~" : encodeURIComponent(project)}`;
 
 /** The project a message is filed in, "" for the workspace: where it is announced, and withdrawn. */
 export function projectOf(message: PlatformMessage): string {

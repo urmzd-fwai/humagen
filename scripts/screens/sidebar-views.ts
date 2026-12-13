@@ -7,9 +7,9 @@ import type { Page } from "playwright-core";
  * dressed, in the browser only, with the states a live workspace has: one
  * waiting on a person, one running and one with an unread answer.
  */
-const THREADS = /\/api\/threads(?:\?|$)/;
-const MARKS = /\/api\/marks$/;
-const SESSIONS = /\/api\/sessions\?/;
+const THREADS = /\/api\/v1\/sessions\?view=thread/;
+const MARKS = /\/api\/v1\/marks$/;
+const SESSIONS = /\/api\/v1\/sessions\?(?!view=)/;
 
 async function dress(page: Page, tips: string[] = ["search"]) {
   const since = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();

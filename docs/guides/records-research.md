@@ -30,7 +30,7 @@ The files API takes UTF-8 text only, at most 2 MiB a file, and a conversation
 holds at most 200 files and 20 MiB. A scan, photo or PDF record cannot go in
 this way: attach it to a message instead, for a model that reads it
 ([attachments](attachments.md)). Open the conversation in the console, or post
-to it with `POST /api/threads/{id}/messages`, and tag `@records`.
+to it with `POST /api/v1/sessions/{id}/messages?view=thread`, and tag `@records`.
 
 The agent is granted `file_list`, `file_read`, `file_write`,
 `publish_artifact`, `web_search` and `web_fetch`, and nothing else: no shell

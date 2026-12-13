@@ -307,7 +307,7 @@ test("two agents in parallel are two lanes; the root's own answer stays beside t
 });
 
 test("a question two agents deep opens where it waits and is answered there", async () => {
-  const net = stubFetch({ "POST /api/messages/msg_nested/answer": () => ({}) });
+  const net = stubFetch({ "POST /api/v1/messages/msg_nested/answer": () => ({}) });
   restore = net.restore;
   render(
     <ResponseActivityPanel
@@ -366,7 +366,7 @@ test("an approval waiting two levels down is answered by its call, on the messag
     answer: undefined,
     children: [waitingOps],
   };
-  const net = stubFetch({ "POST /api/messages/s_root/answer": () => ({}) });
+  const net = stubFetch({ "POST /api/v1/messages/s_root/answer": () => ({}) });
   restore = net.restore;
   render(
     <ResponseActivityPanel
@@ -384,7 +384,7 @@ test("an approval waiting two levels down is answered by its call, on the messag
   fireEvent.click(within(retry).getByRole("button", { name: "Approve" }));
   await waitFor(() => {
     const post = net.seen.find((r) => r.method === "POST");
-    assert.equal(post?.path, "/api/messages/s_root/answer");
+    assert.equal(post?.path, "/api/v1/messages/s_root/answer");
     assert.deepEqual(post?.body, { tool_use_id: htu(R2, 2), answer: { action: "approve" } });
   });
 });
@@ -420,7 +420,7 @@ const asking = (question: Partial<TraceQuestion>) =>
   ]);
 
 test("a question asked in Activity sends only the option explicitly submitted", async () => {
-  const net = stubFetch({ "POST /api/messages/s_root/answer": () => ({}) });
+  const net = stubFetch({ "POST /api/v1/messages/s_root/answer": () => ({}) });
   restore = net.restore;
   render(
     <ResponseActivityPanel
@@ -455,7 +455,7 @@ test("a question asked in Activity sends only the option explicitly submitted", 
 });
 
 test("a Yes or No question in Activity sends the clicked answer immediately", async () => {
-  const net = stubFetch({ "POST /api/messages/s_root/answer": () => ({}) });
+  const net = stubFetch({ "POST /api/v1/messages/s_root/answer": () => ({}) });
   restore = net.restore;
   render(
     <ResponseActivityPanel
@@ -482,7 +482,7 @@ test("a Yes or No question in Activity sends the clicked answer immediately", as
 });
 
 test("a question that takes words is answered with a reply", async () => {
-  const net = stubFetch({ "POST /api/messages/s_root/answer": () => ({}) });
+  const net = stubFetch({ "POST /api/v1/messages/s_root/answer": () => ({}) });
   restore = net.restore;
   render(
     <ResponseActivityPanel
@@ -651,8 +651,8 @@ test("the header points back to where the session started, and says nothing for 
 
 test("the header names the audience the place reported: which kind of Slack channel", async () => {
   const net = stubFetch({
-    "GET /api/clients": () => ({ clients: [], caps: { max: 1, max_per_surface: 1 } }),
-    "GET /api/messages/s_private": () => ({
+    "GET /api/v1/clients": () => ({ clients: [], caps: { max: 1, max_per_surface: 1 } }),
+    "GET /api/v1/messages/s_private": () => ({
       id: "s_private",
       session: "s_private",
       role: "user",
@@ -673,7 +673,7 @@ test("the header names the audience the place reported: which kind of Slack chan
   await waitFor(() =>
     assert.match(screen.getByTestId("session-place").textContent ?? "", /Private channel/),
   );
-  assert.ok(net.seen.some((r) => r.path === "/api/messages/s_private?depth=0"));
+  assert.ok(net.seen.some((r) => r.path === "/api/v1/messages/s_private?depth=0"));
 });
 
 test("a nested message opens at its own address under a breadcrumb, with its own activity", async () => {
@@ -696,7 +696,7 @@ test("a nested message opens at its own address under a breadcrumb, with its own
     thread: async () => thread,
   };
   const net = stubFetch({
-    "GET /api/clients": () => ({ clients: [], caps: { max: 1, max_per_surface: 1 } }),
+    "GET /api/v1/clients": () => ({ clients: [], caps: { max: 1, max_per_surface: 1 } }),
   });
   restore = net.restore;
   const went: unknown[] = [];
@@ -723,7 +723,7 @@ test("a nested message opens at its own address under a breadcrumb, with its own
 
 test("the session menu is a compact list: plain rows, Delete last after a rule", async () => {
   const { SessionActions } = await import("./SessionActions.tsx");
-  const net = stubFetch({ "GET /api/marks": () => ({ archived: [], read: {}, tips: [] }) });
+  const net = stubFetch({ "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }) });
   restore = net.restore;
   render(
     <SessionActions
@@ -801,7 +801,7 @@ test("a called agent is a message of its own in the answer: full size, with its 
   const call = allTools(state).find((t) => t.kind === "agent" && t.runId);
   assert.ok(call);
   const net = stubFetch({
-    [`GET /api/runs/${call.runId}/feedback`]: () => ({ feedback: [] }),
+    [`GET /api/v1/runs/${call.runId}/feedback`]: () => ({ feedback: [] }),
   });
   try {
     // The turn's step for that call: its id, and the run it started.
@@ -835,7 +835,7 @@ test("a called agent is a message of its own in the answer: full size, with its 
     assert.ok(within(actions).getByRole("button", { name: defaultCopy.notHelpful }));
     assert.equal(within(actions).queryByRole("button", { name: "Regenerate" }), null);
     await waitFor(() =>
-      assert.ok(net.seen.some((s) => s.path === `/api/runs/${call.runId}/feedback`)),
+      assert.ok(net.seen.some((s) => s.path === `/api/v1/runs/${call.runId}/feedback`)),
     );
     cleanup();
     // In Details the same call is a lane that folds, lists its blocks and links to its agent's message.
@@ -908,8 +908,8 @@ test("a called agent's message shows the file it published, read from its own ru
     data,
   });
   const net = stubFetch({
-    [`GET /api/runs/${published}/feedback`]: () => ({ feedback: [] }),
-    [`GET /api/runs/${published}/events`]: () => ({
+    [`GET /api/v1/runs/${published}/feedback`]: () => ({ feedback: [] }),
+    [`GET /api/v1/runs/${published}/events`]: () => ({
       complete: true,
       events: [
         event(1, "run.accepted.v1"),
@@ -947,8 +947,8 @@ test("a called agent's message shows the file it published, read from its own ru
     await waitFor(() =>
       assert.ok((message.textContent ?? "").includes("Introduction to Chinese.docx")),
     );
-    assert.ok(message.querySelector('a[href*="/api/artifacts/art-7/content"]'));
-    assert.ok(net.seen.some((s) => s.path === `/api/runs/${published}/events`));
+    assert.ok(message.querySelector('a[href*="/api/v1/artifacts/art-7/content"]'));
+    assert.ok(net.seen.some((s) => s.path === `/api/v1/runs/${published}/events`));
   } finally {
     net.restore();
   }

@@ -84,7 +84,7 @@ agent is told so in its place. An action policy of never refuses the call.
 ## Constructing input
 
 A program that holds a run calls helpers with a constructed conversation and a
-return format through `POST /api/runs/{id}/calls`. Helpers receive exactly that
+return format through `POST /api/v1/runs/{id}/calls`. Helpers receive exactly that
 conversation and return material for the caller to use. A helper's full result
 stays available in execution history.
 

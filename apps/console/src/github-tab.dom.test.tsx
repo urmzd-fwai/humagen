@@ -15,7 +15,7 @@ test("pull tab shows CI and pinned findings, and issue tab shows labels and comm
     html_url: "https://github.com/acme/api/pull/12",
   };
   const net = stubFetch({
-    "GET /api/github/pull": () => ({
+    "GET /api/v1/github/pull": () => ({
       subject,
       files: [
         { filename: "a.go", status: "modified", patch: "@@ -1 +1 @@\n-old\n+new", blob_url: "" },
@@ -25,7 +25,7 @@ test("pull tab shows CI and pinned findings, and issue tab shows labels and comm
         { id: 1, name: "Tests", status: "completed", conclusion: "failure", html_url: "" },
       ],
     }),
-    "GET /api/github/issue": () => ({
+    "GET /api/v1/github/issue": () => ({
       subject,
       labels: ["bug"],
       comments: [{ id: 1, body: "Regression confirmed", user: { login: "ada" }, html_url: "" }],
@@ -142,7 +142,7 @@ test("Open Review in a conversation room opens its pull evidence pane", async ()
     answers: { agent: "reviewer", from: "project" },
   } as unknown as import("./api.ts").ThreadPage;
   const net = stubFetch({
-    "GET /api/github/pull": () => ({
+    "GET /api/v1/github/pull": () => ({
       subject: {
         title: "Review evidence",
         number: 12,
@@ -154,7 +154,7 @@ test("Open Review in a conversation room opens its pull evidence pane", async ()
       comments: [],
       workflows: [],
     }),
-    "GET /api/threads/th-review": () => initial,
+    "GET /api/v1/sessions/th-review?view=thread": () => initial,
   });
   const restore = stubEventSource();
   try {

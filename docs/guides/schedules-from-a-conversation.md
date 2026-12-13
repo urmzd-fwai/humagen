@@ -60,7 +60,7 @@ that names no zone keeps the schedule's.
 ## Who may do what
 
 - Every call goes through the API's own route (the same as
-  `POST /api/schedules`, `PUT /api/schedules/{name}`, `.../pause`,
+  `POST /api/v1/schedules`, `PUT /api/v1/schedules/{name}`, `.../pause`,
   `.../resume` and `.../run`) as the person the run works for, with their
   roles. The agent can do nothing they could not: without `schedules:write`, a
   call is refused, and a connection, agent or project they cannot see is not

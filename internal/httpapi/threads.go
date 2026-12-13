@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,28 +18,26 @@ import (
 // take projects:*, as the rest of the project does. Each then holds the
 // caller's role on the project: seeing it reads its channels and experts,
 // owning it changes them, and posting in a thread takes a member.
-func (s *Server) threadRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/projects/{name}/channels", s.authed(auth.ProjectsRead, s.seenProject(s.listChannels)))
-	mux.HandleFunc("POST /api/projects/{name}/channels", s.authed(auth.ProjectsWrite, s.seenProject(s.createChannel)))
-	mux.HandleFunc("PUT /api/projects/{name}/channels/{channel}", s.authed(auth.ProjectsWrite, s.seenProject(s.updateChannel)))
-	mux.HandleFunc("DELETE /api/projects/{name}/channels/{channel}", s.authed(auth.ProjectsWrite, s.seenProject(s.archiveChannel)))
-	mux.HandleFunc("GET /api/projects/{name}/experts", s.authed(auth.ProjectsRead, s.seenProject(s.getExperts)))
-	mux.HandleFunc("PUT /api/projects/{name}/experts", s.authed(auth.ProjectsWrite, s.seenProject(s.putExperts)))
-	mux.HandleFunc("POST /api/threads/{id}/fork", s.authed(auth.RunsWrite, s.seenThread(s.forkThread)))
-	mux.HandleFunc("GET /api/threads/{id}/forks", s.authed(auth.RunsRead, s.seenThread(s.listForks)))
-	mux.HandleFunc("GET /api/threads/{id}/usage", s.authed(auth.RunsRead, s.seenThread(s.threadUsage)))
-	mux.HandleFunc("POST /api/threads/{id}/bring-back", s.authed(auth.RunsWrite, s.seenThread(s.bringBackResult)))
-	mux.HandleFunc("POST /api/threads", s.authed(auth.RunsWrite, s.startThread))
-	mux.HandleFunc("PUT /api/threads/{id}", s.authed(auth.RunsWrite, s.seenThread(s.updateThread)))
-	mux.HandleFunc("POST /api/threads/{id}/messages", s.authed(auth.RunsWrite, s.seenThread(s.postMessage)))
-	mux.HandleFunc("PUT /api/threads/{id}/participants", s.authed(auth.RunsWrite, s.seenThread(s.putParticipants)))
-	mux.HandleFunc("GET /api/threads/{id}/placement", s.authed(auth.ProjectsRead, s.seenThread(s.previewPlacement)))
-	mux.HandleFunc("POST /api/threads/{id}/publication", s.authed(auth.RunsWrite, s.seenThread(s.publishSummary)))
-	mux.HandleFunc("POST /api/threads/{id}/share", s.authed(auth.RunsWrite, s.seenThread(s.shareThread)))
-	mux.HandleFunc("PUT /api/threads/{id}/approval", s.authed(auth.RunsWrite, s.seenThread(s.putApprovalMode)))
-	mux.HandleFunc("PUT /api/threads/{id}/who-answers", s.authed(auth.RunsWrite, s.seenThread(s.putWhoAnswers)))
-	mux.HandleFunc("GET /api/threads/{id}/reactions", s.authed(auth.RunsRead, s.seenThread(s.getMessageReactions)))
-	mux.HandleFunc("PUT /api/threads/{id}/reactions", s.authed(auth.RunsWrite, s.reactToTurn))
+func (s *Server) threadRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/projects/{name}/channels", s.authed(auth.ProjectsRead, s.seenProject(s.listChannels)))
+	mux.HandleFunc("POST /api/v1/projects/{name}/channels", s.authed(auth.ProjectsWrite, s.seenProject(s.createChannel)))
+	mux.HandleFunc("PATCH /api/v1/projects/{name}/channels/{channel}", s.authed(auth.ProjectsWrite, s.seenProject(s.updateChannel)))
+	mux.HandleFunc("DELETE /api/v1/projects/{name}/channels/{channel}", s.authed(auth.ProjectsWrite, s.seenProject(s.archiveChannel)))
+	mux.HandleFunc("GET /api/v1/projects/{name}/experts", s.authed(auth.ProjectsRead, s.seenProject(s.getExperts)))
+	mux.HandleFunc("PUT /api/v1/projects/{name}/experts", s.authed(auth.ProjectsWrite, s.seenProject(s.putExperts)))
+	mux.HandleFunc("POST /api/v1/sessions/{id}/forks", s.authed(auth.RunsWrite, s.seenThread(s.forkThread)))
+	mux.HandleFunc("GET /api/v1/sessions/{id}/forks", s.authed(auth.RunsRead, s.seenThread(s.listForks)))
+	mux.HandleFunc("GET /api/v1/sessions/{id}/usage", s.authed(auth.RunsRead, s.seenThread(s.threadUsage)))
+	mux.HandleFunc("POST /api/v1/sessions/{id}/bring-back", s.authed(auth.RunsWrite, s.seenThread(s.bringBackResult)))
+	mux.HandleFunc("PATCH /api/v1/sessions/{id}", s.authed(auth.RunsWrite, s.seenThread(s.updateThread)))
+	mux.HandleFunc("PATCH /api/v1/sessions/{id}/participants", s.authed(auth.RunsWrite, s.seenThread(s.putParticipants)))
+	mux.HandleFunc("GET /api/v1/sessions/{id}/placement", s.authed(auth.ProjectsRead, s.seenThread(s.previewPlacement)))
+	mux.HandleFunc("POST /api/v1/sessions/{id}/publication", s.authed(auth.RunsWrite, s.seenThread(s.publishSummary)))
+	mux.HandleFunc("POST /api/v1/sessions/{id}/share", s.authed(auth.RunsWrite, s.seenThread(s.shareThread)))
+	mux.HandleFunc("PUT /api/v1/sessions/{id}/approval", s.authed(auth.RunsWrite, s.seenThread(s.putApprovalMode)))
+	mux.HandleFunc("PUT /api/v1/sessions/{id}/who-answers", s.authed(auth.RunsWrite, s.seenThread(s.putWhoAnswers)))
+	mux.HandleFunc("GET /api/v1/sessions/{id}/reactions", s.authed(auth.RunsRead, s.seenThread(s.getMessageReactions)))
+	mux.HandleFunc("PUT /api/v1/sessions/{id}/reactions", s.authed(auth.RunsWrite, s.reactToTurn))
 	s.archiveRoutes(mux)
 }
 
@@ -194,8 +193,17 @@ func (s *Server) getExperts(w http.ResponseWriter, r *http.Request, who auth.Pri
 }
 
 func (s *Server) putExperts(w http.ResponseWriter, r *http.Request, who auth.Principal) {
-	w.Header().Set("Deprecation", "true")
-	w.Header().Set("Warning", `299 Humagen "Expert routing is retired; use Find Help"`)
+	// Retired on 2026-10-26. A deprecated route says so with all three of
+	// RFC 0022's headers, on v1 as on its legacy alias, which already links
+	// the deprecation. Warning stays for clients that read it until the
+	// route goes.
+	h := w.Header()
+	h.Set("Deprecation", "@1792972800")
+	h.Set("Sunset", legacySunset.Format(http.TimeFormat))
+	if !slices.ContainsFunc(h.Values("Link"), func(v string) bool { return strings.Contains(v, `rel="deprecation"`) }) {
+		h.Add("Link", "<"+legacyDocs+`>; rel="deprecation"`)
+	}
+	h.Set("Warning", `299 Humagen "Expert routing is retired; use Find Help"`)
 	var in platform.Experts
 	if !decode(w, r, &in) {
 		return

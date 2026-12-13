@@ -240,7 +240,7 @@ export function accountOf(a: ProjectAccount | undefined): ProjectAccount | undef
 }
 
 /**
- * What PUT /api/projects/{name} is sent: every field a person may change, from
+ * What PUT /api/v1/projects/{name} is sent: every field a person may change, from
  * the version read, with `change` over them. The platform clears a field left
  * out, so each one not changed is carried as it was, and an emptied one is
  * left out to clear it.

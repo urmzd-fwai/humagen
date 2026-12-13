@@ -1,8 +1,8 @@
 # Managed BigQuery connections
 
-`GET /api/catalog/connectors/bigquery/setup` reports the caller's available
+`GET /api/v1/catalog/connectors/bigquery/setup` reports the caller's available
 credential modes and existing OAuth connector names. `POST
-/api/catalog/connectors/bigquery` saves a private, unverified connector owned by
+/api/v1/catalog/connectors/bigquery` saves a private, unverified connector owned by
 the authenticated person. Saving performs local validation and consent binding;
 it does not call Google or publish metadata.
 
@@ -23,7 +23,7 @@ run path. Authorized ADC/reference connectors retain the existing bounded query
 path. Every operation rechecks current ownership, permission and binding;
 credentials are resolved when used and are not embedded in catalog definitions.
 
-After renewing Google consent, `POST /api/catalog/connectors/{name}/reconnect`
+After renewing Google consent, `POST /api/v1/catalog/connectors/{name}/reconnect`
 explicitly binds it to the same immutable owned definition. Then crawl again.
 Managed definitions persist across restarts, reserve their names atomically and
 cannot be overwritten by static deployment definitions. Managed definition

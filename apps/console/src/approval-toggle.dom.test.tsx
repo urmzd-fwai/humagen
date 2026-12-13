@@ -34,8 +34,8 @@ async function pick(current: string, mode: "ask" | "auto") {
 
 test("the control opens a menu of the two modes under a heading, each with a short description", async () => {
   net = stubFetch({
-    "GET /api/agents": () => approver("anthropic"),
-    "GET /api/model-providers": () => providers,
+    "GET /api/v1/agents": () => approver("anthropic"),
+    "GET /api/v1/model-providers": () => providers,
   });
   render(<ApprovalToggle thread={{ id: "th-1" }} me="ada" />);
   assert.equal(screen.getAllByRole("button").length, 1);
@@ -86,9 +86,9 @@ test("the control opens a menu of the two modes under a heading, each with a sho
 
 test("a mode picked from the menu is saved for the session, and the menu closes", async () => {
   net = stubFetch({
-    "GET /api/agents": () => approver("anthropic"),
-    "GET /api/model-providers": () => providers,
-    "PUT /api/threads/th-1/approval": (body) => {
+    "GET /api/v1/agents": () => approver("anthropic"),
+    "GET /api/v1/model-providers": () => providers,
+    "PUT /api/v1/sessions/th-1/approval": (body) => {
       const mode = (body as { mode: string }).mode;
       return mode === "ask"
         ? { id: "th-1" }
@@ -118,9 +118,9 @@ test("a mode picked from the menu is saved for the session, and the menu closes"
 
 test("someone else's choice is named, and a refusal puts the mode back", async () => {
   net = stubFetch({
-    "GET /api/agents": () => approver("anthropic"),
-    "GET /api/model-providers": () => providers,
-    "PUT /api/threads/th-1/approval": () =>
+    "GET /api/v1/agents": () => approver("anthropic"),
+    "GET /api/v1/model-providers": () => providers,
+    "PUT /api/v1/sessions/th-1/approval": () =>
       new Response(JSON.stringify({ error: "nope" }), { status: 500 }),
   });
   render(
@@ -146,9 +146,9 @@ test("someone else's choice is named, and a refusal puts the mode back", async (
 test("a refused change says why above the control, and the next change that works clears it", async () => {
   let refuse = true;
   net = stubFetch({
-    "GET /api/agents": () => approver("anthropic"),
-    "GET /api/model-providers": () => providers,
-    "PUT /api/threads/th-1/approval": (body) =>
+    "GET /api/v1/agents": () => approver("anthropic"),
+    "GET /api/v1/model-providers": () => providers,
+    "PUT /api/v1/sessions/th-1/approval": (body) =>
       refuse
         ? new Response(JSON.stringify({ error: "Only the session's owner may change this." }), {
             status: 403,
@@ -173,8 +173,8 @@ test("a refused change says why above the control, and the next change that work
 
 test("with no session yet the choice is held, and an approver with no model says every action waits", async () => {
   net = stubFetch({
-    "GET /api/agents": () => approver("gemini"),
-    "GET /api/model-providers": () => providers,
+    "GET /api/v1/agents": () => approver("gemini"),
+    "GET /api/v1/model-providers": () => providers,
   });
   const chosen: string[] = [];
   render(<ApprovalToggle me="ada" onPending={(m) => chosen.push(m)} />);

@@ -165,7 +165,7 @@ function PeopleToAdd({
 /**
  * Share a private conversation: the project (only while no agent has run in
  * it), the channel (general unless another is picked) and people to add.
- * It calls `POST /api/threads/{id}/share` and hands back the thread as it
+ * It calls `POST /api/v1/sessions/{id}/share` and hands back the thread as it
  * then stands. A project the server will not change to says why.
  */
 export function ShareDialog({

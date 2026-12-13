@@ -22,10 +22,10 @@ test("a session's plain address is read ahead; one at a message, a run or anothe
 });
 
 test("reading ahead uses the addresses the console reads at", () => {
-  assert.equal(sessionPath("s_a"), "/api/sessions/s_a");
-  assert.equal(journalPath("r1"), "/api/runs/r1/events");
-  assert.equal(tracePath({ id: "r1", thread: "s_a" }), "/api/messages/s_a%3Ar1/trace");
-  assert.equal(tracePath({ id: "r1" }), "/api/messages/r1/trace");
+  assert.equal(sessionPath("s_a"), "/api/v1/sessions/s_a");
+  assert.equal(journalPath("r1"), "/api/v1/runs/r1/events");
+  assert.equal(tracePath({ id: "r1", thread: "s_a" }), "/api/v1/messages/s_a%3Ar1/trace");
+  assert.equal(tracePath({ id: "r1" }), "/api/v1/messages/r1/trace");
 });
 
 test("the last finished answers are read ahead, newest last, and a working one is not", () => {
@@ -49,7 +49,7 @@ test("a read started ahead is taken once, then the network is read again; leavin
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const path = String(input);
     asked.push(path);
-    if (path === "/api/sessions/s_a")
+    if (path === "/api/v1/sessions/s_a")
       return new Response(
         JSON.stringify({ messages: [{ run: { id: "r1", status: "completed", thread: "s_a" } }] }),
       );
@@ -57,22 +57,22 @@ test("a read started ahead is taken once, then the network is read again; leavin
   }) as typeof fetch;
   try {
     readAhead({ pathname: "/messages/s_a", search: "" });
-    const session = takeEarly("/api/sessions/s_a");
+    const session = takeEarly("/api/v1/sessions/s_a");
     assert.ok(session);
     assert.equal((await (await session).json()).messages.length, 1);
-    assert.equal(takeEarly("/api/sessions/s_a"), undefined);
+    assert.equal(takeEarly("/api/v1/sessions/s_a"), undefined);
     // The session named its last answer, whose journal and trace were started.
     await new Promise((done) => setTimeout(done, 0));
     assert.deepEqual(asked, [
-      "/api/me",
-      "/api/sessions/s_a",
-      "/api/runs/r1/events",
-      "/api/messages/s_a%3Ar1/trace",
+      "/api/v1/me",
+      "/api/v1/sessions/s_a",
+      "/api/v1/runs/r1/events",
+      "/api/v1/messages/s_a%3Ar1/trace",
     ]);
-    assert.ok(takeEarly("/api/runs/r1/events"));
+    assert.ok(takeEarly("/api/v1/runs/r1/events"));
     forgetEarly();
-    assert.equal(takeEarly("/api/me"), undefined);
-    assert.equal(takeEarly("/api/messages/s_a%3Ar1/trace"), undefined);
+    assert.equal(takeEarly("/api/v1/me"), undefined);
+    assert.equal(takeEarly("/api/v1/messages/s_a%3Ar1/trace"), undefined);
   } finally {
     globalThis.fetch = real;
   }

@@ -91,7 +91,7 @@ afterEach(() => {
 });
 
 const settle = (ms: number) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
-const runsRead = () => (net?.seen ?? []).filter((s) => s.path === "/api/runs").length;
+const runsRead = () => (net?.seen ?? []).filter((s) => s.path === "/api/v1/runs").length;
 const workspaceStream = () =>
   sources?.open.find((s) => s.url.includes("run.accepted.v1") && !s.url.includes("thread="));
 
@@ -99,12 +99,12 @@ async function openHome() {
   window.history.replaceState(null, "", "/");
   sources = handSources();
   net = stubFetch({
-    "GET /api/me": () => ({
+    "GET /api/v1/me": () => ({
       principal: { subject: "ada", tenant: "acme", kind: "user", name: "Ada", roles: ["member"] },
       permissions: ["runs:read", "runs:write"],
     }),
-    "GET /api/branding": () => ({ name: "Humagen", title: "Humagen" }),
-    "GET /api/runs": () => ({ runs: [run] }),
+    "GET /api/v1/branding": () => ({ name: "Humagen", title: "Humagen" }),
+    "GET /api/v1/runs": () => ({ runs: [run] }),
   });
   render(<App />);
   await waitFor(() => assert.equal(runsRead(), 1));
@@ -128,7 +128,9 @@ test("Home's first load reads the list of runs once, through the stream's connec
 test("the console reads the reader's marks once, for Home and the sidebar together", async () => {
   await openHome();
   await settle(400);
-  const marksRead = (net?.seen ?? []).filter((s) => s.method === "GET" && s.path === "/api/marks");
+  const marksRead = (net?.seen ?? []).filter(
+    (s) => s.method === "GET" && s.path === "/api/v1/marks",
+  );
   assert.equal(marksRead.length, 1);
 });
 
@@ -166,12 +168,12 @@ test("a coordinator recommendation opens an unsent draft in its source session",
     },
   };
   net = stubFetch({
-    "GET /api/me": () => ({
+    "GET /api/v1/me": () => ({
       principal: { subject: "ada", tenant: "acme", kind: "user", name: "Ada", roles: ["member"] },
       permissions: ["runs:read", "runs:write"],
     }),
-    "GET /api/branding": () => ({ title: "Humagen", entry_agent: "coordinator" }),
-    "GET /api/runs": () => ({
+    "GET /api/v1/branding": () => ({ title: "Humagen", entry_agent: "coordinator" }),
+    "GET /api/v1/runs": () => ({
       runs: [
         suggestion,
         {
@@ -183,7 +185,7 @@ test("a coordinator recommendation opens an unsent draft in its source session",
         },
       ],
     }),
-    "GET /api/sessions/s_suggestion": () => ({
+    "GET /api/v1/sessions/s_suggestion": () => ({
       id: suggestion.thread,
       agent: suggestion.agent,
       thread: {

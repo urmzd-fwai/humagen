@@ -37,16 +37,16 @@ const saved: Preferences = {
 // The server saves what it is sent over what it has.
 const save = (body: unknown) => ({ ...saved, ...(body as Partial<Preferences>) });
 const puts = () =>
-  net?.seen.filter((r) => r.method === "PUT" && r.path === "/api/preferences") ?? [];
+  net?.seen.filter((r) => r.method === "PATCH" && r.path === "/api/v1/preferences") ?? [];
 const reads = () =>
-  net?.seen.filter((r) => r.method === "GET" && r.path === "/api/preferences").length ?? 0;
+  net?.seen.filter((r) => r.method === "GET" && r.path === "/api/v1/preferences").length ?? 0;
 
 test("a pin made while the saved preferences are read is made once they are, over the saved name, theme and accent", async () => {
   let answer = () => {};
   const answered = new Promise<void>((r) => (answer = r));
   net = stubFetch({
-    "GET /api/preferences": () => answered.then(() => saved),
-    "PUT /api/preferences": save,
+    "GET /api/v1/preferences": () => answered.then(() => saved),
+    "PATCH /api/v1/preferences": save,
   });
   const { result } = renderHook(() => usePreferences());
   assert.equal(result.current.prefsRead, "reading");
@@ -69,8 +69,8 @@ test("a pin made while the saved preferences are read is made once they are, ove
 });
 
 test("after the saved preferences could not be read, a mute reads them again, and fails, changing nothing, while they still cannot be", async () => {
-  const routes: Record<string, (body: unknown) => unknown> = { "PUT /api/preferences": save };
-  // GET /api/preferences is not stubbed, so it answers 404.
+  const routes: Record<string, (body: unknown) => unknown> = { "PATCH /api/v1/preferences": save };
+  // GET /api/v1/preferences is not stubbed, so it answers 404.
   net = stubFetch(routes);
   const { result } = renderHook(() => usePreferences());
   await act(() => Promise.resolve());
@@ -87,7 +87,7 @@ test("after the saved preferences could not be read, a mute reads them again, an
   assert.deepEqual(result.current.prefs.muted, []);
 
   // The server answers again: the next mute is saved over what it has.
-  routes["GET /api/preferences"] = () => saved;
+  routes["GET /api/v1/preferences"] = () => saved;
   await act(() => result.current.mute("Globex", true));
   assert.deepEqual(
     puts().map((r) => r.body),
@@ -128,8 +128,11 @@ const pinnedRegion = () => screen.queryByRole("region", { name: "Pinned" });
 
 test("a pin that cannot be saved goes back, and the sidebar says so beside the task", async () => {
   net = stubFetch({
-    "GET /api/preferences": () => saved,
-    "GET /api/threads": () => ({ threads: [task("t1", "Quarterly report")], next: null }),
+    "GET /api/v1/preferences": () => saved,
+    "GET /api/v1/sessions?view=thread": () => ({
+      threads: [task("t1", "Quarterly report")],
+      next: null,
+    }),
   });
   render(<Pins />);
   await choose("Quarterly report", "Pin");
@@ -139,15 +142,18 @@ test("a pin that cannot be saved goes back, and the sidebar says so beside the t
     note.closest("li")?.className.split(" ").includes("z-20"),
     "the row saying it is not raised",
   );
-  // PUT /api/preferences is not stubbed, so the save failed and the task is not pinned.
+  // PATCH /api/v1/preferences is not stubbed, so the save failed and the task is not pinned.
   assert.equal(puts().length, 1);
   assert.ok(!pinnedRegion(), "Pinned is still shown");
 });
 
 test("Pin says so when the saved preferences cannot be read, and works once they can be", async () => {
   const routes: Record<string, (body: unknown) => unknown> = {
-    "GET /api/threads": () => ({ threads: [task("t1", "Quarterly report")], next: null }),
-    "PUT /api/preferences": save,
+    "GET /api/v1/sessions?view=thread": () => ({
+      threads: [task("t1", "Quarterly report")],
+      next: null,
+    }),
+    "PATCH /api/v1/preferences": save,
   };
   net = stubFetch(routes);
   render(<Pins />);
@@ -155,7 +161,7 @@ test("Pin says so when the saved preferences cannot be read, and works once they
   await screen.findByText("Could not pin. Try again.");
   assert.equal(puts().length, 0);
 
-  routes["GET /api/preferences"] = () => saved;
+  routes["GET /api/v1/preferences"] = () => saved;
   await choose("Quarterly report", "Pin");
   await screen.findByRole("region", { name: "Pinned" });
   assert.ok(!screen.queryByText("Could not pin. Try again."));
@@ -168,8 +174,8 @@ test("Pin says so when the saved preferences cannot be read, and works once they
 test("a rapid pin and unpin show the latest intent while their writes finish in order", async () => {
   const answers: ((value: Preferences) => void)[] = [];
   net = stubFetch({
-    "GET /api/preferences": () => saved,
-    "PUT /api/preferences": () => new Promise<Preferences>((resolve) => answers.push(resolve)),
+    "GET /api/v1/preferences": () => saved,
+    "PATCH /api/v1/preferences": () => new Promise<Preferences>((resolve) => answers.push(resolve)),
   });
   const { result } = renderHook(() => usePreferences());
   await waitFor(() => assert.equal(result.current.prefsRead, "read"));
@@ -203,8 +209,8 @@ test("a rapid pin and unpin show the latest intent while their writes finish in 
 test("a refused pin rolls back only itself while the next pin is preserved and saved", async () => {
   const answers: ((value: Preferences | Response) => void)[] = [];
   net = stubFetch({
-    "GET /api/preferences": () => saved,
-    "PUT /api/preferences": () =>
+    "GET /api/v1/preferences": () => saved,
+    "PATCH /api/v1/preferences": () =>
       new Promise<Preferences | Response>((resolve) => answers.push(resolve)),
   });
   const { result } = renderHook(() => usePreferences());
@@ -231,9 +237,9 @@ test("a refused pin rolls back only itself while the next pin is preserved and s
 test("pin and unpin move one active conversation and retain focus on its action", async () => {
   const current = task("t1", "Quarterly report");
   net = stubFetch({
-    "GET /api/preferences": () => saved,
-    "PUT /api/preferences": save,
-    "GET /api/threads": () => ({ threads: [current], next: null }),
+    "GET /api/v1/preferences": () => saved,
+    "PATCH /api/v1/preferences": save,
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [current], next: null }),
   });
   const visited: Route[] = [];
   render(<Pins route={{ page: "conversation", id: "t1" }} onGo={(route) => visited.push(route)} />);
@@ -272,9 +278,9 @@ test("pin and unpin move one active conversation and retain focus on its action"
 test("unpinning the active conversation keeps it visible when it is older than the recent page", async () => {
   const current = task("t1", "Older active conversation");
   net = stubFetch({
-    "GET /api/preferences": () => ({ ...saved, pinned: ["t1"] }),
-    "PUT /api/preferences": save,
-    "GET /api/threads": () => ({ threads: [], next: null }),
+    "GET /api/v1/preferences": () => ({ ...saved, pinned: ["t1"] }),
+    "PATCH /api/v1/preferences": save,
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }),
   });
   render(<Pins threads={[current]} route={{ page: "conversation", id: "t1" }} />);
   await choose("Older active conversation", "Unpin");
@@ -288,9 +294,9 @@ test("unpinning the active conversation keeps it visible when it is older than t
 test("keyboard unpin returns to the conversation filter when an older unselected row leaves the page", async () => {
   const older = task("t1", "Older pinned conversation");
   net = stubFetch({
-    "GET /api/preferences": () => ({ ...saved, pinned: [older.id] }),
-    "PUT /api/preferences": save,
-    "GET /api/threads": () => ({ threads: [], next: null }),
+    "GET /api/v1/preferences": () => ({ ...saved, pinned: [older.id] }),
+    "PATCH /api/v1/preferences": save,
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }),
   });
   const visited: Route[] = [];
   render(<Pins threads={[older]} onGo={(route) => visited.push(route)} />);
@@ -308,9 +314,10 @@ test("keyboard unpin returns to the conversation filter when an older unselected
 test("project and conversation pins persist independently through unpinning and reopening", async () => {
   let stored = { ...saved, pinned: [] as string[], pinned_projects: [] as string[] };
   net = stubFetch({
-    "GET /api/preferences": () => stored,
-    "PUT /api/preferences": (body) => (stored = { ...stored, ...(body as Partial<typeof stored>) }),
-    "GET /api/threads": () => ({
+    "GET /api/v1/preferences": () => stored,
+    "PATCH /api/v1/preferences": (body) =>
+      (stored = { ...stored, ...(body as Partial<typeof stored>) }),
+    "GET /api/v1/sessions?view=thread": () => ({
       threads: [{ ...task("t1", "Quarterly report"), project: "Launch" }],
       next: null,
     }),
@@ -340,9 +347,10 @@ test("project and conversation pins persist independently through unpinning and 
 test("keyboard project pinning moves focus to its shortcut and unpinning returns to the project group", async () => {
   let stored: Preferences = { ...saved, pinned: [], pinned_projects: [] };
   net = stubFetch({
-    "GET /api/preferences": () => stored,
-    "PUT /api/preferences": (body) => (stored = { ...stored, ...(body as Partial<Preferences>) }),
-    "GET /api/threads": () => ({
+    "GET /api/v1/preferences": () => stored,
+    "PATCH /api/v1/preferences": (body) =>
+      (stored = { ...stored, ...(body as Partial<Preferences>) }),
+    "GET /api/v1/sessions?view=thread": () => ({
       threads: [{ ...task("t1", "Quarterly report"), project: "Launch" }],
       next: null,
     }),
@@ -367,9 +375,10 @@ test("keyboard project pinning moves focus to its shortcut and unpinning returns
 test("keyboard unpinning a project without recent conversations returns focus to Projects in the sidebar", async () => {
   let stored: Preferences = { ...saved, pinned: [], pinned_projects: ["Launch"] };
   net = stubFetch({
-    "GET /api/preferences": () => stored,
-    "PUT /api/preferences": (body) => (stored = { ...stored, ...(body as Partial<Preferences>) }),
-    "GET /api/threads": () => ({ threads: [], next: null }),
+    "GET /api/v1/preferences": () => stored,
+    "PATCH /api/v1/preferences": (body) =>
+      (stored = { ...stored, ...(body as Partial<Preferences>) }),
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }),
   });
   render(<Pins />);
   // By day lists no project, so the pinned shortcut is the project's only control.
@@ -387,8 +396,8 @@ test("keyboard unpinning a project without recent conversations returns focus to
 
 test("a refused project pin rolls back and says so beside the project", async () => {
   net = stubFetch({
-    "GET /api/preferences": () => saved,
-    "GET /api/threads": () => ({
+    "GET /api/v1/preferences": () => saved,
+    "GET /api/v1/sessions?view=thread": () => ({
       threads: [{ ...task("t1", "Quarterly report"), project: "Launch" }],
       next: null,
     }),
@@ -410,8 +419,8 @@ test("overlapping project and conversation saves keep both lists", async () => {
   let stored: Preferences = { ...saved, pinned_projects: [] };
   let writes = 0;
   net = stubFetch({
-    "GET /api/preferences": () => stored,
-    "PUT /api/preferences": async (body) => {
+    "GET /api/v1/preferences": () => stored,
+    "PATCH /api/v1/preferences": async (body) => {
       if (++writes === 1) await first;
       stored = { ...stored, ...(body as Partial<Preferences>) };
       return stored;
@@ -439,8 +448,8 @@ test("a conversation row is its title, then when it moved and where it started: 
     people: ["ada", "mira"],
   };
   net = stubFetch({
-    "GET /api/preferences": () => saved,
-    "GET /api/threads": () => ({ threads: [conversation], next: null }),
+    "GET /api/v1/preferences": () => saved,
+    "GET /api/v1/sessions?view=thread": () => ({ threads: [conversation], next: null }),
   });
   render(<Pins />);
   const row = await screen.findByRole("link", { name: /^Launch checklist/ });
@@ -456,13 +465,13 @@ test("a conversation row is its title, then when it moved and where it started: 
 
 test("Archive hides a conversation for the reader at once, and Delete asks once more before queueing it for an admin", async () => {
   net = stubFetch({
-    "GET /api/preferences": () => saved,
-    "GET /api/threads": () => ({
+    "GET /api/v1/preferences": () => saved,
+    "GET /api/v1/sessions?view=thread": () => ({
       threads: [task("t1", "Quarterly report"), task("t2", "Old draft")],
       next: null,
     }),
-    "PATCH /api/threads/t1/marks": () => ({ archived: ["t1"], read: {}, tips: [] }),
-    "POST /api/threads/t2/archive": () => ({}),
+    "PATCH /api/v1/sessions/t1/marks": () => ({ archived: ["t1"], read: {}, tips: [] }),
+    "POST /api/v1/sessions/t2/archive": () => ({}),
   });
   render(<Pins />);
   fireEvent.click(await manage("Quarterly report"));
@@ -487,12 +496,12 @@ test("Archive hides a conversation for the reader at once, and Delete asks once 
   const archives = net.seen.filter((r) => r.method === "POST" && r.path.endsWith("/archive"));
   assert.deepEqual(
     archives.map((r) => [r.path, (r.body as { delete_now: boolean }).delete_now]),
-    [["/api/threads/t2/archive", true]],
+    [["/api/v1/sessions/t2/archive", true]],
   );
   const marked = net.seen.filter((r) => r.method === "PATCH" && r.path.endsWith("/marks"));
   assert.deepEqual(
     marked.map((r) => [r.path, r.body]),
-    [["/api/threads/t1/marks", { archived: true }]],
+    [["/api/v1/sessions/t1/marks", { archived: true }]],
   );
 });
 

@@ -20,7 +20,7 @@ const at = "2026-11-07T12:00:00Z";
 
 test("custom OAuth is the person's own and keeps its endpoint after refusal", async () => {
   net = stubFetch({
-    "GET /api/connections/presets": () => [
+    "GET /api/v1/connections/presets": () => [
       {
         id: "other",
         name: "Other MCP",
@@ -30,17 +30,17 @@ test("custom OAuth is the person's own and keeps its endpoint after refusal", as
         scope: "person",
       },
     ],
-    "GET /api/me/credentials": () => ({
+    "GET /api/v1/me/credentials": () => ({
       providers: [],
       references: [],
       values: false,
       allowed_hosts: ["tools.example.com"],
       oauth_available: true,
     }),
-    "GET /api/me/context": () => ({ run: {}, version: 0, tool_servers: [] }),
-    "GET /api/clients": () => ({ clients: [], caps: { max: 10, max_per_surface: 10 } }),
-    "GET /api/knowledge": () => ({ sources: [] }),
-    "POST /api/connections/other/authorize": () =>
+    "GET /api/v1/me/context": () => ({ run: {}, version: 0, tool_servers: [] }),
+    "GET /api/v1/clients": () => ({ clients: [], caps: { max: 10, max_per_surface: 10 } }),
+    "GET /api/v1/knowledge": () => ({ sources: [] }),
+    "POST /api/v1/connections/other/authorize": () =>
       new Response(JSON.stringify({ error: "Administrator registration required" }), {
         status: 503,
       }),
@@ -78,7 +78,7 @@ test("custom OAuth is the person's own and keeps its endpoint after refusal", as
 
 test("credential health starts unverified and reports only the returned check", async () => {
   net = stubFetch({
-    "POST /api/clients/slack-one/check": () => ({
+    "POST /api/v1/clients/slack-one/check": () => ({
       healthy: false,
       checked_at: at,
       message: "Credentials were refused.",
@@ -112,7 +112,7 @@ test("Drive account connection requires a separate explicit source binding", asy
     },
   };
   net = stubFetch({
-    "GET /api/connections/presets": () => [
+    "GET /api/v1/connections/presets": () => [
       {
         id: "drive",
         name: "Google Drive",
@@ -122,9 +122,9 @@ test("Drive account connection requires a separate explicit source binding", asy
         scope: "person",
       },
     ],
-    "GET /api/me/credentials": () => ({ providers: [], references: [], values: false }),
-    "GET /api/knowledge/docs/dependencies": () => ({ agents: [], projects: [] }),
-    "PUT /api/knowledge/docs/credential": () => source,
+    "GET /api/v1/me/credentials": () => ({ providers: [], references: [], values: false }),
+    "GET /api/v1/knowledge/docs/dependencies": () => ({ agents: [], projects: [] }),
+    "PUT /api/v1/knowledge/docs/credential": () => source,
   });
   render(<SourceLifecycle source={source} canWrite onChanged={() => {}} />);
   const use = await screen.findByRole("button", { name: "Use my Google Drive account" });
@@ -150,9 +150,9 @@ test("native installation setup changes routes without sending credential materi
     agents: [],
   } as Client;
   net = stubFetch({
-    "PUT /api/clients/slack-one": () => client,
-    "GET /api/agents": () => ({ agents: [{ spec: { name: "helper" } }] }),
-    "GET /api/projects": () => ({ projects: [] }),
+    "PUT /api/v1/clients/slack-one": () => client,
+    "GET /api/v1/agents": () => ({ agents: [{ spec: { name: "helper" } }] }),
+    "GET /api/v1/projects": () => ({ projects: [] }),
   });
   render(<InstalledClientSetup client={client} onChanged={() => {}} />);
   await screen.findByRole("option", { name: "helper" });
@@ -191,7 +191,7 @@ test("saved health and actual scope mapping load without claiming a fresh check"
     note: "Configured uses visible to you.",
     truncated: false,
   };
-  net = stubFetch({ "GET /api/connections/drive": () => detail });
+  net = stubFetch({ "GET /api/v1/connections/drive": () => detail });
   render(
     <>
       <ConnectionHealth provider="drive" canCheck />
@@ -226,12 +226,12 @@ function toolConnectionRoutes(review: (body: unknown) => unknown) {
     truncated: false,
   });
   return {
-    "GET /api/connections/presets": () => presets,
-    "GET /api/connections/notion": () => detail("notion"),
-    "GET /api/connections/linear": () => detail("linear"),
-    "GET /api/me/context": () => ({ run: {}, version: 1, tool_servers: [] }),
-    "GET /api/me/credentials": () => ({ providers: [], references: [], values: false }),
-    "POST /api/me/tool-servers/review": review,
+    "GET /api/v1/connections/presets": () => presets,
+    "GET /api/v1/connections/notion": () => detail("notion"),
+    "GET /api/v1/connections/linear": () => detail("linear"),
+    "GET /api/v1/me/context": () => ({ run: {}, version: 1, tool_servers: [] }),
+    "GET /api/v1/me/credentials": () => ({ providers: [], references: [], values: false }),
+    "POST /api/v1/me/tool-servers/review": review,
   };
 }
 
@@ -270,7 +270,7 @@ async function openToolReview() {
 test("keyboard tool review opens the provider Sheet, keeps a refused approval visible, and restores focus", async () => {
   net = stubFetch({
     ...toolConnectionRoutes(() => reviewedNotion),
-    "PUT /api/me/context": () =>
+    "PUT /api/v1/me/context": () =>
       new Response(JSON.stringify({ error: "Tool approval is not permitted" }), { status: 403 }),
   });
   render(<Connections />);
@@ -363,7 +363,7 @@ function configuredCredentials(): ToolCredentials {
 
 function canonicalConnectionRoutes(credentials: ToolCredentials) {
   return {
-    "GET /api/connections/presets": () => [
+    "GET /api/v1/connections/presets": () => [
       {
         id: "other",
         name: "Other MCP",
@@ -373,8 +373,8 @@ function canonicalConnectionRoutes(credentials: ToolCredentials) {
         scope: "person",
       },
     ],
-    "GET /api/me/credentials": () => credentials,
-    "GET /api/me/context": () => ({ run: {}, version: 1, tool_servers: [] }),
+    "GET /api/v1/me/credentials": () => credentials,
+    "GET /api/v1/me/context": () => ({ run: {}, version: 1, tool_servers: [] }),
   };
 }
 
@@ -398,17 +398,17 @@ test("key MCPs: a value, a replaced reference and a removal, each from its card"
   const credentials = configuredCredentials();
   net = stubFetch({
     ...canonicalConnectionRoutes(credentials),
-    "PUT /api/me/credentials/calendar": () => {
+    "PUT /api/v1/me/credentials/calendar": () => {
       const saved = { ...credentials.providers[0]!, connected: true, kind: "value" as const };
       credentials.providers[0] = saved;
       return saved;
     },
-    "PUT /api/me/credentials/issues": () => {
+    "PUT /api/v1/me/credentials/issues": () => {
       const saved = { ...credentials.providers[1]!, ref: "op://People/alice/replacement" };
       credentials.providers[1] = saved;
       return saved;
     },
-    "DELETE /api/me/credentials/issues": () => {
+    "DELETE /api/v1/me/credentials/issues": () => {
       credentials.providers[1] = { ...credentials.providers[1]!, connected: false };
     },
   });
@@ -422,7 +422,7 @@ test("key MCPs: a value, a replaced reference and a removal, each from its card"
     target: { value: "private-value" },
   });
   fireEvent.click(within(calendar).getByRole("button", { name: "Connect" }));
-  await sent("PUT", "/api/me/credentials/calendar");
+  await sent("PUT", "/api/v1/me/credentials/calendar");
   await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
   await within(screen.getByRole("listitem", { name: "calendar" })).findByText("Connected");
   assert.equal(screen.queryByDisplayValue("private-value"), null);
@@ -433,14 +433,14 @@ test("key MCPs: a value, a replaced reference and a removal, each from its card"
     target: { value: "op://People/alice/replacement" },
   });
   fireEvent.click(within(issues).getByRole("button", { name: "Replace" }));
-  await sent("PUT", "/api/me/credentials/issues");
+  await sent("PUT", "/api/v1/me/credentials/issues");
   await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
 
   const more = screen.getByRole("button", { name: "More for issues" });
   more.focus();
   fireEvent.keyDown(more, { key: "ArrowDown" });
   fireEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
-  await sent("DELETE", "/api/me/credentials/issues");
+  await sent("DELETE", "/api/v1/me/credentials/issues");
   await waitFor(() =>
     assert.ok(
       within(screen.getByRole("listitem", { name: "issues" })).getByRole("button", {
@@ -451,13 +451,13 @@ test("key MCPs: a value, a replaced reference and a removal, each from its card"
   assert.deepEqual(
     net.seen.filter((r) => r.method !== "GET"),
     [
-      { method: "PUT", path: "/api/me/credentials/calendar", body: { value: "private-value" } },
+      { method: "PUT", path: "/api/v1/me/credentials/calendar", body: { value: "private-value" } },
       {
         method: "PUT",
-        path: "/api/me/credentials/issues",
+        path: "/api/v1/me/credentials/issues",
         body: { ref: "op://People/alice/replacement" },
       },
-      { method: "DELETE", path: "/api/me/credentials/issues", body: undefined },
+      { method: "DELETE", path: "/api/v1/me/credentials/issues", body: undefined },
     ],
   );
 });
@@ -492,7 +492,7 @@ test("a connection's card opens its sheet; its menu holds only what else it can 
 test("a refused key keeps what was typed, with the reason in its sheet", async () => {
   net = stubFetch({
     ...canonicalConnectionRoutes(configuredCredentials()),
-    "PUT /api/me/credentials/calendar": () =>
+    "PUT /api/v1/me/credentials/calendar": () =>
       new Response(JSON.stringify({ error: "This credential cannot be connected" }), {
         status: 403,
       }),
@@ -504,7 +504,7 @@ test("a refused key keeps what was typed, with the reason in its sheet", async (
   const value = within(calendar).getByLabelText(/^Value/) as HTMLInputElement;
   fireEvent.change(value, { target: { value: "keep-private-value" } });
   fireEvent.click(within(calendar).getByRole("button", { name: "Connect" }));
-  await sent("PUT", "/api/me/credentials/calendar");
+  await sent("PUT", "/api/v1/me/credentials/calendar");
   await within(dialog).findByText("This credential cannot be connected");
   assert.equal(value.value, "keep-private-value");
   assert.ok(within(calendar).getByRole("button", { name: "Connect" }));
@@ -545,8 +545,8 @@ test("Add MCP adds one by URL, reviews its tools, and shows it as a card", async
   };
   net = stubFetch({
     ...canonicalConnectionRoutes(credentials),
-    "POST /api/me/tool-servers/review": () => reviewed,
-    "PUT /api/me/context": (body) => ({ ...(body as object), version: 2 }),
+    "POST /api/v1/me/tool-servers/review": () => reviewed,
+    "PUT /api/v1/me/context": (body) => ({ ...(body as object), version: 2 }),
   });
   render(<Connections canConnect />);
   const mcps = await screen.findByRole("region", { name: "MCPs" });
@@ -559,7 +559,7 @@ test("Add MCP adds one by URL, reviews its tools, and shows it as a card", async
     target: { value: "https://tools.example.com/mcp" },
   });
   fireEvent.click(within(form).getByRole("button", { name: "Review Tools" }));
-  await sent("POST", "/api/me/tool-servers/review");
+  await sent("POST", "/api/v1/me/tool-servers/review");
   await within(form).findByText("find_docs");
   assert.equal(
     net.seen.some((r) => r.method === "PUT"),
@@ -567,7 +567,7 @@ test("Add MCP adds one by URL, reviews its tools, and shows it as a card", async
     "review does not grant unapproved tools",
   );
   fireEvent.click(within(form).getByRole("button", { name: "Approve Tool List" }));
-  await sent("PUT", "/api/me/context");
+  await sent("PUT", "/api/v1/me/context");
   await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
   const added = await screen.findByRole("listitem", { name: "my-tools" });
   assert.ok(within(added).getByText("Added"));
@@ -589,7 +589,7 @@ function offered(over: Record<string, (body: unknown) => unknown> = {}) {
     connected: false,
   });
   return {
-    "GET /api/connections/presets": () => [
+    "GET /api/v1/connections/presets": () => [
       preset("notion", "Notion", "oauth"),
       preset("other", "Other MCP", "tools"),
       preset("drive", "Google Drive", "source_oauth"),
@@ -597,9 +597,9 @@ function offered(over: Record<string, (body: unknown) => unknown> = {}) {
       preset("slack", "Slack", "client_oauth", "workspace"),
       preset("github", "GitHub", "github_install", "workspace"),
     ],
-    "GET /api/me/credentials": () => ({ providers: [], references: [], values: false }),
-    "GET /api/me/context": () => ({ run: {}, version: 1, tool_servers: [] }),
-    "GET /api/clients": () => ({ clients: [], caps: { max: 10, max_per_surface: 10 } }),
+    "GET /api/v1/me/credentials": () => ({ providers: [], references: [], values: false }),
+    "GET /api/v1/me/context": () => ({ run: {}, version: 1, tool_servers: [] }),
+    "GET /api/v1/clients": () => ({ clients: [], caps: { max: 10, max_per_surface: 10 } }),
     ...over,
   };
 }
@@ -607,7 +607,7 @@ function offered(over: Record<string, (body: unknown) => unknown> = {}) {
 test("Plugins is MCPs and your skills, Apps is the workspace's installs, and each item shows once", async () => {
   net = stubFetch(
     offered({
-      "GET /api/clients": () => ({
+      "GET /api/v1/clients": () => ({
         clients: [
           {
             id: "acme-slack",
@@ -620,7 +620,7 @@ test("Plugins is MCPs and your skills, Apps is the workspace's installs, and eac
         ],
         caps: { max: 10, max_per_surface: 10 },
       }),
-      "GET /api/me/context": () => ({
+      "GET /api/v1/me/context": () => ({
         run: {},
         version: 1,
         tool_servers: [{ name: "my-tools", url: "https://tools.example.com/mcp", tools: [] }],
@@ -703,7 +703,7 @@ test("an installed app's status is its control, with its menu beside it at the r
   });
   net = stubFetch(
     offered({
-      "GET /api/connections/presets": () => [
+      "GET /api/v1/connections/presets": () => [
         preset("notion", "Notion", "oauth", "person"),
         preset("slack", "Slack", "client_oauth", "workspace"),
         preset("github", "GitHub", "github_install", "workspace"),
@@ -746,7 +746,7 @@ test("an installed app's status is its control, with its menu beside it at the r
 
 test("an item that is off says so on its card; an administrator sees Enable and how", async () => {
   const off = {
-    "GET /api/connections/presets": () => [
+    "GET /api/v1/connections/presets": () => [
       {
         id: "notion",
         name: "Notion",
@@ -780,7 +780,7 @@ test("an item that is off says so on its card; an administrator sees Enable and 
 test("an MCP on a host the workspace does not allow says so, and an administrator is sent to Limits", async () => {
   net = stubFetch(
     offered({
-      "GET /api/connections/presets": () => [
+      "GET /api/v1/connections/presets": () => [
         {
           id: "notion",
           name: "Notion",
@@ -806,7 +806,7 @@ test("an MCP on a host the workspace does not allow says so, and an administrato
 
 test("an empty MCP group is its title and Add MCP; without the right to connect it is gone", async () => {
   const appsOnly = {
-    "GET /api/connections/presets": () => [
+    "GET /api/v1/connections/presets": () => [
       {
         id: "slack",
         name: "Slack",
@@ -829,7 +829,7 @@ test("an empty MCP group is its title and Add MCP; without the right to connect 
   net = stubFetch(offered(appsOnly));
   render(<Connections canConnect={false} />);
   await screen.findByRole("heading", { name: "Plugins", level: 1 });
-  await waitFor(() => assert.ok(net?.seen.some((r) => r.path === "/api/me/context")));
+  await waitFor(() => assert.ok(net?.seen.some((r) => r.path === "/api/v1/me/context")));
   assert.equal(screen.queryByRole("region", { name: "MCPs" }), null);
 });
 
@@ -867,7 +867,7 @@ test("the GitHub app's sheet holds the rules that start a session, saved on the 
   const client = githubApp();
   net = stubFetch(
     offered({
-      "GET /api/connections/presets": () => [
+      "GET /api/v1/connections/presets": () => [
         {
           id: "github",
           name: "GitHub",
@@ -877,13 +877,13 @@ test("the GitHub app's sheet holds the rules that start a session, saved on the 
           connected: true,
         },
       ],
-      "GET /api/clients": () => ({ clients: [client], caps: { max: 10, max_per_surface: 10 } }),
-      "GET /api/agents": () => ({
+      "GET /api/v1/clients": () => ({ clients: [client], caps: { max: 10, max_per_surface: 10 } }),
+      "GET /api/v1/agents": () => ({
         agents: [{ spec: { name: "code-reviewer" } }, { spec: { name: "triage" } }],
       }),
-      "GET /api/projects": () => ({ projects: [] }),
-      "PUT /api/clients/acme-github": (body) => ({ ...client, ...(body as object), version: 4 }),
-      "GET /api/connections/github": () => ({
+      "GET /api/v1/projects": () => ({ projects: [] }),
+      "PUT /api/v1/clients/acme-github": (body) => ({ ...client, ...(body as object), version: 4 }),
+      "GET /api/v1/connections/github": () => ({
         connection: { id: "github", name: "GitHub" },
         mappings: [],
         note: "",
@@ -913,7 +913,7 @@ test("the GitHub app's sheet holds the rules that start a session, saved on the 
     target: { value: "Label and route the issue." },
   });
   fireEvent.click(within(form).getByRole("button", { name: "Save Rule" }));
-  await sent("PUT", "/api/clients/acme-github");
+  await sent("PUT", "/api/v1/clients/acme-github");
   const body = net.seen.find((r) => r.method === "PUT")?.body as {
     github: { automations: { name: string; event: string; action: string; agent: string }[] };
   };
@@ -930,7 +930,7 @@ test("a rule answers with a review or a reply, a pull request rule reviewing unl
   const client = githubApp();
   net = stubFetch(
     offered({
-      "GET /api/connections/presets": () => [
+      "GET /api/v1/connections/presets": () => [
         {
           id: "github",
           name: "GitHub",
@@ -940,10 +940,10 @@ test("a rule answers with a review or a reply, a pull request rule reviewing unl
           connected: true,
         },
       ],
-      "GET /api/clients": () => ({ clients: [client], caps: { max: 10, max_per_surface: 10 } }),
-      "GET /api/agents": () => ({ agents: [{ spec: { name: "code-reviewer" } }] }),
-      "GET /api/projects": () => ({ projects: [] }),
-      "PUT /api/clients/acme-github": (body) => ({ ...client, ...(body as object), version: 4 }),
+      "GET /api/v1/clients": () => ({ clients: [client], caps: { max: 10, max_per_surface: 10 } }),
+      "GET /api/v1/agents": () => ({ agents: [{ spec: { name: "code-reviewer" } }] }),
+      "GET /api/v1/projects": () => ({ projects: [] }),
+      "PUT /api/v1/clients/acme-github": (body) => ({ ...client, ...(body as object), version: 4 }),
     }),
   );
   render(<Connections provider="github" canConnect canWrite />);
@@ -975,7 +975,7 @@ test("a rule answers with a review or a reply, a pull request rule reviewing unl
 
   fireEvent.change(shape(), { target: { value: "reply" } });
   fireEvent.click(within(edit).getByRole("button", { name: "Save Rule" }));
-  await sent("PUT", "/api/clients/acme-github");
+  await sent("PUT", "/api/v1/clients/acme-github");
   const body = net.seen.find((r) => r.method === "PUT")?.body as {
     github: { automations: { name: string; event: string; shape?: string }[] };
   };
@@ -990,7 +990,7 @@ test("a rule's answer stays through an event that offers it, and comes back with
   client.github.automations[0] = { ...client.github.automations[0], shape: "reply" } as never;
   net = stubFetch(
     offered({
-      "GET /api/connections/presets": () => [
+      "GET /api/v1/connections/presets": () => [
         {
           id: "github",
           name: "GitHub",
@@ -1000,10 +1000,10 @@ test("a rule's answer stays through an event that offers it, and comes back with
           connected: true,
         },
       ],
-      "GET /api/clients": () => ({ clients: [client], caps: { max: 10, max_per_surface: 10 } }),
-      "GET /api/agents": () => ({ agents: [{ spec: { name: "code-reviewer" } }] }),
-      "GET /api/projects": () => ({ projects: [] }),
-      "PUT /api/clients/acme-github": (body) => ({ ...client, ...(body as object), version: 4 }),
+      "GET /api/v1/clients": () => ({ clients: [client], caps: { max: 10, max_per_surface: 10 } }),
+      "GET /api/v1/agents": () => ({ agents: [{ spec: { name: "code-reviewer" } }] }),
+      "GET /api/v1/projects": () => ({ projects: [] }),
+      "PUT /api/v1/clients/acme-github": (body) => ({ ...client, ...(body as object), version: 4 }),
     }),
   );
   render(<Connections provider="github" canConnect canWrite />);
@@ -1038,7 +1038,7 @@ test("a rule's answer stays through an event that offers it, and comes back with
   assert.equal(shape().value, "reply");
 
   fireEvent.click(within(edit).getByRole("button", { name: "Save Rule" }));
-  await sent("PUT", "/api/clients/acme-github");
+  await sent("PUT", "/api/v1/clients/acme-github");
   const body = net.seen.find((r) => r.method === "PUT")?.body as {
     github: { automations: { name: string; event: string; shape?: string }[] };
   };
@@ -1052,7 +1052,7 @@ test("a rule left at its default saves no shape, so the server's default holds",
   const client = githubApp();
   net = stubFetch(
     offered({
-      "GET /api/connections/presets": () => [
+      "GET /api/v1/connections/presets": () => [
         {
           id: "github",
           name: "GitHub",
@@ -1062,10 +1062,10 @@ test("a rule left at its default saves no shape, so the server's default holds",
           connected: true,
         },
       ],
-      "GET /api/clients": () => ({ clients: [client], caps: { max: 10, max_per_surface: 10 } }),
-      "GET /api/agents": () => ({ agents: [{ spec: { name: "code-reviewer" } }] }),
-      "GET /api/projects": () => ({ projects: [] }),
-      "PUT /api/clients/acme-github": (body) => ({ ...client, ...(body as object), version: 4 }),
+      "GET /api/v1/clients": () => ({ clients: [client], caps: { max: 10, max_per_surface: 10 } }),
+      "GET /api/v1/agents": () => ({ agents: [{ spec: { name: "code-reviewer" } }] }),
+      "GET /api/v1/projects": () => ({ projects: [] }),
+      "PUT /api/v1/clients/acme-github": (body) => ({ ...client, ...(body as object), version: 4 }),
     }),
   );
   render(<Connections provider="github" canConnect canWrite />);
@@ -1084,7 +1084,7 @@ test("a rule left at its default saves no shape, so the server's default holds",
     target: { value: "Check the change." },
   });
   fireEvent.click(within(form).getByRole("button", { name: "Save Rule" }));
-  await sent("PUT", "/api/clients/acme-github");
+  await sent("PUT", "/api/v1/clients/acme-github");
   const body = net.seen.find((r) => r.method === "PUT")?.body as {
     github: { automations: { name: string; shape?: string }[] };
   };
@@ -1101,7 +1101,7 @@ test("a rule the form cannot save says why before anything is sent", async () =>
   const client = githubApp();
   net = stubFetch(
     offered({
-      "GET /api/connections/presets": () => [
+      "GET /api/v1/connections/presets": () => [
         {
           id: "github",
           name: "GitHub",
@@ -1111,9 +1111,9 @@ test("a rule the form cannot save says why before anything is sent", async () =>
           connected: true,
         },
       ],
-      "GET /api/clients": () => ({ clients: [client], caps: { max: 10, max_per_surface: 10 } }),
-      "GET /api/agents": () => ({ agents: [{ spec: { name: "code-reviewer" } }] }),
-      "GET /api/projects": () => ({ projects: [] }),
+      "GET /api/v1/clients": () => ({ clients: [client], caps: { max: 10, max_per_surface: 10 } }),
+      "GET /api/v1/agents": () => ({ agents: [{ spec: { name: "code-reviewer" } }] }),
+      "GET /api/v1/projects": () => ({ projects: [] }),
     }),
   );
   render(<Connections provider="github" canConnect canWrite />);

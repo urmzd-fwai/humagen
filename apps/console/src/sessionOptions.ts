@@ -5,7 +5,7 @@ import { call } from "./api.ts";
 // one of its images is still being checked. The pickers that show it under
 // Home's composer are SettingsMenu.tsx.
 
-/** One image a new session may run in (`GET /api/sessions/options`). */
+/** One image a new session may run in (`GET /api/v1/sessions/options`). */
 export interface SessionImage {
   /** "default" is the deployment's own. */
   id: string;
@@ -46,7 +46,7 @@ const SETTLE_MS = 3000;
 /** The one read every picker on the page shares. */
 let optionsRead: Promise<SessionOptions> | undefined;
 function readOnce(): Promise<SessionOptions> {
-  const mine = call<SessionOptions>("GET", "/api/sessions/options").then(
+  const mine = call<SessionOptions>("GET", "/api/v1/sessions/options").then(
     (o) => {
       // An image still checking will be ready or failed soon: this answer
       // is not kept, so the next read asks again.

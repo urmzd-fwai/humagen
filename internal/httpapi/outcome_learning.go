@@ -11,10 +11,10 @@ import (
 	"github.com/urmzd/humagen/pkg/runs"
 )
 
-func (s *Server) outcomeLearningRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/runs/{id}/learning", s.authed(auth.RunsRead, s.seenRun(s.outcomeLearning)))
-	mux.HandleFunc("POST /api/runs/{id}/skill-draft", s.authed(auth.ProjectsWrite, s.seenRun(s.draftOutcomeSkill)))
-	mux.HandleFunc("POST /api/runs/{id}/decision-memory", s.authed(auth.ProjectsWrite, s.seenRun(s.rememberOutcomeDecision)))
+func (s *Server) outcomeLearningRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/runs/{id}/learning", s.authed(auth.RunsRead, s.seenRun(s.outcomeLearning)))
+	mux.HandleFunc("POST /api/v1/runs/{id}/skill-draft", s.authed(auth.ProjectsWrite, s.seenRun(s.draftOutcomeSkill)))
+	mux.HandleFunc("POST /api/v1/runs/{id}/decision-memory", s.authed(auth.ProjectsWrite, s.seenRun(s.rememberOutcomeDecision)))
 }
 func (s *Server) learningProblem(w http.ResponseWriter, err error) {
 	if errors.Is(err, runs.ErrLearningConflict) || errors.Is(err, memory.ErrReviewConflict) {

@@ -78,14 +78,14 @@ const source = (name: string, provider?: string): Source => ({
     : {}),
 });
 const directory = {
-  "GET /api/people": () => ({
+  "GET /api/v1/people": () => ({
     people: [
       { subject: "ada", name: "Ada", handle: "ada", roles: [], picture: null },
       { subject: "bob", name: "Bob", handle: "bob", roles: [], picture: null },
     ],
     next: null,
   }),
-  "GET /api/projects": () => ({ projects: [], next: null }),
+  "GET /api/v1/projects": () => ({ projects: [], next: null }),
 };
 
 /** Every card's ⋯ is the shared More menu; a card is found by its list item's name. */
@@ -100,7 +100,7 @@ async function choose(item: string) {
 
 test("Knowledge lists corpora as cards by title: providers, items, one pill, Open and an owner's menu", async () => {
   net = stubFetch({
-    "GET /api/corpora": () => ({
+    "GET /api/v1/corpora": () => ({
       corpora: [
         corpus(),
         corpus({
@@ -141,7 +141,7 @@ test("Knowledge lists corpora as cards by title: providers, items, one pill, Ope
 });
 
 test("an empty Knowledge is a title and New Corpus", async () => {
-  net = stubFetch({ "GET /api/corpora": () => ({ corpora: [] }) });
+  net = stubFetch({ "GET /api/v1/corpora": () => ({ corpora: [] }) });
   render(<KnowledgePage sources={[]} canWrite onOpen={() => {}} />);
   await screen.findByText(words.empty);
   assert.equal(screen.getAllByRole("button", { name: words.newCorpus }).length, 1);
@@ -150,8 +150,8 @@ test("an empty Knowledge is a title and New Corpus", async () => {
 test("New Corpus asks for a title, names it from the title, sets who reads it, and opens it", async () => {
   let opened = "";
   net = stubFetch({
-    "GET /api/corpora": () => ({ corpora: [] }),
-    "POST /api/corpora": (body) => corpus({ ...(body as Partial<Corpus>), members: [] }),
+    "GET /api/v1/corpora": () => ({ corpora: [] }),
+    "POST /api/v1/corpora": (body) => corpus({ ...(body as Partial<Corpus>), members: [] }),
     ...directory,
   });
   render(<KnowledgePage sources={[]} canWrite onOpen={(name) => (opened = name)} />);
@@ -181,10 +181,10 @@ test("New Corpus asks for a title, names it from the title, sets who reads it, a
 test("a new corpus is made with the sources chosen for it, in the same form", async () => {
   let opened = "";
   net = stubFetch({
-    "GET /api/corpora": () => ({ corpora: [] }),
-    "GET /api/catalog": () => ({ connectors: [{ name: "warehouse", system: "snowflake" }] }),
-    "POST /api/corpora": (body) => corpus({ ...(body as Partial<Corpus>), members: [] }),
-    "POST /api/corpora/hr-policies/members": (body) =>
+    "GET /api/v1/corpora": () => ({ corpora: [] }),
+    "GET /api/v1/catalog": () => ({ connectors: [{ name: "warehouse", system: "snowflake" }] }),
+    "POST /api/v1/corpora": (body) => corpus({ ...(body as Partial<Corpus>), members: [] }),
+    "POST /api/v1/corpora/hr-policies/members": (body) =>
       corpus({ name: "hr-policies", members: [body] as never }),
     ...directory,
   });
@@ -211,7 +211,7 @@ test("a new corpus is made with the sources chosen for it, in the same form", as
   fireEvent.click(within(form).getByRole("button", { name: words.form.create }));
   await waitFor(() => assert.equal(opened, "hr-policies"));
   assert.deepEqual(
-    net.seen.filter((r) => r.path === "/api/corpora/hr-policies/members").map((r) => r.body),
+    net.seen.filter((r) => r.path === "/api/v1/corpora/hr-policies/members").map((r) => r.body),
     [
       { kind: "source", name: "handbook" },
       { kind: "catalog", name: "warehouse" },
@@ -221,8 +221,8 @@ test("a new corpus is made with the sources chosen for it, in the same form", as
 
 test("Delete asks first, then deletes at the version read", async () => {
   net = stubFetch({
-    "GET /api/corpora": () => ({ corpora: [corpus()] }),
-    "DELETE /api/corpora/hr-policies": () => undefined,
+    "GET /api/v1/corpora": () => ({ corpora: [corpus()] }),
+    "DELETE /api/v1/corpora/hr-policies": () => undefined,
   });
   render(<KnowledgePage sources={[]} canWrite onOpen={() => {}} />);
   await openMenu("HR policies");
@@ -233,7 +233,7 @@ test("Delete asks first, then deletes at the version read", async () => {
   await waitFor(() =>
     assert.ok(
       net?.seen.some(
-        (r) => r.method === "DELETE" && r.path === "/api/corpora/hr-policies?version=3",
+        (r) => r.method === "DELETE" && r.path === "/api/v1/corpora/hr-policies?version=3",
       ),
     ),
   );
@@ -241,8 +241,8 @@ test("Delete asks first, then deletes at the version read", async () => {
 
 test("sources in no corpus are one quiet row that files them into a corpus", async () => {
   net = stubFetch({
-    "GET /api/corpora": () => ({ corpora: [corpus()] }),
-    "POST /api/corpora/hr-policies/members": () => corpus(),
+    "GET /api/v1/corpora": () => ({ corpora: [corpus()] }),
+    "POST /api/v1/corpora/hr-policies/members": () => corpus(),
   });
   render(
     <KnowledgePage
@@ -266,7 +266,7 @@ test("sources in no corpus are one quiet row that files them into a corpus", asy
 
 test("a corpus page has Sources, Search and Access tabs, members with what they hold and their state", async () => {
   const tabs: string[] = [];
-  net = stubFetch({ "GET /api/corpora/hr-policies": () => corpus(), ...directory });
+  net = stubFetch({ "GET /api/v1/corpora/hr-policies": () => corpus(), ...directory });
   render(
     <CorpusPage
       name="hr-policies"
@@ -324,8 +324,8 @@ test("a source says how fresh it is and when it last synced, and its corpus says
     members: corpus().members.map((m) => ({ ...m, status: "ready" as const })),
   });
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => held,
-    "GET /api/corpora": () => ({ corpora: [held] }),
+    "GET /api/v1/corpora/hr-policies": () => held,
+    "GET /api/v1/corpora": () => ({ corpora: [held] }),
     ...directory,
   });
   const page = render(
@@ -359,9 +359,9 @@ test("a source says how fresh it is and when it last synced, and its corpus says
 test("the owner adds an existing source and removes a member", async () => {
   let current = corpus();
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => current,
-    "GET /api/catalog": () => ({ connectors: [], entries: [] }),
-    "POST /api/corpora/hr-policies/members": (body) => {
+    "GET /api/v1/corpora/hr-policies": () => current,
+    "GET /api/v1/catalog": () => ({ connectors: [], entries: [] }),
+    "POST /api/v1/corpora/hr-policies/members": (body) => {
       const ref = body as { kind: "source"; name: string };
       current = corpus({
         members: [
@@ -371,7 +371,7 @@ test("the owner adds an existing source and removes a member", async () => {
       });
       return current;
     },
-    "DELETE /api/corpora/hr-policies/members/source/handbook": () => {
+    "DELETE /api/v1/corpora/hr-policies/members/source/handbook": () => {
       current = corpus({ members: current.members.filter((m) => m.name !== "handbook") });
       return current;
     },
@@ -417,11 +417,11 @@ test("the owner adds an existing source and removes a member", async () => {
 test("Upload Files makes a source inside the corpus, adds its text files and holds it", async () => {
   let current = corpus({ members: [] });
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => current,
-    "GET /api/catalog": () => ({ connectors: [], entries: [] }),
-    "POST /api/knowledge": (body) => ({ ...source("leave-policy"), ...(body as object) }),
-    "POST /api/knowledge/leave-policy/documents": (body) => ({ id: "d1", ...(body as object) }),
-    "POST /api/corpora/hr-policies/members": (body) => {
+    "GET /api/v1/corpora/hr-policies": () => current,
+    "GET /api/v1/catalog": () => ({ connectors: [], entries: [] }),
+    "POST /api/v1/knowledge": (body) => ({ ...source("leave-policy"), ...(body as object) }),
+    "POST /api/v1/knowledge/leave-policy/documents": (body) => ({ id: "d1", ...(body as object) }),
+    "POST /api/v1/corpora/hr-policies/members": (body) => {
       current = corpus({
         members: [
           {
@@ -473,12 +473,12 @@ test("Upload Files makes a source inside the corpus, adds its text files and hol
   assert.deepEqual(
     net.seen.filter((r) => r.method === "POST").map((r) => [r.path, r.body]),
     [
-      ["/api/knowledge", { name: "leave-policy", description: "" }],
+      ["/api/v1/knowledge", { name: "leave-policy", description: "" }],
       [
-        "/api/knowledge/leave-policy/documents",
+        "/api/v1/knowledge/leave-policy/documents",
         { title: "leave", uri: "", text: "Twenty days a year." },
       ],
-      ["/api/corpora/hr-policies/members", { kind: "source", name: "leave-policy" }],
+      ["/api/v1/corpora/hr-policies/members", { kind: "source", name: "leave-policy" }],
     ],
   );
   assert.equal(changed, 1);
@@ -486,7 +486,7 @@ test("Upload Files makes a source inside the corpus, adds its text files and hol
 
 test("a member a reader cannot see is listed without its name, and they cannot act on it", async () => {
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () =>
+    "GET /api/v1/corpora/hr-policies": () =>
       corpus({
         mine: false,
         members: [{ kind: "source", name: "", items: 0, status: "hidden" }],
@@ -511,7 +511,8 @@ test("a member a reader cannot see is listed without its name, and they cannot a
 
 test("a reader who does not own a corpus sees it read-only", async () => {
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => corpus({ mine: false, readers: [{ kind: "workspace" }] }),
+    "GET /api/v1/corpora/hr-policies": () =>
+      corpus({ mine: false, readers: [{ kind: "workspace" }] }),
     ...directory,
   });
   const view = render(
@@ -555,11 +556,11 @@ test("a reader who does not own a corpus sees it read-only", async () => {
 test("a change refused because someone else changed the corpus reloads it and says so", async () => {
   let reads = 0;
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => {
+    "GET /api/v1/corpora/hr-policies": () => {
       reads++;
       return corpus({ version: 3 + reads, description: reads > 1 ? "Changed elsewhere" : "First" });
     },
-    "PATCH /api/corpora/hr-policies": () =>
+    "PATCH /api/v1/corpora/hr-policies": () =>
       new Response(JSON.stringify({ error: "corpus hr-policies changed" }), { status: 409 }),
     ...directory,
   });
@@ -595,8 +596,8 @@ test("a change refused because someone else changed the corpus reloads it and sa
 
 test("the owner hands a corpus off, and then sees it read-only", async () => {
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => corpus(),
-    "PATCH /api/corpora/hr-policies": (body) =>
+    "GET /api/v1/corpora/hr-policies": () => corpus(),
+    "PATCH /api/v1/corpora/hr-policies": (body) =>
       corpus({ owner: (body as { owner: string }).owner, mine: false, version: 4 }),
     ...directory,
   });
@@ -624,7 +625,7 @@ test("the owner hands a corpus off, and then sees it read-only", async () => {
 test("an old /knowledge/{source} link that names no corpus opens the source", async () => {
   let missing = "";
   net = stubFetch({
-    "GET /api/corpora/handbook": () =>
+    "GET /api/v1/corpora/handbook": () =>
       new Response(JSON.stringify({ error: "not found" }), { status: 404 }),
   });
   render(
@@ -673,9 +674,9 @@ const warehouse = (
 
 test("the owner sees a member they can no longer see by name, and removes it", async () => {
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () =>
+    "GET /api/v1/corpora/hr-policies": () =>
       corpus({ members: [{ kind: "source", name: "old-wiki", items: 0, status: "hidden" }] }),
-    "DELETE /api/corpora/hr-policies/members/source/old-wiki": () => corpus({ members: [] }),
+    "DELETE /api/v1/corpora/hr-policies/members/source/old-wiki": () => corpus({ members: [] }),
   });
   render(page());
   const card = await screen.findByRole("listitem", { name: "old-wiki" });
@@ -690,8 +691,8 @@ test("the owner sees a member they can no longer see by name, and removes it", a
 test("Search runs at its address and shows hits, where each came from, and members that failed", async () => {
   const searched: string[] = [];
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => corpus(),
-    "GET /api/corpora/hr-policies/search": (_body, query) => {
+    "GET /api/v1/corpora/hr-policies": () => corpus(),
+    "GET /api/v1/corpora/hr-policies/search": (_body, query) => {
       searched.push(query.get("q") ?? "");
       return query.get("q") === "nothing"
         ? { hits: [], warnings: [] }
@@ -765,8 +766,8 @@ test("Search runs at its address and shows hits, where each came from, and membe
 
 test("a search that fails says so", async () => {
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => corpus(),
-    "GET /api/corpora/hr-policies/search": () =>
+    "GET /api/v1/corpora/hr-policies": () => corpus(),
+    "GET /api/v1/corpora/hr-policies/search": () =>
       new Response(JSON.stringify({ error: "boom" }), { status: 503 }),
   });
   render(page({ tab: "search", q: "leave" }));
@@ -776,15 +777,15 @@ test("a search that fails says so", async () => {
 test("Snowflake is set up inside Add Source, held by the corpus, then asks for the owner's login", async () => {
   let current = corpus({ members: [] });
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => current,
-    "GET /api/catalog": () => ({ connectors: [], entries: [] }),
-    "POST /api/catalog/connectors/snowflake": (body) => ({
+    "GET /api/v1/corpora/hr-policies": () => current,
+    "GET /api/v1/catalog": () => ({ connectors: [], entries: [] }),
+    "POST /api/v1/catalog/connectors/snowflake": (body) => ({
       name: (body as { name: string }).name,
       system: "snowflake",
       entries: 0,
       generation: 0,
     }),
-    "POST /api/corpora/hr-policies/members": (body) => {
+    "POST /api/v1/corpora/hr-policies/members": (body) => {
       current = corpus({
         members: [
           {
@@ -798,7 +799,7 @@ test("Snowflake is set up inside Add Source, held by the corpus, then asks for t
       });
       return current;
     },
-    "PUT /api/catalog/connectors/hr-policies-snowflake/login": () => undefined,
+    "PUT /api/v1/catalog/connectors/hr-policies-snowflake/login": () => undefined,
   });
   render(page());
   await screen.findByText(words.noSources);
@@ -820,7 +821,7 @@ test("Snowflake is set up inside Add Source, held by the corpus, then asks for t
     net.seen.filter((r) => r.method === "POST").map((r) => [r.path, r.body]),
     [
       [
-        "/api/catalog/connectors/snowflake",
+        "/api/v1/catalog/connectors/snowflake",
         {
           name: "hr-policies-snowflake",
           account: "acme-prod",
@@ -829,7 +830,7 @@ test("Snowflake is set up inside Add Source, held by the corpus, then asks for t
           token_type: "PROGRAMMATIC_ACCESS_TOKEN",
         },
       ],
-      ["/api/corpora/hr-policies/members", { kind: "catalog", name: "hr-policies-snowflake" }],
+      ["/api/v1/corpora/hr-policies/members", { kind: "catalog", name: "hr-policies-snowflake" }],
     ],
   );
   fireEvent.change(
@@ -848,7 +849,7 @@ test("Snowflake is set up inside Add Source, held by the corpus, then asks for t
 test("a warehouse member asks for the reader's own login, shows a refusal in the server's words, and forgets it", async () => {
   let login: "missing" | "connected" = "missing";
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () =>
+    "GET /api/v1/corpora/hr-policies": () =>
       corpus({
         mine: false,
         members: [
@@ -862,17 +863,17 @@ test("a warehouse member asks for the reader's own login, shows a refusal in the
           },
         ],
       }),
-    "GET /api/catalog": () => ({
+    "GET /api/v1/catalog": () => ({
       connectors: [warehouse("sales-wh", "snowflake", login)],
       entries: [],
     }),
-    "PUT /api/catalog/connectors/sales-wh/login": (body) =>
+    "PUT /api/v1/catalog/connectors/sales-wh/login": (body) =>
       (body as { value?: string }).value
         ? new Response(JSON.stringify({ error: "this workspace keeps references only" }), {
             status: 400,
           })
         : ((login = "connected"), undefined),
-    "DELETE /api/catalog/connectors/sales-wh/login": () => {
+    "DELETE /api/v1/catalog/connectors/sales-wh/login": () => {
       login = "missing";
       return undefined;
     },
@@ -904,19 +905,19 @@ test("a warehouse member asks for the reader's own login, shows a refusal in the
   await within(card).findByRole("button", { name: words.login.connect });
   assert.ok(
     net.seen.some(
-      (r) => r.method === "DELETE" && r.path === "/api/catalog/connectors/sales-wh/login",
+      (r) => r.method === "DELETE" && r.path === "/api/v1/catalog/connectors/sales-wh/login",
     ),
   );
 });
 
 test("a BigQuery member without the reader's login starts their BigQuery connection", async () => {
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => corpus(),
-    "GET /api/catalog": () => ({
+    "GET /api/v1/corpora/hr-policies": () => corpus(),
+    "GET /api/v1/catalog": () => ({
       connectors: [warehouse("people-warehouse", "bigquery", "missing")],
       entries: [],
     }),
-    "POST /api/connections/bigquery/authorize": () =>
+    "POST /api/v1/connections/bigquery/authorize": () =>
       new Response(JSON.stringify({ error: "Google sign-in is off" }), { status: 403 }),
   });
   render(page());
@@ -930,8 +931,8 @@ test("a BigQuery member without the reader's login starts their BigQuery connect
 
 test("the owner grants the corpus to an agent; a reader sees the agents read-only", async () => {
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => corpus(),
-    "PATCH /api/corpora/hr-policies": (body) =>
+    "GET /api/v1/corpora/hr-policies": () => corpus(),
+    "PATCH /api/v1/corpora/hr-policies": (body) =>
       corpus({ agents: (body as { agents: string[] }).agents, version: 4 }),
     ...directory,
   });
@@ -954,7 +955,7 @@ test("the owner grants the corpus to an agent; a reader sees the agents read-onl
   view.unmount();
   net.restore();
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => corpus({ mine: false, agents: ["hr-helper"] }),
+    "GET /api/v1/corpora/hr-policies": () => corpus({ mine: false, agents: ["hr-helper"] }),
     ...directory,
   });
   render(page({ tab: "access", agents: ["lead", "hr-helper"] }));
@@ -1011,11 +1012,14 @@ const graphView = {
 
 test("the Graph tab shows its health and each document's owner and staleness, and owners decide", async () => {
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => corpus(),
-    "GET /api/corpora/hr-policies/graph": () => graphView,
-    "POST /api/corpora/hr-policies/graph/build": () => graphView,
-    "PUT /api/graph/nodes/n1/owner": () => ({ ...graphView.nodes[0], owner_state: "confirmed" }),
-    "PUT /api/graph/nodes/n3/owner": (body) => ({
+    "GET /api/v1/corpora/hr-policies": () => corpus(),
+    "GET /api/v1/corpora/hr-policies/graph": () => graphView,
+    "POST /api/v1/corpora/hr-policies/graph/build": () => graphView,
+    "POST /api/v1/graph/nodes/n1/owner": () => ({
+      ...graphView.nodes[0],
+      owner_state: "confirmed",
+    }),
+    "POST /api/v1/graph/nodes/n3/owner": (body) => ({
       ...graphView.nodes[2],
       owner: (body as { to: string }).to,
       owner_name: "Robert",
@@ -1067,10 +1071,10 @@ test("the Graph tab shows its health and each document's owner and staleness, an
   fireEvent.click(within(form).getByRole("button", { name: words.graph.handOff }));
   await screen.findByText(words.graph.handedOff("HR.PUBLIC.EMPLOYEES", "Robert"));
   assert.deepEqual(
-    net.seen.filter((r) => r.method === "PUT").map((r) => [r.path, r.body]),
+    net.seen.filter((r) => r.method === "POST").map((r) => [r.path, r.body]),
     [
-      ["/api/graph/nodes/n1/owner", { action: "confirm" }],
-      ["/api/graph/nodes/n3/owner", { action: "hand_off", to: "bob" }],
+      ["/api/v1/graph/nodes/n1/owner", { action: "confirm" }],
+      ["/api/v1/graph/nodes/n3/owner", { action: "hand_off", to: "bob" }],
     ],
   );
   fireEvent.click(screen.getByRole("button", { name: words.graph.rebuild }));
@@ -1079,8 +1083,8 @@ test("the Graph tab shows its health and each document's owner and staleness, an
 
 test("a reader who owns no document and not the corpus sees the graph without actions", async () => {
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => corpus({ mine: false }),
-    "GET /api/corpora/hr-policies/graph": () => graphView,
+    "GET /api/v1/corpora/hr-policies": () => corpus({ mine: false }),
+    "GET /api/v1/corpora/hr-policies/graph": () => graphView,
     ...directory,
   });
   render(page({ tab: "graph", viewer: "carol" }));
@@ -1110,8 +1114,8 @@ const proposal = {
 test("the Types tab shows declared types and accepts the selected proposed ones", async () => {
   let current = corpus({ ontology, proposed_ontology: proposal });
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => current,
-    "POST /api/corpora/hr-policies/ontology/accept": () => {
+    "GET /api/v1/corpora/hr-policies": () => current,
+    "POST /api/v1/corpora/hr-policies/ontology/accept": () => {
       current = corpus({ ontology, version: 4 });
       return current;
     },
@@ -1137,16 +1141,16 @@ test("the Types tab shows declared types and accepts the selected proposed ones"
 test("the owner proposes types from warehouses, discards a proposal, and edits types as JSON", async () => {
   let current = corpus({ proposed_ontology: proposal });
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => current,
-    "POST /api/corpora/hr-policies/ontology/infer": () =>
+    "GET /api/v1/corpora/hr-policies": () => current,
+    "POST /api/v1/corpora/hr-policies/ontology/infer": () =>
       new Response(JSON.stringify({ error: "hr-policies holds no warehouse to infer from" }), {
         status: 400,
       }),
-    "POST /api/corpora/hr-policies/ontology/discard": () => {
+    "POST /api/v1/corpora/hr-policies/ontology/discard": () => {
       current = corpus({ version: 4 });
       return current;
     },
-    "PATCH /api/corpora/hr-policies": () =>
+    "PATCH /api/v1/corpora/hr-policies": () =>
       new Response(JSON.stringify({ error: "ontology: a relation to nothing" }), { status: 400 }),
   });
   render(page({ tab: "types" }));
@@ -1189,8 +1193,8 @@ test("the owner proposes types from warehouses, discards a proposal, and edits t
 
 test("New Corpus asks for its label, and for a purpose when it is restricted", async () => {
   net = stubFetch({
-    "GET /api/corpora": () => ({ corpora: [] }),
-    "POST /api/corpora": (body) => corpus({ ...(body as Partial<Corpus>), members: [] }),
+    "GET /api/v1/corpora": () => ({ corpora: [] }),
+    "POST /api/v1/corpora": (body) => corpus({ ...(body as Partial<Corpus>), members: [] }),
     ...directory,
   });
   render(<KnowledgePage sources={[]} canWrite onOpen={() => {}} />);
@@ -1233,10 +1237,10 @@ test("New Corpus asks for its label, and for a purpose when it is restricted", a
 
 test("a card's pill is its label; Edit searches the graph too, and restricting it may need an admin", async () => {
   net = stubFetch({
-    "GET /api/corpora": () => ({
+    "GET /api/v1/corpora": () => ({
       corpora: [corpus({ label: "confidential", agents: ["hr-helper"] })],
     }),
-    "PATCH /api/corpora/hr-policies": () =>
+    "PATCH /api/v1/corpora/hr-policies": () =>
       new Response(JSON.stringify({ error: "forbidden" }), { status: 403 }),
     ...directory,
   });
@@ -1272,8 +1276,8 @@ test("a card's pill is its label; Edit searches the graph too, and restricting i
 
 test("Isolated or Shared is on the Access tab, where the owner changes it", async () => {
   net = stubFetch({
-    "GET /api/corpora/hr-policies": () => corpus(),
-    "PATCH /api/corpora/hr-policies": () => corpus({ links: "shared", version: 4 }),
+    "GET /api/v1/corpora/hr-policies": () => corpus(),
+    "PATCH /api/v1/corpora/hr-policies": () => corpus({ links: "shared", version: 4 }),
     ...directory,
   });
   render(page({ tab: "access" }));
@@ -1309,7 +1313,7 @@ test("a knowledge alert reads as one and opens where its decision is made, with 
     ...(session ? { session } : {}),
   });
   net = stubFetch({
-    "GET /api/alerts": () => ({
+    "GET /api/v1/alerts": () => ({
       alerts: [
         knowledgeAlert("a1", "/knowledge/hr-policies/graph"),
         knowledgeAlert("a2", "/knowledge/hr-policies/types", "s_builder"),
@@ -1348,7 +1352,7 @@ test("a knowledge alert reads as one and opens where its decision is made, with 
 
 test("the whole card opens its corpus, with no Open button, and its menu stays apart", async () => {
   const opened: string[] = [];
-  net = stubFetch({ "GET /api/corpora": () => ({ corpora: [corpus()] }) });
+  net = stubFetch({ "GET /api/v1/corpora": () => ({ corpora: [corpus()] }) });
   render(<KnowledgePage sources={[]} canWrite onOpen={(name) => opened.push(name)} />);
   const card = await screen.findByRole("listitem", { name: "HR policies" });
   assert.equal(within(card).queryByRole("button", { name: /^Open/ }), null);
@@ -1369,7 +1373,7 @@ test("the whole card opens its corpus, with no Open button, and its menu stays a
 
 test("a corpus made before labels reads as internal, never an empty pill", async () => {
   net = stubFetch({
-    "GET /api/corpora": () => ({ corpora: [corpus({ label: "" as Corpus["label"] })] }),
+    "GET /api/v1/corpora": () => ({ corpora: [corpus({ label: "" as Corpus["label"] })] }),
     ...directory,
   });
   render(<KnowledgePage sources={[]} canWrite onOpen={() => {}} />);
@@ -1390,9 +1394,9 @@ test("a corpus made before labels reads as internal, never an empty pill", async
 
 test("corpus cards, source cards and search hits are the console's shared cards and references", async () => {
   net = stubFetch({
-    "GET /api/corpora": () => ({ corpora: [corpus()] }),
-    "GET /api/corpora/hr-policies": () => corpus(),
-    "GET /api/corpora/hr-policies/search": () => ({
+    "GET /api/v1/corpora": () => ({ corpora: [corpus()] }),
+    "GET /api/v1/corpora/hr-policies": () => corpus(),
+    "GET /api/v1/corpora/hr-policies/search": () => ({
       hits: [
         {
           corpus: "hr-policies",

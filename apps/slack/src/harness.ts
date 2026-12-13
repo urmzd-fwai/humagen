@@ -973,7 +973,7 @@ export class FakeHumagen implements Humagen {
   /** The inbox routes, over the real mapping, so the wire shapes are the ones exercised. */
   private http: Http = async <T>(method: string, path: string, json?: unknown): Promise<T> => {
     const url = new URL(path, "http://humagen.test");
-    const [, , , id, ...rest] = url.pathname.split("/");
+    const [, , , , id, ...rest] = url.pathname.split("/");
     if (method === "GET" && !id) {
       const messages = [...this.mailbox.values()].filter((m) => m.state === "open");
       return { messages, next: null, open: messages.length, unread: 0 } as T;

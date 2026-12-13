@@ -480,7 +480,7 @@ func TestASessionPageIsRefusedWholeWhenARecordCannotBeWritten(t *testing.T) {
 			t.Fatal("no session under another was seeded")
 		}
 		for up, children := range under {
-			path := "/api/sessions/" + up
+			path := "/api/v1/sessions/" + up
 			for _, fail := range []string{up, children[0]} {
 				store.thread.Store(fail)
 				refused(path, "the record of "+fail+" cannot be written", append([]string{up}, children...))

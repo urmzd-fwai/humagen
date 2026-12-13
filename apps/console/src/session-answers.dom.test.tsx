@@ -104,9 +104,9 @@ afterEach(() => {
 function open(read: () => AgentSession) {
   restoreEvents ??= stubEventSource();
   net ??= stubFetch({
-    [`GET /api/sessions/${root}`]: () => read(),
-    "GET /api/runs/r-humagen/events": () => ({ events: [] }),
-    "GET /api/runs/r-billing/events": () => ({ events: [] }),
+    [`GET /api/v1/sessions/${root}`]: () => read(),
+    "GET /api/v1/runs/r-humagen/events": () => ({ events: [] }),
+    "GET /api/v1/runs/r-billing/events": () => ({ events: [] }),
   });
   render(
     <ThreadRoom
@@ -205,11 +205,17 @@ test("a session's room reads nothing on arrival, and shows what its stream bring
   open(() => rootSession([]));
   await screen.findByRole("article", { name: "Message from Ana" });
   const stream = await waitFor(() => {
-    const found = events.open.find((s) => s.url === `/api/sessions/${root}/stream`);
+    const found = events.open.find((s) => s.url === `/api/v1/sessions/${root}/stream`);
     assert.ok(found, "the room follows its session's stream");
     return found;
   });
-  const reads = () => net?.seen.filter((s) => s.path.startsWith(`/api/sessions/${root}`)) ?? [];
+  // The session's own reads, not those of the routes under it.
+  const reads = () =>
+    net?.seen.filter(
+      (s) =>
+        /^[^/?]*$/.test(s.path.slice(`/api/v1/sessions/${root}`.length)) &&
+        s.path.startsWith(`/api/v1/sessions/${root}`),
+    ) ?? [];
   assert.deepEqual(reads(), [], "the session the page had just read is not read again");
   // The stream opens with the session as it stands, then sends it as it changes.
   stream.named.get("session")?.({ data: JSON.stringify(rootSession([])) });

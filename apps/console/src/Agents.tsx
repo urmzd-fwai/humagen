@@ -217,7 +217,7 @@ export function Agents({
             try {
               next = await call<AgentEvaluationHealth>(
                 "GET",
-                `/api/agents/${encodeURIComponent(name)}/health`,
+                `/api/v1/agents/${encodeURIComponent(name)}/health`,
               );
             } catch {
               /* A missing evaluation stays unknown, never healthy. */

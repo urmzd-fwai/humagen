@@ -45,7 +45,7 @@ export function libraryScreens(call: Call): Screen[] {
       name: "library-catalog",
       path: "/library/catalog",
       act: async (page) => {
-        await page.route("**/api/catalog*", (route) =>
+        await page.route("**/api/v1/catalog*", (route) =>
           route.fulfill({
             json: {
               connectors: [
@@ -173,7 +173,7 @@ export function libraryScreens(call: Call): Screen[] {
         const saved = page.waitForResponse(
           (response) =>
             response.request().method() === "POST" &&
-            new URL(response.url()).pathname === "/api/knowledge",
+            new URL(response.url()).pathname === "/api/v1/knowledge",
         );
         await form
           .getByRole("button", { name: defaultCopy.sourceOperations.create, exact: true })
@@ -531,7 +531,7 @@ export function libraryScreens(call: Call): Screen[] {
           { timeout: 1000 },
         );
         const request = page.waitForResponse(
-          (response) => new URL(response.url()).pathname === "/api/audit",
+          (response) => new URL(response.url()).pathname === "/api/v1/audit",
         );
         await page.getByRole("button", { name: copy.apply, exact: true }).click();
         const applied = await request;
@@ -662,7 +662,7 @@ export function libraryScreens(call: Call): Screen[] {
         name: failed ? "notifications-error" : "notifications-empty",
         path: "/notifications",
         act: async (page) => {
-          await page.route("**/api/me/notifications", (route) =>
+          await page.route("**/api/v1/me/notifications", (route) =>
             route.fulfill(
               failed
                 ? { status: 503, json: { error: "Delivery temporarily unavailable" } }
@@ -670,7 +670,7 @@ export function libraryScreens(call: Call): Screen[] {
             ),
           );
           if (!failed) {
-            await page.route(/\/api\/inbox(?:\?.*)?$/, (route) =>
+            await page.route(/\/api\/v1\/inbox(?:\?.*)?$/, (route) =>
               route.fulfill({
                 json: {
                   messages: [],
@@ -683,7 +683,7 @@ export function libraryScreens(call: Call): Screen[] {
                 },
               }),
             );
-            await page.route("**/api/inbox/count", (route) =>
+            await page.route("**/api/v1/inbox/count", (route) =>
               route.fulfill({ json: { open: 0, unread: 0, updates: 0, inbox: 0, hidden: 0 } }),
             );
           }
@@ -821,7 +821,7 @@ export function libraryScreens(call: Call): Screen[] {
             }),
           ),
         );
-        await page.route("**/api/me/notifications", (route) =>
+        await page.route("**/api/v1/me/notifications", (route) =>
           route.fulfill({
             json: {
               notifications: [

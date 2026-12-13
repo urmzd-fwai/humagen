@@ -96,7 +96,7 @@ let base = "";
 const api = "http://127.0.0.1:" + apiPort;
 async function sessionRun(session, previous = new Set()) {
   for (let i = 0; i < 240; i++) {
-    const response = await fetch(api + "/api/sessions/" + session);
+    const response = await fetch(api + "/api/v1/sessions/" + session);
     if (!response.ok) throw new Error(await response.text());
     const view = await response.json();
     const run = view.messages.map((m) => m.run).find((r) => r && !previous.has(r.id));
@@ -344,8 +344,8 @@ try {
       serverLog += b;
       writeFileSync(join(root, "server.log"), serverLog);
     });
-  await waitURL(api + "/api/me");
-  const me = await (await fetch(api + "/api/me")).json();
+  await waitURL(api + "/api/v1/me");
+  const me = await (await fetch(api + "/api/v1/me")).json();
   if (me.principal?.tenant !== tenant)
     throw new Error("The API is not the owned fixture workspace; refusing to submit work.");
   await page.goto(base + "/login");
@@ -385,7 +385,7 @@ try {
     let created, uploadAnalysis;
     if (compareUpload) {
       const png = readFileSync(`${root}/before-${theme}-${width}x${height}.png`);
-      let res = await fetch(api + "/api/sessions", {
+      let res = await fetch(api + "/api/v1/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -403,7 +403,7 @@ try {
       if (!res.ok) throw new Error(await res.text());
       const session = (await res.json()).id;
       const first = await sessionRun(session);
-      const firstEvents = await (await fetch(api + "/api/runs/" + first.id + "/events")).json();
+      const firstEvents = await (await fetch(api + "/api/v1/runs/" + first.id + "/events")).json();
       writeFileSync(
         `${root}/upload-state-${theme}-${width}x${height}.json`,
         JSON.stringify(first, null, 2),
@@ -434,7 +434,7 @@ try {
         `${root}/upload-proof-${theme}-${width}x${height}.json`,
         JSON.stringify(uploadAnalysis, null, 2),
       );
-      res = await fetch(api + "/api/sessions/" + session + "/messages", {
+      res = await fetch(api + "/api/v1/sessions/" + session + "/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -446,7 +446,7 @@ try {
       if (!res.ok) throw new Error(await res.text());
       created = await sessionRun(session, new Set([first.id]));
     } else {
-      const res = await fetch(api + "/api/runs", {
+      const res = await fetch(api + "/api/v1/runs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ agent: "browser", text }),
@@ -456,11 +456,11 @@ try {
     }
     let state;
     for (let i = 0; i < 240; i++) {
-      state = await (await fetch(api + "/api/runs/" + created.id)).json();
+      state = await (await fetch(api + "/api/v1/runs/" + created.id)).json();
       if (["completed", "failed", "stopped"].includes(state.status)) break;
       await new Promise((r) => setTimeout(r, 1000));
     }
-    const events = await (await fetch(api + "/api/runs/" + created.id + "/events")).json();
+    const events = await (await fetch(api + "/api/v1/runs/" + created.id + "/events")).json();
     const stem = `${theme}-${width}x${height}`;
     writeFileSync(`${root}/state-${stem}.json`, JSON.stringify(state, null, 2));
     writeFileSync(`${root}/events-${stem}.json`, JSON.stringify(events, null, 2));

@@ -42,7 +42,7 @@ const mine: ToolCredentials = {
 };
 
 test("someone who may not connect is told so in words, with no Connect, form or Remove to press", async () => {
-  net = stubFetch({ "GET /api/me/credentials": () => mine });
+  net = stubFetch({ "GET /api/v1/me/credentials": () => mine });
   // Even an address that opens a tool's form opens none.
   render(<YourConnections open="calendar" onOpen={() => {}} canConnect={false} />);
   assert.ok(await screen.findByText(/Connecting a credential takes permission to run agents/));
@@ -59,7 +59,7 @@ test("someone who may not connect is told so in words, with no Connect, form or 
 });
 
 test("someone who may connect is given the form an address opens, and Replace and Remove on what they connected", async () => {
-  net = stubFetch({ "GET /api/me/credentials": () => mine });
+  net = stubFetch({ "GET /api/v1/me/credentials": () => mine });
   render(<YourConnections open="calendar" onOpen={() => {}} canConnect />);
   assert.ok(await screen.findByRole("button", { name: "Cancel" }));
   assert.ok(screen.getByRole("button", { name: "Replace" }));

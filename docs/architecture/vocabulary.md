@@ -9,12 +9,12 @@ use it with that meaning only. Some older code names still differ. The
 | Term | Meaning | In code |
 |------|---------|---------|
 | **Workspace** | One organization's tenant and its root project, `~`. Every request acts in the workspace of its principal, never one the request names. | `Principal.Tenant`; the project `~` |
-| **Session** | The conversation that people have with agents. People and agents post in it. It is the only conversation: "conversation" is another word for a session, not a separate thing. | `/api/sessions`, `SessionView` |
-| **Thread** | The storage record of a session: its project, participants, visibility, approval mode and messages. A session's ID is its thread's ID, so a `/api/threads/{id}` route takes a session ID. People never see a thread apart from its session. | `threads.Thread`, `SessionView.thread` |
+| **Session** | The conversation that people have with agents. People and agents post in it. It is the only conversation: "conversation" is another word for a session, not a separate thing. | `/api/v1/sessions`, `SessionView` |
+| **Thread** | The storage record of a session: its project, participants, visibility, approval mode and messages. A session's ID is its thread's ID, so a `/api/v1/sessions/{id}` route takes a session ID. People never see a thread apart from its session. | `threads.Thread`, `SessionView.thread` |
 | **Message** | One turn in a session: a person's message, or an agent's. An agent's message is always a run. | `SessionMessage`: its `message` or its `run` |
-| **Run** | One agent execution. An agent's message in a session is a run. A call from one agent to another with the `agent` tool is a run too, nested under the run that made it: a child run. | `runs.Run`, `/api/runs` |
-| **Child session** | The work of a subagent under a session, kept as a session of its own whose parent is that session. `parent` on `POST /api/sessions` starts one, and so does a message with `fresh`. A session lists its child sessions as `children`. A child run is not a child session. | `SessionView.children`, `SessionSummary.parent` |
-| **Handoff** | A change of the agent that answers a session's untagged messages from now on. A handoff changes nothing else: the session, its history and the agent it was started for stay. The `handoff` mode of an agent call is a different thing: a call that ends its caller. | `POST /api/sessions/{id}/handoff`, `threads.Handoff` |
+| **Run** | One agent execution. An agent's message in a session is a run. A call from one agent to another with the `agent` tool is a run too, nested under the run that made it: a child run. | `runs.Run`, `/api/v1/runs` |
+| **Child session** | The work of a subagent under a session, kept as a session of its own whose parent is that session. `parent` on `POST /api/v1/sessions` starts one, and so does a message with `fresh`. A session lists its child sessions as `children`. A child run is not a child session. | `SessionView.children`, `SessionSummary.parent` |
+| **Handoff** | A change of the agent that answers a session's untagged messages from now on. A handoff changes nothing else: the session, its history and the agent it was started for stay. The `handoff` mode of an agent call is a different thing: a call that ends its caller. | `POST /api/v1/sessions/{id}/handoff`, `threads.Handoff` |
 | **Workdir** | A local session's directory on the person's machine: the directory its agents work in, on a local server only ([Local workdir](../reference/sessions.md#local-workdir)). | `SessionInput.workdir`, `SessionIdentity.Workdir` |
 | **Handoff contract** | Work that one agent assigns to another, with a goal, a done-when condition and a due date ([Agent operations](agent-operations.md)). A handoff contract is not a handoff. | `operations.Handoff` |
 
@@ -36,19 +36,19 @@ The run parks until each question it waits on has an answer. A client
 answers with two IDs: the run's ID, and the question's ID.
 
 ```
-POST /api/runs/{run}/questions/{question}/answer
+POST /api/v1/runs/{run}/questions/{question}/answer
 ```
 
 The question's ID is `run.question.id` (or an item of `run.questions`), and
 `ask.question` on the session message gives the same ID. The inbox also keeps
 a message about each question. That inbox message has an ID of its own, which
-only the `/api/inbox` routes take. Do not send an inbox ID to the answer route.
+only the `/api/v1/inbox` routes take. Do not send an inbox ID to the answer route.
 
 ## Background work and tools
 
 | Term | Meaning | In code |
 |------|---------|---------|
-| **Task** | Background work: work that an agent does for a person while nobody watches. The kinds are a watch, a goal and a one-off piece of work. | `pkg/background`, `/api/me/background` |
+| **Task** | Background work: work that an agent does for a person while nobody watches. The kinds are a watch, a goal and a one-off piece of work. | `pkg/background`, `/api/v1/me/background` |
 | **Tool call** | One call that a run makes to one tool. A tool call is never a "task". | `call_id`, the tool events |
 
 ## Memory

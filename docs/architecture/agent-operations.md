@@ -8,8 +8,8 @@ contribute no rows or network counts. Updates use an expected version.
 
 ## Controls and action policy
 
-`GET/PUT /api/agent-controls` pauses or resumes new workspace admissions.
-`GET/PUT /api/agents/{name}/control` controls one agent and records its accountable
+`GET/PUT /api/v1/agent-control` pauses or resumes new workspace admissions.
+`GET/PUT /api/v1/agents/{name}/control` controls one agent and records its accountable
 manager and instructional stop rules. The manager is workspace-wide per agent;
 project action policies remain scoped to projects. Current and compatibility
 handles for a built-in agent share the same control. Pause changes serialize
@@ -167,7 +167,7 @@ unavailable there is refused without fabricating a run in another project.
 The run ledger, not
 the contract, determines whether accepted helper work succeeded.
 
-`GET /api/agent-network` derives bounded visible edges from those contracts.
+`GET /api/v1/agent-network` derives bounded visible edges from those contracts.
 Operation attention has its own inbox kind and part. Deadlines and escalation
 never claim a successful run failed, offer Retry Run or create a synthetic
 runtime question. Open Assignment and Open Handoff navigate to the actual
@@ -254,7 +254,7 @@ session before posting any new intent. Agent setup aliases remain explicit
 builder entry points. The directory's operational filter is addressable and
 combines authoritative roster failures with read-confined evaluation health.
 
-`AgentHealth` reads `/api/agents/{name}/health` and `/changes`; it shows counts,
+`AgentHealth` reads `/api/v1/agents/{name}/health` and `/changes`; it shows counts,
 failed checks and retained score summaries, without reconstructing omitted
 candidate prompts or case text. Prompt diffs and tools come only from a recorded
 `preview_agent_change` or `preview_workspace_prompt` tool result. `AgentChangeCards` renders that result as

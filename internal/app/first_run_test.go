@@ -94,11 +94,11 @@ func TestStartTakesAModelKeyFromItsEnvironment(t *testing.T) {
 	t.Run("none set", func(t *testing.T) {
 		t.Setenv("HUMAGEN_HOME", t.TempDir())
 		addr := startFor(t, "", "-yes")
-		ready, _ := getJSON(t, addr, "/api/me")["ready"].(map[string]any)
+		ready, _ := getJSON(t, addr, "/api/v1/me")["ready"].(map[string]any)
 		if ready["ok"] != false || ready["cause"] != "no_provider" {
 			t.Fatalf("ready = %v", ready)
 		}
-		if refs := getJSON(t, addr, "/api/model-providers")["key_refs"]; len(refs.([]any)) != 0 {
+		if refs := getJSON(t, addr, "/api/v1/model-providers")["key_refs"]; len(refs.([]any)) != 0 {
 			t.Fatalf("key_refs with none set = %v", refs)
 		}
 	})
@@ -121,11 +121,11 @@ func TestStartTakesAModelKeyFromItsEnvironment(t *testing.T) {
 		if s := said.String(); strings.Count(s, "agents answer on") != 1 || strings.Contains(s, "sk-openai-test") || strings.Contains(s, "google-test") {
 			t.Errorf("start's notes:\n%s", s)
 		}
-		ready, _ := getJSON(t, addr, "/api/me")["ready"].(map[string]any)
+		ready, _ := getJSON(t, addr, "/api/v1/me")["ready"].(map[string]any)
 		if ready["ok"] != true {
 			t.Fatalf("ready = %v", ready)
 		}
-		providers := getJSON(t, addr, "/api/model-providers")
+		providers := getJSON(t, addr, "/api/v1/model-providers")
 		var declared []string
 		for _, p := range providers["providers"].([]any) {
 			if m := p.(map[string]any); m["source"] == "deployment" {
@@ -192,10 +192,10 @@ func TestEveryFirstRunSeedsTheSameAndNoProject(t *testing.T) {
 	}
 	seeded := func(t *testing.T, addr string) (rules, projects []string) {
 		t.Helper()
-		for _, r := range getJSON(t, addr, "/api/alert-rules")["rules"].([]any) {
+		for _, r := range getJSON(t, addr, "/api/v1/alert-rules")["rules"].([]any) {
 			rules = append(rules, r.(map[string]any)["name"].(string))
 		}
-		for _, p := range getJSON(t, addr, "/api/projects")["projects"].([]any) {
+		for _, p := range getJSON(t, addr, "/api/v1/projects")["projects"].([]any) {
 			projects = append(projects, p.(map[string]any)["name"].(string))
 		}
 		return rules, projects

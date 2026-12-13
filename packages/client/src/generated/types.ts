@@ -649,12 +649,12 @@ failure with no kind of its own has the code of its status, such
 as `invalid_request` (400), `not_found` (404) or `conflict` (409).
 Others name the kind: `version_conflict` is a change to something
 that changed since it was read, `thread_before_sessions` is the
-conflict of `POST /api/sessions` for a chat surface's thread that
+conflict of `POST /api/v1/sessions` for a chat surface's thread that
 started as a conversation, which the chat service posts to
-`POST /api/threads` instead, and `file_not_text` is the refusal of
-`/api/threads/{id}/files/content` to read or save as text a file
+`POST /api/v1/sessions?view=thread` instead, and `file_not_text` is the refusal of
+`/api/v1/sessions/{id}/files/content` to read or save as text a file
 whose bytes are not text; its bytes are at
-`/api/threads/{id}/files/raw`.
+`/api/v1/sessions/{id}/files/raw`.
  */
   code: string;
   /** The same as `detail`, kept for clients written before problem details. */
@@ -1053,7 +1053,7 @@ export interface ModelPolicy {
 export interface ModelRef {
   provider: string;
   model: string;
-  /** The reasoning effort this model is asked for when it answers, one of the efforts GET /api/model-providers/{name}/efforts lists for it. Empty runs it at its default. The agent's `effort` is its primary's; each fallback carries its own. */
+  /** The reasoning effort this model is asked for when it answers, one of the efforts GET /api/v1/model-providers/{name}/efforts lists for it. Empty runs it at its default. The agent's `effort` is its primary's; each fallback carries its own. */
   effort?: string;
 }
 
@@ -1171,6 +1171,8 @@ export interface MemoryFolder {
 }
 
 export interface RepositorySkillImport {
+  /** The skill's name in the repository's preview. */
+  name: string;
   /** The destination project. Use ~ for workspace scope. */
   project: string;
   /** The default-branch commit from the preview. */
@@ -2207,7 +2209,7 @@ not selected. Absent when none is selected.
   agents?: string[];
   mode?: ThreadMode;
   who_answers?: WhoAnswersMode;
-  /** How often a session was handed to another agent (POST /api/sessions/{id}/handoff). Once it was, `default` and `agents` name the agent that answers it now, `session.agent` stays the agent it was started for, and every agent answering it is sent the conversation. */
+  /** How often a session was handed to another agent (POST /api/v1/sessions/{id}/handoff). Once it was, `default` and `agents` name the agent that answers it now, `session.agent` stays the agent it was started for, and every agent answering it is sent the conversation. */
   handoffs?: number;
   surface?: ThreadSurface;
   /** The thread on its surface began with a message addressed to the app, a mention in a Slack channel thread's first message. It is listened to once the app has answered there. Absent for a thread a later mention started, where each mention is answered once, and for a direct message. */
@@ -2388,7 +2390,7 @@ While the workspace's history setting is none, nothing is posted,
 run or forked in it.
 A kept structure is what its importer stated (`imported_by`), not a
 verified record. One is started by
-`POST /api/knowledge/{name}/documents/{id}/continue`.
+`POST /api/v1/knowledge/{name}/documents/{id}/continue`.
  */
 export interface ThreadImport {
   /** The knowledge source the document is in. */
@@ -2545,14 +2547,14 @@ export interface ThreadMessage {
   edited_at?: string;
   command?: ThreadCommand;
   handoff?: ThreadHandoff;
-  /** The message records a change of who answers the conversation's untagged messages, by its author (PUT /api/threads/{id}/who-answers). It started no run, and its text says the same. */
+  /** The message records a change of who answers the conversation's untagged messages, by its author (PUT /api/v1/sessions/{id}/who-answers). It started no run, and its text says the same. */
   who_answers?: ThreadMessageWhoAnswers;
   /** `named`: it tagged no agent where only a named agent answers, so nothing answered it. */
   unanswered: "named";
   at: string;
 }
 
-/** The message records a session handed from one agent to another by its author (POST /api/sessions/{id}/handoff). It started no run. Its text says the same, for the agents that read the conversation. */
+/** The message records a session handed from one agent to another by its author (POST /api/v1/sessions/{id}/handoff). It started no run. Its text says the same, for the agents that read the conversation. */
 export interface ThreadHandoff {
   /** The agent that answered the session. */
   from: string;
@@ -2785,7 +2787,7 @@ export interface ThreadMessageInput {
   surface?: SurfaceRef;
   /** The person said it in voice mode and the words were transcribed. It only marks the message. */
   spoken?: boolean;
-  /** The text is `!` and a command to run at once, as the caller, in the session's sandbox, under the rules and limits of runSandboxCommand: only where GET /api/sessions/options says `terminal`, only for someone who may post in the session, and only while no work is under way there (409). The message is posted with how the command came out (ThreadMessage.command) and starts no run; the agent reads it with the next message. Refused with uploads, answers, act_as or surface. */
+  /** The text is `!` and a command to run at once, as the caller, in the session's sandbox, under the rules and limits of runSandboxCommand: only where GET /api/v1/sessions/options says `terminal`, only for someone who may post in the session, and only while no work is under way there (409). The message is posted with how the command came out (ThreadMessage.command) and starts no run; the agent reads it with the next message. Refused with uploads, answers, act_as or surface. */
   command?: boolean;
 }
 
@@ -3302,24 +3304,24 @@ is members only unless everyone owns a project above it.
   members: ProjectEntry[];
   /** The workspace's own kinds, each a label over `team` or `account`. Only the workspace carries them. */
   kinds?: ProjectKindSpec[];
-  /** Who answers for some topics here and below. Set with `PUT /api/projects/{name}/experts`. */
+  /** Who answers for some topics here and below. Set with `PUT /api/v1/projects/{name}/experts`. */
   experts: ProjectExpert[];
   agents: ProjectAgents;
   /** The knowledge sources every run filed here and below is grounded
 in, besides its agent's own. Set with `PUT
-/api/projects/{name}/knowledge`. Absent when it names none, and
+/api/v1/projects/{name}/knowledge`. Absent when it names none, and
 for a caller without `knowledge:read`.
  */
   knowledge?: string[];
   /** Named instructions a message posted here and below can tell an
 agent to use, by writing `$<name>` or `/<name>`, without their instructions,
-which `GET /api/projects/{name}/skills` reads. Set with `PUT
-/api/projects/{name}/skills`. Absent when it declares none. A
+which `GET /api/v1/projects/{name}/skills` reads. Set with `PUT
+/api/v1/projects/{name}/skills`. Absent when it declares none. A
 change in the project's history records them the same way.
  */
   skills?: ProjectSkillBrief[];
   /** What every session filed here and below is given besides its
-instructions. Set with `PUT /api/projects/{name}/corpora`.
+instructions. Set with `PUT /api/v1/projects/{name}/corpora`.
 Absent when it attaches nothing.
  */
   context?: ProjectContext2;
@@ -3350,7 +3352,7 @@ export type ProjectView = Project & { visibility: "private" | "shared" | "worksp
 
 /** A limit a run filed in the project falls under for being there, and
 the project it is set on. What the limit allows is read from
-`GET /api/policies`, which needs `billing:read`.
+`GET /api/v1/policies`, which needs `billing:read`.
  */
 export interface ProjectLimit {
   scope: PolicyScope;
@@ -3908,7 +3910,7 @@ export interface AutomationRules {
 
 /** Workspace settings. The workspace default agent, which answers a
 message that tags none, is the root's `default`
-(`GET /api/projects/~/agents`).
+(`GET /api/v1/projects/~/agents`).
  */
 export interface Settings {
   /** Whether an agent is sent the conversation so far. */
@@ -3934,7 +3936,7 @@ cannot be removed (409).
   model_policies: ModelPolicy[];
   /** The model providers the workspace's administrators set up, with no
 key. A settings write keeps them as they are; they change through
-`/api/model-providers/{name}`.
+`/api/v1/model-providers/{name}`.
  */
   model_providers: ModelProvider[];
   /** Set once by the server when an admin first saves settings. */
@@ -4034,7 +4036,7 @@ export interface HousekeepingRun {
 
 /** An event a consumer group tried as often as it may and set aside. */
 export interface DeadEvent {
-  /** Names it for `POST /api/housekeeping/events/{id}/retry`. */
+  /** Names it for `POST /api/v1/housekeeping/events/{id}/retry`. */
   id: string;
   type: string;
   error: string;
@@ -4185,12 +4187,12 @@ provider's key, which is never part of the settings. Each question
 is one short, low-effort call about one of the best few agents
 search finds, counted in usage and held to the spend and token
 limits. Always returned. A settings write keeps it as it is; it
-changes through `PUT /api/settings/router`, which takes
+changes through `PUT /api/v1/settings/router`, which takes
 `clients:write`.
  */
 export interface RouterSettings {
   enabled: boolean;
-  /** A provider from `GET /api/model-providers`. Required when enabled. */
+  /** A provider from `GET /api/v1/model-providers`. Required when enabled. */
   provider: string;
   /** One of the provider's models, such as a small, fast one. Required when enabled. */
   model: string;
@@ -4346,7 +4348,7 @@ morning, sent to the caller alone, in their Updates
 (`deliver: inbox`). Each fires at a minute past 08:00 in the
 caller's saved zone, and its name ends in 8 hex digits so it is
 unique across workspaces. Send `schedule` as it is to
-`POST /api/schedules`, which checks it as any other.
+`POST /api/v1/schedules`, which checks it as any other.
  */
 export interface SchedulePreset {
   kind: "weekly_update" | "weekly_brief";
@@ -5061,7 +5063,7 @@ last alert is open.
 read and write conventions as agent approvers. Roles use `role:<name>`. A reader
 sees the message if their subject is listed or they hold a role
 listed. Empty or absent means everyone who may read alerts. Either
-way only people with `alerts:read` see it, and `GET /api/alerts`
+way only people with `alerts:read` see it, and `GET /api/v1/alerts`
 lists every alert to them. At most 20 entries.
  */
   notify?: string[];
@@ -5141,7 +5143,7 @@ export interface AlertTriage {
   /** Why the triage agent's suggestion is not the one shown, when it is not. */
   note?: string;
   at: string;
-  /** What a person said of it on `POST /api/alerts/{id}/triage`, absent until someone does. `applied` set the alert's priority to the one it suggests; `wrong` said it is not right. */
+  /** What a person said of it on `POST /api/v1/alerts/{id}/triage`, absent until someone does. `applied` set the alert's priority to the one it suggests; `wrong` said it is not right. */
   verdict?: "applied" | "wrong";
   /** Who said it. */
   judged_by?: string;
@@ -5585,7 +5587,7 @@ export interface KnowledgeDocument {
   updated_by?: string;
   /** The size, as JSON, of the imported session's structure kept with this revision. Absent for a document no import wrote, or one edited since. */
   structure_bytes?: number;
-  /** The digest of the imported session's structure, recorded by the write that kept the structure with this revision and removed by an ordinary edit. Absent when `structure_bytes` is, and also on a document whose structure an earlier release kept, until it is imported again. With `digest`, it is what `POST /api/knowledge/{name}/documents/{id}/continue` pins. A recorded digest does not by itself make the structure trusted; the continuation checks it again. */
+  /** The digest of the imported session's structure, recorded by the write that kept the structure with this revision and removed by an ordinary edit. Absent when `structure_bytes` is, and also on a document whose structure an earlier release kept, until it is imported again. With `digest`, it is what `POST /api/v1/knowledge/{name}/documents/{id}/continue` pins. A recorded digest does not by itself make the structure trusted; the continuation checks it again. */
   structure_digest?: string;
 }
 
@@ -6076,7 +6078,7 @@ export interface GitHubOptions {
   /** Reviews a pull request when it opens or reopens ready for review,
 leaves draft, or gets a push, by the client's default agent.
 Left out, it is off. Labels start nothing. A repository's
-settings (`/api/clients/{id}/repositories`) override it there.
+settings (`/api/v1/clients/{id}/repositories`) override it there.
  */
   auto_review?: GitHubOptionsAutoReview;
   repo_context?: GitHubRepoContext;
@@ -6960,7 +6962,7 @@ export interface SessionIdentity {
   repos?: string[];
   /** A local session's directory on the server's host, as an absolute path with its links resolved, that its runs work in (docs/reference/sessions.md). */
   workdir?: string;
-  /** A private side thread: its starter's conversation with one agent, opened from the session `parent` names with POST /api/sessions/{id}/side. It is always private, no other person ever takes part in it, and it is read only while its starter reads the session it came from. */
+  /** A private side thread: its starter's conversation with one agent, opened from the session `parent` names with POST /api/v1/sessions/{id}/side. It is always private, no other person ever takes part in it, and it is read only while its starter reads the session it came from. */
   side?: boolean;
 }
 
@@ -6983,7 +6985,7 @@ export interface ContextResult {
 export interface MessagesInput {
   messages: InMessage[];
   ref?: ExternalRef;
-  /** Accepted; follow GET /api/messages/{id}/stream for what happens beneath. */
+  /** Accepted; follow GET /api/v1/messages/{id}/stream for what happens beneath. */
   stream?: boolean;
   act_as?: ActAs;
   /** With act_as, record the message and start nothing, for what people said in the thread before the app was asked. */
@@ -7273,6 +7275,26 @@ export interface RootMessage {
   audience?: MessageAudience;
 }
 
+/** The message a routing preview asks about, in the body so its words stay out of URLs and logs. The legacy route read them from its query. */
+export interface RoutingPreviewInput {
+  /** The message. */
+  q: string;
+  /** Where the message is posted. Empty or `~` is the workspace itself. */
+  project?: string;
+}
+
+/** A page of sessions (`GET /api/v1/sessions`). */
+export interface AgentSessionPage {
+  sessions: AgentSessionSummary[];
+  next: string;
+}
+
+/** A page of threads, most recently active first (`GET /api/v1/sessions?view=thread`). `next` is null at the end. */
+export interface ThreadSummaryPage {
+  threads: ThreadSummary[];
+  next: string | null;
+}
+
 /** A page of roots, newest first. */
 export interface RootMessagePage {
   messages: RootMessage[];
@@ -7305,11 +7327,11 @@ export interface SessionInput {
   post_only?: boolean;
   /** With surface: post a message that addressed nobody, such as a reply in a Slack thread that does not mention the app. It starts no session. In one that is `listening` the agent is asked whether the message calls for it, and answers it or the message is kept and starts nothing. Anywhere else the answer is 409 and nothing is kept. */
   listen?: boolean;
-  /** The id of a ready image from GET /api/sessions/options. "" and "default" are the deployment's own. Refused with surface. */
+  /** The id of a ready image from GET /api/v1/sessions/options. "" and "default" are the deployment's own. Refused with surface. */
   image?: string;
-  /** Repositories ("owner/name") the session works on, each listed by GET /api/sessions/options. "owner/name@ref" pins a branch, tag or full commit SHA instead of the default branch's head; a pull request's ref is refused. Each is checked out read only into a run's sandbox. Refused with surface. */
+  /** Repositories ("owner/name") the session works on, each listed by GET /api/v1/sessions/options. "owner/name@ref" pins a branch, tag or full commit SHA instead of the default branch's head; a pull request's ref is refused. Each is checked out read only into a run's sandbox. Refused with surface. */
   repos?: string[];
-  /** Start the session with a command in place of a message to its agent: the text is `!` and the command, run in the new session's sandbox as for SessionPostInput.command. The session's first message is the command and how it came out, and no run starts. Refused with surface, act_as, post_only, listen, parent, source_alert and uploads, and where GET /api/sessions/options does not say `terminal` (409, and no session is made). */
+  /** Start the session with a command in place of a message to its agent: the text is `!` and the command, run in the new session's sandbox as for SessionPostInput.command. The session's first message is the command and how it came out, and no run starts. Refused with surface, act_as, post_only, listen, parent, source_alert and uploads, and where GET /api/v1/sessions/options does not say `terminal` (409, and no session is made). */
   command?: boolean;
 }
 
@@ -7487,7 +7509,7 @@ export interface SessionPostInput {
   surface?: SurfaceRef;
   /** The person said it in voice mode and the words were transcribed. It only marks the message. */
   spoken?: boolean;
-  /** The text is `!` and a command to run at once, as the caller, in the session's sandbox, under the rules and limits of runSandboxCommand: only where GET /api/sessions/options says `terminal`, only for someone who may post in the session, and only while no work is under way there (409). The message is posted with how the command came out (ThreadMessage.command) and starts no run; the agent reads it with the next message. Refused with uploads, answers, act_as or surface. */
+  /** The text is `!` and a command to run at once, as the caller, in the session's sandbox, under the rules and limits of runSandboxCommand: only where GET /api/v1/sessions/options says `terminal`, only for someone who may post in the session, and only while no work is under way there (409). The message is posted with how the command came out (ThreadMessage.command) and starts no run; the agent reads it with the next message. Refused with uploads, answers, act_as or surface. */
   command?: boolean;
   /** The @agent in text whose child receives this request. */
   agent?: string;
@@ -8137,11 +8159,6 @@ export interface StopSessionBody {
   children?: boolean;
 }
 
-export interface ListSessionsResponse {
-  sessions: AgentSessionSummary[];
-  next: string;
-}
-
 export interface ReviewedPullsResponse {
   pulls: ReviewedPull[];
 }
@@ -8238,11 +8255,6 @@ export interface CallA2aBody {
 }
 
 export interface GetAgentHuesResponse {
-  hues: Record<string, number>;
-  looks?: Record<string, AgentLook>;
-}
-
-export interface GetProjectAgentHuesResponse {
   hues: Record<string, number>;
   looks?: Record<string, AgentLook>;
 }
@@ -8391,11 +8403,6 @@ export interface ListRunEventsResponse {
   complete: boolean;
 }
 
-export interface ListThreadsResponse {
-  threads: ThreadSummary[];
-  next: string | null;
-}
-
 export interface PutMessageReactionBody {
   turn: string;
   emoji: "👍" | "👀" | "🎉" | "❤️" | "✅" | "🚩";
@@ -8424,16 +8431,16 @@ export interface ForkProjectBody {
   sources?: string[];
 }
 
+export interface ListThreadForksResponse {
+  forks: ThreadForkSummary[];
+}
+
 export interface ForkThreadBody {
   through: string;
   sources?: string[];
   title?: string;
   agents?: string[];
   mode?: ThreadMode;
-}
-
-export interface ListThreadForksResponse {
-  forks: ThreadForkSummary[];
 }
 
 export interface BringBackThreadResultBody {

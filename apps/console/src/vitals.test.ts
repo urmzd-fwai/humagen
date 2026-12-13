@@ -52,17 +52,21 @@ test("an API read counts to its first byte, with the server's part apart", () =>
   const held = collector("home");
   const read = (name: string, more: Partial<Measured>) =>
     held.entry(entry("resource", { name, ...more }));
-  read("https://console.test/api/sessions?limit=30", {
+  read("https://console.test/api/v1/sessions?limit=30", {
     startTime: 100,
     responseStart: 400,
     serverTiming: [{ name: "app", duration: 60 }],
   });
   // A stream stays open for minutes: its opening is what counts.
-  read("https://console.test/api/events", { startTime: 0, responseStart: 250, duration: 600_000 });
+  read("https://console.test/api/v1/events", {
+    startTime: 0,
+    responseStart: 250,
+    duration: 600_000,
+  });
   // Not the API, the report itself, and a read that never answered.
   read("https://console.test/assets/ui.js", { startTime: 0, responseStart: 30 });
-  read("https://console.test/api/vitals", { startTime: 0, responseStart: 30 });
-  read("https://console.test/api/me", { startTime: 0, responseStart: 0 });
+  read("https://console.test/api/v1/vitals", { startTime: 0, responseStart: 30 });
+  read("https://console.test/api/v1/me", { startTime: 0, responseStart: 0 });
   held.entry(entry("longtask", { duration: 80 }));
   held.entry(entry("longtask", { duration: 55.5 }));
   assert.deepEqual(held.take(), {

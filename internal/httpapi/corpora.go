@@ -12,22 +12,22 @@ import (
 // corpusRoutes are corpora: named bodies of knowledge, each holding sources
 // and catalog connectors (docs/architecture/sources.md#corpora). A corpus another reader cannot read
 // answers 404; only its owner changes it.
-func (s *Server) corpusRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/corpora", s.authed(auth.KnowledgeRead, s.listCorpora))
-	mux.HandleFunc("POST /api/corpora", s.authed(auth.KnowledgeWrite, s.createCorpus))
-	mux.HandleFunc("GET /api/corpora/{name}", s.authed(auth.KnowledgeRead, s.getCorpus))
-	mux.HandleFunc("PATCH /api/corpora/{name}", s.authed(auth.KnowledgeWrite, s.patchCorpus))
-	mux.HandleFunc("DELETE /api/corpora/{name}", s.authed(auth.KnowledgeWrite, s.deleteCorpus))
-	mux.HandleFunc("POST /api/corpora/{name}/members", s.authed(auth.KnowledgeWrite, s.addCorpusMember))
-	mux.HandleFunc("DELETE /api/corpora/{name}/members/{kind}/{member}", s.authed(auth.KnowledgeWrite, s.removeCorpusMember))
-	mux.HandleFunc("GET /api/corpora/{name}/search", s.authed(auth.KnowledgeRead, s.searchCorpus))
-	mux.HandleFunc("GET /api/corpora/{name}/graph", s.authed(auth.KnowledgeRead, s.corpusGraph))
-	mux.HandleFunc("POST /api/corpora/{name}/graph/build", s.authed(auth.KnowledgeWrite, s.buildCorpusGraph))
-	mux.HandleFunc("GET /api/graph", s.authed(auth.KnowledgeRead, s.workspaceGraph))
-	mux.HandleFunc("PUT /api/graph/nodes/{id}/owner", s.authed(auth.KnowledgeRead, s.decideOwner))
-	mux.HandleFunc("POST /api/corpora/{name}/ontology/infer", s.authed(auth.KnowledgeWrite, s.inferOntology))
-	mux.HandleFunc("POST /api/corpora/{name}/ontology/accept", s.authed(auth.KnowledgeWrite, s.acceptOntology))
-	mux.HandleFunc("POST /api/corpora/{name}/ontology/discard", s.authed(auth.KnowledgeWrite, s.discardOntology))
+func (s *Server) corpusRoutes(mux *routes) {
+	mux.HandleFunc("GET /api/v1/corpora", s.authed(auth.KnowledgeRead, s.listCorpora))
+	mux.HandleFunc("POST /api/v1/corpora", s.authed(auth.KnowledgeWrite, s.createCorpus))
+	mux.HandleFunc("GET /api/v1/corpora/{name}", s.authed(auth.KnowledgeRead, s.getCorpus))
+	mux.HandleFunc("PATCH /api/v1/corpora/{name}", s.authed(auth.KnowledgeWrite, s.patchCorpus))
+	mux.HandleFunc("DELETE /api/v1/corpora/{name}", s.authed(auth.KnowledgeWrite, s.deleteCorpus))
+	mux.HandleFunc("POST /api/v1/corpora/{name}/members", s.authed(auth.KnowledgeWrite, s.addCorpusMember))
+	mux.HandleFunc("DELETE /api/v1/corpora/{name}/members/{kind}/{member}", s.authed(auth.KnowledgeWrite, s.removeCorpusMember))
+	mux.HandleFunc("GET /api/v1/corpora/{name}/search", s.authed(auth.KnowledgeRead, s.searchCorpus))
+	mux.HandleFunc("GET /api/v1/corpora/{name}/graph", s.authed(auth.KnowledgeRead, s.corpusGraph))
+	mux.HandleFunc("POST /api/v1/corpora/{name}/graph/build", s.authed(auth.KnowledgeWrite, s.buildCorpusGraph))
+	mux.HandleFunc("GET /api/v1/graph", s.authed(auth.KnowledgeRead, s.workspaceGraph))
+	mux.HandleFunc("POST /api/v1/graph/nodes/{id}/owner", s.authed(auth.KnowledgeRead, s.decideOwner))
+	mux.HandleFunc("POST /api/v1/corpora/{name}/ontology/infer", s.authed(auth.KnowledgeWrite, s.inferOntology))
+	mux.HandleFunc("POST /api/v1/corpora/{name}/ontology/accept", s.authed(auth.KnowledgeWrite, s.acceptOntology))
+	mux.HandleFunc("POST /api/v1/corpora/{name}/ontology/discard", s.authed(auth.KnowledgeWrite, s.discardOntology))
 }
 
 func (s *Server) inferOntology(w http.ResponseWriter, r *http.Request, who auth.Principal) {

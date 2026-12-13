@@ -963,11 +963,7 @@ function chats(ids: Ids, call: ReturnType<typeof api>): Screen[] {
           let posts = 0;
           const requested = (request: import("playwright-core").Request) => {
             const path = new URL(request.url()).pathname;
-            if (
-              request.method() === "POST" &&
-              (path === "/api/threads" || path === "/api/sessions")
-            )
-              posts++;
+            if (request.method() === "POST" && path === "/api/v1/sessions") posts++;
           };
           page.on("request", requested);
           try {
@@ -1311,7 +1307,7 @@ function screens(ids: Ids, call: Call): Screen[] {
       path: "/settings/connections",
       act: async (page) => {
         await connectSystem(page);
-        await page.route("**/api/clients", (route) =>
+        await page.route("**/api/v1/clients", (route) =>
           route.fulfill({ status: 409, json: { error: "Connection limit reached." } }),
         );
         await submitConnection(page);
@@ -1324,7 +1320,7 @@ function screens(ids: Ids, call: Call): Screen[] {
       path: "/settings/connections",
       act: async (page) => {
         await connectSystem(page);
-        await page.route("**/api/clients", (route) => {
+        await page.route("**/api/v1/clients", (route) => {
           releasePending = () => route.abort();
         });
         await submitConnection(page);
@@ -1348,7 +1344,7 @@ function screens(ids: Ids, call: Call): Screen[] {
       name: "settings-read-audit-records",
       path: "/settings/read-audit",
       act: async (page) => {
-        await page.route("**/api/read-audit", (route) =>
+        await page.route("**/api/v1/read-audit", (route) =>
           route.fulfill({
             json: {
               records: [
@@ -1638,7 +1634,7 @@ async function artifactFixtures(page: Page, thread: string): Promise<void> {
     created_at: "2026-10-23T10:00:00Z",
     sha256: "a".repeat(64),
   });
-  await page.route("**/api/artifacts**", async (route) => {
+  await page.route("**/api/v1/artifacts**", async (route) => {
     const url = new URL(route.request().url());
     const parts = url.pathname.split("/").filter(Boolean);
     if (parts.length === 2)

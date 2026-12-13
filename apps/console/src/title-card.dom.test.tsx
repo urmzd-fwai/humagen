@@ -48,8 +48,8 @@ test("the first paint's mark goes when Splash's code cannot be read", async () =
   // The chunk answers 404: its read fails, and the page's own failure shows.
   Splash.preload = () => Promise.reject(new Error("404 /assets/Splash.js"));
   net = stubFetch({
-    "GET /api/me": () => nobody,
-    "GET /api/branding": () => servedBranding("Humagen"),
+    "GET /api/v1/me": () => nobody,
+    "GET /api/v1/branding": () => servedBranding("Humagen"),
   });
   render(<App />);
   await gone();
@@ -64,8 +64,8 @@ test("the first paint's mark goes on Splash, the sign-in card and the unreachabl
     window.history.replaceState(null, "", path);
     boot();
     net = stubFetch({
-      "GET /api/me": me,
-      "GET /api/branding": () => servedBranding("Humagen"),
+      "GET /api/v1/me": me,
+      "GET /api/v1/branding": () => servedBranding("Humagen"),
     });
     render(<App problem={name === "sign-in problem" ? "Sign in again." : undefined} />);
     await gone();
@@ -90,7 +90,7 @@ test("signed out, a deployment's own logo brands the card, and Humagen's mark is
   assert.equal(b.logo, "/branding/logo");
   assert.equal(b.logo_dark, null);
   assert.equal(b.logo_vector, false, "a logo the server does not call a vector is a raster");
-  net = stubFetch({ "GET /api/me": () => new Response("{}", { status: 401 }) });
+  net = stubFetch({ "GET /api/v1/me": () => new Response("{}", { status: 401 }) });
   render(<App problem={defaultCopy.splash.problems.expired} />);
   await screen.findByText(defaultCopy.splash.problems.expired);
   const logo = document.querySelector("main img") as HTMLImageElement | null;
@@ -103,7 +103,7 @@ test("a signed-out visitor can choose Sign In and keep their destination", async
   const path = "/messages/session-123?tab=history";
   window.history.replaceState(null, "", path);
   boot();
-  net = stubFetch({ "GET /api/me": () => new Response("{}", { status: 401 }) });
+  net = stubFetch({ "GET /api/v1/me": () => new Response("{}", { status: 401 }) });
   render(<App />);
 
   const signIn = await screen.findByRole<HTMLAnchorElement>("link", {
@@ -124,8 +124,8 @@ test("sign-out shows its card without waiting on the intro and keeps focus if it
   });
   TitleIntro.preload = () => chunk.then(realIntroPreload);
   net = stubFetch({
-    "GET /api/me": () => nobody,
-    "GET /api/branding": () => servedBranding("Humagen"),
+    "GET /api/v1/me": () => nobody,
+    "GET /api/v1/branding": () => servedBranding("Humagen"),
     "POST /auth/logout": () => undefined,
   });
   render(<App />);
@@ -153,7 +153,7 @@ test("the platform not reachable draws the logo it can, and an empty place where
   m.name = "humagen-logo";
   m.content = "/branding/logo";
   document.head.append(m);
-  net = stubFetch({ "GET /api/me": () => new Response("bad gateway", { status: 502 }) });
+  net = stubFetch({ "GET /api/v1/me": () => new Response("bad gateway", { status: 502 }) });
   render(<App />);
   await screen.findByText(defaultCopy.splash.unreachable);
   assert.equal(document.querySelector("main svg.hm-mark"), null, "Humagen's mark is drawn");

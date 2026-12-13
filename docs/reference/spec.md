@@ -604,7 +604,7 @@ Entries are searched like knowledge, with `knowledge.embedder` when one is set.
 | Field | Meaning |
 |-------|---------|
 | `owner` | The person whose credential the connector uses. Required. They see its entries, may publish them, and may query it |
-| `project` | Whose members see its entries while the owner publishes them (`POST /api/catalog/connectors/{name}/publish`). Left out, the workspace |
+| `project` | Whose members see its entries while the owner publishes them (`POST /api/v1/catalog/connectors/{name}/publish`). Left out, the workspace |
 | `refresh` | How often it is crawled, at least `1h` |
 
 | Kind | Block | Credentials |
@@ -650,7 +650,7 @@ the dry run's statement check is the first guard, the credential the last.
 
 `rooms` protects the server from a conversation with a great many readers
 (RFC 0004, "A million people in one room"). A conversation's stream
-(`GET /api/events?thread=<id>`) is sent every event as it happens while the
+(`GET /api/v1/events?thread=<id>`) is sent every event as it happens while the
 conversation has at most `coalesce_above` readers on the server. Past that,
 each reader is sent at once only the messages they posted or are named in,
 the runs they asked for and the questions put to them, and the rest as one
@@ -1154,8 +1154,8 @@ against the run budget and the workspace and agent spending limits.
 | `openai`, `groq` | none: the adapter cannot send it, so Humagen's tool runs |
 
 A provider a workspace's administrators set up takes the same list as
-`native_tools` (`PUT /api/model-providers/{name}`).
-`GET /api/model-providers/{name}/native-tools?model=M` reports which native
+`native_tools` (`PUT /api/v1/model-providers/{name}`).
+`GET /api/v1/model-providers/{name}/native-tools?model=M` reports which native
 tools the model has, which the provider allows, and which a turn would use.
 
 ### Workload identity
@@ -1258,7 +1258,7 @@ bounded on every path:
 | A message that names no agent where the default is `*` | the best 3 matches search finds; none when nothing matches |
 | A reply a Slack thread listens to | the thread's own agents (those it selected, its default, the Slack app's named `default_agent`, else those that answered in it), at most 5; a thread with none asks the best 3 matches, and none when nothing matches. A reply its poster may not post is refused first, and asks nothing |
 | A message posted while agents work | one question, about the follow-up |
-| `GET /api/join` | the best 3 matches, and only for a caller who holds `runs:write`; anyone else gets what search found, with nothing asked |
+| `POST /api/v1/routing-previews` | the best 3 matches, and only for a caller who holds `runs:write`; anyone else gets what search found, with nothing asked |
 
 Each call is counted in the usage ledger as a model call, toward the
 workspace, the project and the agent it asked about. A call the provider
@@ -1270,7 +1270,7 @@ question that fails or times out is a no.
 
 Set here, it is applied at every start; left out, it is the console's
 (Settings, Workspace, Routing). It changes through its own route,
-`PUT /api/settings/router`, which takes `clients:write`; a workspace settings
+`PUT /api/v1/settings/router`, which takes `clients:write`; a workspace settings
 write keeps it as it is.
 A program built on Humagen may pass its own asker as `platform.Config.Router`,
 which comes first.
@@ -1311,7 +1311,7 @@ under a name the console does not have fails the start rather than a page.
 The server writes the deployment's name, theme color and stylesheet into the
 console's page and manifest as it serves them, so nothing is rebuilt and the
 checkout stays clean. A workspace's reaches the console through
-`GET /api/branding`.
+`GET /api/v1/branding`.
 
 Some of a workspace's identity lives outside Humagen. A Slack app's icon and
 its bot's picture are set on the app's page at api.slack.com: Slack's
@@ -1793,7 +1793,7 @@ past four levels, or that breaks a kind or openness rule fails the start.
 
 `run` on `workspace` or on a project sets what every run filed there and
 below may do, and what it prefers. A person adds their own level through
-`PUT /api/me/context`. Each setting is one of two kinds:
+`PUT /api/v1/me/context`. Each setting is one of two kinds:
 
 | Setting | Kind | Left out everywhere | Rule |
 |---------|------|---------------------|------|
@@ -1856,7 +1856,7 @@ An MCP tool is reached with one of two credentials, as its
 | `credential_scope` | Reached with | When there is none |
 |---|---|---|
 | `shared` (the default) | its `credential`, the same for every run | nobody's run gets its tools |
-| `person` | the credential of the person the run acts for, which each person connects for themselves in the console (Your connections) or with `PUT /api/me/credentials/{tool}` | that person's run gets no tools from it, and the agent is told they have not connected one |
+| `person` | the credential of the person the run acts for, which each person connects for themselves in the console (Your connections) or with `PUT /api/v1/me/credentials/{tool}` | that person's run gets no tools from it, and the agent is told they have not connected one |
 
 A person-scoped tool names no `credential`, and one that does is refused: a
 person with no credential of their own is never given a shared one. Its
@@ -1969,8 +1969,8 @@ refused when it fires, with an alert saying which package to install (Core for
 the project and the projects below it.
 
 The console makes two such schedules with one press, from presets the
-server writes (`presets` on `GET /api/schedules`), each sent as it is to
-`POST /api/schedules`. Neither is made unless a person presses for it, and
+server writes (`presets` on `GET /api/v1/schedules`), each sent as it is to
+`POST /api/v1/schedules`. Neither is made unless a person presses for it, and
 each is left out once made:
 
 | Preset | Offered | What it is |
@@ -2099,7 +2099,7 @@ does the job, and that page's own control and permission act there.
 `workspace.suggestions: {enabled: true, off: []}` is the default.
 `enabled: false` turns every kind off, and `off` names the kinds that are not
 raised. Left out, the setting is the console's (`suggestions` in
-`PUT /api/settings`, kept when a write leaves it out). A kind that does not
+`PUT /api/v1/settings`, kept when a write leaves it out). A kind that does not
 exist fails `humagenctl config check` and the start, and a settings write that
 names one is 400. A pass resolves the open suggestions of a kind turned off.
 
@@ -2112,9 +2112,9 @@ names one is 400. A pass resolves the open suggestions of a kind turned off.
 | `skill.proposed` | An owner of a project proposed one of its published skills to the workspace (RFC 0020). Its body counts the skill's uses when it was proposed, and the project words a reviewer must allow. | The owners the root project names who may read alerts and write the workspace library. Else `role:admin`. | `/library/skills?scope=workspace&proposal=<id>`, the proposal on the Skills page | The proposal is approved or declined. |
 
 - **Who sees it.** Only the people in its `who`. Nobody else finds it in
-  `GET /api/alerts`, with `mine` or without, and `PATCH /api/alerts/{id}`
-  and `POST /api/alerts/{id}/ack` answer them 404. It never counts in
-  `GET /api/alerts/count`, sends no notification and makes no inbox message.
+  `GET /api/v1/alerts`, with `mine` or without, and `PATCH /api/v1/alerts/{id}`
+  and `POST /api/v1/alerts/{id}/ack` answer them 404. It never counts in
+  `GET /api/v1/alerts/count`, sends no notification and makes no inbox message.
 - **What it says.** The agent's shown name and counts, such as "Humagen
   Writer: 2 flagged answers", with counts by reason in its body, such as
   "Incomplete 1, Wrong 1". It never quotes a message. A count holds only the
@@ -2153,7 +2153,7 @@ names one is 400. A pass resolves the open suggestions of a kind turned off.
 
 Broken machinery is not a suggestion. Workspace maintenance raises a Normal
 alert of kind `workspace` for it, on the leader every 15 minutes. It sits
-in its recipient's alert session, counts in `GET /api/alerts/count`, and
+in its recipient's alert session, counts in `GET /api/v1/alerts/count`, and
 resolves itself once its cause is gone. There is no cap.
 
 | Cause | For | Opens | Resolves when |
@@ -2181,7 +2181,7 @@ summaries and approval decisions. A field left out takes its default, and
 zero starts or spends nothing. A value below zero fails `humagenctl config
 check` and the start. Left out, the ceiling is the default again at the
 next start. A settings write from the console leaves it as it is, and
-`GET /api/settings` shows it as `housekeeping`.
+`GET /api/v1/settings` shows it as `housekeeping`.
 
 The workspace's spend and token limits hold housekeeping too. At a limit or
 at the ceiling, each job does without its model:
@@ -2210,7 +2210,7 @@ the limit's own budget alerts tell it.
 
 Each naming call is counted in the usage ledger toward the workspace, the
 session's project and its agent, priced as a turn's calls are.
-`GET /api/usage` reports `housekeeping`: the ceiling, today's runs and spend,
+`GET /api/v1/usage` reports `housekeeping`: the ceiling, today's runs and spend,
 and each job's last 7 days, `naming` ("Session naming") first.
 
 ## Which level a knob lives at

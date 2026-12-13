@@ -15,7 +15,7 @@ const emojis = [
   ["🚩", "Flag"],
 ] as const;
 
-const reactionPath = (thread: string) => `/api/threads/${encodeURIComponent(thread)}/reactions`;
+const reactionPath = (thread: string) => `/api/v1/sessions/${encodeURIComponent(thread)}/reactions`;
 function readReactions(thread: string, turns: string[]) {
   const query = new URLSearchParams();
   for (const turn of turns) query.append("turn", turn);

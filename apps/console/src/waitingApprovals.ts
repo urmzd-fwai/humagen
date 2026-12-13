@@ -23,7 +23,7 @@ export function useWaitingApprovals(enabled: boolean, signal: unknown): number {
     let live = true;
     call<{ messages: QueuedApproval[] }>(
       "GET",
-      `/api/inbox?${new URLSearchParams({ kind: "approval", state: "open", limit: String(MOST) })}`,
+      `/api/v1/inbox?${new URLSearchParams({ kind: "approval", state: "open", limit: String(MOST) })}`,
     )
       .then((r) => live && setCount(answerable(r.messages)))
       .catch(() => {});

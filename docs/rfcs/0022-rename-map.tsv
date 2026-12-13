@@ -1,0 +1,464 @@
+method	old_path	new_path	reason
+GET	/.well-known/agent-card.json	/.well-known/agent-card.json	unchanged: not under /api (probe, sign-in, asset, short link or signed webhook)
+GET	/agent-marks/{tenant}/{file}	/agent-marks/{tenant}/{file}	unchanged: not under /api (probe, sign-in, asset, short link or signed webhook)
+POST	/api/a2a	/api/a2a	stable: an outside caller keeps this URL; not versioned, no Deprecation
+GET	/api/access/explain	/api/v1/me/access	verb: the explanation is only ever about the caller, so it is a read under me
+GET	/api/action-policy	/api/v1/action-policy	prefix
+PUT	/api/action-policy	/api/v1/action-policy	prefix
+GET	/api/agent-controls	/api/v1/agent-control	singleton named in the plural; the same handler serves /agents/{name}/control
+PUT	/api/agent-controls	/api/v1/agent-control	singleton named in the plural; the same handler serves /agents/{name}/control
+GET	/api/agent-hues	/api/v1/agent-hues	prefix
+GET	/api/agent-network	/api/v1/agent-network	prefix
+GET	/api/agent-roster	/api/v1/agent-roster	prefix
+POST	/api/agent-setups	/api/v1/agent-setups	prefix
+GET	/api/agent-setups/{name}	/api/v1/agent-setups/{name}	prefix
+PUT	/api/agent-setups/{name}	/api/v1/agent-setups/{name}	prefix
+POST	/api/agent-setups/{name}/activate	/api/v1/agent-setups/{name}/activate	prefix
+POST	/api/agent-setups/{name}/resume	/api/v1/agent-setups/{name}/resume	prefix
+POST	/api/agent-setups/{name}/test	/api/v1/agent-setups/{name}/test	prefix
+GET	/api/agent-templates	/api/v1/agent-templates	prefix
+GET	/api/agents	/api/v1/agents	prefix
+POST	/api/agents	/api/v1/agents	prefix
+DELETE	/api/agents/{name}	/api/v1/agents/{name}	prefix
+PUT	/api/agents/{name}	/api/v1/agents/{name}	prefix
+GET	/api/agents/{name}/action-policy	/api/v1/agents/{name}/action-policy	prefix
+PUT	/api/agents/{name}/action-policy	/api/v1/agents/{name}/action-policy	prefix
+GET	/api/agents/{name}/call-policy	/api/v1/agents/{name}/call-policy	prefix
+PUT	/api/agents/{name}/call-policy	/api/v1/agents/{name}/call-policy	prefix
+GET	/api/agents/{name}/changes	/api/v1/agents/{name}/changes	prefix
+GET	/api/agents/{name}/control	/api/v1/agents/{name}/control	prefix
+PUT	/api/agents/{name}/control	/api/v1/agents/{name}/control	prefix
+GET	/api/agents/{name}/health	/api/v1/agents/{name}/health	prefix
+GET	/api/agents/{name}/history	/api/v1/agents/{name}/history	prefix
+PUT	/api/agents/{name}/home	/api/v1/agents/{name}/home	prefix
+GET	/api/agents/{name}/look	/api/v1/agents/{name}/look	prefix
+PUT	/api/agents/{name}/look	/api/v1/agents/{name}/look	prefix
+PUT	/api/agents/{name}/mark	/api/v1/agents/{name}/mark	prefix
+DELETE	/api/agents/{name}/memory	/api/v1/agents/{name}/memory	prefix
+GET	/api/agents/{name}/memory	/api/v1/agents/{name}/memory	prefix
+POST	/api/agents/{name}/memory	/api/v1/agents/{name}/memory	prefix
+POST	/api/agents/{name}/memory/approve	/api/v1/agents/{name}/memory/approve	prefix
+POST	/api/agents/{name}/memory/ask	/api/v1/agents/{name}/memory/ask	prefix
+GET	/api/agents/{name}/memory/settings	/api/v1/agents/{name}/memory/settings	prefix
+PUT	/api/agents/{name}/memory/settings	/api/v1/agents/{name}/memory/settings	prefix
+DELETE	/api/agents/{name}/memory/{id}	/api/v1/agents/{name}/memory/{id}	prefix
+PUT	/api/agents/{name}/memory/{id}	/api/v1/agents/{name}/memory/{id}	prefix
+GET	/api/agents/{name}/reachable	/api/v1/agents/{name}/reachable	prefix
+POST	/api/agents/{name}/reset	/api/v1/agents/{name}/reset	prefix
+GET	/api/agents/{name}/skills	/api/v1/agents/{name}/skills	prefix
+PUT	/api/agents/{name}/skills	/api/v1/agents/{name}/skills	prefix
+GET	/api/agents/{name}/slack-app	/api/v1/agents/{name}/slack-app	prefix
+POST	/api/agents/{name}/slack-app	/api/v1/agents/{name}/slack-app	prefix
+GET	/api/alert-rules	/api/v1/alert-rules	prefix
+POST	/api/alert-rules	/api/v1/alert-rules	prefix
+DELETE	/api/alert-rules/{name}	/api/v1/alert-rules/{name}	prefix
+PUT	/api/alert-rules/{name}	/api/v1/alert-rules/{name}	prefix
+GET	/api/alerts	/api/v1/alerts	prefix
+GET	/api/alerts/count	/api/v1/alerts/count	prefix
+PATCH	/api/alerts/{id}	/api/v1/alerts/{id}	prefix
+POST	/api/alerts/{id}/ack	/api/v1/alerts/{id}/ack	prefix
+POST	/api/alerts/{id}/review	/api/v1/alerts/{id}/review	prefix
+POST	/api/alerts/{id}/triage	/api/v1/alerts/{id}/triage	prefix
+GET	/api/analytics	/api/v1/analytics	prefix
+GET	/api/artifacts	/api/v1/artifacts	prefix
+DELETE	/api/artifacts/{id}	/api/v1/artifacts/{id}	prefix
+GET	/api/artifacts/{id}	/api/v1/artifacts/{id}	prefix
+GET	/api/artifacts/{id}/content	/api/v1/artifacts/{id}/content	prefix
+GET	/api/artifacts/{id}/pdf	/api/v1/artifacts/{id}/pdf	prefix
+POST	/api/artifacts/{id}/promote-knowledge	/api/v1/artifacts/{id}/promote-knowledge	prefix
+POST	/api/artifacts/{id}/promote-memory	/api/v1/artifacts/{id}/promote-memory	prefix
+GET	/api/artifacts/{id}/versions	/api/v1/artifacts/{id}/versions	prefix
+GET	/api/assignments	/api/v1/assignments	prefix
+POST	/api/assignments	/api/v1/assignments	prefix
+GET	/api/assignments/{id}	/api/v1/assignments/{id}	prefix
+PUT	/api/assignments/{id}	/api/v1/assignments/{id}	prefix
+POST	/api/assignments/{id}/run	/api/v1/assignments/{id}/run	prefix
+GET	/api/audit	/api/v1/audit	prefix
+GET	/api/branding	/api/v1/branding	prefix
+GET	/api/branding/fonts/{name}	/api/v1/branding/fonts/{name}	prefix
+GET	/api/branding/logo	/api/v1/branding/logo	prefix
+GET	/api/branding/logo/dark	/api/v1/branding/logo/dark	prefix
+GET	/api/branding/style.css	/api/v1/branding/style.css	prefix
+GET	/api/catalog	/api/v1/catalog	prefix
+POST	/api/catalog/connectors/bigquery	/api/v1/catalog/connectors/bigquery	prefix
+GET	/api/catalog/connectors/bigquery/setup	/api/v1/catalog/connectors/bigquery/setup	prefix
+POST	/api/catalog/connectors/snowflake	/api/v1/catalog/connectors/snowflake	prefix
+POST	/api/catalog/connectors/{name}/crawl	/api/v1/catalog/connectors/{name}/crawl	prefix
+DELETE	/api/catalog/connectors/{name}/login	/api/v1/catalog/connectors/{name}/login	prefix
+PUT	/api/catalog/connectors/{name}/login	/api/v1/catalog/connectors/{name}/login	prefix
+DELETE	/api/catalog/connectors/{name}/publish	/api/v1/catalog/connectors/{name}/publish	prefix
+POST	/api/catalog/connectors/{name}/publish	/api/v1/catalog/connectors/{name}/publish	prefix
+POST	/api/catalog/connectors/{name}/reconnect	/api/v1/catalog/connectors/{name}/reconnect	prefix
+GET	/api/clients	/api/v1/clients	prefix
+POST	/api/clients	/api/v1/clients	prefix
+DELETE	/api/clients/{id}	/api/v1/clients/{id}	prefix
+GET	/api/clients/{id}	/api/v1/clients/{id}	prefix
+PUT	/api/clients/{id}	/api/v1/clients/{id}	prefix
+GET	/api/clients/{id}/accounts	/api/v1/clients/{id}/accounts	prefix
+DELETE	/api/clients/{id}/accounts/{account}	/api/v1/clients/{id}/accounts/{account}	prefix
+GET	/api/clients/{id}/accounts/{account}	/api/v1/clients/{id}/accounts/{account}	prefix
+GET	/api/clients/{id}/bindings	/api/v1/clients/{id}/bindings	prefix
+GET	/api/clients/{id}/capabilities	/api/v1/clients/{id}/capabilities	prefix
+PUT	/api/clients/{id}/capabilities	/api/v1/clients/{id}/capabilities	prefix
+POST	/api/clients/{id}/check	/api/v1/clients/{id}/check	prefix
+GET	/api/clients/{id}/delivery	/api/v1/clients/{id}/delivery	prefix
+GET	/api/clients/{id}/repositories	/api/v1/clients/{id}/repositories	prefix
+DELETE	/api/clients/{id}/repositories/{owner}/{repo}	/api/v1/clients/{id}/repositories/{owner}/{repo}	prefix
+GET	/api/clients/{id}/repositories/{owner}/{repo}	/api/v1/clients/{id}/repositories/{owner}/{repo}	prefix
+PUT	/api/clients/{id}/repositories/{owner}/{repo}	/api/v1/clients/{id}/repositories/{owner}/{repo}	prefix
+GET	/api/clients/{id}/repositories/{owner}/{repo}/context	/api/v1/clients/{id}/repositories/{owner}/{repo}/context	prefix
+POST	/api/clients/{id}/repositories/{owner}/{repo}/context/skills/{name}/import	/api/v1/clients/{id}/repositories/{owner}/{repo}/skill-imports	depth: 9 segments; the skill name moves to the body and the import is created in a collection
+POST	/api/connections/consents/end	/api/v1/connections/consents/end	prefix
+GET	/api/connections/presets	/api/v1/connections/presets	prefix
+DELETE	/api/connections/{provider}	/api/v1/connections/{provider}	prefix
+GET	/api/connections/{provider}	/api/v1/connections/{provider}	prefix
+POST	/api/connections/{provider}/authorize	/api/v1/connections/{provider}/authorize	prefix
+POST	/api/connections/{provider}/callback	/api/connections/{provider}/callback	stable: an outside caller keeps this URL; not versioned, no Deprecation
+POST	/api/connections/{provider}/check	/api/v1/connections/{provider}/check	prefix
+DELETE	/api/connections/{provider}/credentials/{credential_id}	/api/v1/connections/{provider}/credentials/{credential_id}	prefix
+GET	/api/corpora	/api/v1/corpora	prefix
+POST	/api/corpora	/api/v1/corpora	prefix
+DELETE	/api/corpora/{name}	/api/v1/corpora/{name}	prefix
+GET	/api/corpora/{name}	/api/v1/corpora/{name}	prefix
+PATCH	/api/corpora/{name}	/api/v1/corpora/{name}	prefix
+GET	/api/corpora/{name}/graph	/api/v1/corpora/{name}/graph	prefix
+POST	/api/corpora/{name}/graph/build	/api/v1/corpora/{name}/graph/build	prefix
+POST	/api/corpora/{name}/members	/api/v1/corpora/{name}/members	prefix
+DELETE	/api/corpora/{name}/members/{kind}/{member}	/api/v1/corpora/{name}/members/{kind}/{member}	prefix
+POST	/api/corpora/{name}/ontology/accept	/api/v1/corpora/{name}/ontology/accept	prefix
+POST	/api/corpora/{name}/ontology/discard	/api/v1/corpora/{name}/ontology/discard	prefix
+POST	/api/corpora/{name}/ontology/infer	/api/v1/corpora/{name}/ontology/infer	prefix
+GET	/api/corpora/{name}/search	/api/v1/corpora/{name}/search	prefix
+GET	/api/deletions	/api/v1/deletions	prefix
+POST	/api/deletions/{id}/approve	/api/v1/deletions/{id}/approve	prefix
+POST	/api/deletions/{id}/reject	/api/v1/deletions/{id}/reject	prefix
+GET	/api/discovery	/api/discovery	stable: an outside caller keeps this URL; not versioned, no Deprecation
+GET	/api/eval-candidates	/api/v1/eval-candidates	prefix
+DELETE	/api/eval-candidates/{id}	/api/v1/eval-candidates/{id}	prefix
+POST	/api/eval-candidates/{id}/accept	/api/v1/eval-candidates/{id}/accept	prefix
+GET	/api/evals	/api/v1/evals	prefix
+POST	/api/evals	/api/v1/evals	prefix
+DELETE	/api/evals/{name}	/api/v1/evals/{name}	prefix
+PUT	/api/evals/{name}	/api/v1/evals/{name}	prefix
+POST	/api/evals/{name}/run	/api/v1/evals/{name}/run	prefix
+GET	/api/evals/{name}/runs	/api/v1/evals/{name}/runs	prefix
+GET	/api/events	/api/v1/events	prefix
+POST	/api/files/copy	/api/v1/files/copy	prefix
+GET	/api/files/raw	/api/v1/files/raw	prefix
+PUT	/api/files/raw	/api/v1/files/raw	prefix
+GET	/api/files/shares	/api/v1/files/shares	prefix
+POST	/api/files/shares	/api/v1/files/shares	prefix
+DELETE	/api/files/shares/{id}	/api/v1/files/shares/{id}	prefix
+GET	/api/files/shares/{id}/raw	/api/v1/files/shares/{id}/raw	prefix
+GET	/api/find-help	/api/v1/help-suggestions	top-level verb: the answer is a list of suggestions
+GET	/api/github/issue	/api/v1/github/issue	prefix
+GET	/api/github/pull	/api/v1/github/pull	prefix
+GET	/api/github/source	/api/v1/github/source	prefix
+GET	/api/graph	/api/v1/graph	prefix
+PUT	/api/graph/nodes/{id}/owner	/api/v1/graph/nodes/{id}/owner	prefix; method PUT->POST: the body names an action (internal/platform/graph.go:535)
+GET	/api/handoffs	/api/v1/handoffs	prefix
+GET	/api/handoffs/{id}	/api/v1/handoffs/{id}	prefix
+PUT	/api/handoffs/{id}	/api/v1/handoffs/{id}	prefix
+GET	/api/health	/api/health	stable: an outside caller keeps this URL; not versioned, no Deprecation
+GET	/api/housekeeping/events	/api/v1/housekeeping/events	prefix
+POST	/api/housekeeping/events/{id}/retry	/api/v1/housekeeping/events/{id}/retry	prefix
+GET	/api/housekeeping/runs	/api/v1/housekeeping/runs	prefix
+GET	/api/images	/api/v1/images	prefix
+POST	/api/images	/api/v1/images	prefix
+DELETE	/api/images/{id}	/api/v1/images/{id}	prefix
+PATCH	/api/images/{id}	/api/v1/images/{id}	prefix
+GET	/api/inbox	/api/v1/inbox	prefix
+GET	/api/inbox/count	/api/v1/inbox/count	prefix
+POST	/api/inbox/marks	/api/v1/inbox/marks	prefix
+POST	/api/inbox/read-all	/api/v1/inbox/read-all	prefix
+GET	/api/inbox/{id}	/api/v1/inbox/{id}	prefix
+PUT	/api/inbox/{id}/deliveries/{client}	/api/v1/inbox/{id}/deliveries/{client}	prefix
+POST	/api/inbox/{id}/dismiss	/api/v1/inbox/{id}/dismiss	prefix
+POST	/api/inbox/{id}/parts/{part}/resolve	/api/v1/inbox/{id}/parts/{part}/resolve	prefix
+POST	/api/inbox/{id}/read	/api/v1/inbox/{id}/read	prefix
+POST	/api/inbox/{id}/snooze	/api/v1/inbox/{id}/snooze	prefix
+POST	/api/inbox/{id}/unhide	/api/v1/inbox/{id}/unhide	prefix
+GET	/api/join	/api/v1/routing-previews	top-level verb; method GET->POST: it asks each agent whether it would answer, which spends (internal/httpapi/server.go:1173)
+GET	/api/journal	/api/v1/journal	prefix
+GET	/api/knowledge	/api/v1/knowledge	prefix
+POST	/api/knowledge	/api/v1/knowledge	prefix
+GET	/api/knowledge/search	/api/v1/knowledge/search	prefix
+DELETE	/api/knowledge/{name}	/api/v1/knowledge/{name}	prefix
+DELETE	/api/knowledge/{name}/attachment	/api/v1/knowledge/{name}/attachment	prefix
+PUT	/api/knowledge/{name}/attachment	/api/v1/knowledge/{name}/attachment	prefix
+GET	/api/knowledge/{name}/attachments	/api/v1/knowledge/{name}/attachments	prefix
+PUT	/api/knowledge/{name}/configuration	/api/v1/knowledge/{name}/configuration	prefix
+PUT	/api/knowledge/{name}/credential	/api/v1/knowledge/{name}/credential	prefix
+GET	/api/knowledge/{name}/dependencies	/api/v1/knowledge/{name}/dependencies	prefix
+GET	/api/knowledge/{name}/documents	/api/v1/knowledge/{name}/documents	prefix
+POST	/api/knowledge/{name}/documents	/api/v1/knowledge/{name}/documents	prefix
+DELETE	/api/knowledge/{name}/documents/{id}	/api/v1/knowledge/{name}/documents/{id}	prefix
+PUT	/api/knowledge/{name}/documents/{id}	/api/v1/knowledge/{name}/documents/{id}	prefix; method PUT->PATCH: the body sets one field, excluded (internal/httpapi/observe.go:773)
+POST	/api/knowledge/{name}/documents/{id}/continue	/api/v1/knowledge/{name}/documents/{id}/continue	prefix
+PUT	/api/knowledge/{name}/documents/{id}/text	/api/v1/knowledge/{name}/documents/{id}/text	prefix
+POST	/api/knowledge/{name}/imports	/api/v1/knowledge/{name}/imports	prefix
+PUT	/api/knowledge/{name}/imports/{id}	/api/v1/knowledge/{name}/imports/{id}	prefix
+POST	/api/knowledge/{name}/replace	/api/v1/knowledge/{name}/replace	prefix
+GET	/api/knowledge/{name}/resources	/api/v1/knowledge/{name}/resources	prefix
+POST	/api/knowledge/{name}/snapshot	/api/v1/knowledge/{name}/snapshot	prefix
+POST	/api/knowledge/{name}/sync	/api/v1/knowledge/{name}/sync	prefix
+PUT	/api/knowledge/{name}/sync-settings	/api/v1/knowledge/{name}/sync-settings	prefix
+POST	/api/knowledge/{name}/variants	/api/v1/knowledge/{name}/variants	prefix
+DELETE	/api/knowledge/{name}/variants/{variant}	/api/v1/knowledge/{name}/variants/{variant}	prefix
+GET	/api/library/memory	/api/v1/library/memory	prefix
+GET	/api/library/proposals	/api/v1/library/proposals	prefix
+GET	/api/library/proposals/{id}	/api/v1/library/proposals/{id}	prefix
+POST	/api/library/proposals/{id}/approve	/api/v1/library/proposals/{id}/approve	prefix
+POST	/api/library/proposals/{id}/decline	/api/v1/library/proposals/{id}/decline	prefix
+GET	/api/library/skills	/api/v1/library/skills	prefix
+POST	/api/library/skills	/api/v1/library/skills	prefix
+GET	/api/library/skills/{id}	/api/v1/library/skills/{id}	prefix
+GET	/api/library/skills/{id}/versions/{version}/agents	/api/v1/library/skills/{id}/versions/{version}/agents	prefix
+POST	/api/library/skills/{id}/versions/{version}/promote	/api/v1/library/skills/{id}/versions/{version}/promote	prefix
+POST	/api/library/skills/{id}/versions/{version}/propose	/api/v1/library/skills/{id}/versions/{version}/propose	prefix
+POST	/api/library/skills/{id}/versions/{version}/publish	/api/v1/library/skills/{id}/versions/{version}/publish	prefix
+POST	/api/library/skills/{id}/versions/{version}/test	/api/v1/library/skills/{id}/versions/{version}/test	prefix
+GET	/api/marks	/api/v1/marks	prefix
+POST	/api/marks/steps	/api/v1/marks/steps	prefix
+POST	/api/marks/tips	/api/v1/marks/tips	prefix
+POST	/api/mcp	/api/mcp	stable: an outside caller keeps this URL; not versioned, no Deprecation
+GET	/api/me	/api/v1/me	prefix
+GET	/api/me/action-policy	/api/v1/me/action-policy	prefix
+PUT	/api/me/action-policy	/api/v1/me/action-policy	prefix
+GET	/api/me/background	/api/v1/me/background	prefix
+POST	/api/me/background/{id}/stop	/api/v1/me/background/{id}/stop	prefix
+GET	/api/me/context	/api/v1/me/context	prefix
+PUT	/api/me/context	/api/v1/me/context	prefix
+GET	/api/me/credentials	/api/v1/me/credentials	prefix
+DELETE	/api/me/credentials/{provider}	/api/v1/me/credentials/{provider}	prefix
+PUT	/api/me/credentials/{provider}	/api/v1/me/credentials/{provider}	prefix
+DELETE	/api/me/memory	/api/v1/me/memory	prefix
+GET	/api/me/memory	/api/v1/me/memory	prefix
+POST	/api/me/memory	/api/v1/me/memory	prefix
+POST	/api/me/memory/approve	/api/v1/me/memory/approve	prefix
+POST	/api/me/memory/ask	/api/v1/me/memory/ask	prefix
+DELETE	/api/me/memory/{id}	/api/v1/me/memory/{id}	prefix
+PUT	/api/me/memory/{id}	/api/v1/me/memory/{id}	prefix
+GET	/api/me/notifications	/api/v1/me/notifications	prefix
+POST	/api/me/notifications/{id}/ack	/api/v1/me/notifications/{id}/ack	prefix
+POST	/api/me/tell-admin	/api/v1/me/tell-admin	prefix
+POST	/api/me/tool-servers/review	/api/v1/me/tool-servers/review	prefix
+POST	/api/me/tool-servers/review/{credential_id}	/api/v1/me/tool-servers/review/{credential_id}	prefix
+POST	/api/me/vault/lookup	/api/v1/me/vault/lookup	prefix
+POST	/api/me/vault/rows	/api/v1/me/vault/rows	prefix
+GET	/api/memory/files	/api/v1/memory/files	prefix
+DELETE	/api/memory/files/content	/api/v1/memory/files/content	prefix
+GET	/api/memory/files/content	/api/v1/memory/files/content	prefix
+PUT	/api/memory/files/content	/api/v1/memory/files/content	prefix
+GET	/api/memory/files/history	/api/v1/memory/files/history	prefix
+POST	/api/memory/files/proposals/{id}	/api/v1/memory/files/proposals/{id}	prefix
+POST	/api/memory/files/restore	/api/v1/memory/files/restore	prefix
+GET	/api/memory/pending	/api/v1/memory/pending	prefix
+POST	/api/memory/promote	/api/v1/memory/promote	prefix
+GET	/api/memory/search	/api/v1/memory/search	prefix
+GET	/api/mentions	/api/v1/mentions	prefix
+GET	/api/messages	/api/v1/sessions	consolidate: lists root sessions, which is GET /api/v1/sessions?roots=true
+POST	/api/messages	/api/v1/messages	prefix
+GET	/api/messages/{id}	/api/v1/messages/{id}	prefix; v1 takes a message id only (session:message), a session id reads GET /api/v1/sessions/{id}
+POST	/api/messages/{id}	/api/v1/messages/{id}/children	POST to an item: follow-up messages are created in the message's children collection
+POST	/api/messages/{id}/answer	/api/v1/messages/{id}/answer	prefix
+POST	/api/messages/{id}/context	/api/v1/messages/{id}/context	prefix
+POST	/api/messages/{id}/feedback	/api/v1/messages/{id}/feedback	prefix
+POST	/api/messages/{id}/stop	/api/v1/messages/{id}/stop	prefix
+GET	/api/messages/{id}/stream	/api/v1/messages/{id}/stream	prefix
+GET	/api/messages/{id}/trace	/api/v1/messages/{id}/trace	prefix
+GET	/api/model-providers	/api/v1/model-providers	prefix
+DELETE	/api/model-providers/{name}	/api/v1/model-providers/{name}	prefix
+PATCH	/api/model-providers/{name}	/api/v1/model-providers/{name}	prefix
+PUT	/api/model-providers/{name}	/api/v1/model-providers/{name}	prefix
+POST	/api/model-providers/{name}/check	/api/v1/model-providers/{name}/check	prefix
+GET	/api/model-providers/{name}/efforts	/api/v1/model-providers/{name}/efforts	prefix
+GET	/api/model-providers/{name}/native-tools	/api/v1/model-providers/{name}/native-tools	prefix
+GET	/api/people	/api/v1/people	prefix
+GET	/api/people/{handle}/photo	/api/v1/people/{handle}/photo	prefix
+DELETE	/api/policies	/api/v1/policies	prefix
+GET	/api/policies	/api/v1/policies	prefix
+PUT	/api/policies	/api/v1/policies	prefix
+GET	/api/policies/history	/api/v1/policies/history	prefix
+GET	/api/preferences	/api/v1/preferences	prefix
+PUT	/api/preferences	/api/v1/preferences	prefix; method PUT->PATCH: absent pinned, muted and personal are kept (internal/httpapi/preferences.go:37)
+DELETE	/api/preferences/photo	/api/v1/preferences/photo	prefix
+GET	/api/preferences/photo	/api/v1/preferences/photo	prefix
+PUT	/api/preferences/photo	/api/v1/preferences/photo	prefix
+GET	/api/project-agent-hues	/api/v1/agent-hues	duplicate: same handler and parameters as GET /api/agent-hues (internal/httpapi/agentcolors.go:12); only the permission differs
+GET	/api/project-forks/{name}	/api/v1/projects/{name}/fork	one resource, one path: the caller's fork of the project, started by POST /api/v1/projects/{name}/fork
+GET	/api/project-templates	/api/v1/project-templates	prefix
+GET	/api/projects	/api/v1/projects	prefix
+POST	/api/projects	/api/v1/projects	prefix
+DELETE	/api/projects/{name}	/api/v1/projects/{name}	prefix
+GET	/api/projects/{name}	/api/v1/projects/{name}	prefix
+PUT	/api/projects/{name}	/api/v1/projects/{name}	prefix; method PUT->PATCH: kind, archived, announce and kinds are kept when absent (internal/httpapi/projects.go:469); v1 clears a field only on null
+GET	/api/projects/{name}/action-items	/api/v1/projects/{name}/action-items	prefix
+POST	/api/projects/{name}/action-items/{run}/assign	/api/v1/projects/{name}/action-items/{run}/assign	prefix
+POST	/api/projects/{name}/action-items/{run}/close	/api/v1/projects/{name}/action-items/{run}/close	prefix
+GET	/api/projects/{name}/action-policy	/api/v1/projects/{name}/action-policy	prefix
+PUT	/api/projects/{name}/action-policy	/api/v1/projects/{name}/action-policy	prefix
+GET	/api/projects/{name}/agents	/api/v1/projects/{name}/agents	prefix
+PUT	/api/projects/{name}/agents	/api/v1/projects/{name}/agents	prefix
+POST	/api/projects/{name}/announcements	/api/v1/projects/{name}/announcements	prefix
+DELETE	/api/projects/{name}/announcements/{id}	/api/v1/projects/{name}/announcements/{id}	prefix
+GET	/api/projects/{name}/channels	/api/v1/projects/{name}/channels	prefix
+POST	/api/projects/{name}/channels	/api/v1/projects/{name}/channels	prefix
+DELETE	/api/projects/{name}/channels/{channel}	/api/v1/projects/{name}/channels/{channel}	prefix
+PUT	/api/projects/{name}/channels/{channel}	/api/v1/projects/{name}/channels/{channel}	prefix; method PUT->PATCH: members is a change, not a list (internal/platform/channels.go:38)
+GET	/api/projects/{name}/context	/api/v1/projects/{name}/context	prefix
+GET	/api/projects/{name}/corpora	/api/v1/projects/{name}/corpora	prefix
+PUT	/api/projects/{name}/corpora	/api/v1/projects/{name}/corpora	prefix
+GET	/api/projects/{name}/experts	/api/v1/projects/{name}/experts	prefix
+PUT	/api/projects/{name}/experts	/api/v1/projects/{name}/experts	prefix
+POST	/api/projects/{name}/fork	/api/v1/projects/{name}/fork	prefix
+GET	/api/projects/{name}/history	/api/v1/projects/{name}/history	prefix
+GET	/api/projects/{name}/inbox	/api/v1/projects/{name}/inbox	prefix
+GET	/api/projects/{name}/knowledge	/api/v1/projects/{name}/knowledge	prefix
+PUT	/api/projects/{name}/knowledge	/api/v1/projects/{name}/knowledge	prefix
+DELETE	/api/projects/{name}/limits	/api/v1/projects/{name}/limits	prefix
+PUT	/api/projects/{name}/limits	/api/v1/projects/{name}/limits	prefix
+GET	/api/projects/{name}/members	/api/v1/projects/{name}/members	prefix
+PUT	/api/projects/{name}/members	/api/v1/projects/{name}/members	prefix
+GET	/api/projects/{name}/memory	/api/v1/projects/{name}/memory	prefix
+POST	/api/projects/{name}/memory	/api/v1/projects/{name}/memory	prefix
+POST	/api/projects/{name}/memory/approve	/api/v1/projects/{name}/memory/approve	prefix
+DELETE	/api/projects/{name}/memory/{id}	/api/v1/projects/{name}/memory/{id}	prefix
+PUT	/api/projects/{name}/memory/{id}	/api/v1/projects/{name}/memory/{id}	prefix
+POST	/api/projects/{name}/move	/api/v1/projects/{name}/move	prefix
+GET	/api/projects/{name}/rollup	/api/v1/projects/{name}/rollup	prefix
+GET	/api/projects/{name}/skills	/api/v1/projects/{name}/skills	prefix
+PUT	/api/projects/{name}/skills	/api/v1/projects/{name}/skills	prefix
+GET	/api/pull-requests	/api/v1/pull-requests	prefix
+GET	/api/read-audit	/api/v1/read-audit	prefix
+GET	/api/runs	/api/v1/runs	prefix
+POST	/api/runs	/api/v1/runs	prefix
+GET	/api/runs/{id}	/api/v1/runs/{id}	prefix
+GET	/api/runs/{id}/ag-ui	/api/v1/runs/{id}/ag-ui	prefix
+POST	/api/runs/{id}/answers	/api/v1/runs/{id}/answers	prefix
+POST	/api/runs/{id}/calls	/api/v1/runs/{id}/calls	prefix
+POST	/api/runs/{id}/decision-memory	/api/v1/runs/{id}/decision-memory	prefix
+GET	/api/runs/{id}/events	/api/v1/runs/{id}/events	prefix
+DELETE	/api/runs/{id}/feedback	/api/v1/runs/{id}/feedback	prefix
+GET	/api/runs/{id}/feedback	/api/v1/runs/{id}/feedback	prefix
+PUT	/api/runs/{id}/feedback	/api/v1/runs/{id}/feedback	prefix
+GET	/api/runs/{id}/learning	/api/v1/runs/{id}/learning	prefix
+GET	/api/runs/{id}/manifest	/api/v1/runs/{id}/manifest	prefix
+POST	/api/runs/{id}/questions/{question}/answer	/api/v1/runs/{id}/questions/{question}/answer	prefix
+POST	/api/runs/{id}/report	/api/v1/runs/{id}/report	prefix
+POST	/api/runs/{id}/retry	/api/v1/runs/{id}/retry	prefix
+POST	/api/runs/{id}/skill-draft	/api/v1/runs/{id}/skill-draft	prefix
+POST	/api/runs/{id}/speech	/api/v1/runs/{id}/speech	prefix
+POST	/api/runs/{id}/stop	/api/v1/runs/{id}/stop	prefix
+GET	/api/runs/{id}/trace	/api/v1/runs/{id}/trace	prefix
+GET	/api/runs/{id}/tree	/api/v1/runs/{id}/tree	prefix
+GET	/api/schedules	/api/v1/schedules	prefix
+POST	/api/schedules	/api/v1/schedules	prefix
+DELETE	/api/schedules/{name}	/api/v1/schedules/{name}	prefix
+PUT	/api/schedules/{name}	/api/v1/schedules/{name}	prefix
+POST	/api/schedules/{name}/pause	/api/v1/schedules/{name}/pause	prefix
+POST	/api/schedules/{name}/resume	/api/v1/schedules/{name}/resume	prefix
+POST	/api/schedules/{name}/run	/api/v1/schedules/{name}/run	prefix
+GET	/api/sessions	/api/v1/sessions	prefix
+POST	/api/sessions	/api/v1/sessions	prefix
+GET	/api/sessions/options	/api/v1/sessions/options	prefix
+GET	/api/sessions/{id}	/api/v1/sessions/{id}	prefix
+POST	/api/sessions/{id}/alerts	/api/v1/sessions/{id}/alerts	prefix
+GET	/api/sessions/{id}/browser	/api/v1/sessions/{id}/browser	prefix
+POST	/api/sessions/{id}/browser	/api/v1/sessions/{id}/browser	prefix
+POST	/api/sessions/{id}/handoff	/api/v1/sessions/{id}/handoff	prefix
+POST	/api/sessions/{id}/links	/api/v1/sessions/{id}/links	prefix
+GET	/api/sessions/{id}/memory	/api/v1/sessions/{id}/memory	prefix
+POST	/api/sessions/{id}/memory	/api/v1/sessions/{id}/memory	prefix
+POST	/api/sessions/{id}/memory/approve	/api/v1/sessions/{id}/memory/approve	prefix
+DELETE	/api/sessions/{id}/memory/{note}	/api/v1/sessions/{id}/memory/{note}	prefix
+POST	/api/sessions/{id}/messages	/api/v1/sessions/{id}/messages	prefix
+PATCH	/api/sessions/{id}/messages/{mid}	/api/v1/sessions/{id}/messages/{mid}	prefix
+GET	/api/sessions/{id}/messages/{mid}/attachments/{n}	/api/v1/sessions/{id}/messages/{mid}/attachments/{n}	prefix
+GET	/api/sessions/{id}/messages/{mid}/attachments/{n}/content	/api/v1/sessions/{id}/messages/{mid}/attachments/{n}/content	prefix
+DELETE	/api/sessions/{id}/messages/{mid}/feedback	/api/v1/sessions/{id}/messages/{mid}/feedback	prefix
+PUT	/api/sessions/{id}/messages/{mid}/feedback	/api/v1/sessions/{id}/messages/{mid}/feedback	prefix
+POST	/api/sessions/{id}/people	/api/v1/sessions/{id}/participants	duplicate: adds one participant through SetParticipants, as the participants route does (internal/httpapi/sessions.go inviteSession)
+POST	/api/sessions/{id}/side	/api/v1/sessions/{id}/side	prefix
+POST	/api/sessions/{id}/stop	/api/v1/sessions/{id}/stop	prefix
+GET	/api/sessions/{id}/stream	/api/v1/sessions/{id}/stream	prefix
+GET	/api/sessions/{id}/voice/live	/api/v1/sessions/{id}/voice/live	prefix
+POST	/api/sessions/{id}/voice/speech	/api/v1/sessions/{id}/voice/speech	prefix
+POST	/api/sessions/{id}/voice/transcriptions	/api/v1/sessions/{id}/voice/transcriptions	prefix
+GET	/api/settings	/api/v1/settings	prefix
+PUT	/api/settings	/api/v1/settings	prefix
+GET	/api/settings/events	/api/v1/settings/events	prefix
+PUT	/api/settings/router	/api/v1/settings/router	prefix
+GET	/api/skills	/api/v1/skills	prefix
+POST	/api/skills/suggestions	/api/v1/skills/suggestions	prefix
+GET	/api/source-link-rules	/api/v1/source-link-rules	prefix
+POST	/api/source-link-rules	/api/v1/source-link-rules	prefix
+POST	/api/source-link-rules/preview	/api/v1/source-link-rules/preview	prefix
+DELETE	/api/source-link-rules/{id}	/api/v1/source-link-rules/{id}	prefix
+PUT	/api/source-link-rules/{id}	/api/v1/source-link-rules/{id}	prefix
+GET	/api/source-link-suggestions	/api/v1/source-link-suggestions	prefix
+POST	/api/source-link-suggestions/{id}/decision	/api/v1/source-link-suggestions/{id}/decision	prefix
+GET	/api/storage	/api/v1/storage	prefix
+GET	/api/store/packages	/api/v1/store/packages	prefix
+DELETE	/api/store/packages/{name}	/api/v1/store/packages/{name}	prefix
+POST	/api/store/packages/{name}/install	/api/v1/store/packages/{name}/install	prefix
+GET	/api/threads	/api/v1/sessions	consolidate: a thread is the storage record of a session with the same id (docs/architecture/vocabulary.md:13); the thread-list filters origin, standing, channel and within join the session list
+POST	/api/threads	/api/v1/sessions	consolidate: the ThreadInput fields channel, visibility, title, default, agents and mode join SessionInput; a surface message goes to POST /api/v1/messages
+GET	/api/threads/{id}	/api/v1/sessions/{id}	consolidate: the turn page (before, limit) joins the session view, which already carries the thread record
+PUT	/api/threads/{id}	/api/v1/sessions/{id}	consolidate; method PUT->PATCH: an absent agents, project or channel is kept (internal/platform/threads.go:132)
+PUT	/api/threads/{id}/approval	/api/v1/sessions/{id}/approval	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+DELETE	/api/threads/{id}/archive	/api/v1/sessions/{id}/archive	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+POST	/api/threads/{id}/archive	/api/v1/sessions/{id}/archive	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+POST	/api/threads/{id}/artifacts	/api/v1/sessions/{id}/artifacts	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+POST	/api/threads/{id}/bring-back	/api/v1/sessions/{id}/bring-back	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+GET	/api/threads/{id}/files	/api/v1/sessions/{id}/files	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+GET	/api/threads/{id}/files/conflict	/api/v1/sessions/{id}/files/conflict	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+DELETE	/api/threads/{id}/files/content	/api/v1/sessions/{id}/files/content	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+GET	/api/threads/{id}/files/content	/api/v1/sessions/{id}/files/content	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+PUT	/api/threads/{id}/files/content	/api/v1/sessions/{id}/files/content	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+GET	/api/threads/{id}/files/history	/api/v1/sessions/{id}/files/history	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+POST	/api/threads/{id}/files/publish	/api/v1/sessions/{id}/files/publish	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+GET	/api/threads/{id}/files/raw	/api/v1/sessions/{id}/files/raw	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+POST	/api/threads/{id}/files/restore	/api/v1/sessions/{id}/files/restore	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+POST	/api/threads/{id}/fork	/api/v1/sessions/{id}/forks	consolidate; verb: a fork is created in the forks collection that GET already lists
+GET	/api/threads/{id}/forks	/api/v1/sessions/{id}/forks	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+PATCH	/api/threads/{id}/marks	/api/v1/sessions/{id}/marks	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+GET	/api/threads/{id}/memory	/api/v1/sessions/{id}/memory-use	consolidate; name clash: /sessions/{id}/memory is the session's own notes, this is the memory the conversation draws on
+POST	/api/threads/{id}/messages	/api/v1/sessions/{id}/messages	consolidate: the same operation as POST /api/sessions/{id}/messages
+PUT	/api/threads/{id}/participants	/api/v1/sessions/{id}/participants	consolidate; method PUT->PATCH: the body adds and removes (internal/platform/threads.go:151)
+GET	/api/threads/{id}/placement	/api/v1/sessions/{id}/placement	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+POST	/api/threads/{id}/publication	/api/v1/sessions/{id}/publication	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+GET	/api/threads/{id}/reactions	/api/v1/sessions/{id}/reactions	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+PUT	/api/threads/{id}/reactions	/api/v1/sessions/{id}/reactions	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+GET	/api/threads/{id}/sandboxes	/api/v1/sessions/{id}/sandboxes	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+POST	/api/threads/{id}/sandboxes/commands	/api/v1/sessions/{id}/sandboxes/commands	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+GET	/api/threads/{id}/scratchpads	/api/v1/sessions/{id}/scratchpads	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+POST	/api/threads/{id}/scratchpads	/api/v1/sessions/{id}/scratchpads	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+DELETE	/api/threads/{id}/scratchpads/{pad}	/api/v1/sessions/{id}/scratchpads/{pad}	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+GET	/api/threads/{id}/scratchpads/{pad}	/api/v1/sessions/{id}/scratchpads/{pad}	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+PUT	/api/threads/{id}/scratchpads/{pad}	/api/v1/sessions/{id}/scratchpads/{pad}	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+POST	/api/threads/{id}/share	/api/v1/sessions/{id}/share	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+GET	/api/threads/{id}/usage	/api/v1/sessions/{id}/usage	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+PUT	/api/threads/{id}/who-answers	/api/v1/sessions/{id}/who-answers	consolidate: thread routes take session ids (docs/architecture/vocabulary.md:13)
+GET	/api/usage	/api/v1/usage	prefix
+GET	/api/usage/notices	/api/v1/usage/notices	prefix
+POST	/api/vitals	/api/v1/vitals	prefix
+GET	/api/voice	/api/v1/voice	prefix
+DELETE	/api/voice/provider	/api/v1/voice/provider	prefix
+GET	/api/voice/provider	/api/v1/voice/provider	prefix
+PUT	/api/voice/provider	/api/v1/voice/provider	prefix
+POST	/api/voice/provider/check	/api/v1/voice/provider/check	prefix
+POST	/api/voice/transcriptions	/api/v1/voice/transcriptions	prefix
+GET	/auth/callback	/auth/callback	unchanged: not under /api (probe, sign-in, asset, short link or signed webhook)
+GET	/auth/login	/auth/login	unchanged: not under /api (probe, sign-in, asset, short link or signed webhook)
+POST	/auth/logout	/auth/logout	unchanged: not under /api (probe, sign-in, asset, short link or signed webhook)
+GET	/branding/fonts/{name}	/branding/fonts/{name}	unchanged: not under /api (probe, sign-in, asset, short link or signed webhook)
+GET	/branding/logo	/branding/logo	unchanged: not under /api (probe, sign-in, asset, short link or signed webhook)
+GET	/branding/logo/dark	/branding/logo/dark	unchanged: not under /api (probe, sign-in, asset, short link or signed webhook)
+POST	/connectors/github	/connectors/github	unchanged: not under /api (probe, sign-in, asset, short link or signed webhook)
+POST	/connectors/slack	/connectors/slack	unchanged: not under /api (probe, sign-in, asset, short link or signed webhook)
+POST	/connectors/slack/commands	/connectors/slack/commands	unchanged: not under /api (probe, sign-in, asset, short link or signed webhook)
+GET	/go/alert/{token}	/go/alert/{token}	unchanged: not under /api (probe, sign-in, asset, short link or signed webhook)
+GET	/go/session/{token}	/go/session/{token}	unchanged: not under /api (probe, sign-in, asset, short link or signed webhook)
+GET	/healthz	/healthz	unchanged: not under /api (probe, sign-in, asset, short link or signed webhook)
+GET	/readyz	/readyz	unchanged: not under /api (probe, sign-in, asset, short link or signed webhook)

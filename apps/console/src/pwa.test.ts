@@ -37,9 +37,9 @@ const get = (path: string, mode = "cors") => ({ url: `${ORIGIN}${path}`, method:
 
 test("the worker never touches the API, sign-in or any other path the server answers", () => {
   for (const path of [
-    "/api/me",
+    "/api/v1/me",
     "/api",
-    "/api/events?since=1",
+    "/api/v1/events?since=1",
     "/auth/login",
     "/auth/callback?code=x",
     "/branding/font/display.woff2",
@@ -631,16 +631,16 @@ test("countWrites: a write in flight counts until it settles; reads never do", a
         : Promise.resolve(new Response("{}"))) as typeof fetch,
   };
   const writing = countWrites(target);
-  await target.fetch("/api/me");
+  await target.fetch("/api/v1/me");
   assert.equal(writing(), false);
-  const sent = target.fetch("/api/threads", { method: "POST" });
+  const sent = target.fetch("/api/v1/sessions", { method: "POST" });
   assert.equal(writing(), true);
   finish?.();
   await sent;
   assert.equal(writing(), false);
   const offline = { fetch: (() => Promise.reject(new Error("offline"))) as typeof fetch };
   const failed = countWrites(offline);
-  await assert.rejects(offline.fetch("/api/threads", { method: "DELETE" }));
+  await assert.rejects(offline.fetch("/api/v1/sessions", { method: "DELETE" }));
   assert.equal(failed(), false, "a write that failed is no longer in flight");
 });
 

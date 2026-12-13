@@ -140,7 +140,7 @@ grant runner to subject "dee"`)
 	if refused := c.call(app, "GET", list, as("U0DEE", ""), "", http.StatusForbidden); refused.str("error") != "that person cannot read projects" {
 		t.Errorf("dee's projects = %s", refused.raw)
 	}
-	c.call(app, "GET", "/api/inbox/count", "/api/inbox/count?act_as_client=app&act_as_user=U0DEE", "", http.StatusOK)
+	c.call(app, "GET", "/api/v1/inbox/count", "/api/v1/inbox/count?act_as_client=app&act_as_user=U0DEE", "", http.StatusOK)
 	c.call(app, "GET", list, as("U0NOBODY", ""), "", http.StatusForbidden)
 	c.call(app, "GET", list, list+"?act_as_client=app", "", http.StatusBadRequest)
 	// Only the credential the client names reads for its people.
@@ -242,11 +242,11 @@ grant admin to subject "gil"`)
 	// projects above and below it.
 	ana := f.person(t, "acme", "ana", "Ana")
 	mine := func(v any) any { return obj(v)["mine"] }
-	launch := c.call(ana, "GET", "/api/projects/{name}", "/api/projects/Launch", "", http.StatusOK)
+	launch := c.call(ana, "GET", "/api/v1/projects/{name}", "/api/v1/projects/Launch", "", http.StatusOK)
 	if mine(launch.field("project")) != true || mine(sliceOf(launch.field("ancestors"))[0]) != false || mine(sliceOf(launch.field("children"))[0]) != true {
 		t.Errorf("ana's Launch = %s", launch.raw)
 	}
-	if field := c.call(ana, "GET", "/api/projects/{name}", "/api/projects/Field", "", http.StatusOK); mine(field.field("project")) != false {
+	if field := c.call(ana, "GET", "/api/v1/projects/{name}", "/api/v1/projects/Field", "", http.StatusOK); mine(field.field("project")) != false {
 		t.Errorf("ana's Field = %s", field.raw)
 	}
 }

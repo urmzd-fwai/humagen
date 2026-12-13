@@ -80,7 +80,7 @@ test("Home: a sandbox that cannot start sends someone who may fix it to Health",
 });
 
 test("Home: anyone else may Tell an Admin, and is told once it is done", async () => {
-  net = stubFetch({ "POST /api/me/tell-admin": () => ({ cause: "key_unreadable", at }) });
+  net = stubFetch({ "POST /api/v1/me/tell-admin": () => ({ cause: "key_unreadable", at }) });
   knowReadiness({ ...member, ready: { ok: false, cause: "key_unreadable" } });
   homePage();
   assert.ok(await screen.findByText(home.notReady));
@@ -90,15 +90,15 @@ test("Home: anyone else may Tell an Admin, and is told once it is done", async (
   assert.equal(screen.queryByRole("button", { name: tell.tellAdmin }), null);
   assert.deepEqual(
     net.seen.map((r) => `${r.method} ${r.path}`),
-    ["POST /api/me/tell-admin"],
+    ["POST /api/v1/me/tell-admin"],
   );
 });
 
 test("Home: agents that can answer by the time someone tells the admins give the composer back", async () => {
   net = stubFetch({
-    "POST /api/me/tell-admin": () =>
+    "POST /api/v1/me/tell-admin": () =>
       new Response(JSON.stringify({ error: "agents can answer" }), { status: 409 }),
-    "GET /api/me": () => ({ ...member, ready: { ok: true } }),
+    "GET /api/v1/me": () => ({ ...member, ready: { ok: true } }),
   });
   knowReadiness({ ...member, ready: { ok: false, cause: "no_provider" } });
   homePage();
@@ -140,15 +140,18 @@ const prefs = (notifications: Record<string, "immediate" | "digest" | "off">): P
 /** A new workspace as Set up reads it: no provider, Core not installed, no limit, two waiting. */
 function newWorkspace(over: Record<string, (body: unknown, q: URLSearchParams) => unknown> = {}) {
   return stubFetch({
-    "GET /api/me": () => ({ ...admin, ready: { ok: false, cause: "no_provider" } }),
-    "GET /api/model-providers": () => ({ providers: [], kinds: ["anthropic", "openai", "google"] }),
-    "GET /api/store/packages": () => ({ packages: [corePackage()] }),
-    "GET /api/policies": () => ({ policies: [] }),
-    "GET /api/preferences": () =>
+    "GET /api/v1/me": () => ({ ...admin, ready: { ok: false, cause: "no_provider" } }),
+    "GET /api/v1/model-providers": () => ({
+      providers: [],
+      kinds: ["anthropic", "openai", "google"],
+    }),
+    "GET /api/v1/store/packages": () => ({ packages: [corePackage()] }),
+    "GET /api/v1/policies": () => ({ policies: [] }),
+    "GET /api/v1/preferences": () =>
       prefs({ urgent: "immediate", normal: "digest", approval: "immediate" }),
-    "GET /api/clients": () => ({ clients: [], caps: { max: 10, max_per_surface: 10 } }),
-    "GET /api/connections/presets": () => [],
-    "GET /api/people": (_, q) => ({
+    "GET /api/v1/clients": () => ({ clients: [], caps: { max: 10, max_per_surface: 10 } }),
+    "GET /api/v1/connections/presets": () => [],
+    "GET /api/v1/people": (_, q) => ({
       people: [],
       next: null,
       waiting:
@@ -218,7 +221,7 @@ test("Set up: a new workspace opens on its first step not done, one step a scree
 test("Set up: someone with no name of their own is asked for one first, filled in with the server's offer", async () => {
   const saved: Preferences[] = [];
   net = newWorkspace({
-    "PUT /api/preferences": (body) => ({ ...prefs({}), ...(body as object) }),
+    "PATCH /api/v1/preferences": (body) => ({ ...prefs({}), ...(body as object) }),
   });
   const developer: Me = { ...admin, ask_name: true, suggested_name: "Rowan Vale" };
   render(<WorkspaceSetup me={developer} onPrefs={(p) => saved.push(p)} />);
@@ -228,11 +231,11 @@ test("Set up: someone with no name of their own is asked for one first, filled i
   assert.ok(screen.getByRole("heading", { level: 2, name: words.name.title }));
   const name = screen.getByLabelText(words.name.label) as HTMLInputElement;
   assert.equal(name.value, "Rowan Vale");
-  assert.ok(!net.seen.some((r) => r.method === "PUT"), "nothing is saved before Save Name");
+  assert.ok(!net.seen.some((r) => r.method === "PATCH"), "nothing is saved before Save Name");
   fireEvent.click(screen.getByRole("button", { name: words.name.save }));
   await waitFor(() => assert.equal(shown().dataset.done, "true"));
   // The same override Profile writes, with the saved theme and accent.
-  assert.deepEqual(net.seen.find((r) => r.method === "PUT")?.body, {
+  assert.deepEqual(net.seen.find((r) => r.method === "PATCH")?.body, {
     display_name: "Rowan Vale",
     theme: "system",
     accent: "red",
@@ -250,12 +253,12 @@ test("Set up: with nothing offered the name starts empty, and Next goes on with 
   assert.ok((screen.getByRole("button", { name: words.name.save }) as HTMLButtonElement).disabled);
   fireEvent.click(screen.getByRole("button", { name: words.next }));
   await waitFor(() => assert.equal(shown().dataset.setup, "provider"));
-  assert.ok(!net.seen.some((r) => r.method === "PUT"));
+  assert.ok(!net.seen.some((r) => r.method === "PATCH"));
 });
 
 test("Set up: a name from sign-in, or one saved since, is never asked for", async () => {
   net = newWorkspace({
-    "GET /api/preferences": () => ({ ...prefs({}), display_name: "Rowan" }),
+    "GET /api/v1/preferences": () => ({ ...prefs({}), display_name: "Rowan" }),
   });
   render(<WorkspaceSetup me={{ ...admin, ask_name: true }} />);
   assert.ok(await screen.findByText(words.progress(1, 6)));
@@ -271,16 +274,16 @@ test("Set up: a name from sign-in, or one saved since, is never asked for", asyn
 test("Set up: a provider is chosen from a list, and only then its form opens under it", async () => {
   let ready = false;
   net = newWorkspace({
-    "GET /api/me": () => ({
+    "GET /api/v1/me": () => ({
       ...admin,
       ready: ready ? { ok: true } : { ok: false, cause: "no_provider" },
     }),
-    "GET /api/model-providers": () => ({
+    "GET /api/v1/model-providers": () => ({
       providers: ready ? [{ name: "anthropic", declared: true, kind: "anthropic" }] : [],
       kinds: ["anthropic", "openai", "google"],
       key_refs: [],
     }),
-    "PUT /api/model-providers/anthropic": (body) => {
+    "PUT /api/v1/model-providers/anthropic": (body) => {
       ready = true;
       return { name: "anthropic", ...(body as object), key_stored: true };
     },
@@ -310,7 +313,7 @@ test("Set up: a provider is chosen from a list, and only then its form opens und
 test("Set up: Core lists each agent's tools, and Install Core installs it", async () => {
   let changed = 0;
   net = newWorkspace({
-    "POST /api/store/packages/humagen%2Fcore/install": () => ({
+    "POST /api/v1/store/packages/humagen%2Fcore/install": () => ({
       package: { ...corePackage(), installed: true, missing: [] },
       added: ["humagen-writer", "humagen-analyst"],
     }),
@@ -325,13 +328,13 @@ test("Set up: Core lists each agent's tools, and Install Core installs it", asyn
   assert.equal(changed, 1);
   assert.deepEqual(
     net.seen.filter((r) => r.method === "POST").map((r) => r.path),
-    ["/api/store/packages/humagen%2Fcore/install"],
+    ["/api/v1/store/packages/humagen%2Fcore/install"],
   );
 });
 
 test("Set up: the spend limit starts at $50 a month, asks for approval when reached, and saves on Save Limit", async () => {
   net = newWorkspace({
-    "PUT /api/policies": (body) => ({ ...(body as object), version: 1, updated_at: at }),
+    "PUT /api/v1/policies": (body) => ({ ...(body as object), version: 1, updated_at: at }),
   });
   render(<WorkspaceSetup me={admin} step="spend" />);
   const amount = (await screen.findByLabelText(words.spend.amount("month"))) as HTMLInputElement;
@@ -348,9 +351,9 @@ test("Set up: the spend limit starts at $50 a month, asks for approval when reac
 test("Set up: integrations are listed by category, and Slack's numbered form opens only when chosen", async () => {
   let clients: unknown[] = [];
   net = newWorkspace({
-    "GET /api/agents": () => ({ agents: [{ spec: { name: "humagen" } }], jobs: {} }),
-    "GET /api/clients": () => ({ clients, caps: { max: 10, max_per_surface: 10 } }),
-    "POST /api/clients": (body) => {
+    "GET /api/v1/agents": () => ({ agents: [{ spec: { name: "humagen" } }], jobs: {} }),
+    "GET /api/v1/clients": () => ({ clients, caps: { max: 10, max_per_surface: 10 } }),
+    "POST /api/v1/clients": (body) => {
       clients = [{ ...(body as object), version: 1, enabled: true }];
       return clients[0];
     },
@@ -396,7 +399,7 @@ test("Set up: integrations are listed by category, and Slack's numbered form ope
 
 test("Set up: where the workspace may install Slack itself, its form is the one Install step", async () => {
   net = newWorkspace({
-    "GET /api/connections/presets": () => [
+    "GET /api/v1/connections/presets": () => [
       {
         id: "slack",
         name: "Slack",
@@ -449,13 +452,13 @@ test("Set up: shows only the steps a person may take, and People only while some
   assert.deepEqual(listed, ["agents", "notifications", "people"]);
   assert.ok(
     !net.seen.some((r) =>
-      ["/api/policies", "/api/clients", "/api/model-providers"].includes(r.path),
+      ["/api/v1/policies", "/api/v1/clients", "/api/v1/model-providers"].includes(r.path),
     ),
   );
   cleanup();
   net.restore();
   net = newWorkspace({
-    "GET /api/people": () => ({ people: [], next: null, waiting: [], grants: [] }),
+    "GET /api/v1/people": () => ({ people: [], next: null, waiting: [], grants: [] }),
   });
   render(<WorkspaceSetup me={reader} />);
   assert.ok(await screen.findByText(words.progress(1, 2)));
@@ -464,10 +467,10 @@ test("Set up: shows only the steps a person may take, and People only while some
 
 test("Limits from Set up: $50 a month, asking for approval when reached, saved only on Save", async () => {
   net = stubFetch({
-    "GET /api/policies": () => ({ policies: [] }),
-    "GET /api/usage": () => ({ scopes: [] }),
-    "GET /api/policies/history": () => ({ changes: [] }),
-    "PUT /api/policies": (body) => ({ ...(body as object), version: 1, updated_at: at }),
+    "GET /api/v1/policies": () => ({ policies: [] }),
+    "GET /api/v1/usage": () => ({ scopes: [] }),
+    "GET /api/v1/policies/history": () => ({ changes: [] }),
+    "PUT /api/v1/policies": (body) => ({ ...(body as object), version: 1, updated_at: at }),
   });
   render(<BillingSettings projects={[]} agents={[]} canWrite draft="spend" />);
   const spend = (await screen.findAllByLabelText("Spend"))[0] as HTMLInputElement;
@@ -488,7 +491,7 @@ test("Limits from Set up: $50 a month, asking for approval when reached, saved o
 
 test("Limits: a spend limit already set is shown as it is, not the draft", async () => {
   net = stubFetch({
-    "GET /api/policies": () => ({
+    "GET /api/v1/policies": () => ({
       policies: [
         {
           scope: { kind: "tenant" },
@@ -500,8 +503,8 @@ test("Limits: a spend limit already set is shown as it is, not the draft", async
         },
       ],
     }),
-    "GET /api/usage": () => ({ scopes: [] }),
-    "GET /api/policies/history": () => ({ changes: [] }),
+    "GET /api/v1/usage": () => ({ scopes: [] }),
+    "GET /api/v1/policies/history": () => ({ changes: [] }),
   });
   render(<BillingSettings projects={[]} agents={[]} canWrite draft="spend" />);
   const spend = (await screen.findAllByLabelText("Spend"))[0] as HTMLInputElement;

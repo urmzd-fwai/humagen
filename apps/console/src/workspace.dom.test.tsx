@@ -236,17 +236,18 @@ const saved: Stored = {
 test("the workbench opens an older saved version and sends that exact version for revision", async () => {
   const previous = { ...saved, id: "art-1", version: 1 };
   net = stubFetch({
-    "GET /api/artifacts": (_body, query) => {
+    "GET /api/v1/artifacts": (_body, query) => {
       assert.equal(query.get("thread"), "thread-1");
       return { artifacts: [saved], next: null };
     },
-    "GET /api/artifacts/art-2": () => saved,
-    "GET /api/artifacts/art-1": () => previous,
-    "GET /api/artifacts/art-2/versions": () => ({ versions: [saved, previous] }),
-    "GET /api/artifacts/art-1/versions": () => ({ versions: [saved, previous] }),
-    "GET /api/artifacts/art-2/content": () =>
+    "GET /api/v1/artifacts/art-2": () => saved,
+    "GET /api/v1/artifacts/art-1": () => previous,
+    "GET /api/v1/artifacts/art-2/versions": () => ({ versions: [saved, previous] }),
+    "GET /api/v1/artifacts/art-1/versions": () => ({ versions: [saved, previous] }),
+    "GET /api/v1/artifacts/art-2/content": () =>
       new Response("# Current brief\n\nThe decision is ready."),
-    "GET /api/artifacts/art-1/content": () => new Response("# Original brief\n\nThe first draft."),
+    "GET /api/v1/artifacts/art-1/content": () =>
+      new Response("# Original brief\n\nThe first draft."),
   });
   const revised: Stored[] = [];
   function Workbench() {
@@ -291,12 +292,12 @@ test("Edit a Copy saves the selected exact text version and opens it only after 
   let complete: ((value: unknown) => void) | undefined;
   const opened: string[] = [];
   net = stubFetch({
-    "GET /api/me": () => ({ permissions: ["runs:read", "runs:write"] }),
-    "GET /api/artifacts": () => ({ artifacts: [saved], next: null }),
-    "GET /api/artifacts/art-2": () => saved,
-    "GET /api/artifacts/art-2/versions": () => ({ versions: [saved] }),
-    "GET /api/artifacts/art-2/content": () => new Response(content),
-    "PUT /api/threads/thread-1/files/content": (body) => {
+    "GET /api/v1/me": () => ({ permissions: ["runs:read", "runs:write"] }),
+    "GET /api/v1/artifacts": () => ({ artifacts: [saved], next: null }),
+    "GET /api/v1/artifacts/art-2": () => saved,
+    "GET /api/v1/artifacts/art-2/versions": () => ({ versions: [saved] }),
+    "GET /api/v1/artifacts/art-2/content": () => new Response(content),
+    "PUT /api/v1/sessions/thread-1/files/content": (body) => {
       const input = body as { path: string; content: string; revision: string };
       assert.equal(input.content, content);
       assert.equal(input.revision, "");
@@ -334,7 +335,7 @@ test("Edit a Copy saves the selected exact text version and opens it only after 
   assert.equal(saved.version, 2);
   assert.equal(
     net.seen.some(
-      (request) => request.method !== "GET" && request.path.startsWith("/api/artifacts"),
+      (request) => request.method !== "GET" && request.path.startsWith("/api/v1/artifacts"),
     ),
     false,
   );
@@ -342,11 +343,11 @@ test("Edit a Copy saves the selected exact text version and opens it only after 
 
 test("read-only people cannot create editable artifact copies", async () => {
   net = stubFetch({
-    "GET /api/me": () => ({ permissions: ["runs:read"] }),
-    "GET /api/artifacts": () => ({ artifacts: [saved], next: null }),
-    "GET /api/artifacts/art-2": () => saved,
-    "GET /api/artifacts/art-2/versions": () => ({ versions: [saved] }),
-    "GET /api/artifacts/art-2/content": () => new Response("# Saved brief"),
+    "GET /api/v1/me": () => ({ permissions: ["runs:read"] }),
+    "GET /api/v1/artifacts": () => ({ artifacts: [saved], next: null }),
+    "GET /api/v1/artifacts/art-2": () => saved,
+    "GET /api/v1/artifacts/art-2/versions": () => ({ versions: [saved] }),
+    "GET /api/v1/artifacts/art-2/content": () => new Response("# Saved brief"),
   });
   render(
     <Deliverables
@@ -368,10 +369,10 @@ test("read-only people cannot create editable artifact copies", async () => {
 test("human-produced artifacts show their creator without an agent mark, run, or empty mention", async () => {
   const human = { ...saved, agent: "", run: "", created_by: "ana" };
   net = stubFetch({
-    "GET /api/artifacts": () => ({ artifacts: [human], next: null }),
-    "GET /api/artifacts/art-2": () => human,
-    "GET /api/artifacts/art-2/versions": () => ({ versions: [human] }),
-    "GET /api/artifacts/art-2/content": () => new Response("# Human brief"),
+    "GET /api/v1/artifacts": () => ({ artifacts: [human], next: null }),
+    "GET /api/v1/artifacts/art-2": () => human,
+    "GET /api/v1/artifacts/art-2/versions": () => ({ versions: [human] }),
+    "GET /api/v1/artifacts/art-2/content": () => new Response("# Human brief"),
   });
   function HumanArtifact() {
     const [view, setView] = useState<ConversationView>({ artifact: human.id });
@@ -390,10 +391,10 @@ test("human-produced artifacts show their creator without an agent mark, run, or
 
 test("an unavailable version history does not block the saved preview", async () => {
   net = stubFetch({
-    "GET /api/artifacts": () => ({ artifacts: [saved], next: null }),
-    "GET /api/artifacts/art-2": () => saved,
-    "GET /api/artifacts/art-2/versions": () => new Response(null, { status: 503 }),
-    "GET /api/artifacts/art-2/content": () => new Response("# Saved brief\n\nStill readable."),
+    "GET /api/v1/artifacts": () => ({ artifacts: [saved], next: null }),
+    "GET /api/v1/artifacts/art-2": () => saved,
+    "GET /api/v1/artifacts/art-2/versions": () => new Response(null, { status: 503 }),
+    "GET /api/v1/artifacts/art-2/content": () => new Response("# Saved brief\n\nStill readable."),
   });
   function Workbench() {
     const [view, setView] = useState<ConversationView>({ artifact: saved.id });
@@ -409,7 +410,7 @@ test("an unavailable version history does not block the saved preview", async ()
 test("conversation deliverables page through the server cursor without duplicating files", async () => {
   const older = { ...saved, id: "older", title: "Earlier brief.md" };
   net = stubFetch({
-    "GET /api/artifacts": (_body, query) => {
+    "GET /api/v1/artifacts": (_body, query) => {
       assert.equal(query.get("thread"), "thread-1");
       return query.get("before") === "cursor-1"
         ? { artifacts: [saved, older], next: null }
@@ -425,9 +426,9 @@ test("conversation deliverables page through the server cursor without duplicati
 
 test("a version from a different conversation cannot be presented as this conversation's result", async () => {
   net = stubFetch({
-    "GET /api/artifacts": () => ({ artifacts: [], next: null }),
-    "GET /api/artifacts/art-2": () => ({ ...saved, thread: "other-thread" }),
-    "GET /api/artifacts/art-2/versions": () => ({ versions: [saved] }),
+    "GET /api/v1/artifacts": () => ({ artifacts: [], next: null }),
+    "GET /api/v1/artifacts/art-2": () => ({ ...saved, thread: "other-thread" }),
+    "GET /api/v1/artifacts/art-2/versions": () => ({ versions: [saved] }),
   });
   render(
     <Deliverables
@@ -447,12 +448,12 @@ test("a version from a different conversation cannot be presented as this conver
 
 test("project context shows the document's origin and actual import time", async () => {
   net = stubFetch({
-    "GET /api/projects/Launch/knowledge": () => ({
+    "GET /api/v1/projects/Launch/knowledge": () => ({
       version: 1,
       knowledge: ["supplier"],
       given: [{ name: "supplier", from: "Launch" }],
     }),
-    "GET /api/knowledge": () => ({
+    "GET /api/v1/knowledge": () => ({
       sources: [
         {
           name: "supplier",
@@ -464,7 +465,7 @@ test("project context shows the document's origin and actual import time", async
         },
       ],
     }),
-    "GET /api/knowledge/supplier/documents": () => ({
+    "GET /api/v1/knowledge/supplier/documents": () => ({
       documents: [
         {
           id: "d-1",
@@ -508,11 +509,11 @@ test("PDF export uses the selected immutable version and a refusal keeps the ori
     mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   };
   net = stubFetch({
-    "GET /api/artifacts": () => ({ artifacts: [native], next: null }),
-    "GET /api/artifacts/art-2": () => native,
-    "GET /api/artifacts/art-2/versions": () => ({ versions: [native] }),
-    "GET /api/artifacts/art-2/content": () => new Response("not a valid Office preview"),
-    "GET /api/artifacts/art-2/pdf": () =>
+    "GET /api/v1/artifacts": () => ({ artifacts: [native], next: null }),
+    "GET /api/v1/artifacts/art-2": () => native,
+    "GET /api/v1/artifacts/art-2/versions": () => ({ versions: [native] }),
+    "GET /api/v1/artifacts/art-2/content": () => new Response("not a valid Office preview"),
+    "GET /api/v1/artifacts/art-2/pdf": () =>
       new Response(JSON.stringify({ error: "This file has no native revision model to export." }), {
         status: 400,
       }),
@@ -529,22 +530,22 @@ test("PDF export uses the selected immutable version and a refusal keeps the ori
   assert.ok(await screen.findByText("This file has no native revision model to export."));
   assert.equal(
     screen.getByRole("link", { name: "Download Original" }).getAttribute("href"),
-    "/api/artifacts/art-2/content",
+    "/api/v1/artifacts/art-2/content",
   );
-  assert.ok(net.seen.some((request) => request.path === "/api/artifacts/art-2/pdf"));
+  assert.ok(net.seen.some((request) => request.path === "/api/v1/artifacts/art-2/pdf"));
   assert.ok(!net.seen.some((request) => request.method === "POST"));
 });
 
 test("accepted results require whole-file review and a same-project manual indexed source", async () => {
   net = stubFetch({
-    "GET /api/knowledge": () => ({
+    "GET /api/v1/knowledge": () => ({
       sources: [
         { name: "accepted", lifecycle: { mode: "indexed", provider: "manual", project: "Launch" } },
         { name: "broader", lifecycle: { mode: "indexed", provider: "manual", project: "" } },
         { name: "live", lifecycle: { mode: "live", provider: "drive", project: "Launch" } },
       ],
     }),
-    "POST /api/artifacts/art-2/promote-knowledge": () => ({
+    "POST /api/v1/artifacts/art-2/promote-knowledge": () => ({
       id: "document-1",
       uri: "humagen://artifacts/art-2?version=2",
     }),
@@ -587,10 +588,10 @@ test("private results offer no promotion and query no destination sources", () =
 test("a failed artifact preview can retry its actual content without changing the selected immutable version", async () => {
   let reads = 0;
   net = stubFetch({
-    "GET /api/artifacts": () => ({ artifacts: [saved], next: null }),
-    "GET /api/artifacts/art-2": () => saved,
-    "GET /api/artifacts/art-2/versions": () => ({ versions: [saved] }),
-    "GET /api/artifacts/art-2/content": () =>
+    "GET /api/v1/artifacts": () => ({ artifacts: [saved], next: null }),
+    "GET /api/v1/artifacts/art-2": () => saved,
+    "GET /api/v1/artifacts/art-2/versions": () => ({ versions: [saved] }),
+    "GET /api/v1/artifacts/art-2/content": () =>
       ++reads === 1
         ? new Response(null, { status: 503 })
         : new Response("# Retried brief\n\nThe saved file remains intact."),

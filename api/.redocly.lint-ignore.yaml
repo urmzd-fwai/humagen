@@ -16,17 +16,12 @@ openapi.yaml:
     # The file name A2A agent discovery requires (RFC 8615 well-known URI).
     - '#/paths/~1.well-known~1agent-card.json'
     # A stylesheet the console loads by its file name.
-    - '#/paths/~1api~1branding~1style.css'
-  rule/no-verb-under-api:
-    # Renamed in the versioning PR.
-    - '#/paths/~1api~1join'
-    # Renamed in the versioning PR.
-    - '#/paths/~1api~1find-help'
+    - '#/paths/~1api~1v1~1branding~1style.css'
   rule/path-depth:
-    # A repository's skill is addressed by client, owner, repo and name.
-    - '#/paths/~1api~1clients~1{id}~1repositories~1{owner}~1{repo}~1context~1skills~1{name}~1import'
-    # An attachment's bytes, under its message, under its session.
-    - '#/paths/~1api~1sessions~1{id}~1messages~1{mid}~1attachments~1{n}~1content'
+    # An attachment's bytes, under its message, under its session: six
+    # segments after /api/v1 and the trailing representation, as RFC 0022
+    # rule 4 allows.
+    - '#/paths/~1api~1v1~1sessions~1{id}~1messages~1{mid}~1attachments~1{n}~1content'
   rule/problem-json-media:
     # The readiness probe's 503 is its report, read by the load balancer,
     # not an error a client acts on.

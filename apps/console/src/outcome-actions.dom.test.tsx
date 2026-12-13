@@ -39,11 +39,11 @@ afterEach(() => {
 
 test("Save as Skill posts a reviewed personal tool-free draft and leaves test/publication to Library", async () => {
   net = stubFetch({
-    "GET /api/runs/run-learning/learning": (_, query) => {
+    "GET /api/v1/runs/run-learning/learning": (_, query) => {
       assert.equal(query.get("scope"), "personal");
       return preview;
     },
-    "POST /api/runs/run-learning/skill-draft": (body) => {
+    "POST /api/v1/runs/run-learning/skill-draft": (body) => {
       const input = body as {
         snapshot: string;
         scope: { kind: string };
@@ -92,8 +92,8 @@ test("Save as Skill posts a reviewed personal tool-free draft and leaves test/pu
 test("remembering requires explicit whole-text human review and submits no external approval", async () => {
   let reviewed = "";
   net = stubFetch({
-    "GET /api/runs/run-learning/learning": () => preview,
-    "POST /api/runs/run-learning/decision-memory": (body) => {
+    "GET /api/v1/runs/run-learning/learning": () => preview,
+    "POST /api/v1/runs/run-learning/decision-memory": (body) => {
       const input = body as { decision: number; text: string; scope: { kind: string } };
       assert.equal(input.decision, 0);
       assert.equal(input.scope.kind, "personal");
@@ -130,8 +130,11 @@ test("a stale learning write keeps the reviewed text and retries with a fresh sn
   let reads = 0;
   let writes = 0;
   net = stubFetch({
-    "GET /api/runs/run-learning/learning": () => ({ ...preview, snapshot: `snapshot-${++reads}` }),
-    "POST /api/runs/run-learning/decision-memory": (body) => {
+    "GET /api/v1/runs/run-learning/learning": () => ({
+      ...preview,
+      snapshot: `snapshot-${++reads}`,
+    }),
+    "POST /api/v1/runs/run-learning/decision-memory": (body) => {
       if (++writes === 1)
         return new Response(JSON.stringify({ error: "the outcome changed" }), { status: 409 });
       assert.equal((body as { snapshot: string }).snapshot, "snapshot-2");

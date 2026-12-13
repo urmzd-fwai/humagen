@@ -58,17 +58,17 @@ export function sessionAt(pathname: string, search = ""): string | null {
 }
 
 /** The address the console reads a session at (api.ts `coworking.thread`). */
-export const sessionPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}`;
+export const sessionPath = (id: string) => `/api/v1/sessions/${encodeURIComponent(id)}`;
 
 /** The address the console reads a finished run's journal at (api.ts `api.runEvents`). */
-export const journalPath = (run: string) => `/api/runs/${encodeURIComponent(run)}/events`;
+export const journalPath = (run: string) => `/api/v1/runs/${encodeURIComponent(run)}/events`;
 
 /**
  * The address the console reads an answer's trace at (api.ts `api.messageTrace`,
  * by responseSource.ts `messageIdOf`): its session and its run.
  */
 export const tracePath = (run: { id: string; thread?: string }) =>
-  `/api/messages/${encodeURIComponent(run.thread ? `${run.thread}:${run.id}` : run.id)}/trace`;
+  `/api/v1/messages/${encodeURIComponent(run.thread ? `${run.thread}:${run.id}` : run.id)}/trace`;
 
 /** What a session's message says of its run, as far as reading ahead needs. */
 type EarlyRun = { id?: string; status?: string; thread?: string };
@@ -92,7 +92,7 @@ export function lastEnded(
  * answers as soon as the session says which they are.
  */
 export function readAhead(location: Pick<Location, "pathname" | "search">): void {
-  start("/api/me");
+  start("/api/v1/me");
   const id = sessionAt(location.pathname, location.search);
   if (!id) return;
   start(sessionPath(id))

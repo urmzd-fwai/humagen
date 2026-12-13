@@ -80,8 +80,8 @@ afterEach(() => {
 
 test("an agent nobody has checked says what happens next, without separators", async () => {
   net = stubFetch({
-    "GET /api/agents/writer/health": () => health(),
-    "GET /api/agents/writer/changes": () => [],
+    "GET /api/v1/agents/writer/health": () => health(),
+    "GET /api/v1/agents/writer/changes": () => [],
   });
   render(<AgentHealth name="writer" suites={[]} canRun />);
   await screen.findByText(words.status.untested);
@@ -100,7 +100,7 @@ test("an agent nobody has checked says what happens next, without separators", a
 
 test("recent runs show their pass rate, window and the check that fails most, beside each suite's schedule", async () => {
   net = stubFetch({
-    "GET /api/agents/writer/health": () =>
+    "GET /api/v1/agents/writer/health": () =>
       health({
         status: "needs_review",
         samples: 4,
@@ -114,8 +114,8 @@ test("recent runs show their pass rate, window and the check that fails most, be
           result("r4"),
         ],
       }),
-    "GET /api/agents/writer/changes": () => [],
-    "POST /api/evals/tone/run": () => ({ ...unscheduled.runs, status: "running" }),
+    "GET /api/v1/agents/writer/changes": () => [],
+    "POST /api/v1/evals/tone/run": () => ({ ...unscheduled.runs, status: "running" }),
   });
   let changed = 0;
   render(
@@ -144,14 +144,14 @@ test("recent runs show their pass rate, window and the check that fails most, be
   );
   fireEvent.click(within(suites).getByRole("button", { name: words.runNowFor("tone") }));
   await waitFor(() => assert.equal(changed, 1));
-  assert.ok(net.seen.some((r) => r.method === "POST" && r.path === "/api/evals/tone/run"));
+  assert.ok(net.seen.some((r) => r.method === "POST" && r.path === "/api/v1/evals/tone/run"));
 });
 
 test("refresh is an icon button that spins while it reads, keeps what was shown, and says when it last read", async () => {
   let release: (() => void) | undefined;
   let reads = 0;
   net = stubFetch({
-    "GET /api/agents/writer/health": async () => {
+    "GET /api/v1/agents/writer/health": async () => {
       reads++;
       if (reads > 1) await new Promise<void>((ok) => (release = ok));
       return health({
@@ -162,7 +162,7 @@ test("refresh is an icon button that spins while it reads, keeps what was shown,
         results: [result("r1")],
       });
     },
-    "GET /api/agents/writer/changes": () => [],
+    "GET /api/v1/agents/writer/changes": () => [],
   });
   render(<AgentHealth name="writer" />);
   await screen.findByText(words.summary(1, 1, 100));
@@ -182,9 +182,9 @@ test("refresh is an icon button that spins while it reads, keeps what was shown,
 
 test("a failed read offers Retry in place of refresh", async () => {
   net = stubFetch({
-    "GET /api/agents/writer/health": () =>
+    "GET /api/v1/agents/writer/health": () =>
       new Response(JSON.stringify({ error: "Health is down" }), { status: 503 }),
-    "GET /api/agents/writer/changes": () => [],
+    "GET /api/v1/agents/writer/changes": () => [],
   });
   render(<AgentHealth name="writer" />);
   await screen.findByText("Health is down");
@@ -208,11 +208,11 @@ test("the figures say an explicit dash with its reason when there is nothing to 
 test("a person sets, changes and turns off a suite's schedule within its bounds, and sees who it runs as", async () => {
   const saved: unknown[] = [];
   net = stubFetch({
-    "PUT /api/evals/smoke": (body) => {
+    "PUT /api/v1/evals/smoke": (body) => {
       saved.push(body);
       return body;
     },
-    "GET /api/eval-candidates": () => ({ candidates: [], next: "" }),
+    "GET /api/v1/eval-candidates": () => ({ candidates: [], next: "" }),
   });
   let changed = 0;
   render(
@@ -304,8 +304,8 @@ test("pass-rate bars are neutral when a run reached its threshold, warn below it
 test("with no checked runs the pill is the neutral Not checked yet, whatever status the server sends", async () => {
   // A suite that failed does not make the runs checked, and Healthy never sits over no runs.
   net = stubFetch({
-    "GET /api/agents/writer/health": () => health({ status: "healthy", samples: 0, passed: 0 }),
-    "GET /api/agents/writer/changes": () => [],
+    "GET /api/v1/agents/writer/health": () => health({ status: "healthy", samples: 0, passed: 0 }),
+    "GET /api/v1/agents/writer/changes": () => [],
   });
   render(
     <AgentHealth
@@ -329,11 +329,11 @@ test("the pill follows the checked runs: all passing is Healthy, any failing nee
 test("a custom period that is not whole hours opens as it is and saves unchanged", async () => {
   const saved: Record<string, unknown>[] = [];
   net = stubFetch({
-    "PUT /api/evals/smoke": (body) => {
+    "PUT /api/v1/evals/smoke": (body) => {
       saved.push(body as Record<string, unknown>);
       return body;
     },
-    "GET /api/eval-candidates": () => ({ candidates: [], next: "" }),
+    "GET /api/v1/eval-candidates": () => ({ candidates: [], next: "" }),
   });
   let changed = 0;
   render(
@@ -362,7 +362,7 @@ test("a custom period that is not whole hours opens as it is and saves unchanged
 
 test("a run past the flagged count says there are more", async () => {
   net = stubFetch({
-    "GET /api/agents/writer/health": () =>
+    "GET /api/v1/agents/writer/health": () =>
       health({
         samples: 1,
         passed: 1,
@@ -371,7 +371,7 @@ test("a run past the flagged count says there are more", async () => {
         flagged: 50,
         flagged_more: true,
       }),
-    "GET /api/agents/writer/changes": () => [],
+    "GET /api/v1/agents/writer/changes": () => [],
   });
   render(<AgentHealth name="writer" />);
   assert.ok(await screen.findByRole("link", { name: words.flagged(50, true) }));
@@ -387,7 +387,7 @@ for (const [name, flagged] of [
 ] as const) {
   test(`a reader with ${name} is shown no link to the review queue`, async () => {
     net = stubFetch({
-      "GET /api/agents/writer/health": () => {
+      "GET /api/v1/agents/writer/health": () => {
         const h: Record<string, unknown> = health({
           samples: 1,
           passed: 1,
@@ -399,7 +399,7 @@ for (const [name, flagged] of [
         else h.flagged = flagged;
         return h;
       },
-      "GET /api/agents/writer/changes": () => [],
+      "GET /api/v1/agents/writer/changes": () => [],
     });
     render(<AgentHealth name="writer" />);
     await screen.findByText(words.passRate);
@@ -411,11 +411,11 @@ for (const [name, flagged] of [
 test("a failed refresh takes down the figures it could not confirm", async () => {
   let fail = false;
   net = stubFetch({
-    "GET /api/agents/writer/health": () =>
+    "GET /api/v1/agents/writer/health": () =>
       fail
         ? new Response(JSON.stringify({ error: "Health is down" }), { status: 503 })
         : health({ samples: 1, passed: 1, pass_rate: 100, results: [result("r1")], flagged: 3 }),
-    "GET /api/agents/writer/changes": () => [],
+    "GET /api/v1/agents/writer/changes": () => [],
   });
   render(<AgentHealth name="writer" />);
   await screen.findByRole("link", { name: words.flagged(3) });

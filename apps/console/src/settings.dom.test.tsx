@@ -75,20 +75,20 @@ test("opened before the saved name is read, the profile shows it once it is, and
   rerender(page(saved, "read"));
   assert.equal(nameField().value, "Ada");
   assert.ok(saveName().disabled, "Save Name with nothing changed");
-  assert.ok(!net.seen.some((r) => r.method === "PUT"));
+  assert.ok(!net.seen.some((r) => r.method === "PATCH"));
 });
 
 test("a name typed is saved, and the field then follows what was saved", async () => {
   let shown = saved;
   net = stubFetch({
-    "PUT /api/preferences": (body) => ({ ...shown, ...(body as Partial<Preferences>) }),
+    "PATCH /api/v1/preferences": (body) => ({ ...shown, ...(body as Partial<Preferences>) }),
   });
   const { rerender } = render(page(shown, "read", "profile", (p) => (shown = p)));
   fireEvent.change(nameField(), { target: { value: "Ada L." } });
   assert.ok(!saveName().disabled);
   fireEvent.click(saveName());
   await waitFor(() => assert.equal(shown.display_name, "Ada L."));
-  const put = net.seen.find((r) => r.method === "PUT" && r.path === "/api/preferences");
+  const put = net.seen.find((r) => r.method === "PATCH" && r.path === "/api/v1/preferences");
   assert.deepEqual(put?.body, { display_name: "Ada L.", theme: "dark", accent: "green" });
   rerender(page(shown, "read", "profile", (p) => (shown = p)));
   assert.equal(nameField().value, "Ada L.");
@@ -99,7 +99,7 @@ test("the theme and accent are not offered, so not saved, before the saved ones 
   net = stubFetch({});
   render(page(defaults, "reading", "appearance"));
   assert.ok(!screen.queryByRole("button", { name: "Dark" }));
-  assert.ok(!net.seen.some((r) => r.method === "PUT"));
+  assert.ok(!net.seen.some((r) => r.method === "PATCH"));
   cleanup();
   render(page(defaults, "failed", "appearance"));
   assert.ok(screen.getByText("Your preferences could not be read. Reload to try again."));
@@ -110,7 +110,7 @@ test("appearance is the theme alone: no accent presets, no font specimen, nothin
   net = stubFetch({});
   render(page({ ...saved, accent: "purple" }, "read", "appearance"));
   assert.equal(
-    net.seen.some((request) => request.method === "PUT"),
+    net.seen.some((request) => request.method === "PATCH"),
     false,
   );
   assert.ok(screen.getByRole("button", { name: "System" }));
@@ -277,8 +277,8 @@ test("connects a Slack client through the real client endpoint with default-deny
   let created: unknown;
   let clients: unknown[] = [];
   net = stubFetch({
-    "GET /api/clients": () => ({ clients, caps: clientsCaps }),
-    "POST /api/clients": (input) => {
+    "GET /api/v1/clients": () => ({ clients, caps: clientsCaps }),
+    "POST /api/v1/clients": (input) => {
       created = input;
       clients = [
         {
@@ -318,8 +318,8 @@ test("connects a Slack client through the real client endpoint with default-deny
 test("connects GitHub with explicit agent reach and environment references", async () => {
   let created: unknown;
   net = stubFetch({
-    "GET /api/clients": () => ({ clients: [], caps: clientsCaps }),
-    "POST /api/clients": (input) => {
+    "GET /api/v1/clients": () => ({ clients: [], caps: clientsCaps }),
+    "POST /api/v1/clients": (input) => {
       created = input;
       return { ...(input as object), version: 1 };
     },
@@ -358,8 +358,8 @@ test("maps a GitHub client's logins to people and counts them, never sending a b
   let created: unknown;
   let clients: unknown[] = [];
   net = stubFetch({
-    "GET /api/clients": () => ({ clients, caps: clientsCaps }),
-    "POST /api/clients": (input) => {
+    "GET /api/v1/clients": () => ({ clients, caps: clientsCaps }),
+    "POST /api/v1/clients": (input) => {
       created = input;
       clients = [
         {
@@ -390,8 +390,8 @@ test("maps a GitHub client's logins to people and counts them, never sending a b
 
 test("a refused connection preserves all entered details for correction", async () => {
   net = stubFetch({
-    "GET /api/clients": () => ({ clients: [], caps: clientsCaps }),
-    "POST /api/clients": () =>
+    "GET /api/v1/clients": () => ({ clients: [], caps: clientsCaps }),
+    "POST /api/v1/clients": () =>
       new Response(JSON.stringify({ error: "Connection limit reached." }), { status: 409 }),
   });
   await openConnect();
@@ -407,7 +407,7 @@ test("a refused connection preserves all entered details for correction", async 
 });
 
 test("connection creation is absent without permission, and wildcard reach is refused", async () => {
-  net = stubFetch({ "GET /api/clients": () => ({ clients: [], caps: clientsCaps }) });
+  net = stubFetch({ "GET /api/v1/clients": () => ({ clients: [], caps: clientsCaps }) });
   render(<ClientSettings canWrite={false} />);
   await screen.findByText("No clients yet.");
   assert.ok(!screen.queryByRole("button", { name: "Connect a System" }));
@@ -422,7 +422,7 @@ test("connection creation is absent without permission, and wildcard reach is re
 });
 
 test("changing the connection surface clears entered secrets", async () => {
-  net = stubFetch({ "GET /api/clients": () => ({ clients: [], caps: clientsCaps }) });
+  net = stubFetch({ "GET /api/v1/clients": () => ({ clients: [], caps: clientsCaps }) });
   await openConnect();
   changeConnection("Token", "slack-test-token");
   changeConnection("Signing secret", "slack-test-signing");
@@ -432,7 +432,7 @@ test("changing the connection surface clears entered secrets", async () => {
 });
 
 test("GitHub default routing requires the actual app login and rejects invalid default agent names", async () => {
-  net = stubFetch({ "GET /api/clients": () => ({ clients: [], caps: clientsCaps }) });
+  net = stubFetch({ "GET /api/v1/clients": () => ({ clients: [], caps: clientsCaps }) });
   await openConnect();
   changeConnection("System", "github");
   changeConnection("Default agent (optional)", "*");
@@ -449,7 +449,7 @@ test("GitHub default routing requires the actual app login and rejects invalid d
 });
 
 test("connection input patterns compile using browser Unicode sets and reject malformed names", async () => {
-  net = stubFetch({ "GET /api/clients": () => ({ clients: [], caps: clientsCaps }) });
+  net = stubFetch({ "GET /api/v1/clients": () => ({ clients: [], caps: clientsCaps }) });
   await openConnect();
   for (const input of document.querySelectorAll<HTMLInputElement>("input[pattern]")) {
     assert.doesNotThrow(() => new RegExp(input.pattern, "v"));
@@ -465,7 +465,7 @@ test("connection input patterns compile using browser Unicode sets and reject ma
 test("the profile turns skill suggestions on, saving the rest of the person's settings as they were", async () => {
   let sent: Preferences | undefined;
   net = stubFetch({
-    "PUT /api/preferences": (body) => {
+    "PATCH /api/v1/preferences": (body) => {
       sent = body as Preferences;
       return body;
     },
@@ -491,7 +491,7 @@ test("the profile turns skill suggestions on, saving the rest of the person's se
 test("the profile saves Manual as the new session default, saving the rest of the person's settings as they were", async () => {
   let sent: Preferences | undefined;
   net = stubFetch({
-    "PUT /api/preferences": (body) => {
+    "PATCH /api/v1/preferences": (body) => {
       sent = body as Preferences;
       return body;
     },
