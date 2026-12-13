@@ -44,10 +44,13 @@ func slackManifest(name string, c slackCopy) SlackManifest { return slackmanifes
 // deployment's. Flags win. With -redirect-url, the manifest also asks for
 // what linking a Slack account needs: that URL as a redirect URL, and the
 // user scopes Sign in with Slack asks for. It is a flag so a deployment's CI
-// can build the manifest without a spec.
+// can build the manifest without a spec. With -require-redirect-url, an empty
+// or invalid -redirect-url is an error and nothing is printed: the deploy/slack
+// hook and make slack-push pass it, so a push to a live app that links Slack
+// accounts fails closed instead of dropping the redirect URL and user scopes.
 func slackCmd(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "manifest" {
-		return errors.New("usage: humagenctl slack manifest [-f PATH] [-workspace NAME] [-name NAME] [-redirect-url URL]")
+		return errors.New("usage: humagenctl slack manifest [-f PATH] [-workspace NAME] [-name NAME] [-redirect-url URL] [-require-redirect-url]")
 	}
 	fs := flag.NewFlagSet("slack manifest", flag.ContinueOnError)
 	var paths files
@@ -55,15 +58,19 @@ func slackCmd(args []string, out io.Writer) error {
 	workspace := fs.String("workspace", "", "with -f, which Platform document. Empty means the first with Slack")
 	name := fs.String("name", "", `the app's name in Slack. Empty means the spec's, else "Humagen"`)
 	redirect := fs.String("redirect-url", "", "where Sign in with Slack returns to link an account: the deployment's https://HOST/connections/callback. Empty leaves linking out")
+	require := fs.Bool("require-redirect-url", false, "refuse an empty -redirect-url: the manifest is for a live app that links Slack accounts")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
+	}
+	if *require && *redirect == "" {
+		return errors.New("-require-redirect-url: -redirect-url is empty; set SLACK_REDIRECT_URL to the deployment's https://HOST/connections/callback, or the push drops account linking")
 	}
 	if *redirect != "" {
 		// Slack matches a redirect URL by prefix, so it is a plain https
 		// address and a path: no user, no query and no fragment.
-		if u, err := url.Parse(*redirect); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Opaque != "" ||
+		if u, err := url.Parse(*redirect); err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" ||
 			strings.Trim(u.Path, "/") == "" || strings.ContainsAny(*redirect, "?#") {
-			return fmt.Errorf("-redirect-url %q: want an https URL with a path and no user, query or fragment, such as https://HOST/connections/callback", *redirect)
+			return errors.New("-redirect-url: want an HTTPS URL with a path and no user, query or fragment, such as https://HOST/connections/callback")
 		}
 	}
 	n := "Humagen"

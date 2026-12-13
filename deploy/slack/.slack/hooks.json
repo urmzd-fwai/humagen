@@ -1,5 +1,5 @@
 {
   "hooks": {
-    "get-manifest": "sh -c 'cd ../.. && go run ./cmd/humagenctl slack manifest'"
+    "get-manifest": "sh -c 'cd ../.. && go run ./cmd/humagenctl slack manifest -require-redirect-url -redirect-url \"$SLACK_REDIRECT_URL\"'"
   }
 }
