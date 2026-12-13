@@ -1,5 +1,20 @@
 # Changelog
 
+<!-- sr:release 0.292.0 -->
+## 0.292.0 (2026-12-13)
+
+### Features
+
+- **api**: answer errors as RFC 9457 problem details and lint the contract (#854) ([b8f986d](https://github.com/urmzd/humagen/commit/b8f986d0444e04c49c39e0613ea7f1c762c230d1))
+
+### Bug Fixes
+
+- **slack**: preserve OAuth redirect settings when publishing the manifest (#852) ([c37528d](https://github.com/urmzd/humagen/commit/c37528d9b8d6c8d30551e70d556d5a1fdc1aa52f))
+- **github**: explain failed runs without publishing raw diagnostics (#842) ([e6168a9](https://github.com/urmzd/humagen/commit/e6168a99d4f84737f2106e1bf589d70735c0c7b0))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.291.1...v0.292.0)
+
+
 <!-- sr:release 0.291.0 -->
 ## 0.291.0 (2026-12-13)
 
