@@ -162,7 +162,7 @@ export function MemoryDocument({
       <Problem message={problem} />
 
       {/* The section rises in with its first proposal and fades out after its last. */}
-      <Presence when={proposed.length > 0}>
+      <Presence when={proposed.length > 0} ms={110}>
         {(going) => (
           <div
             data-leaving={going || undefined}

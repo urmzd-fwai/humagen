@@ -56,7 +56,7 @@ export function Inspector({
   const label = useId();
   const latest = useLatest({ working, follow: false });
   const [dock, setDock] = useState<HTMLElement | null>(null);
-  const { mounted } = usePresence(open, 220);
+  const { mounted } = usePresence(open);
   const snapshot = useRef({ children, title, footer, lead, tabs });
   if (open) snapshot.current = { children, title, footer, lead, tabs };
   const shown = open ? { children, title, footer, lead, tabs } : snapshot.current;
@@ -111,7 +111,7 @@ export function Inspector({
           (onEscape ?? onClose)();
         }
       }}
-      className={`humagen-inspector fixed inset-y-0 right-0 left-auto z-40 aui-glass m-0 h-dvh max-h-none max-w-full flex-col border-y-0 border-r-0 p-0 text-aui-fg open:flex pointer-events-none open:pointer-events-auto translate-x-6 opacity-0 open:translate-none open:opacity-100 starting:open:translate-x-6 starting:open:opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-200 ease-(--aui-ease-arrive) motion-reduce:transition-none backdrop:pointer-events-none open:backdrop:pointer-events-auto backdrop:bg-black/25 backdrop:opacity-0 open:backdrop:opacity-100 starting:open:backdrop:opacity-0 backdrop:transition-opacity backdrop:duration-200 motion-reduce:backdrop:transition-none ${wide ? "w-[min(44rem,100vw)] lg:w-[min(44rem,45vw)]" : "w-[min(24rem,100vw)]"}`}
+      className={`humagen-inspector fixed inset-y-0 right-0 left-auto z-40 aui-glass m-0 h-dvh max-h-none max-w-full flex-col border-y-0 border-r-0 p-0 text-aui-fg open:flex pointer-events-none open:pointer-events-auto translate-x-6 opacity-0 open:translate-none open:opacity-100 starting:open:translate-x-6 starting:open:opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-(--aui-dur-overlay) ease-(--aui-ease-overlay) motion-reduce:transition-none backdrop:pointer-events-none open:backdrop:pointer-events-auto backdrop:bg-black/25 backdrop:opacity-0 open:backdrop:opacity-100 starting:open:backdrop:opacity-0 backdrop:transition-opacity backdrop:duration-(--aui-dur-overlay) backdrop:ease-(--aui-ease-overlay) motion-reduce:backdrop:transition-none ${wide ? "w-[min(44rem,100vw)] lg:w-[min(44rem,45vw)]" : "w-[min(24rem,100vw)]"}`}
     >
       <header className="flex min-h-16 shrink-0 items-center justify-between gap-3 border-aui-border border-b px-5 py-3 lg:h-[var(--humagen-header-h,4.5rem)] lg:min-h-0">
         <h2

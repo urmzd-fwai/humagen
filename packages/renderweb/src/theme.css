@@ -22,13 +22,20 @@
 
 :root {
   /*
-   * Motion. Three durations and two curves, shared with host apps so a turn
+   * Motion. Durations and curves, shared with host apps so a turn
    * moves the way the page around it does. Only transform and opacity travel,
    * everything plays once, and nothing that waits on a person moves.
    */
+  /* Every overlay and its backdrop start together. Sample quadratic ease-in-out
+   * at 5% intervals. The symmetric curve also works in reverse. */
+  --aui-dur-overlay: 200ms;
+  --aui-ease-overlay: linear(
+    0, 0.005, 0.02, 0.045, 0.08, 0.125, 0.18, 0.245, 0.32, 0.405, 0.5,
+    0.595, 0.68, 0.755, 0.82, 0.875, 0.92, 0.955, 0.98, 0.995, 1
+  );
   --aui-dur-press: 110ms; /* press, hover */
-  --aui-dur-row: 180ms; /* menus, rows, notes */
-  --aui-dur-page: 260ms; /* drawers, pages, arriving messages */
+  --aui-dur-row: 180ms; /* rows, notes */
+  --aui-dur-page: 260ms; /* pages, arriving messages */
   --aui-ease-arrive: cubic-bezier(0.16, 1, 0.3, 1);
   --aui-ease-leave: cubic-bezier(0.4, 0, 1, 1);
   /*
@@ -270,15 +277,15 @@
   --font-weight-semibold: var(--foundation-heading-weight);
   --default-transition-duration: var(--aui-dur-press);
   --default-transition-timing-function: var(--aui-ease-arrive);
-  --animate-aui-pop: aui-pop-in 180ms var(--aui-ease-arrive) backwards;
-  --animate-aui-pop-out: aui-pop-out 110ms var(--aui-ease-leave) forwards;
-  --animate-aui-pane: aui-pane-in 150ms var(--aui-ease-arrive) backwards;
-  --animate-aui-pane-back: aui-pane-back 150ms var(--aui-ease-arrive) backwards;
+  --animate-aui-pop: aui-pop-in var(--aui-dur-overlay) var(--aui-ease-overlay) backwards;
+  --animate-aui-pop-out: aui-pop-out var(--aui-dur-overlay) var(--aui-ease-overlay) forwards;
+  --animate-aui-pane: aui-pane-in var(--aui-dur-overlay) var(--aui-ease-overlay) backwards;
+  --animate-aui-pane-back: aui-pane-back var(--aui-dur-overlay) var(--aui-ease-overlay) backwards;
   /* A drawer slides in from the right and the page behind it dims (DES-164). */
-  --animate-aui-drawer-in: aui-drawer-in 220ms var(--aui-ease-arrive);
-  --animate-aui-drawer-out: aui-drawer-out 200ms var(--aui-ease-leave) forwards;
-  --animate-aui-scrim-in: aui-scrim-in 220ms var(--aui-ease-arrive);
-  --animate-aui-scrim-out: aui-scrim-out 200ms var(--aui-ease-leave) forwards;
+  --animate-aui-drawer-in: aui-drawer-in var(--aui-dur-overlay) var(--aui-ease-overlay);
+  --animate-aui-drawer-out: aui-drawer-out var(--aui-dur-overlay) var(--aui-ease-overlay) forwards;
+  --animate-aui-scrim-in: aui-scrim-in var(--aui-dur-overlay) var(--aui-ease-overlay);
+  --animate-aui-scrim-out: aui-scrim-out var(--aui-dur-overlay) var(--aui-ease-overlay) forwards;
   --animate-aui-expand: aui-expand var(--aui-dur-page) var(--aui-ease-arrive);
   --animate-aui-collapse: aui-collapse-out var(--aui-dur-row) var(--aui-ease-leave);
   --color-background: var(--background);
@@ -961,7 +968,7 @@
 }
 
 .aui-pop-in {
-  animation: aui-pop-in var(--aui-dur-row) var(--aui-ease-arrive) backwards;
+  animation: aui-pop-in var(--aui-dur-overlay) var(--aui-ease-overlay) backwards;
 }
 
 @keyframes aui-pop-in {

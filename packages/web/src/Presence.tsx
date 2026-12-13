@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-/** Retain an outgoing visual shell; reopening cancels its pending removal. */
-export function usePresence(open: boolean, ms = 110) {
+/** Allow one frame beyond the 200ms overlay exit. Reopening cancels removal. */
+export function usePresence(open: boolean, ms = 220) {
   const [held, setHeld] = useState(open);
   const [reduced, setReduced] = useState(() =>
     typeof window === "undefined"

@@ -56,7 +56,7 @@ export function ConversationForkPanels({
   if (!actions || thread.read_only) return null;
   return (
     <>
-      <Presence when={!!actions.side && !!thread.session && !thread.session.side} ms={220}>
+      <Presence when={!!actions.side && !!thread.session && !thread.session.side}>
         {(leaving) => (
           <SideThreadSheet
             open={!leaving}
@@ -66,7 +66,7 @@ export function ConversationForkPanels({
           />
         )}
       </Presence>
-      <Presence when={!!actions.point} ms={220}>
+      <Presence when={!!actions.point}>
         {(leaving) => (
           <ForkConversation
             open={!leaving}
@@ -84,7 +84,7 @@ export function ConversationForkPanels({
           />
         )}
       </Presence>
-      <Presence when={!!runID && !!thread.fork} ms={220}>
+      <Presence when={!!runID && !!thread.fork}>
         {(leaving) =>
           selected ? (
             <BringBackResult

@@ -93,9 +93,8 @@ body {
   --humagen-stroke-l: 0.55;
   --humagen-stroke-c: 0.14;
   /*
-   * Motion. Three lengths: a press or a hover, a menu or a row, a drawer or a
-   * page. One curve for arriving, which settles gently, and a quicker one for
-   * leaving, which gets out of the way.
+   * Press, row and page motion. Overlays use the shared overlay tokens
+   * directly so backdrops and panels follow the same curve.
    */
   --humagen-dur-fast: var(--aui-dur-press);
   --humagen-dur: var(--aui-dur-row);
@@ -500,29 +499,27 @@ body {
   }
 }
 
+/* A transition can reverse mid-flight without jumping to the last frame. */
 .humagen-pop {
   transform-origin: var(--humagen-pop-origin, top left);
-  animation: humagen-pop var(--humagen-dur) var(--humagen-ease-out) backwards;
-}
-@keyframes humagen-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
+  transition:
+    opacity var(--aui-dur-overlay) var(--aui-ease-overlay),
+    scale var(--aui-dur-overlay) var(--aui-ease-overlay);
 }
 .humagen-pop[data-leaving="true"] {
   pointer-events: none;
-  animation: humagen-pop-out var(--humagen-dur-fast) var(--humagen-ease-in) both;
+  opacity: 0;
+  scale: 0.98;
 }
-@keyframes humagen-pop-out {
-  to {
+@starting-style {
+  .humagen-pop {
     opacity: 0;
-    transform: scale(0.98);
+    scale: 0.98;
   }
 }
 
 .humagen-drawer {
-  animation: humagen-drawer var(--humagen-dur-slow) var(--humagen-ease-out) backwards;
+  animation: humagen-drawer var(--aui-dur-overlay) var(--aui-ease-overlay) backwards;
 }
 @keyframes humagen-drawer {
   from {
@@ -532,7 +529,7 @@ body {
 }
 .humagen-drawer[data-leaving="true"] {
   pointer-events: none;
-  animation: humagen-drawer-out var(--humagen-dur) var(--humagen-ease-in) both;
+  animation: humagen-drawer-out var(--aui-dur-overlay) var(--aui-ease-overlay) both;
 }
 @keyframes humagen-drawer-out {
   to {
@@ -597,13 +594,16 @@ details[open] > :not(summary) {
   background: var(--humagen-plane);
 }
 @media (max-width: 47.99rem) {
+  .humagen-sidebar-scrim {
+    animation: humagen-fade var(--aui-dur-overlay) var(--aui-ease-overlay) backwards;
+  }
   .humagen-sidebar-label {
     background: var(--aui-chrome-bg);
     -webkit-backdrop-filter: blur(var(--aui-chrome-blur)) saturate(var(--aui-chrome-saturate));
     backdrop-filter: blur(var(--aui-chrome-blur)) saturate(var(--aui-chrome-saturate));
   }
   .humagen-sidebar {
-    animation: humagen-drawer-left var(--humagen-dur-slow) var(--humagen-ease-out) backwards;
+    animation: humagen-drawer-left var(--aui-dur-overlay) var(--aui-ease-overlay) backwards;
   }
   .humagen-sidebar-reveal {
     animation: none;
@@ -618,7 +618,10 @@ details[open] > :not(summary) {
 
 /* With motion reduced, nothing travels. Things that arrive or leave only fade, briefly. */
 @media (prefers-reduced-motion: reduce) {
+  .humagen-pop,
+  .humagen-sidebar-scrim,
   .humagen-sidebar {
+    animation: none;
     transition: none;
   }
   .humagen-switch,
@@ -629,7 +632,6 @@ details[open] > :not(summary) {
     transform: none;
   }
   .humagen-enter,
-  .humagen-pop,
   .humagen-drawer,
   .humagen-note,
   details[open] > :not(summary) {
@@ -638,7 +640,6 @@ details[open] > :not(summary) {
   .humagen-row {
     transition: opacity var(--humagen-dur-fast) linear;
   }
-  .humagen-pop[data-leaving="true"],
   .humagen-drawer[data-leaving="true"],
   .humagen-note[data-leaving="true"] {
     animation: humagen-fade-out var(--humagen-dur-fast) linear both;
@@ -759,7 +760,7 @@ details[open] > :not(summary) {
     min-width: 0;
     flex-shrink: 0;
     overflow: clip;
-    transition: width 200ms var(--aui-ease-arrive);
+    transition: width var(--aui-dur-overlay) var(--aui-ease-overlay);
   }
   /* Open, it is a panel on the frame, a gap from the page. */
   .humagen-inspector-dock:has(> .humagen-inspector[open]) { width: calc(clamp(20rem, 28vw, 26rem) + 0.5rem); padding: 0.5rem 0.5rem 0.5rem 0; }
@@ -789,7 +790,7 @@ details[open] > :not(summary) {
     opacity: 0;
   }
   @media (prefers-reduced-motion: no-preference) {
-    .humagen-home-greeting > :is(span, h1) { transition: opacity var(--aui-dur-press); }
+    .humagen-home-greeting > :is(span, h1) { transition: opacity var(--aui-dur-overlay) var(--aui-ease-overlay); }
   }
 }
 .humagen-composer-menu [data-layer="menu"] { --pane-height: 0px; }
@@ -850,27 +851,24 @@ details[open] > :not(summary) {
 }
 @media (prefers-reduced-motion: no-preference) {
   .humagen-composer-plus > svg {
-    transition: transform var(--aui-dur-press) var(--aui-ease-leave);
-  }
-  .humagen-composer-plus[aria-expanded="true"] > svg {
-    transition: transform 160ms var(--aui-ease-arrive);
+    transition: transform var(--aui-dur-overlay) var(--aui-ease-overlay);
   }
   .humagen-composer-pop {
     --menu-shift: 4px;
-    animation: humagen-composer-in 160ms var(--aui-ease-arrive) backwards;
+    animation: humagen-composer-in var(--aui-dur-overlay) var(--aui-ease-overlay) backwards;
   }
   .humagen-composer-pop.origin-top-left { --menu-shift: -4px; }
   .humagen-composer-sheet {
-    animation: humagen-sheet-in var(--aui-dur-row) var(--aui-ease-arrive) backwards;
+    animation: humagen-sheet-in var(--aui-dur-overlay) var(--aui-ease-overlay) backwards;
   }
   [data-composer-scrim] {
-    animation: humagen-fade var(--aui-dur-row) var(--aui-ease-arrive) backwards;
+    animation: humagen-fade var(--aui-dur-overlay) var(--aui-ease-overlay) backwards;
   }
   .humagen-composer-menu[data-leaving="true"] [data-composer-scrim] {
-    animation: humagen-fade-out var(--aui-dur-press) var(--aui-ease-leave) both;
+    animation: humagen-fade-out var(--aui-dur-overlay) var(--aui-ease-overlay) both;
   }
   .humagen-composer-menu[data-leaving="true"] [data-layer="menu"] {
-    animation: aui-pop-out var(--aui-dur-press) var(--aui-ease-leave) forwards;
+    animation: aui-pop-out var(--aui-dur-overlay) var(--aui-ease-overlay) forwards;
   }
   .humagen-composer-menu[data-leaving="true"] .humagen-composer-sheet {
     animation-name: humagen-sheet-out;

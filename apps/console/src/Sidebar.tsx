@@ -1463,7 +1463,7 @@ export function Sidebar({
           tabIndex={-1}
           aria-label={defaultCopy.sidebar.dismiss}
           onClick={onToggle}
-          className="humagen-fade fixed inset-0 z-40 touch-none bg-black/40 md:hidden"
+          className="humagen-sidebar-scrim fixed inset-0 z-40 touch-none bg-black/40 md:hidden"
         />
       )}
       <aside

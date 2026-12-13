@@ -21,7 +21,7 @@ const InDrawer = createContext(false);
 
 /**
  * The one drawer: a form or a picker opened from a page, beside it (DES-164).
- * It slides in from the right (220ms, ease-out; still under reduced motion),
+ * It slides in from the right (200ms, quadratic ease-in-out; still under reduced motion),
  * heads itself with its title and Close, scrolls its body, keeps focus inside
  * while open, closes on Escape, and gives focus back to what opened it. A form
  * in it ends with `DrawerFooter`, which holds Cancel and the primary action on

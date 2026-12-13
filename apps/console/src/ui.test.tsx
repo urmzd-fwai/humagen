@@ -1700,6 +1700,46 @@ test("motion: every class moves only transform and opacity, and reduced motion r
   }
 });
 
+test("motion: overlays and their backdrops share one symmetric timing", () => {
+  const theme = readFileSync(
+    new URL("../../../packages/renderweb/src/theme.css", import.meta.url),
+    "utf8",
+  );
+  const consoleCSS = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  const timing = "var(--aui-dur-overlay) var(--aui-ease-overlay)";
+  for (const name of [
+    "drawer-in",
+    "drawer-out",
+    "scrim-in",
+    "scrim-out",
+    "pop-in",
+    "pop-out",
+    "pane-in",
+    "pane-back",
+  ]) {
+    assert.ok(theme.includes("aui-" + name + " " + timing), name);
+  }
+  for (const name of [
+    "humagen-composer-in",
+    "humagen-sheet-in",
+    "humagen-fade-out",
+    "aui-pop-out",
+  ]) {
+    assert.ok(consoleCSS.includes("animation: " + name + " " + timing), name);
+  }
+  const stops =
+    theme
+      .match(/--aui-ease-overlay: linear\(([^)]+)\)/)?.[1]
+      ?.split(",")
+      .map(Number) ?? [];
+  assert.ok(stops.length > 2);
+  for (const [i, stop] of stops.entries()) {
+    const t = i / (stops.length - 1);
+    const expected = t <= 0.5 ? 2 * t ** 2 : 1 - 2 * (1 - t) ** 2;
+    assert.ok(Math.abs(stop - expected) < 0.001, "quadratic ease-in-out at " + t);
+  }
+});
+
 test("motion: what arrives lets go of its last frame, so glass inside it keeps its blur", () => {
   // A finished animation that still holds its end (fill both or forwards) keeps the element
   // a backdrop root, as if it were still fading, so a blur behind anything inside it is lost:

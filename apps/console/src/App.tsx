@@ -895,7 +895,7 @@ function Console({
               : undefined
           }
         />
-        <Presence when={searchOpen} ms={170}>
+        <Presence when={searchOpen}>
           {(leaving) => (
             <QuickSwitcher
               projects={projects ?? []}
@@ -917,7 +917,7 @@ function Console({
             />
           )}
         </Presence>
-        <Presence when={keysOpen} ms={170}>
+        <Presence when={keysOpen}>
           {(leaving) => (
             <ShortcutHelp
               open={!leaving}
@@ -1533,7 +1533,7 @@ function Console({
                     />
                   )}
                   {route.page === "project" && (
-                    <Presence when={!!route.fork} ms={220}>
+                    <Presence when={!!route.fork}>
                       {(leaving) => (
                         <ForkProject
                           open={!leaving}

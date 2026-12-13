@@ -461,7 +461,7 @@ export function RunsConversation({
             onRun={(run) => openPanel("activity", { run })}
           />
         )}
-        <Presence when={shownView.panel === "deliverables"} ms={220}>
+        <Presence when={shownView.panel === "deliverables"}>
           {(leaving) => (
             <Deliverables
               open={!leaving}
@@ -490,7 +490,7 @@ export function RunsConversation({
             />
           )}
         </Presence>
-        <Presence when={shownView.panel === "details"} ms={220}>
+        <Presence when={shownView.panel === "details"}>
           {(leaving) => (
             <SessionDetailsPanel
               runs={turns}
@@ -506,7 +506,7 @@ export function RunsConversation({
             />
           )}
         </Presence>
-        <Presence when={shownView.panel === "response" && !!shownView.run} ms={220}>
+        <Presence when={shownView.panel === "response" && !!shownView.run}>
           {(leaving) => {
             const run = turns.find((t) => t.id === shownView.run);
             return run ? (
@@ -518,7 +518,7 @@ export function RunsConversation({
             ) : null;
           }}
         </Presence>
-        <Presence when={activityOpen} ms={220}>
+        <Presence when={activityOpen}>
           {(leaving) => (
             <ConversationActivity
               step={shownView.step}

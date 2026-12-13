@@ -1521,7 +1521,7 @@ export function ThreadRoom({
                 openPanel("workspace", openPane(shownView, { kind: "artifact", ref: id }))
               }
             >
-              <Presence when={!!shareable && !!sharing} ms={220}>
+              <Presence when={!!shareable && !!sharing}>
                 {(leaving) => (
                   <div data-layer="share" className="relative z-10 px-4 pb-2">
                     <ShareDialog
@@ -1948,7 +1948,7 @@ export function ThreadRoom({
               }
               onRun={(run) => openPanel("activity", { run })}
             />
-            <Presence when={shownView.panel === "deliverables"} ms={220}>
+            <Presence when={shownView.panel === "deliverables"}>
               {(leaving) => (
                 <Deliverables
                   open={!leaving}
@@ -1977,7 +1977,7 @@ export function ThreadRoom({
                 />
               )}
             </Presence>
-            <Presence when={shownView.panel === "details"} ms={220}>
+            <Presence when={shownView.panel === "details"}>
               {(leaving) => (
                 <SessionWorkbench
                   runs={turns.flatMap((t) => (t.run ? [t.run] : []))}
@@ -2017,7 +2017,7 @@ export function ThreadRoom({
                 />
               )}
             </Presence>
-            <Presence when={shownView.panel === "response" && !!shownView.run} ms={220}>
+            <Presence when={shownView.panel === "response" && !!shownView.run}>
               {(leaving) => {
                 const run = turns.find((t) => t.run?.id === shownView.run)?.run;
                 return run ? (
@@ -2029,7 +2029,7 @@ export function ThreadRoom({
                 ) : null;
               }}
             </Presence>
-            <Presence when={shownView.panel === "activity"} ms={220}>
+            <Presence when={shownView.panel === "activity"}>
               {(leaving) => (
                 <ConversationActivity
                   step={shownView.step}

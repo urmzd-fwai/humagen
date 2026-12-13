@@ -1677,6 +1677,7 @@ export function Popover({
       // A menu's panel is named by the menu inside it.
       role={popup === "menu" ? undefined : "dialog"}
       aria-label={popup === "menu" ? undefined : label}
+      inert={present.leaving}
       data-leaving={present.leaving}
       style={
         {
@@ -1818,7 +1819,7 @@ export function FlashNote({
   flash: Flash | null;
   align?: "center" | "left" | "right";
 }) {
-  const present = usePresence(flash !== null);
+  const present = usePresence(flash !== null, 110);
   // Keep the words while the note leaves.
   const last = useRef<Flash | null>(flash);
   if (flash) last.current = flash;
@@ -2078,6 +2079,7 @@ export function Menu<T extends string>({
         <div
           ref={panel}
           onKeyDown={onKey}
+          inert={present.leaving}
           data-leaving={present.leaving}
           style={
             {

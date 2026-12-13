@@ -14,8 +14,8 @@ function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
 }
 
 /**
- * How every sheet moves: it slides in from the right over 220ms on an
- * ease-out curve and leaves the same way, the page behind it dims, and under
+ * How every sheet moves: it slides in from the right over 200ms on a
+ * quadratic ease-in-out curve and leaves the same way, the page behind it dims, and under
  * reduced motion it neither slides nor fades.
  */
 const sheetMotion =

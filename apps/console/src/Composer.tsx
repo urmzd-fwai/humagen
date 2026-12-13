@@ -971,7 +971,7 @@ export function Composer({
           </ul>
         )}
         {plus && (
-          <Presence when={menu} ms={130}>
+          <Presence when={menu}>
             {(leaving) => (
               <div
                 key={menuEpoch}
