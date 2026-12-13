@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/urmzd/humagen-sdk/durable/ledger"
@@ -134,6 +135,12 @@ type Backends struct {
 // providers are model provider names beyond orchestration's built-ins that agent
 // specs may name, such as the extension providers a program registers.
 func OpenPostgres(ctx context.Context, pool *pgxpool.Pool, providerNames ...string) (b Backends, release func() error, err error) {
+	return OpenPostgresLogged(ctx, pool, nil, providerNames...)
+}
+
+// OpenPostgresLogged is OpenPostgres with the server's logger, which
+// receives what a store moves when it opens. Nil logs to slog.Default().
+func OpenPostgresLogged(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, providerNames ...string) (b Backends, release func() error, err error) {
 	st, err := state.OpenPostgres(ctx, pool)
 	if err != nil {
 		return Backends{}, nil, err
@@ -148,7 +155,7 @@ func OpenPostgres(ctx context.Context, pool *pgxpool.Pool, providerNames ...stri
 		return Backends{}, nil, err
 	}
 	names := append(providers(), providerNames...)
-	defs, err := wire.OpenAgentsAccepting(shared, acceptProviderName, names...)
+	defs, err := wire.OpenAgentsAccepting(shared, acceptProviderName, log, names...)
 	if err != nil {
 		return Backends{}, nil, err
 	}

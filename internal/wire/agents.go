@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -114,16 +115,17 @@ func NewMemoryAgentsAccepting(accept func(string) bool, providers ...string) *Ag
 
 // OpenAgents is an agent store kept in st that accepts the named providers.
 func OpenAgents(st state.Store, providers ...string) (*Agents, error) {
-	return OpenAgentsAccepting(st, nil, providers...)
+	return OpenAgentsAccepting(st, nil, nil, providers...)
 }
 
 // OpenAgentsAccepting is OpenAgents that also admits any provider accept
-// reports.
-func OpenAgentsAccepting(st state.Store, accept func(string) bool, providers ...string) (*Agents, error) {
+// reports. log receives what the store moves when it opens; nil logs to
+// slog.Default().
+func OpenAgentsAccepting(st state.Store, accept func(string) bool, log *slog.Logger, providers ...string) (*Agents, error) {
 	if len(providers) == 0 {
 		providers = KnownProviders()
 	}
-	src, err := agents.Open(st, agents.WithChecks(definition.Checks{Providers: providers, Accept: accept}))
+	src, err := agents.Open(st, agents.WithChecks(definition.Checks{Providers: providers, Accept: accept}), agents.WithLogger(log))
 	if err != nil {
 		return nil, err
 	}

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -60,6 +61,16 @@ func WithClock(now func() time.Time) Option {
 	}
 }
 
+// WithLogger sets where the store logs what it moves when it opens. Nil
+// keeps slog.Default().
+func WithLogger(l *slog.Logger) Option {
+	return func(s *Store) {
+		if l != nil {
+			s.log = l
+		}
+	}
+}
+
 // Retirement is who retired a name, and when.
 type Retirement struct {
 	By string    `json:"by"`
@@ -86,6 +97,7 @@ type head struct {
 type Store struct {
 	checks   definition.Checks
 	clock    func() time.Time
+	log      *slog.Logger
 	st       state.Store
 	versions *state.Table[definition.Record]
 	heads    *state.Table[head]
@@ -107,13 +119,14 @@ func New(opts ...Option) *Store {
 //
 // Agents written by a release before heads were kept get theirs the first
 // time any process opens the store; a process that opens it at the same time
-// writes the same heads.
+// writes the same heads. Policy hashes a release stored under the legacy
+// policy domain are rewritten under the current one the same way (rehash).
 func Open(st state.Store, opts ...Option) (*Store, error) {
 	if st == nil {
 		st = state.NewMemory()
 	}
 	s := &Store{
-		clock: time.Now, st: st,
+		clock: time.Now, log: slog.Default(), st: st,
 		versions: state.NewTable[definition.Record](st, VersionsNamespace),
 		heads:    state.NewTable[head](st, VersionsNamespace),
 	}
@@ -122,6 +135,9 @@ func Open(st state.Store, opts ...Option) (*Store, error) {
 	}
 	if err := s.convert(); err != nil {
 		return nil, fmt.Errorf("agents: convert: %w", err)
+	}
+	if err := s.rehash(); err != nil {
+		return nil, fmt.Errorf("agents: rehash policies: %w", err)
 	}
 	return s, nil
 }

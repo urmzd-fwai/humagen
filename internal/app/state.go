@@ -79,7 +79,7 @@ func openStateBackends(ctx context.Context, f stateFlags, getenv func(string) st
 		return platform.Backends{}, nil, nil, err
 	}
 	f.metrics.Pool(pool)
-	b, release, err := platform.OpenPostgres(ctx, pool, providerNames...)
+	b, release, err := platform.OpenPostgresLogged(ctx, pool, log, providerNames...)
 	if err != nil {
 		pool.Close()
 		return platform.Backends{}, nil, nil, fmt.Errorf("state: postgres: %w", err)
