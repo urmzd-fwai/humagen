@@ -173,6 +173,12 @@ func (f *Faulty) Write(ctx context.Context, namespace string, ops ...state.Op) e
 	return f.Store.Write(ctx, namespace, ops...)
 }
 
+// SearchText implements state.Texts: the wrapped store's texts are searched
+// as they are, and keep the texts its writes give it.
+func (f *Faulty) SearchText(ctx context.Context, namespace, tenant string, q state.TextQuery) ([]state.TextHit, error) {
+	return state.SearchText(ctx, f.Store, namespace, tenant, q)
+}
+
 // ErrInjected is the error a test makes a Faulty store fail with.
 var ErrInjected = errors.New("statetest: injected write failure")
 

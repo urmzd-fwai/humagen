@@ -125,6 +125,15 @@ func (x *Index) BuildTexts(tenant string) error {
 			return err
 		}
 		if version == 0 {
+			// The cursor is gone once another process marked the tenant
+			// built: there is nothing left to build.
+			var m builtMark
+			if v, err := x.lookup(tenant, keyTexts, &m); err != nil || v != 0 {
+				if v != 0 {
+					x.textsBuilt.Store(tenant, true)
+				}
+				return err
+			}
 			cur = textsCursor{}
 		}
 		if cur.Done {

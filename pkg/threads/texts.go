@@ -106,6 +106,16 @@ func (s *Store) BuildTexts(tenantName string) error {
 		if err != nil {
 			return err
 		}
+		if version == 0 {
+			// The cursor is gone once another process marked the tenant
+			// built: there is nothing left to build.
+			if _, err := s.kept.Lookup(tenantName, keyTexts); err == nil {
+				s.textsBuilt.Store(tenantName, true)
+				return nil
+			} else if !errors.Is(err, state.ErrNotFound) {
+				return readErr(err)
+			}
+		}
 		if cur.Done {
 			break
 		}

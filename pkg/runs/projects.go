@@ -143,6 +143,59 @@ func (x *Index) ProjectCountsPlaced(tenant string, mark int, keep func(string) b
 	return out
 }
 
+// ProjectCountsDecided is ProjectCounts for one reader, as of a mark from
+// Opened: decide is given the conversations opened by the mark a page at a
+// time, at most state.MaxList of them, so it may read what it needs for a
+// whole page at once, and returns, for each conversation it counts, the
+// project it is counted under now. A conversation it leaves out is not
+// counted. It reads at most MaxThreadScan conversations.
+func (x *Index) ProjectCountsDecided(tenant string, mark int, decide func(page []ThreadSummary) map[string]string) map[string]ProjectCount {
+	out := map[string]ProjectCount{}
+	after, seen := "", 0
+	for seen < MaxThreadScan {
+		recs, next, err := x.page(tenant, state.Query{Prefix: "s:", After: after, Limit: min(state.MaxList, MaxThreadScan-seen)})
+		if err != nil {
+			x.log.Error("runs: could not read conversations to count", "tenant", tenant, "error", err)
+			return out
+		}
+		seen += len(recs)
+		page := make([]storedThread, 0, len(recs))
+		summaries := make([]ThreadSummary, 0, len(recs))
+		for _, rec := range recs {
+			var s storedThread
+			if err := json.Unmarshal(rec.Value, &s); err != nil {
+				x.log.Error("runs: could not read conversations to count", "tenant", tenant, "error", fmt.Errorf("runs: %q: %w", rec.Key, err))
+				return out
+			}
+			if s.Runs > 0 && s.Opened <= int64(max(mark, 0)) {
+				page = append(page, s)
+				summaries = append(summaries, s.summary())
+			}
+		}
+		if len(page) > 0 {
+			placed := decide(summaries)
+			for _, s := range page {
+				project, ok := placed[s.ID]
+				if !ok {
+					continue
+				}
+				sum := out[project]
+				sum.Threads++
+				sum.Active += s.Active
+				if s.UpdatedAt.After(sum.ActiveAt) {
+					sum.ActiveAt = s.UpdatedAt
+				}
+				out[project] = sum
+			}
+		}
+		if next == "" {
+			break
+		}
+		after = next
+	}
+	return out
+}
+
 // SystemThreads returns the conversations a run of origin system opened in a
 // tenant, in the order they were recorded, at most MaxThreadScan. The
 // platform reads such a conversation where the turn its run serves is, not
