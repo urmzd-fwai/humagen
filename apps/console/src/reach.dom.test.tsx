@@ -453,7 +453,9 @@ test("People: Waiting reads one page at a time, and its tab counts everyone wait
             people: [],
             next: null,
             total: 3,
-            waiting: [{ subject: "okta|walt", name: "Walter Skinner", first_seen: at, seen_at: at }],
+            waiting: [
+              { subject: "okta|walt", name: "Walter Skinner", first_seen: at, seen_at: at },
+            ],
             grants: [],
           }
         : {
