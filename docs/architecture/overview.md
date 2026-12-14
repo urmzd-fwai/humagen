@@ -1475,6 +1475,7 @@ routes too long for a table column. Each is followed by its state.
   - Built, 100,000 events per tenant. Read and written per request: an event is kept by time and by run, once by run and sequence, and nothing is written behind
 - `pkg/alerts`: rules on run failure, failure rate and duration
   - Built. Kept with `-state=postgres`: rules, alerts, numbering and cooldowns
+  - Console: the Alerts page draws 50 alerts at a time and Load More draws 50 more; Select All takes the rows drawn, and an address that opens one alert draws as far as it (`ALERTS_SHOWN`, `session-center.dom.test.tsx`). `GET /api/v1/alerts` still answers with every alert the reader may see, at most the store's 1,000 unresolved.
 - Canonical session console and audit follow-on
   - Implemented: seven-entry navigation, session Details, persistent feedback, builder previews and health, source-anchored alerts, explicit continuation, readable context names, priority notification preferences and visible recovery paths. New and Search scroll with recent sessions; unknown paths stay Not found. Automated behavior is covered by console/native suites; responsive screenshots, live providers and measured browser request totals remain unverified. See DES-070 through DES-074.
 - Session alert delivery

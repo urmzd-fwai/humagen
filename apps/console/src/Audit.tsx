@@ -59,7 +59,7 @@ export function Audit({
       .then((page) => {
         if (!live) return;
         setRows(page.records);
-        setNext(page.next);
+        setNext(page.next ?? null);
       })
       .catch(() => {
         if (live && n === read.current) setFailed(true);
@@ -75,7 +75,7 @@ export function Audit({
     setMore(true);
     setMoreFailed(false);
     api
-      .audit(query, next)
+      .audit({ ...query, before: next })
       .then((page) => {
         if (n !== read.current) return;
         // A record already on view is not listed twice.
@@ -83,7 +83,7 @@ export function Audit({
           const seen = new Set((was ?? []).map((row) => row.id));
           return [...(was ?? []), ...page.records.filter((row) => !seen.has(row.id))];
         });
-        setNext(page.next);
+        setNext(page.next ?? null);
       })
       .catch(() => {
         if (n === read.current) setMoreFailed(true);

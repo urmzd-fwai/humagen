@@ -134,7 +134,7 @@ test("people, roles and agents are picked with TokenField", () => {
       if (/people|person|role|agent|project|directory/i.test(m[0]))
         found.set(file, (found.get(file) ?? 0) + 1);
   onlyAllowed("PickMany pickers of people, roles or agents", found, {
-    "Corpora.tsx": { n: 3, why: `readers and agents of a corpus, ${followUp}` },
+    "Corpora.tsx": { n: 2, why: `projects and agents of a corpus, ${followUp}` },
   });
 });
 

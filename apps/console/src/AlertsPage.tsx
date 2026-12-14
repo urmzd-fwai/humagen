@@ -29,6 +29,7 @@ import {
   ago,
   button,
   Empty,
+  LoadMore,
   MoreMenu,
   Page,
   Problem,
@@ -102,6 +103,13 @@ const alertCheck =
 
 const priorityLabel = { urgent: "Urgent", normal: "Normal", low: "Low" };
 
+/**
+ * How many alerts are drawn at once; Load More draws as many again. A busy
+ * workspace holds up to a thousand unresolved alerts, and drawing them all
+ * at once makes the page slow to open and to scroll.
+ */
+export const ALERTS_SHOWN = 50;
+
 export function AlertsPage({
   route,
   go,
@@ -128,6 +136,8 @@ export function AlertsPage({
   signal?: unknown;
 }) {
   const [rows, setRows] = useState<Alert[]>();
+  // How many of the rows are drawn.
+  const [drawn, setDrawn] = useState(ALERTS_SHOWN);
   const request = useRef(0);
   const [rules, setRules] = useState<AlertRuleConfig[]>();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -176,6 +186,7 @@ export function AlertsPage({
   useEffect(() => {
     setRows(undefined);
     setSelected(new Set());
+    setDrawn(ALERTS_SHOWN);
     refresh();
     return () => {
       request.current++;
@@ -276,7 +287,9 @@ export function AlertsPage({
       setReviewing(undefined);
     }
   };
-  const shown = (rows ?? []).filter((a) => !route.source || a.kind === route.source);
+  const kept = (rows ?? []).filter((a) => !route.source || a.kind === route.source);
+  // The rows drawn: a page at a time, and always as far as the alert an address opens.
+  const shown = kept.slice(0, Math.max(drawn, kept.findIndex((a) => a.id === route.alert) + 1));
   const picked = shown.filter((a) => selected.has(a.id));
   const named = defaultCopy.attention.tabs;
   const reads = mailboxOn;
@@ -648,6 +661,9 @@ export function AlertsPage({
                   );
                 })}
               </ul>
+              {shown.length < kept.length && (
+                <LoadMore busy={false} onMore={() => setDrawn(shown.length + ALERTS_SHOWN)} />
+              )}
             </div>
           ) : (
             <Empty inline title={words.empty[route.state ?? "open"]} />
