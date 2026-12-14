@@ -453,7 +453,7 @@ func (d *driver) run(t *testing.T, model *fakeModel) loadResult {
 		people[i] = newPerson(d, i)
 		wg.Go(func() { people[i].live(ctx) })
 	}
-	t.Logf("%d people on %d replicas for %v (arrivals over %v)", d.cfg.People, d.cfg.Replicas, d.cfg.Duration, d.cfg.Ramp)
+	t.Logf("%d people, %d replica(s), for %v (arrivals over %v)", d.cfg.People, d.cfg.Replicas, d.cfg.Duration, d.cfg.Ramp)
 	<-ctx.Done()
 	res.ended = time.Now()
 	waited := make(chan struct{})
