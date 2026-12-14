@@ -435,3 +435,31 @@ func TestRollupsPastTheirHorizonAreDropped(t *testing.T) {
 		t.Fatalf("the window after the prune = %+v", w)
 	}
 }
+
+// The backfill is bounded: it reads back to the horizon, and at least the
+// newest MaxScan runs, not a tenant's whole history.
+func TestTheBackfillIsBounded(t *testing.T) {
+	st := state.NewMemory()
+	x, _ := Open(st)
+	const n = MaxScan + 1000
+	bulk(t, x, "acme", n, func(i int) *Run {
+		return &Run{ID: fmt.Sprintf("r%d", i), Agent: "lead", CreatedAt: t0.Add(time.Duration(i) * time.Second)}
+	})
+	x = at(forget(t, st, "acme"), t0.Add(60*24*time.Hour))
+	steps := 0
+	for more := true; more; steps++ {
+		var err error
+		if more, err = x.KeepRollups(1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if pages := MaxScan/rollupPage + 1; steps > pages {
+		t.Fatalf("the backfill took %d steps for %d runs that all started past the horizon, want at most %d", steps, n, pages)
+	}
+	if !x.rolledUp("acme") {
+		t.Fatal("the backfill did not finish")
+	}
+	if got := x.AgentWindow("acme", "lead", t0, t0.Add(31*24*time.Hour), 1, func(Run) bool { return true }); len(got) != 1 || got[0].ID != fmt.Sprintf("r%d", n-1) {
+		t.Fatalf("the agent's latest run = %+v", got)
+	}
+}

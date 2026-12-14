@@ -9,7 +9,7 @@ import (
 // one page of runs or of old rollup records and makes one write.
 const (
 	// rollupSteps is how many steps one pass takes, across tenants.
-	rollupSteps = 50
+	rollupSteps = 20
 	// rollupEvery is how long the leader waits between passes once no
 	// backfill has steps left, and rollupBusy between passes while one has.
 	rollupEvery = time.Minute

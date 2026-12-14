@@ -523,10 +523,13 @@ func (x *Index) backfillPage(tenant string) (bool, error) {
 		defer cancel()
 		return x.st.Write(c, namespace, append(ops, mark)...)
 	})
+	if err != nil {
+		return false, err
+	}
 	if done {
 		x.rolled.Store(tenant, true)
 	}
-	return done, err
+	return done, nil
 }
 
 // write puts one record at the version read.
