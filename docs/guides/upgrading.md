@@ -1,5 +1,14 @@
 # Upgrading
 
+## Agent trace scope renamed
+
+If you export agent traces (`telemetry.agents.endpoint`), the SDK's model
+and tool spans now carry the instrumentation scope `humagen/agent`. They
+carried `humagen/saige` before. Update any trace query, dashboard or alert
+that filters on the old scope name. The `humagen/turn` and `humagen/http`
+scopes are unchanged. See
+[OpenTelemetry](../reference/spec.md#opentelemetry).
+
 ## Local model servers use the OpenAI-compatible settings
 
 Existing configurations keep their `base_url`. For new configurations,

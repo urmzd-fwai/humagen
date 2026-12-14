@@ -26,14 +26,14 @@ import (
 	"github.com/urmzd/humagen/pkg/spec"
 )
 
-// The model kinds are built on the Humagen SDK's adapters, as fiber's built-in
-// providers are, so a workspace model named like a built-in behaves like it:
-// Anthropic sends prompt cache breakpoints (the short lifetime fiber uses by
-// default) and Google reaches Gemini or Vertex AI. A local server that
-// speaks the OpenAI API is openai, and so is groq, whose block
-// arrives with Groq's base URL and key filled in (spec.ModelDefaults). When fiber exposes its provider
-// construction (an Endpoint with a key function), this file becomes a call
-// to it.
+// The model kinds are built on the Humagen SDK's adapters, as the SDK's
+// built-in providers are, so a workspace model named like a built-in behaves
+// like it: Anthropic sends prompt cache breakpoints (the short lifetime the
+// SDK uses by default) and Google reaches Gemini or Vertex AI. A local server
+// that speaks the OpenAI API is openai, and so is groq, whose block arrives
+// with Groq's base URL and key filled in (spec.ModelDefaults). When the SDK
+// exposes its provider construction (an Endpoint with a key function), this
+// file becomes a call to it.
 
 // modelProvider builds a built-in model kind. The key is read when an agent
 // is built, which is every turn, and is held only by the adapter that turn

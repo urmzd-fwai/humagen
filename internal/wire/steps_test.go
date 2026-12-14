@@ -31,11 +31,11 @@ func TestAnAgentsStepLimitIsKeptWithItsRevision(t *testing.T) {
 	if rev, err = RevisionOf(rec, 2); err != nil || rev.Spec.MaxSteps != 0 {
 		t.Fatalf("no step limit = %d, %v", rev.Spec.MaxSteps, err)
 	}
-	file := "---\napiVersion: saige/v1\nname: reader\nversion: 1.0.0\nmodel:\n  use: anthropic/claude-sonnet-5-5\nmetadata:\n  humagen_max_steps: \"24\"\n---\nRead.\n"
+	file := "---\napiVersion: humagen/v1\nname: reader\nversion: 1.0.0\nmodel:\n  use: anthropic/claude-sonnet-5-5\nmetadata:\n  humagen_max_steps: \"24\"\n---\nRead.\n"
 	if s, err := SpecOfAgentFile(file, DefinitionPolicy{}); err != nil || s.MaxSteps != 24 {
 		t.Fatalf("an .agent.md file's step limit = %d, %v", s.MaxSteps, err)
 	}
-	bad := "---\napiVersion: saige/v1\nname: reader\nversion: 1.0.0\nmodel:\n  use: anthropic/claude-sonnet-5-5\nmetadata:\n  humagen_max_steps: many\n---\nRead.\n"
+	bad := "---\napiVersion: humagen/v1\nname: reader\nversion: 1.0.0\nmodel:\n  use: anthropic/claude-sonnet-5-5\nmetadata:\n  humagen_max_steps: many\n---\nRead.\n"
 	if _, err := SpecOfAgentFile(bad, DefinitionPolicy{}); !errors.Is(err, ErrInvalidAgent) {
 		t.Fatalf("a step limit that is not a number = %v", err)
 	}

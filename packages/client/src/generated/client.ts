@@ -3194,7 +3194,7 @@ turn whose fallback cannot run one keeps Humagen's own tool.
     });
   }
 
-  /** What saige's model catalog lists for the model, so an agent's editor
+  /** What the SDK's model catalog lists for the model, so an agent's editor
 offers each model in its chain only the efforts it takes. An effort a
 model does not take runs it at its default.
  */

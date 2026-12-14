@@ -47,7 +47,7 @@ Checked in code on `origin/main` (v0.277.0) on 2026-12-10.
 | Decision from a run | `POST /api/runs/{id}/decision-memory` (`internal/httpapi/outcome_learning.go:17`) | A person keeps a reviewed decision as a project note. |
 | Skill suggestions | `internal/platform/skill_suggestions.go:62` | While a person types, offers up to three published skills that match. It routes to skills that exist. It extracts nothing. |
 | Skill bindings | `internal/platform/skill_usage.go:22` | Lists agents whose defaults pin a skill. It does not count use. |
-| Memory notes | `pkg/memory/memory.go:104` (kinds), `:122` (`Uses`), `:402` (`clean`) | Notes of kind fact, risk, decision, preference or person, pending or approved, with use counts. `clean` refuses personal data through saige's memory policy (`ErrSensitive`, `:50`). |
+| Memory notes | `pkg/memory/memory.go:104` (kinds), `:122` (`Uses`), `:402` (`clean`) | Notes of kind fact, risk, decision, preference or person, pending or approved, with use counts. `clean` refuses personal data through the SDK's memory policy (`ErrSensitive`, `:50`). |
 | After-turn memory run | `internal/platform/hooks.go:239`, `:342` | Runs only when an admin names a memory agent. Proposes up to 3 notes. Skips turns that carried private context. |
 | Memory promotion | `internal/platform/memory_promotion.go:24` | Copies an approved note to a project as pending, for its owners to review. |
 | Run outcome | `pkg/runs/detail.go:14` | A run records a kind, a summary, decisions, one next action and up to 8 more. |
@@ -216,7 +216,7 @@ As built: a use is kept by the root run of its tree, so a turn that names a skil
 
 | Check | How | On a finding |
 | --- | --- | --- |
-| Personal data and secrets | saige's memory policy detector, the one every memory note passes (`clean`) | Blocks. The proposer edits the project skill, publishes a new revision and proposes again. |
+| Personal data and secrets | the SDK's memory policy detector, the one every memory note passes (`clean`) | Blocks. The proposer edits the project skill, publishes a new revision and proposes again. |
 | Project terms | Exact, case-folded words: the project's name and title, an account's customer and external id, channel names, member names and handles, and linked repository names | Blocks, unless the reviewer allows that word for this proposal. The allowance is audited. |
 
 As built: personal data or a secret keeps Send off, so a proposal never holds one. A project term does not keep Send off: the sheet says a reviewer must allow it, the proposal carries it, and Approve is refused until the reviewer allows each word or declines. Otherwise a reviewer could never allow a word, and a common word that names a project, such as a channel called `planning`, would stop every proposal. The channel `general`, which every project has, and the channels a project template gives every project made from it, name no project, so they are not terms. A finding of personal data says what and where (`EMAIL`, `SKILL.md`, line 3), never the value.

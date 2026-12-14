@@ -17,7 +17,7 @@ import (
 // instructions, and every text file of its package, and finds two things:
 //
 //   - personal data and secrets, with the detector every memory note
-//     passes (saige's memory policy, which uses privacy.DefaultDetector
+//     passes (the SDK's memory policy, which uses privacy.DefaultDetector
 //     when it is given none): a finding blocks the proposal, and only an
 //     edit clears it;
 //   - project terms, the words that name the project it comes from: exact,

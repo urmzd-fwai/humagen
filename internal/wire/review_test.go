@@ -29,7 +29,7 @@ func TestAnAgentsReviewPolicyIsKeptWithItsRevision(t *testing.T) {
 	if rev, err = RevisionOf(rec, 2); err != nil || rev.Spec.Review != (Review{}) {
 		t.Fatalf("no policy = %+v, %v", rev.Spec.Review, err)
 	}
-	file := "---\napiVersion: saige/v1\nname: gatekeeper\nversion: 1.0.0\nmodel:\n  use: anthropic/claude-sonnet-5-5\nmetadata:\n  humagen_review_approve: when_clean\n  humagen_review_block_on: info\n---\nReview.\n"
+	file := "---\napiVersion: humagen/v1\nname: gatekeeper\nversion: 1.0.0\nmodel:\n  use: anthropic/claude-sonnet-5-5\nmetadata:\n  humagen_review_approve: when_clean\n  humagen_review_block_on: info\n---\nReview.\n"
 	if s, err := SpecOfAgentFile(file, DefinitionPolicy{}); err != nil || s.Review != (Review{Approve: ReviewApproveWhenClean, BlockOn: "info"}) {
 		t.Fatalf("an .agent.md file's policy = %+v, %v", s.Review, err)
 	}

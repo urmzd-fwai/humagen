@@ -30,7 +30,7 @@ const checks: Task[] = [
     tool: "file_read",
     status: "complete",
     input: json({ path: "workspace/repos.md" }),
-    output: "urmzd/humagen\nurmzd/saige\n",
+    output: "urmzd/humagen\nurmzd/humagen-sdk\n",
     durationMs: 180,
     at: 0,
   },
@@ -60,9 +60,9 @@ const checks: Task[] = [
     title: "Check source",
     tool: "github_workflow_status",
     status: "error",
-    input: json({ owner: "urmzd", repo: "saige", ref: "main" }),
+    input: json({ owner: "urmzd", repo: "humagen-sdk", ref: "main" }),
     output:
-      "github_workflow_status: no GitHub connection can read urmzd/saige\nThe workspace has no GitHub App installation for the owner urmzd.",
+      "github_workflow_status: no GitHub connection can read urmzd/humagen-sdk\nThe workspace has no GitHub App installation for the owner urmzd.",
     durationMs: 1_900,
     at: 0,
   },
@@ -79,7 +79,7 @@ const reviewer: Task = {
   input: json({
     agent: "github-reviewer",
     title: "Check repository status",
-    brief: "Check the CI status and open pull requests of urmzd/humagen and urmzd/saige.",
+    brief: "Check the CI status and open pull requests of urmzd/humagen and urmzd/humagen-sdk.",
   }),
   output:
     "github_read_context failed: GitHub is not connected for the person this run acts for\nThe run tried github_read_context three times and every attempt was refused, so it stopped.",
@@ -100,7 +100,7 @@ const after: Task[] = [
     tool: "file_read",
     status: "complete",
     input: json({ path: "workspace/repos.md" }),
-    output: "urmzd/humagen\nurmzd/saige\n",
+    output: "urmzd/humagen\nurmzd/humagen-sdk\n",
     durationMs: 120,
     at: intro.length,
   },

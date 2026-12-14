@@ -5,7 +5,7 @@ have landed, apart from the parts of changes 2 and 9 marked below. "Current
 boundary" describes the system before these changes. The layers this document
 calls sandbox, anchor and orchestration are now `humagen-sdk/sandbox`, `humagen-sdk/durable` and
 `humagen-sdk/orchestration`, in the one module `go.mod` requires
-(`github.com/urmzd/saige`).
+(`github.com/urmzd/humagen-sdk`).
 
 ## What is built
 

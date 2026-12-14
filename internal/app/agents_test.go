@@ -133,7 +133,7 @@ func TestAnAgentMdFileLandsWithItsPolicy(t *testing.T) {
 	p := newProjectsPlatform(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "reviewer.agent.md")
-	md := "---\napiVersion: saige/v1\nname: reviewer\nversion: 3.0.0\ndescription: Reviews changes.\nmodel:\n  use: offline/offline\n---\nReview the change and list what is risky.\n"
+	md := "---\napiVersion: humagen/v1\nname: reviewer\nversion: 3.0.0\ndescription: Reviews changes.\nmodel:\n  use: offline/offline\n---\nReview the change and list what is risky.\n"
 	if err := os.WriteFile(path, []byte(md), 0o600); err != nil {
 		t.Fatal(err)
 	}

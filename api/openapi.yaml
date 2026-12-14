@@ -3373,7 +3373,7 @@ paths:
       tags: [agents]
       summary: Report the reasoning efforts one model behind one provider takes
       description: |
-        What saige's model catalog lists for the model, so an agent's editor
+        What the SDK's model catalog lists for the model, so an agent's editor
         offers each model in its chain only the efforts it takes. An effort a
         model does not take runs it at its default.
       x-permission: agents:read

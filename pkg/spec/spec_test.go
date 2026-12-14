@@ -576,7 +576,7 @@ func TestTheReferenceAgentFileReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile("(?s)```markdown\n(---\napiVersion: saige/v1.*?)```").FindStringSubmatch(string(doc))
+	m := regexp.MustCompile("(?s)```markdown\n(---\napiVersion: humagen/v1.*?)```").FindStringSubmatch(string(doc))
 	if m == nil {
 		t.Fatal("docs/reference/spec.md has no .agent.md example")
 	}

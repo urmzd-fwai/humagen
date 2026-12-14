@@ -215,7 +215,7 @@ test("a failed delegated run says why, opens its run, and Retry asks the agent a
     {
       turnId: "turn-failed",
       agent: "github-reviewer",
-      text: "Check the CI status and open pull requests of urmzd/humagen and urmzd/saige.",
+      text: "Check the CI status and open pull requests of urmzd/humagen and urmzd/humagen-sdk.",
     },
   ]);
   // Posted, it says so and is not pressed again.

@@ -36,7 +36,7 @@ func newSpecs() *specs {
 
 // specContent is the definition file every fixture agent is written as.
 func specContent(agent, version, prompt string) string {
-	return fmt.Sprintf("---\napiVersion: saige/v1\nname: %s\nversion: %s\nmodel: offline/scripted\n---\n%s\n", agent, version, prompt)
+	return fmt.Sprintf("---\napiVersion: humagen/v1\nname: %s\nversion: %s\nmodel: offline/scripted\n---\n%s\n", agent, version, prompt)
 }
 
 // revise writes the next major version of an agent and returns it.

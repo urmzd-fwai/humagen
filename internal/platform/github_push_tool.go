@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	saigetypes "github.com/urmzd/humagen-sdk/agent/types"
+	sdktypes "github.com/urmzd/humagen-sdk/agent/types"
 	transport "github.com/urmzd/humagen-sdk/orchestration/connectors/github"
 	"github.com/urmzd/humagen-sdk/orchestration/event"
 	"github.com/urmzd/humagen-sdk/orchestration/isolation"
@@ -189,14 +189,14 @@ func pulledHead(run runs.Run, want SessionRepo) (runs.RepoCheckout, bool) {
 	return runs.RepoCheckout{}, false
 }
 
-func (p *Platform) githubPushTool(req runtime.Request, action func(event.Action) error) saigetypes.Tool {
+func (p *Platform) githubPushTool(req runtime.Request, action func(event.Action) error) sdktypes.Tool {
 	params := schema([]string{"message"}, map[string]string{
 		"message": "One-line commit message, at most 200 bytes",
 		"dir":     "Folder of the working directory that holds your edited files at their repository paths. Default: the working directory itself",
 	})
-	params.Properties["paths"] = saigetypes.PropertyDef{Type: saigetypes.SchemaArray, Description: "Repository paths you changed or added, each read from dir. At most 20 files in all", Items: &saigetypes.PropertyDef{Type: saigetypes.SchemaString}}
-	params.Properties["deleted"] = saigetypes.PropertyDef{Type: saigetypes.SchemaArray, Description: "Repository paths to delete", Items: &saigetypes.PropertyDef{Type: saigetypes.SchemaString}}
-	return &saigetypes.ToolFunc{Def: saigetypes.ToolDef{
+	params.Properties["paths"] = sdktypes.PropertyDef{Type: sdktypes.SchemaArray, Description: "Repository paths you changed or added, each read from dir. At most 20 files in all", Items: &sdktypes.PropertyDef{Type: sdktypes.SchemaString}}
+	params.Properties["deleted"] = sdktypes.PropertyDef{Type: sdktypes.SchemaArray, Description: "Repository paths to delete", Items: &sdktypes.PropertyDef{Type: sdktypes.SchemaString}}
+	return &sdktypes.ToolFunc{Def: sdktypes.ToolDef{
 		Name: ToolGitHubPushPR,
 		Description: "Push your tested change to the branch of the GitHub pull request this conversation was asked on, as one commit on top of its head under " +
 			isolation.ProjectDir + "/" + RepoCheckoutDir + "/<owner>/<name> (" + RepoCheckoutManifest + " names the commit, ref pull/<number>). " +
@@ -218,7 +218,7 @@ func (p *Platform) githubPushTool(req runtime.Request, action func(event.Action)
 		if s.askerID <= 0 {
 			return "", fmt.Errorf("%w: the run has no verified GitHub user ID for the asker.\n\n%s", operations.ErrDenied, p.patchForReply(ctx, req, patch))
 		}
-		info, _ := saigetypes.ToolCallInfoFromContext(ctx)
+		info, _ := sdktypes.ToolCallInfoFromContext(ctx)
 		push := github.PullPush{Asker: s.asker, AskerID: s.askerID, Expected: head.Commit, Changes: changes, Body: p.pushBody(s), Operation: req.RunID + "/" + info.ID}
 
 		project, person := p.operationPlace(req)
