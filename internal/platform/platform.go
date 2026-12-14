@@ -208,11 +208,24 @@ type Config struct {
 	// inbox.DefaultRetention, and none keeps it less than
 	// inbox.MinRetention.
 	InboxRetention map[string]time.Duration
+	// Retention is when each tenant's sessions nobody touched are archived
+	// or deleted, and how long a session's runs stay in the run index, by
+	// tenant, as its Platform document sets workspace.retention. A tenant
+	// with no entry, and a part an entry leaves out, keeps everything.
+	Retention map[string]spec.Retention
+	// LedgerRetention is how long the run ledger keeps a run after it
+	// ended, as execution.ledger_retention sets it. Zero keeps every run,
+	// and so does a ledger that cannot drop runs (memory).
+	LedgerRetention time.Duration
 	// MentionKinds are the mention kinds each tenant's Platform document
 	// declares besides the built-in ones, by tenant, as
 	// workspace.mention_kinds sets them. The file owns them: nothing in the
 	// API changes them.
 	MentionKinds map[string][]MentionKind
+	// WorkspaceLimits is how much each tenant holds, by tenant, as its
+	// Platform document sets workspace.limits. A tenant with no entry, and a
+	// limit an entry leaves out, has the default (WorkspaceLimits).
+	WorkspaceLimits map[string]spec.Limits
 	// SlackAPI and GitHubAPI build the API a client writes through from its
 	// token. Nil means the real one over HTTP.
 	SlackAPI func(token string) slack.API
@@ -679,6 +692,9 @@ type Platform struct {
 	// maintenance is workspace maintenance's passes and their turns
 	// (workspace_maintenance.go).
 	maintenance workspaceMaintenance
+	// history is where each workspace's session retention read up to
+	// (history_retention.go).
+	history historyCursors
 
 	// calls serializes Call, so two calls from one run cannot both pass a
 	// fan-out or budget check that only one of them fits under.
@@ -913,6 +929,7 @@ func New(cfg Config) (*Platform, error) {
 		p.outbox = txp
 	}
 	p.Threads.AnnounceSessions(p.announceSession)
+	p.Threads.Limit(p.threadLimits)
 	p.Alerts.Announce(p.announceAlerts)
 	// The durable turn, composed on the flow runtime: the turn runtime, the
 	// thread journal, child runs, and the surface message id that is kept on
@@ -1932,6 +1949,10 @@ func (p *Platform) Run(ctx context.Context) error {
 		"working files":       p.retainWorkingFiles,
 		// Suggestions to the people who can act (workspace_maintenance.go).
 		"workspace maintenance": p.runWorkspaceMaintenance,
+		// What each workspace's retention puts away, and the runs the run
+		// ledger no longer keeps (history_retention.go).
+		"history retention": p.runHistoryRetention,
+		"ledger retention":  p.runLedgerRetention,
 		"inbox retention": func(ctx context.Context) error {
 			tick := time.NewTicker(retainEvery)
 			defer tick.Stop()

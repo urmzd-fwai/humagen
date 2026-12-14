@@ -70,6 +70,13 @@ type Workspace struct {
 	// Housekeeping is the daily ceiling on the model work the platform does
 	// on its own (housekeeping.go). Left out, 2,000 runs and $5 a day.
 	Housekeeping *Housekeeping `json:"housekeeping,omitempty"`
+	// Limits is how much the workspace holds: sessions, and sessions in one
+	// project (limits.go). Left out, each is its default.
+	Limits *Limits `json:"limits,omitempty"`
+	// RetentionPolicy is workspace.retention: when sessions nobody touched
+	// are archived or deleted, and how long a session's runs stay in the run
+	// index (retention.go). Left out, everything is kept.
+	RetentionPolicy *Retention `json:"retention,omitempty"`
 	// Router is the model that asks the workspace's agents whether to take
 	// a message that names none, and reads follow-ups. Set here, it is
 	// applied at every start, as title_agent is. Left out, it is the
@@ -137,6 +144,15 @@ type Workspace struct {
 	// (docs/reference/spec.md#run-settings). Left out, it narrows nothing
 	// and lets no person's own tool server into a run.
 	Run *settings.Layer `json:"run,omitempty"`
+}
+
+// Limit is the workspace's limits, each one the file leaves out at its
+// default.
+func (w Workspace) Limit() Limits {
+	if w.Limits == nil {
+		return DefaultLimits()
+	}
+	return w.Limits.Resolved()
 }
 
 // Retention is how long the workspace's inbox keeps what was settled
@@ -1076,6 +1092,16 @@ func (p Platform) check(kinds Kinds) error {
 	if h := sp.Workspace.Housekeeping; h != nil {
 		if err := h.check(); err != nil {
 			return fmt.Errorf("%s: workspace.housekeeping.%w", where, err)
+		}
+	}
+	if l := sp.Workspace.Limits; l != nil {
+		if err := l.check(); err != nil {
+			return fmt.Errorf("%s: workspace.limits.%w", where, err)
+		}
+	}
+	if r := sp.Workspace.RetentionPolicy; r != nil {
+		if err := r.check(); err != nil {
+			return fmt.Errorf("%s: workspace.retention.%w", where, err)
 		}
 	}
 	if err := checkProjects(sp.Workspace); err != nil {

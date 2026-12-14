@@ -96,7 +96,8 @@ func (w *write) listed(tenantName string, was *head, now head) {
 }
 
 // Members returns the ids of the threads whose records name m, in no order,
-// at most MaxThreads: one statement for every state.MaxList of them. The
+// at most as many as the tenant holds (bound): one statement for every
+// state.MaxList of them. The
 // first read of a tenant whose index is not yet built builds it from every
 // record once. A record named here may no longer name m; the caller checks
 // each record it reads.
@@ -104,9 +105,13 @@ func (s *Store) Members(tenantName string, m Member) ([]string, error) {
 	if err := s.buildMembers(tenantName); err != nil {
 		return nil, err
 	}
+	most, err := s.bound(tenantName)
+	if err != nil {
+		return nil, err
+	}
 	prefix := memberPrefix(m)
 	var out []string
-	for after := ""; len(out) < MaxThreads; {
+	for after := ""; len(out) < most; {
 		items, next, err := s.kept.List(tenantName, state.Query{Prefix: prefix, After: after, Limit: state.MaxList})
 		if err != nil {
 			return nil, readErr(err)
@@ -119,7 +124,7 @@ func (s *Store) Members(tenantName string, m Member) ([]string, error) {
 		}
 		after = next
 	}
-	return out[:min(len(out), MaxThreads)], nil
+	return out[:min(len(out), most)], nil
 }
 
 // buildMembers writes the index entries of every record a tenant has, once,

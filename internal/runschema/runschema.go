@@ -39,9 +39,10 @@
 // # Boundary
 //
 // Nothing here knows what a run means, which is pkg/runtime's concern, or
-// reads or writes a row, which is the adapters'. Retention is not implemented:
-// terminal runs and settled queue rows stay until something deletes them.
-// Deleting a run row takes its records with it.
+// reads or writes a row, which is the adapters'. The one row this package
+// deletes itself is a run that ended long ago (Ledger.RetainEnded, run on the
+// leader as execution.ledger_retention says), with its records, which the
+// foreign key takes with it, and its settled queue row.
 package runschema
 
 import (
@@ -100,10 +101,13 @@ var ErrNoPool = errors.New("runschema: no connection pool")
 //
 // orchestration_run_queue is flow. ready_at and lease_until are both nullable and
 // their combination is the row's state: ready_at set means queued, lease_until
-// set means claimed, both null means settled. A settled row is kept, never
-// deleted, because attempt is the fencing token and must stay monotonic across
-// a run's whole life: a parked run that resumes has to claim at attempt N+1,
-// not at 1, or a zombie from the first life could pass the fence. failures is a
+// set means claimed, both null means settled. A settled row is kept while its
+// run is pending, because attempt is the fencing token and must stay monotonic
+// across a run's whole life: a parked run that resumes has to claim at attempt
+// N+1, not at 1, or a zombie from the first life could pass the fence. Once the
+// ledger says the run ended, nothing claims it to run again (a claim loads it,
+// sees it ended and settles), so retention drops the settled row with the run.
+// failures is a
 // separate counter for the same reason durable separates them: attempt counts
 // claims, failures counts executions that actually failed, and waiting must not
 // spend retry budget.

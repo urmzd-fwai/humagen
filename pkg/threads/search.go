@@ -44,7 +44,8 @@ func wordKey(word, id string) string { return keyWord + word + ":" + id }
 // every word of query, in the threads keep holds.
 //
 // It reads the stored word index ("w:<word>:<thread>"), which says which
-// threads say each word: at most MaxThreads entries a word, and at most
+// threads say each word: at most as many entries a word as the tenant holds
+// threads (bound), and at most
 // maxTerms words. Of the threads that say every word, active since, it
 // reads the messages of the searchThreads most recently active, newest
 // first, at most searchMessages in all, and matches each in full.
@@ -55,9 +56,13 @@ func (s *Store) Search(tenantName, query string, since time.Time, limit int, kee
 	if len(terms) == 0 || len(terms) > maxTerms {
 		return out, nil
 	}
+	most, err := s.bound(tenantName)
+	if err != nil {
+		return nil, err
+	}
 	var in map[string]bool
 	for _, term := range terms {
-		items, err := s.kept.All(tenantName, keyWord+term+":", MaxThreads)
+		items, err := s.kept.All(tenantName, keyWord+term+":", most)
 		if err != nil {
 			return nil, readErr(err)
 		}
@@ -78,7 +83,7 @@ func (s *Store) Search(tenantName, query string, since time.Time, limit int, kee
 	from := stamp(since)
 	var order []string
 	after := ""
-	for read := 0; read < MaxThreads && len(order) < min(searchThreads, len(in)); {
+	for read := 0; read < most && len(order) < min(searchThreads, len(in)); {
 		items, next, err := s.kept.List(tenantName, state.Query{Prefix: keyActivity, After: after, Limit: state.MaxList})
 		if err != nil {
 			return nil, readErr(err)

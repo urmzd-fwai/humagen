@@ -7,7 +7,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/urmzd/humagen-sdk/durable/adapters/postgres/pgledger"
 	"github.com/urmzd/humagen-sdk/durable/run"
 	"github.com/urmzd/humagen-sdk/orchestration/bus"
 	"github.com/urmzd/humagen-sdk/orchestration/event"
@@ -21,12 +20,12 @@ import (
 // The ledger and the bus must be on pool's database and schema.
 type Outbox struct {
 	pool   *pgxpool.Pool
-	ledger *pgledger.Ledger
+	ledger *Ledger
 	bus    bus.TxPublisher
 }
 
 // NewOutbox returns an outbox over pool for ledger and b.
-func NewOutbox(pool *pgxpool.Pool, ledger *pgledger.Ledger, b bus.TxPublisher) *Outbox {
+func NewOutbox(pool *pgxpool.Pool, ledger *Ledger, b bus.TxPublisher) *Outbox {
 	return &Outbox{pool: pool, ledger: ledger, bus: b}
 }
 

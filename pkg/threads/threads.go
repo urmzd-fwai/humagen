@@ -77,8 +77,10 @@ var (
 // Bounds.
 const (
 	// MaxThreads is how many threads a workspace holds records of, and
-	// MaxProjectThreads how many one project does, its root included. A
-	// conversation from before threads counts once its record is written.
+	// MaxProjectThreads how many one project does, its root included, unless
+	// the store was told a tenant's own (Store.Limit): they are the default
+	// limits. A conversation from before threads counts once its record is
+	// written, and a deleted conversation's record still counts.
 	MaxThreads        = 10_000
 	MaxProjectThreads = 2_000
 	// MaxMessages is how many messages one thread holds.

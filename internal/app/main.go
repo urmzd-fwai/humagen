@@ -648,8 +648,15 @@ func serve(o Options, args []string, d serveDefaults) error {
 		Policy: pol,
 		// How long each workspace's inbox keeps what was settled.
 		InboxRetention: inboxRetention(file.cfg),
+		// When each workspace archives or deletes sessions nobody touched,
+		// and how long runs stay in its run index; and how long the run
+		// ledger keeps a run after it ended.
+		Retention:       historyRetention(file.cfg),
+		LedgerRetention: ledgerRetention(file.cfg.System),
 		// The mention kinds each workspace declares.
 		MentionKinds: mentionKinds(file.cfg),
+		// How much each workspace holds.
+		WorkspaceLimits: workspaceLimits(file.cfg),
 	}
 	if len(o.Connections) > 0 {
 		conns := o.Connections

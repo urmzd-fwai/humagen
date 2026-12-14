@@ -184,6 +184,7 @@ spec:
     concurrency: 4          # a run that calls another agent waits in one place while it runs in another
     max_depth: 4            # 1 to 7: a deeper call would pass the bus's hop limit of 8
     max_fan_out: 16
+    ledger_retention: 90d   # how long the run ledger keeps a run after it ended. Left out: 90d. off keeps every run. At least 7d; see Run ledger retention
     isolated_working_files: false
     # There is no built-in model or offline stand-in. The platform's own agents
     # (writer, analyst, builder, reviewers) ship with a chain, anthropic then
@@ -814,6 +815,33 @@ store. A replay reuses the recorded result, or reports an unknown outcome
 after an interrupted delivery. An unknown outcome requires checking the
 peer before deciding whether to send a new message.
 
+### Run ledger retention
+
+`execution.ledger_retention` is how long the run ledger keeps a run after it
+ended. The ledger is the `orchestration_runs`, `orchestration_run_records` and
+`orchestration_run_queue` tables: what each run was accepted with, what each
+of its steps returned, and its place in the queue. It is whole days, such as
+`90d`, or a duration; left out, it is 90 days, it is at least `7d`, and `off`
+keeps every run, as before this setting.
+
+At start and every hour after, the leader drops each run that was accepted
+and ended before then, with its records and its queue row, 500 at a time and
+at most 20,000 a pass. It keeps, whatever their age:
+
+- a run still pending, such as one parked on a question;
+- a run the queue still holds as ready or claimed, until its worker settles it;
+- a run a pending run is the parent or a child of: a parent that resumes reads
+  its children's rows, and a child that resumes writes into its parent's.
+
+A run that ended is never run again, so its queue row's attempt count, the
+fence a claim is checked against, guards nothing once the run ended. What a
+session shows is kept elsewhere: its messages in the threads store, and its
+runs in the run index (see [Session and run retention](#session-and-run-retention)).
+A run's id is the key that makes accepting it twice accept it once, so a
+trigger delivered again after its run was dropped, such as a dead event an
+admin replays, starts a new run. Memory keeps no ledger past its process, so
+the setting changes nothing there.
+
 ### Process roles
 
 `server.role` (or `-role`) says which parts of the platform a process runs,
@@ -973,6 +1001,8 @@ spec:
     triage_agent: humagen-analyst   # labels each alert as it opens, a suggestion only. Empty: the rules label alerts alone
     suggestions: {enabled: true, off: []}   # Low alerts to the people who can act, such as agent.flagged; see Suggestions
     housekeeping: {daily_runs: 2000, daily_spend_micros: 5000000}   # a day's ceiling on naming, notes, summaries and approval decisions; see Housekeeping
+    limits: {sessions: 10000, project_sessions: 2000}   # how many sessions the workspace and one project keep; each left out is its default, and none goes below it. See Workspace limits
+    # retention: {sessions: {after: 365d, action: archive}, runs: 400d}   # off unless written out; see Session and run retention
 
   models:                   # each a slot: anthropic | openai | google | groq
     - name: anthropic       # what an agent names as its provider
@@ -2042,6 +2072,66 @@ starts a thread as any other in the channel, and a thread started from it
 no longer shows it. The log lines each inbox decision writes
 (`platform: inbox`) are the operator's, and retention does not touch them.
 
+### Session and run retention
+
+`workspace.retention` says when the workspace's history goes. It is off
+unless it is written out: left out, every session and every run is kept, as
+before this setting. Deleting people's sessions is the workspace admin's
+choice, so no part of it has a default that removes anything.
+
+```text
+workspace:
+  retention:
+    sessions: {after: 365d, action: archive}   # or delete
+    runs: 400d
+```
+
+`sessions` puts away each session nobody touched for `after`: no message, no
+change to it, and no run in it, for that long, and no run in flight. `after`
+is whole days or a duration, at least `30d`. `action` has no default:
+
+| `action` | What becomes of the session |
+| --- | --- |
+| `archive` | It leaves every list and joins the deletion queue, where an admin approves or rejects deleting it, as when a person archives it ([conversation archive](../architecture/overview.md#status)). Nothing is deleted until an admin approves. |
+| `delete` | Its messages, notes and scratchpads are removed at once, as an approved deletion removes them. Its record stays, so it never shows again, and still counts toward `workspace.limits.sessions`. |
+
+`runs` removes a session's runs from the run index once its last run is that
+old, at least `30d`: each run's record, its place in its call tree, and the
+session's summary. Its people's messages stay. Its agents' answers, which are
+runs, the run details, and the statistics and spend counted from those runs
+leave with them. Set `runs` no shorter than `sessions.after` so a session is
+put away before its answers leave.
+
+At start and every hour after, the leader reads each workspace's sessions
+from the longest unchanged, 200 at a time, and changes at most 200 sessions a
+pass for each part; the next pass goes on from there. Each session it changes
+gets an audit record first, by `system:retention`, with the rule and the
+action (`archive`, `delete` or `forget_runs` on the resource `session`). When
+the record cannot be written, the session is not changed.
+
+### Workspace limits
+
+`workspace.limits` is how much one workspace holds. Each limit left out is
+its default, which is what a workspace held before the limit was a setting.
+A limit is raised, never lowered: a value below its default, or above
+1,000,000, fails `humagenctl config check` and the start. So does
+`project_sessions` above `sessions`.
+
+```text
+workspace:
+  limits: {sessions: 50000, project_sessions: 10000}
+```
+
+| Limit | Default | What it bounds | What raising it costs |
+| --- | --- | --- | --- |
+| `sessions` | 10,000 | Sessions the workspace keeps a record of, a deleted session's record included. A new session past it is refused (429). | The session lists that are not paged from an index yet (the deletion queue, search, the project rollup and some admin views) read every record, up to this many. |
+| `project_sessions` | 2,000 | Sessions one project keeps a record of, the root's included. A session started in, or moved into, a project at its limit is refused (429). | None past `sessions`. |
+
+Raising `sessions` makes each read of every record read more: give the
+server and the database more room first, and raise it in steps. Session
+retention keeps the history small, but a deleted session's record still
+counts.
+
 ### Alert triage
 
 Every alert is labelled as it opens: a probable cause, a suggested
@@ -2232,6 +2322,9 @@ and each job's last 7 days, `naming` ("Session naming") first.
 | How long the inbox keeps what was settled (`workspace.inbox_retention`) | Platform | it is the workspace's people's record |
 | Suggestions to the people who can act (`workspace.suggestions`) | Platform | they are about the workspace's own agents |
 | A daily ceiling on housekeeping (`workspace.housekeeping`) | Platform | it is the workspace's own spend |
+| How many sessions a workspace keeps (`workspace.limits`) | Platform | it is the workspace's own size |
+| When sessions and their runs go (`workspace.retention`) | Platform | it is the workspace's people's record |
+| How long the run ledger keeps a run that ended (`execution.ledger_retention`) | System | the ledger is the deployment's, shared by every workspace |
 | Names people see | both | the deployment's, then each workspace's |
 | Branding: name, logo, palette and fonts | both | the deployment's, then each workspace's |
 | Branding: icons and the installable app | System | served before anyone signs in |

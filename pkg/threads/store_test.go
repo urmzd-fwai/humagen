@@ -451,6 +451,23 @@ func TestThreadsAreCappedByWorkspaceAndByProject(t *testing.T) {
 	if got, _, _ := s.Summaries("acme", func(threads.Thread) bool { return true }); len(got) != threads.MaxThreads {
 		t.Fatalf("acme holds %d threads, want %d", len(got), threads.MaxThreads)
 	}
+	// Raised, the workspace takes more, and every read of its records
+	// reads past the default.
+	s.Limit(func(tenant string) threads.Limits {
+		if tenant == "acme" {
+			return threads.Limits{Threads: threads.MaxThreads + 1}
+		}
+		return threads.Limits{}
+	})
+	if _, _, err := s.Start("acme", shared("Elsewhere", "general"), msg("dana", "one more"), t0); err != nil {
+		t.Fatalf("one more under a raised limit = %v", err)
+	}
+	if got, _, err := s.Summaries("acme", func(threads.Thread) bool { return true }); err != nil || len(got) != threads.MaxThreads+1 {
+		t.Fatalf("acme holds %d threads under a raised limit, want %d: %v", len(got), threads.MaxThreads+1, err)
+	}
+	if _, _, err := s.Start("acme", shared("Elsewhere", "general"), msg("dana", "two more"), t0); !errors.Is(err, threads.ErrLimit) {
+		t.Fatalf("one past a raised limit = %v, want ErrLimit", err)
+	}
 }
 
 // A list copies only the records it keeps, names the rest as elsewhere, and
