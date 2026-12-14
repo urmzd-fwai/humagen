@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.294.2 -->
+## 0.294.2 (2026-12-14)
+
+### Bug Fixes
+
+- **slack**: keep public channel context on mentions (#878) ([aea3079](https://github.com/urmzd/humagen/commit/aea3079fa7146683e6ed922773b44d5089b02d99))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.294.1...v0.294.2)
+
+
 <!-- sr:release 0.294.1 -->
 ## 0.294.1 (2026-12-14)
 
