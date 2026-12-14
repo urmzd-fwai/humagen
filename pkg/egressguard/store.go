@@ -263,3 +263,27 @@ func (m *MemoryFailures) Save(k deliverystate.Key, r Refusal) (bool, error) {
 	m.kept[keyID(k)] = r
 	return true, nil
 }
+
+// MemoryPauses keeps one client's rate-limit pause in one process: the guards
+// built on it share it, as replicas share one kept in a database.
+type MemoryPauses struct {
+	mu sync.Mutex
+	p  Pause
+}
+
+// Load implements Pauses.
+func (m *MemoryPauses) Load() (Pause, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.p, nil
+}
+
+// Save implements Pauses.
+func (m *MemoryPauses) Save(p Pause) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if p.Until.After(m.p.Until) {
+		m.p = p
+	}
+	return nil
+}

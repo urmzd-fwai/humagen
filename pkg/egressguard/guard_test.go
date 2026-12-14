@@ -623,3 +623,70 @@ func TestAMessageWhoseStateFailsIsHeldAlone(t *testing.T) {
 		t.Fatal("a failed state held the client's writes")
 	}
 }
+
+// Two replicas guard one client's writes. The provider asks one of them to
+// pause; the other holds its writes too once it reads the shared pause,
+// within pauseRecheck, sends nothing until the pause ends, and then writes.
+// Its own health says nothing: the replica that was asked tells it.
+func TestARateLimitPausesEveryReplica(t *testing.T) {
+	shared := &egressguard.MemoryPauses{}
+	a := newHarnessConfig(t, egressguard.Config{Pauses: shared}, 429)
+	// Each harness keeps its own clock, at the same instant.
+	b := newHarnessConfig(t, egressguard.Config{Pauses: shared})
+	if sent, covered, _ := a.write(key("run"), http.MethodPost); !sent || !covered {
+		t.Fatalf("the rate-limited write: sent %v, covered %v", sent, covered)
+	}
+	until, held := a.guard.Held()
+	if !held {
+		t.Fatal("the replica the provider asked does not hold its writes")
+	}
+	if got, err := shared.Load(); err != nil || !got.Until.Equal(until) || got.Refusal.Class != egressguard.RateLimited {
+		t.Fatalf("the shared pause = %+v %v, want until %s", got, err, until)
+	}
+
+	if at, held := b.guard.Held(); !held || !at.Equal(until) {
+		t.Fatalf("the other replica holds %v until %s, want until %s", held, at, until)
+	}
+	if sent, covered, _ := b.write(key("other"), http.MethodPost); sent || !covered {
+		t.Fatalf("the other replica wrote during the pause: sent %v, covered %v", sent, covered)
+	}
+	if len(b.health) != 0 {
+		t.Fatalf("the other replica told its health %+v of a pause it was not asked for", b.health)
+	}
+	b.clock.at = until.Add(time.Second)
+	if _, held := b.guard.Held(); held {
+		t.Fatal("the other replica still holds its writes after the pause")
+	}
+	if sent, _, err := b.write(key("other"), http.MethodPost); !sent || err != nil {
+		t.Fatalf("after the pause the other replica's write: sent %v, %v", sent, err)
+	}
+}
+
+// A shared pause that cannot be read holds nothing, and the guard reads it
+// again only after a while, not on every call.
+func TestASharedPauseThatCannotBeReadHoldsNothing(t *testing.T) {
+	broken := &brokenPauses{}
+	h := newHarnessConfig(t, egressguard.Config{Pauses: broken})
+	for range 3 {
+		if _, held := h.guard.Held(); held {
+			t.Fatal("an unreadable shared pause holds writes")
+		}
+	}
+	if broken.loads != 1 {
+		t.Fatalf("the shared pause was read %d times in one moment, want once", broken.loads)
+	}
+	h.clock.at = h.clock.at.Add(time.Minute)
+	h.guard.Held()
+	if broken.loads != 2 {
+		t.Fatalf("the shared pause was read %d times after a minute, want twice", broken.loads)
+	}
+}
+
+type brokenPauses struct{ loads int }
+
+func (b *brokenPauses) Load() (egressguard.Pause, error) {
+	b.loads++
+	return egressguard.Pause{}, errors.New("the store is down")
+}
+
+func (b *brokenPauses) Save(egressguard.Pause) error { return errors.New("the store is down") }

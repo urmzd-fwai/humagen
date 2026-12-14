@@ -408,6 +408,9 @@ type Platform struct {
 	// (egress_guard.go).
 	deliveryFailures *state.Table[deliveryFailure]
 	memoryFailures   *egressguard.MemoryFailures
+	// egressPauses keeps each client's rate-limit pause where every
+	// replica's guard reads it (egress_guard.go).
+	egressPauses *state.Table[egressguard.Pause]
 	// reactionOwners keeps which delivery added each of a GitHub App's
 	// status reactions (pkg/integrations/github/reactions.go).
 	reactionOwners reactionOwners
@@ -645,6 +648,10 @@ type Platform struct {
 	// found missing and built, and before it is kept. Only tests set it, to
 	// answer in that moment.
 	beforeQuestionKept func()
+	// beforeFeedbackClaim, when set, runs after a client's feedback poll
+	// found its cursor due and before it claims the poll. Only tests set
+	// it, to have two processes read the cursor in that moment.
+	beforeFeedbackClaim func()
 	// halting holds runs being stopped at a limit, by run id, so a run is
 	// asked once however many of its calls cross it.
 	halting sync.Map
@@ -1793,16 +1800,23 @@ func (p *Platform) Run(ctx context.Context) error {
 	defer p.stopWakers()
 	// An image check started while the platform ran ends with it.
 	defer p.imageChecks.stop()
-	indexCtx := ctx
-	if p.cfg.RequirePrimaryPerson {
-		indexCtx = egressscope.WithIndexOwnerCheck(ctx, p.People.RequireActive)
+	indexContext := func(ctx context.Context) context.Context {
+		if p.cfg.RequirePrimaryPerson {
+			return egressscope.WithIndexOwnerCheck(ctx, p.People.RequireActive)
+		}
+		return ctx
 	}
 	embedder := p.cfg.UnprotectedEmbedder
 	if p.cfg.Embedder != nil {
 		embedder = p.cfg.Embedder
 	}
-	p.Knowledge.UseEmbedder(indexCtx, embedder, p.log)
-	p.CatalogStore.UseEmbedder(indexCtx, embedder, p.log)
+	// Each process embeds what it wrote; the sweep of every tenant runs on
+	// the leader alone ("embedding sweeps" below), so N processes do not
+	// read every source and embed the same passages N times.
+	p.Knowledge.ShareSweeps()
+	p.CatalogStore.ShareSweeps()
+	p.Knowledge.UseEmbedder(indexContext(ctx), embedder, p.log)
+	p.CatalogStore.UseEmbedder(indexContext(ctx), embedder, p.log)
 
 	var wg sync.WaitGroup
 	errc := make(chan error, 8)
@@ -1877,9 +1891,7 @@ func (p *Platform) Run(ctx context.Context) error {
 		loop("threads notices", func() error { return p.Threads.Relay(ctx, r, report("threads")) })
 	}
 	// A process's own share: what it holds in memory or on its own disk.
-	// Pending connector renders are this process's egress (fed by the
-	// per-tenant loops above), and sandboxes are directories on this host.
-	loop("connector flush", func() error { return p.flushConnections(ctx) })
+	// Sandboxes are directories on this host.
 	// Every replica seats every client; a change made on another reaches
 	// this one's seats.
 	loop("client sync", func() error { return p.syncClientsLoop(ctx) })
@@ -1935,6 +1947,22 @@ func (p *Platform) Run(ctx context.Context) error {
 		"catalog crawl":       p.crawlCatalog,
 		"knowledge graph":     p.refreshGraphs,
 		"working files":       p.retainWorkingFiles,
+		// Pending connector renders are kept in the delivery state every
+		// process shares, so one process writes them: every process
+		// flushing every client each second asked the same pending rows
+		// N times and waited on each other's row locks. A client's
+		// feedback poll is claimed as well (pollSurfaceFeedback).
+		"connector flush": p.flushConnections,
+		// Each process embeds what it wrote; the leader sweeps every
+		// tenant for what is left (knowledge.Store.ShareSweeps).
+		"embedding sweeps": func(ctx context.Context) error {
+			ctx = indexContext(ctx)
+			var sweeps sync.WaitGroup
+			sweeps.Go(func() { p.Knowledge.Sweeps(ctx) })
+			sweeps.Go(func() { p.CatalogStore.Sweeps(ctx) })
+			sweeps.Wait()
+			return nil
+		},
 		// Suggestions to the people who can act (workspace_maintenance.go).
 		"workspace maintenance": p.runWorkspaceMaintenance,
 		"inbox retention": func(ctx context.Context) error {
