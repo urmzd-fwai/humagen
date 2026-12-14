@@ -1725,6 +1725,25 @@ export interface ToolCredential {
 /** How a credential is held. A `reference` is a name, and only the name is stored; a `value` is the secret itself, stored in the secrets store client secrets are kept in. */
 export type CredentialKind = "reference" | "value";
 
+/** One record a program keeps. */
+export interface AppStateRecord {
+  key: string;
+  /** What the program kept, as it sent it. Any JSON value of at most 16 KiB. */
+  value: unknown;
+  updated_at: string;
+}
+
+/** A program's records of one kind in one scope, by key. */
+export interface AppStateList {
+  records: AppStateRecord[];
+}
+
+/** What a put keeps. */
+export interface AppStateInput {
+  /** Any JSON value of at most 16 KiB. */
+  value: unknown;
+}
+
 /** A reference (`env:NAME`, `keychain:SERVICE[/ACCOUNT]` or `op://VAULT/ITEM/FIELD`) or a value, exactly one. A value is stored and never answered back. */
 export interface ToolCredentialInput {
   ref?: string;

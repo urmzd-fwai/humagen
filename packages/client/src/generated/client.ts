@@ -34,6 +34,9 @@ import type {
   AnswerQuestionsBody,
   AnswerQuestionsResponse,
   AnswerToolUseBody,
+  AppStateInput,
+  AppStateList,
+  AppStateRecord,
   ApproveSkillProposalBody,
   Approved,
   ArchiveThreadBody,
@@ -2911,6 +2914,71 @@ address with the caller's bearer token.
     if (actAsUser !== undefined && actAsUser !== null) _q.set("act_as_user", String(actAsUser));
     const _qs = _q.toString();
     if (_qs) path += `?${_qs}`;
+    return this.rawRequest<void>("DELETE", path, {
+      ...options,
+    });
+  }
+
+  /** Every record the calling program keeps of a kind in a scope, by key: at most 1000. A group with none is an empty list. */
+  async listAppState(scope: string, kind: string, options?: RequestOptions): Promise<AppStateList> {
+    let path = "/api/v1/me/app-state/{scope}/{kind}";
+    path = path.replace("{scope}", encodeURIComponent(String(scope)));
+    path = path.replace("{kind}", encodeURIComponent(String(kind)));
+    return this.request<AppStateList>("GET", path, {
+      ...options,
+    });
+  }
+
+  async listAppStateRaw(scope: string, kind: string, options?: RequestOptions): Promise<ApiResponse<AppStateList>> {
+    let path = "/api/v1/me/app-state/{scope}/{kind}";
+    path = path.replace("{scope}", encodeURIComponent(String(scope)));
+    path = path.replace("{kind}", encodeURIComponent(String(kind)));
+    return this.rawRequest<AppStateList>("GET", path, {
+      ...options,
+    });
+  }
+
+  /** Keeps a value under a key, in place of the one there. A new key in a group that holds 1000 records is 429; a key already held is replaced whatever the group holds. */
+  async putAppState(scope: string, kind: string, key: string, body: AppStateInput, options?: RequestOptions): Promise<AppStateRecord> {
+    let path = "/api/v1/me/app-state/{scope}/{kind}/{key}";
+    path = path.replace("{scope}", encodeURIComponent(String(scope)));
+    path = path.replace("{kind}", encodeURIComponent(String(kind)));
+    path = path.replace("{key}", encodeURIComponent(String(key)));
+    return this.request<AppStateRecord>("PUT", path, {
+      body,
+      contentType: "application/json",
+      ...options,
+    });
+  }
+
+  async putAppStateRaw(scope: string, kind: string, key: string, body: AppStateInput, options?: RequestOptions): Promise<ApiResponse<AppStateRecord>> {
+    let path = "/api/v1/me/app-state/{scope}/{kind}/{key}";
+    path = path.replace("{scope}", encodeURIComponent(String(scope)));
+    path = path.replace("{kind}", encodeURIComponent(String(kind)));
+    path = path.replace("{key}", encodeURIComponent(String(key)));
+    return this.rawRequest<AppStateRecord>("PUT", path, {
+      body,
+      contentType: "application/json",
+      ...options,
+    });
+  }
+
+  /** Removes the record under a key. A key with no record is removed already, 204 all the same. */
+  async deleteAppState(scope: string, kind: string, key: string, options?: RequestOptions): Promise<void> {
+    let path = "/api/v1/me/app-state/{scope}/{kind}/{key}";
+    path = path.replace("{scope}", encodeURIComponent(String(scope)));
+    path = path.replace("{kind}", encodeURIComponent(String(kind)));
+    path = path.replace("{key}", encodeURIComponent(String(key)));
+    await this.request<void>("DELETE", path, {
+      ...options,
+    });
+  }
+
+  async deleteAppStateRaw(scope: string, kind: string, key: string, options?: RequestOptions): Promise<ApiResponse<void>> {
+    let path = "/api/v1/me/app-state/{scope}/{kind}/{key}";
+    path = path.replace("{scope}", encodeURIComponent(String(scope)));
+    path = path.replace("{kind}", encodeURIComponent(String(kind)));
+    path = path.replace("{key}", encodeURIComponent(String(key)));
     return this.rawRequest<void>("DELETE", path, {
       ...options,
     });

@@ -14,7 +14,8 @@ export SLACK_OPERATORS=""
 export SLACK_BRANDING=""
 # Set to 1 to offer Continue in a Code Channel. Needs the code channels manifest (see the README).
 export SLACK_CODE_CHANNELS=""
-# Optional: where open streams are recorded so the next start can close them
+# Optional: where open streams are recorded so the next start can close them, when the
+# Humagen server is older than its app state routes (a current server keeps them itself)
 export SLACK_STREAM_JOURNAL=""
 # Optional: replace a Socket Mode connection silent this long (ms), and exit after this many failures in a row
 export SLACK_SOCKET_IDLE_MS=""
