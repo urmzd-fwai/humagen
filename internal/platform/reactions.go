@@ -9,6 +9,7 @@ import (
 	"github.com/urmzd/humagen-sdk/orchestration/runtime"
 
 	"github.com/urmzd/humagen/pkg/auth"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/runs"
 	"github.com/urmzd/humagen/pkg/threads"
 )
@@ -34,9 +35,11 @@ func (p *Platform) SetMessageReaction(who auth.Principal, id, target, emoji, age
 	if !who.Can(auth.RunsWrite) || !who.Can(auth.RunsRead) || !p.SeesThread(who, id) {
 		return threads.ErrNotFound
 	}
-	mu := p.moves.of(who.Tenant, id)
-	mu.RLock()
-	defer mu.RUnlock()
+	_, unlockThread, err := p.lockThreadFor(context.Background(), who.Tenant, id, locks.Shared)
+	if err != nil {
+		return err
+	}
+	defer unlockThread()
 	th, err := p.Threads.Get(who.Tenant, id)
 	if err != nil {
 		return err

@@ -9,6 +9,7 @@ import (
 
 	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/auth"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/threads"
 )
 
@@ -23,9 +24,11 @@ type SummaryPublication struct {
 // no source-thread references, execution events, source names or capabilities.
 // The original stays private and no agent is started by publishing the copy.
 func (p *Platform) PublishSummary(ctx context.Context, who auth.Principal, id string, in SummaryPublication) (threads.Thread, error) {
-	mu := p.moves.of(who.Tenant, id)
-	mu.Lock()
-	defer mu.Unlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, id, locks.Exclusive)
+	if err != nil {
+		return threads.Thread{}, err
+	}
+	defer unlockThread()
 	p.admission.Lock()
 	defer p.admission.Unlock()
 	snapshot := p.ProjectTree(who.Tenant)

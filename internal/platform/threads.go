@@ -22,6 +22,7 @@ import (
 	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/inbox"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/operations"
 	"github.com/urmzd/humagen/pkg/projects"
 	"github.com/urmzd/humagen/pkg/runs"
@@ -1269,9 +1270,11 @@ func (p *Platform) carryOut(ctx context.Context, poster auth.Principal, tenant s
 	}
 	// No share moves the thread while its runs are being started, and they
 	// are filed where it is now.
-	mu := p.moves.of(tenant, th.ID)
-	mu.RLock()
-	defer mu.RUnlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, tenant, th.ID, locks.Shared)
+	if err != nil {
+		return Posted{}, err
+	}
+	defer unlockThread()
 	if cur, err := p.Threads.Get(tenant, th.ID); err == nil {
 		if cur.Project != th.Project {
 			// Moved to another project since it was posted: what the poster
@@ -2111,9 +2114,11 @@ func (p *Platform) replyToMention(ctx context.Context, who auth.Principal, part 
 // share is. A default, and each selected agent, must be able to answer where
 // the thread is after the change.
 func (p *Platform) UpdateThread(ctx context.Context, who auth.Principal, id string, in ThreadUpdate) (threads.Thread, error) {
-	mu := p.moves.of(who.Tenant, id)
-	mu.Lock()
-	defer mu.Unlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, id, locks.Exclusive)
+	if err != nil {
+		return threads.Thread{}, err
+	}
+	defer unlockThread()
 	p.admission.Lock()
 	defer p.admission.Unlock()
 	snapshot := p.ProjectTree(who.Tenant)
@@ -2247,9 +2252,11 @@ func (p *Platform) UpdateThread(ctx context.Context, who auth.Principal, id stri
 // directory. People are named by handle, as a thread shows them, and kept by
 // subject.
 func (p *Platform) SetParticipants(ctx context.Context, who auth.Principal, id string, in ParticipantsUpdate) (threads.Thread, error) {
-	mu := p.moves.of(who.Tenant, id)
-	mu.Lock()
-	defer mu.Unlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, id, locks.Exclusive)
+	if err != nil {
+		return threads.Thread{}, err
+	}
+	defer unlockThread()
 	p.admission.Lock()
 	defer p.admission.Unlock()
 	th, err := p.ThreadRecord(who.Tenant, id)
@@ -2355,10 +2362,9 @@ type ThreadShare struct {
 	Add []string `json:"add,omitempty"`
 }
 
-// threadLocks serialize starting a thread's runs (carryOut) with moving the
-// thread (ShareThread), so a run is never filed in the project a thread has
-// just left: a share reads whether the thread has runs, and moves it, while
-// no run of it is being started. A stripe holds many threads.
+// threadLocks are this process's locks on a workspace's keys, in stripes: a
+// stripe holds many keys. Workspace maintenance takes them (one workspace's
+// passes take turns); a thread's place is held by p.locks (lockThread).
 type threadLocks [64]sync.RWMutex
 
 func (l *threadLocks) of(tenant, id string) *sync.RWMutex {
@@ -2413,9 +2419,11 @@ func (p *Platform) Share(ctx context.Context, who auth.Principal, id string, in 
 func (p *Platform) share(ctx context.Context, who auth.Principal, id string, in ThreadShare) (Shared, error) {
 	// Held from the first read to the write, so no run of the thread starts
 	// meanwhile and a run starting is not a change the share trips over.
-	mu := p.moves.of(who.Tenant, id)
-	mu.Lock()
-	defer mu.Unlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, id, locks.Exclusive)
+	if err != nil {
+		return Shared{}, err
+	}
+	defer unlockThread()
 	p.admission.Lock()
 	defer p.admission.Unlock()
 	snapshot := p.ProjectTree(who.Tenant)

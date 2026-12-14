@@ -93,6 +93,7 @@ import (
 	"github.com/urmzd/humagen/pkg/knowledge"
 	"github.com/urmzd/humagen/pkg/leader"
 	"github.com/urmzd/humagen/pkg/library"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/marks"
 	"github.com/urmzd/humagen/pkg/memory"
 	"github.com/urmzd/humagen/pkg/notifications"
@@ -580,10 +581,10 @@ type Platform struct {
 	checkoutsState
 	// waiting counts runs that are waiting on a run attached to them.
 	waiting atomic.Int64
-	// publishing makes a storage check and the write it allows one step.
-	publishing sync.Mutex
-	// workspaceMu serializes host scratch writes with isolated-run copyback.
-	workspaceMu sync.Mutex
+	// workspaces serializes a conversation's scratch directory on this
+	// host: writes, a run's copy back, and the sweep (workspaceLock). The
+	// directory is on this host's disk, so the lock is this process's.
+	workspaces *locks.Memory
 	// personCommands counts the commands people are running by hand.
 	personCommands personCommands
 
@@ -619,13 +620,11 @@ type Platform struct {
 	// admitting holds runs between admission and their record, by run id.
 	admitting         sync.Map
 	publicationGuards []ConversationPublicationGuard
-	// moves serialize starting a thread's runs with moving the thread.
-	moves threadLocks
-	// reviews serialize opening and starting one alert's review session.
-	reviews threadLocks
-	// projectForkLocks serialize destination copies independently of the
-	// conversation placement locks acquired while capturing archives.
-	projectForkLocks threadLocks
+	// locks keeps a check and the write it allows one step across records,
+	// in every process on the database (locks.go): a thread's moves and the
+	// runs filed in it, a run's calls and its stop, an alert's review, a
+	// project fork's copy, a run's answers and a tenant's storage.
+	locks locks.Locker
 	// afterAccept, when set, runs between a run's acceptance and its record.
 	// Only tests set it, to stand for a loaded machine.
 	afterAccept func(event.Envelope)
@@ -655,8 +654,9 @@ type Platform struct {
 	wakerSet   map[*time.Timer]struct{}
 	wakersDone bool
 
-	// admission serializes letting a run in. It is taken inside calls, never
-	// the other way round.
+	// admission serializes letting a run in with the writes, in this
+	// process, to what admission reads. It is taken after every lock in
+	// p.locks, never before one (locks.go).
 	admission sync.Mutex
 	// jobRecords keeps what each default handler did, for Automations ›
 	// Housekeeping (housekeeping_records.go), and the naming records.
@@ -680,18 +680,11 @@ type Platform struct {
 	// (workspace_maintenance.go).
 	maintenance workspaceMaintenance
 
-	// calls serializes Call, so two calls from one run cannot both pass a
-	// fan-out or budget check that only one of them fits under.
-	calls sync.Mutex
-
 	// approved notes the calls to agents a person approved, until their run
 	// ends, so the call path can tell an approved call from one nobody was
 	// asked about.
 	approved approvals
 
-	// answers keeps a recorded decision and its surface provenance together
-	// before resumed or terminal events can settle the inbox question.
-	answers sync.Mutex
 	// breakAnswerView makes an answer's message fail to be read back once
 	// the answer is recorded. Only tests set it (BreakAnswerViews).
 	breakAnswerView bool
@@ -776,6 +769,12 @@ func New(cfg Config) (*Platform, error) {
 		sinks:  connector.NewRegistry(),
 		ledger: cfg.Backends.Ledger,
 		queue:  cfg.Backends.Queue,
+		locks:  cfg.Backends.Locks,
+
+		workspaces: locks.NewMemory(),
+	}
+	if p.locks == nil {
+		p.locks = locks.NewMemory()
 	}
 	if len(cfg.A2APeers) != 0 {
 		p.a2a = a2apeer.New(cfg.Backends.State)
@@ -1070,6 +1069,26 @@ func (p *Platform) invoke(ctx context.Context, tag event.Envelope) (runs.Run, bo
 		}
 	}
 
+	// A root run filed in a thread holds the thread's place, in every
+	// process, until it is recorded: no share moves the thread meanwhile, so
+	// the run is filed where the thread is (lockThread). A run filed by
+	// carryOut holds it already.
+	if edge.IsRoot() && wire.Origin(tag) == runs.OriginAPI {
+		if thread := wire.Meta(tag)[runs.MetaThread]; thread != "" {
+			var unlockThread func()
+			if ctx, unlockThread, err = p.lockThreadFor(ctx, tag.Tenant, thread, locks.Shared); err != nil {
+				return runs.Run{}, false, err
+			}
+			defer unlockThread()
+		}
+	}
+	// Of two calls with this tag, in any process, one starts the run and the
+	// other waits for it and joins it (lockRun).
+	ctx, unlockRun, err := p.lock(ctx, lockRun, tag.Tenant, runID, locks.Exclusive)
+	if err != nil {
+		return runs.Run{}, false, err
+	}
+	defer unlockRun()
 	// Admission and acceptance are one step, so the count a policy is judged
 	// on always includes every run already let in.
 	p.admission.Lock()
@@ -1139,8 +1158,12 @@ func (p *Platform) invoke(ctx context.Context, tag event.Envelope) (runs.Run, bo
 	}
 	// Accepting publishes the run's first event before the run is recorded,
 	// and delivering that event needs to know which client raised it.
-	p.admitting.Store(runID, admitted{tenant: tag.Tenant, client: client, origin: wire.Origin(tag), actor: wire.ActorOf(tag), person: p.operationTagPerson(tag, edge), operationMeta: operationMetaOf(wire.Meta(tag)), place: p.placeAdmitted(tag, edge, runID, project)})
-	defer p.admitting.Delete(runID)
+	settled := make(chan struct{})
+	p.admitting.Store(runID, admitted{tenant: tag.Tenant, client: client, origin: wire.Origin(tag), actor: wire.ActorOf(tag), person: p.operationTagPerson(tag, edge), operationMeta: operationMetaOf(wire.Meta(tag)), place: p.placeAdmitted(tag, edge, runID, project), settled: settled})
+	defer func() {
+		p.admitting.Delete(runID)
+		close(settled)
+	}()
 	p.watch(tag.Tenant)
 	// The run id is RunID(tenant, event id): Humagen raises one event per
 	// agent, so the event id already names the subscriber.
@@ -1331,8 +1354,16 @@ func (p *Platform) CallAs(ctx context.Context, who auth.Principal, runID string,
 // left is refused. sees, when set, is the agents whoever asks may read (see
 // CallAs).
 func (p *Platform) call(ctx context.Context, tenant, runID string, req call.Request, grant bool, sees func(string) bool) (runs.Run, error) {
-	p.calls.Lock()
-	defer p.calls.Unlock()
+	// The caller's calls are judged one at a time, from the read of what it
+	// has used to the count of this call, in every process: two calls
+	// cannot both fit under a fan-out or a budget only one of them fits
+	// under, and a stop finds this call's run or refuses the call
+	// (lockCall).
+	ctx, unlockCall, err := p.lock(ctx, lockCall, tenant, runID, locks.Exclusive)
+	if err != nil {
+		return runs.Run{}, err
+	}
+	defer unlockCall()
 
 	parent, err := p.runRecordOf(tenant, runID)
 	if err != nil {
@@ -1473,11 +1504,22 @@ func (p *Platform) call(ctx context.Context, tenant, runID string, req call.Requ
 // being admitted is waited for, rather than refused as a run that does not
 // exist.
 func (p *Platform) runRecordOf(tenant, runID string) (runs.Run, error) {
-	if _, admitting := p.admitting.Load(runID); admitting {
-		p.admission.Lock()
-		defer p.admission.Unlock()
-	}
+	p.awaitAdmitted(runID)
 	return p.Runs.Get(tenant, runID)
+}
+
+// awaitAdmitted waits while this process is admitting a run: from before
+// the run is accepted, which publishes its first event, until its record is
+// written. What the run does or says at once then finds its record. Only
+// that run's admission is waited for, not every admission in the process.
+// A run another process admits is not waited for: its record is read when
+// it is there, and the reconciler folds what came before it.
+func (p *Platform) awaitAdmitted(runID string) {
+	if v, ok := p.admitting.Load(runID); ok {
+		if settled := v.(admitted).settled; settled != nil {
+			<-settled
+		}
+	}
 }
 
 // reserved reports whether an origin is one only the platform may use.
@@ -1605,23 +1647,45 @@ func (p *Platform) observe(ctx context.Context, e event.Envelope) {
 }
 
 // foldRunEvent applies one canonical lifecycle record or side effect.
+//
+// An event of a run this process is still admitting waits for that run's
+// record (awaitAdmitted), so it is not folded into nothing. Only an event
+// that can end its run takes the admission lock (over): marking the run
+// ended and giving back its place are one step for this process's
+// admissions, so none is refused for a place a run that has ended still
+// holds. Every other event is folded without it, so the fold does not wait
+// on admissions, nor they on it.
 func (p *Platform) foldRunEvent(ctx context.Context, e event.Envelope) {
-	p.admission.Lock()
+	p.awaitAdmitted(e.Run)
 	if e.Type == event.TypeCitation {
 		metadata, _, _ := p.trustedCitation(e)
 		if err := p.Runs.RecordCitation(e, metadata); err != nil {
 			p.log.Error("citation could not be retained", "error", err)
 		}
 	}
-	run, ended := p.Runs.Observe(e)
-	if ended {
+	var run runs.Run
+	var ended bool
+	if endsRun(e) {
+		run, ended = p.over(func() (runs.Run, bool) { return p.Runs.Observe(e) })
+	} else if run, ended = p.Runs.Observe(e); ended {
+		// Observe ends a run only on the types endsRun names; this is
+		// never taken, and frees the place all the same if it were.
 		p.free(run)
 	}
-	p.admission.Unlock()
 	p.observeQuestion(ctx, e)
 	if ended {
 		p.ended(ctx, run)
 	}
+}
+
+// endsRun reports whether an event is of a kind that can end its run: the
+// run index ends a run on these alone (runs.Index.Observe).
+func endsRun(e event.Envelope) bool {
+	switch e.Data.(type) {
+	case event.Completed, event.Failed, event.Stopped:
+		return true
+	}
+	return false
 }
 
 func (p *Platform) appendRunJournal(e event.Envelope) {

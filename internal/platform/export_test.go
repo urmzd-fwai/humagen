@@ -138,6 +138,10 @@ func (p *Platform) DelayRecord(d time.Duration) {
 	p.afterAccept = func(event.Envelope) { time.Sleep(d) }
 }
 
+// AfterAccept runs fn between each run's acceptance and its record, with
+// the run's locks and this process's admission held, as a slow record would.
+func (p *Platform) AfterAccept(fn func(event.Envelope)) { p.afterAccept = fn }
+
 // Untagged is the agent of a message a client's in-process connector raises
 // naming no agent: none, which stamp resolves where the run is filed.
 const Untagged = ""

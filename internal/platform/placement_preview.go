@@ -9,6 +9,7 @@ import (
 
 	"github.com/urmzd/humagen/internal/wire"
 	"github.com/urmzd/humagen/pkg/auth"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/projects"
 	"github.com/urmzd/humagen/pkg/runs"
 	"github.com/urmzd/humagen/pkg/threads"
@@ -33,9 +34,11 @@ type PlacementPreview struct {
 }
 
 func (p *Platform) PreviewPlacement(ctx context.Context, who auth.Principal, id, project, channel string) (PlacementPreview, error) {
-	mu := p.moves.of(who.Tenant, id)
-	mu.RLock()
-	defer mu.RUnlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, id, locks.Shared)
+	if err != nil {
+		return PlacementPreview{}, err
+	}
+	defer unlockThread()
 	p.admission.Lock()
 	defer p.admission.Unlock()
 	th, err := p.ThreadRecord(who.Tenant, id)
