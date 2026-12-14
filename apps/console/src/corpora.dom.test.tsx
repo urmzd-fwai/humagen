@@ -93,7 +93,11 @@ async function pickPerson(within_: HTMLElement, label: string, typed: string, na
   const field = within(within_).getByRole("combobox", { name: label });
   fireEvent.focus(field);
   fireEvent.change(field, { target: { value: typed } });
-  fireEvent.mouseDown(await within(within_).findByRole("option", { name: new RegExp(`^${name}`) }));
+  const option = await within(within_).findByRole("option", { name: new RegExp(`^${name}`) });
+  // A press is a mouse down and a mouse up: React holds back select events between the two.
+  // The pick closes the list, so the mouse up lands on the field.
+  fireEvent.mouseDown(option);
+  fireEvent.mouseUp(field);
 }
 
 /** Every card's ⋯ is the shared More menu; a card is found by its list item's name. */

@@ -216,7 +216,9 @@ func (p *Platform) AuditPage(who auth.Principal, q audit.Query, before *AuditCur
 		}
 		return -stringsCompare(a.ID, b.ID)
 	})
-	if len(rows) <= limit && !(capped && len(rows) == limit) {
+	// A record follows the page when more were read than it holds, or when
+	// a source stopped at its cap with the page exactly full.
+	if more := len(rows) > limit || capped && len(rows) == limit; !more {
 		return rows, nil, nil
 	}
 	rows = rows[:limit]
