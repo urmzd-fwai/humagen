@@ -134,7 +134,7 @@ func TestLoadVerdictsHoldListAndPollRoutesToTheP95(t *testing.T) {
 		{Route: "poll", Class: "poll", Requests: 1000, latencySummary: fast},
 		{Route: "write", Class: "write", Requests: 1000, latencySummary: slow},
 	}
-	for _, v := range verdicts(limits, routes) {
+	for _, v := range verdicts(limits, routes, 10, 10) {
 		if !v.Pass {
 			t.Errorf("%s failed with fast lists and a slow write: %s", v.Name, v.Measured)
 		}
@@ -142,11 +142,16 @@ func TestLoadVerdictsHoldListAndPollRoutesToTheP95(t *testing.T) {
 	routes[1].latencySummary = slow
 	routes[2].Errors, routes[2].Refus = 4, 1
 	got := map[string]bool{}
-	for _, v := range verdicts(limits, routes) {
+	for _, v := range verdicts(limits, routes, 10, 10) {
 		got[v.Name] = v.Pass
 	}
-	if got["p95 of every list and poll route"] || got["Refused writes"] || got["Error rate"] {
-		t.Fatalf("verdicts = %v, want all three failed (slow poll, one refused, 4 of 3000 failed)", got)
+	if got["p95 of every list and poll route"] || got["Refused writes"] || got["Error rate"] || !got["People signed in"] {
+		t.Fatalf("verdicts = %v, want three failed (slow poll, one refused, 4 of 3000 failed) and everyone signed in", got)
+	}
+	for _, v := range verdicts(limits, routes[:1], 200, 100) {
+		if v.Name == "People signed in" && v.Pass {
+			t.Error("100 of 200 people signed in, and the run passed")
+		}
 	}
 }
 
@@ -159,7 +164,7 @@ func TestLoadConfigReadsItsVariables(t *testing.T) {
 	if !run || err != nil {
 		t.Fatalf("200 people: run=%v err=%v", run, err)
 	}
-	if cfg.People != 200 || cfg.Replicas != 2 || cfg.Duration != 2*time.Minute || cfg.Ramp != 30*time.Second ||
+	if cfg.People != 200 || cfg.Replicas != 2 || cfg.Duration != 2*time.Minute || cfg.Ramp != 30*time.Second || cfg.Shared != 0.2 ||
 		cfg.Limits.P95 != 500*time.Millisecond || cfg.Limits.MaxRefused != 0 || cfg.Limits.MaxErrorRate != 0.001 {
 		t.Fatalf("defaults = %+v", cfg)
 	}
@@ -172,6 +177,7 @@ func TestLoadConfigReadsItsVariables(t *testing.T) {
 		"no duration":      {envPeople: "1", envDuration: "0s"},
 		"a ramp too long":  {envPeople: "1", envDuration: "10s", envRamp: "10s"},
 		"a share past one": {envPeople: "1", envMaxErrorRate: "2"},
+		"a shared share":   {envPeople: "1", envShared: "-0.5"},
 		"words":            {envPeople: "1", envReplicas: "two"},
 	} {
 		if _, _, err := loadConfigFrom(env(bad)); err == nil {
@@ -189,10 +195,10 @@ func TestLoadReportSaysWhatFailed(t *testing.T) {
 		cfg: cfg, started: start, ended: start.Add(2 * time.Minute), state: "Postgres 17", people: 20, signedIn: 20,
 		routes:   routes,
 		replicas: []replicaSummary{{Name: "r0", Requests: 100, Statements: 1000, PoolMax: 10, HasDB: true, Window: 2 * time.Minute}},
-		verdicts: verdicts(cfg.Limits, routes),
+		verdicts: verdicts(cfg.Limits, routes, 20, 20),
 	})
 	out := buf.String()
-	for _, want := range []string{"**Result: FAIL (1 of 3 thresholds).**", "| `GET /api/v1/runs` | list | 10 | 0 | 0 | 1000 ms | **2000 ms** |", "| r0 | 100 | 0.8 | 1000 | 10.0 |"} {
+	for _, want := range []string{"**Result: FAIL (1 of 4 thresholds).**", "| `GET /api/v1/runs` | list | 10 | 0 | 0 | 1000 ms | **2000 ms** |", "| r0 | 100 | 0.8 | 1000 | 10.0 |"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the report lacks %q:\n%s", want, out)
 		}

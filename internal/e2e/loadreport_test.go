@@ -517,10 +517,14 @@ type verdict struct {
 	Pass                  bool
 }
 
-// verdicts holds the routes to the limits: every list and poll route's p95,
-// the refused writes, and the share of requests that failed.
-func verdicts(l loadLimits, routes []routeSummary) []verdict {
-	var out []verdict
+// verdicts holds the run to the limits: every person signed in, every list
+// and poll route's p95, the refused writes, and the share of requests that
+// failed.
+func verdicts(l loadLimits, routes []routeSummary, people, signedIn int) []verdict {
+	out := []verdict{{
+		Name: "People signed in", Limit: fmt.Sprintf("all %d", people),
+		Measured: strconv.Itoa(signedIn), Pass: signedIn == people,
+	}}
 	worst, worstRoute := time.Duration(-1), ""
 	over := 0
 	requests, errors, refused := 0, 0, 0
@@ -615,7 +619,11 @@ func writeLoadReport(w io.Writer, r loadResult) {
 	if !pass {
 		result = fmt.Sprintf("FAIL (%d of %d thresholds)", failed, len(r.verdicts))
 	}
-	fmt.Fprintf(w, "**Result: %s.** %d people, %d replicas, %v measured, on %s.\n\n", result, r.people, r.cfg.Replicas, window.Round(time.Second), r.state)
+	replicas := fmt.Sprintf("%d replicas", r.cfg.Replicas)
+	if r.cfg.Replicas == 1 {
+		replicas = "1 replica"
+	}
+	fmt.Fprintf(w, "**Result: %s.** %d people, %s, %v measured, on %s.\n\n", result, r.people, replicas, window.Round(time.Second), r.state)
 
 	fmt.Fprintf(w, "## Run\n\n| Setting | Value |\n|---|---|\n")
 	rows := [][2]string{
@@ -628,6 +636,7 @@ func writeLoadReport(w io.Writer, r loadResult) {
 		{"Duration (arrivals over)", fmt.Sprintf("%v (%v)", r.cfg.Duration, r.cfg.Ramp)},
 		{"A person's messages, mean gap", fmt.Sprintf("%v", r.cfg.MessageEvery)},
 		{"A person's searches, mean gap", fmt.Sprintf("%v", r.cfg.SearchEvery)},
+		{"New conversations shared in the workspace", pct(r.cfg.Shared)},
 		{"Model answer time (fake model)", fmt.Sprintf("%v", r.cfg.ModelDelay)},
 		{"Pool size asked for", map[bool]string{true: strconv.Itoa(r.cfg.PoolMaxConns), false: "the pgx default"}[r.cfg.PoolMaxConns > 0]},
 		{"Seed", strconv.FormatUint(r.cfg.Seed, 10)},
@@ -650,12 +659,16 @@ func writeLoadReport(w io.Writer, r loadResult) {
 		}
 		fmt.Fprintf(w, "| `%s` | %s | %d | %d | %d | %s | %s | %s | %s |\n", s.Route, s.Class, s.Requests, s.Errors, s.Refus, ms(s.P50), p95, ms(s.P99), ms(s.Max))
 	}
-	total := 0
+	total, refusedSignIns := 0, 0
 	for _, s := range r.routes {
 		total += s.Requests
+		if s.Route == rMe.Name {
+			refusedSignIns = s.Errors
+		}
 	}
 	if minutes := window.Minutes(); r.signedIn > 0 && minutes > 0 {
-		fmt.Fprintf(w, "\nEach person signed in sent %.1f requests a minute on average (%d requests in all). Compare it between runs: a rise with more people is traffic that other people's work causes.\n", float64(total)/float64(r.signedIn)/minutes, total)
+		fmt.Fprintf(w, "\nEach person signed in sent %.1f requests a minute on average (%d requests in all, less %d failed sign-ins). Compare it between runs: a rise with more people is traffic that other people's work causes.\n",
+			float64(total-refusedSignIns)/float64(r.signedIn)/minutes, total, refusedSignIns)
 	}
 	if len(r.codes) > 0 {
 		fmt.Fprintf(w, "\n### Failures by route and code\n\n| Route | Status and code | Requests |\n|---|---|---:|\n")
@@ -714,7 +727,11 @@ func writeLoadReport(w io.Writer, r loadResult) {
 		fmt.Fprintf(w, "\n## Statements per request, by route\n\nAfter the load, %d requests of each route, one at a time, as one person on one replica, on the data the load left. %s\n\n", probeN, r.probeNote)
 		fmt.Fprintf(w, "| Route | Requests | Errors | Statements/request | p50 | Max |\n|---|---:|---:|---:|---:|---:|\n")
 		for _, p := range r.probes {
-			fmt.Fprintf(w, "| `%s` | %d | %d | %.1f | %s | %s |\n", p.Route, p.N, p.Errors, p.StatementsPer, ms(p.P50), ms(p.Max))
+			per := "n/a"
+			if !math.IsNaN(p.StatementsPer) {
+				per = strconv.FormatFloat(p.StatementsPer, 'f', 1, 64)
+			}
+			fmt.Fprintf(w, "| `%s` | %d | %d | %s | %s | %s |\n", p.Route, p.N, p.Errors, per, ms(p.P50), ms(p.Max))
 		}
 	}
 	if len(r.data) > 0 {

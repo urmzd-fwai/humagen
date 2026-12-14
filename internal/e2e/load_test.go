@@ -51,6 +51,7 @@ const (
 	envRamp         = "HUMAGEN_LOAD_RAMP"
 	envMessageEvery = "HUMAGEN_LOAD_MESSAGE_EVERY"
 	envSearchEvery  = "HUMAGEN_LOAD_SEARCH_EVERY"
+	envShared       = "HUMAGEN_LOAD_SHARED"
 	envModelDelay   = "HUMAGEN_LOAD_MODEL_DELAY"
 	envSeed         = "HUMAGEN_LOAD_SEED"
 	envReport       = "HUMAGEN_LOAD_REPORT"
@@ -206,11 +207,14 @@ type loadConfig struct {
 	People, Replicas          int
 	Duration, Ramp            time.Duration
 	MessageEvery, SearchEvery time.Duration
-	ModelDelay                time.Duration
-	Seed                      uint64
-	Report                    string
-	PoolMaxConns              int
-	Limits                    loadLimits
+	// Shared is the share of new conversations started as a shared thread
+	// in the workspace's general channel, which every person may read.
+	Shared       float64
+	ModelDelay   time.Duration
+	Seed         uint64
+	Report       string
+	PoolMaxConns int
+	Limits       loadLimits
 }
 
 // loadLimits are the thresholds a run passes or fails.
@@ -228,7 +232,7 @@ type loadLimits struct {
 func loadConfigFrom(getenv func(string) string) (cfg loadConfig, run bool, err error) {
 	cfg = loadConfig{
 		Replicas: 2, Duration: 2 * time.Minute,
-		MessageEvery: time.Minute, SearchEvery: 5 * time.Minute, ModelDelay: time.Second,
+		MessageEvery: time.Minute, SearchEvery: 5 * time.Minute, Shared: 0.2, ModelDelay: time.Second,
 		Seed:   1,
 		Report: filepath.Join(os.TempDir(), "humagen-load-report.md"),
 		Limits: loadLimits{P95: 500 * time.Millisecond, MaxRefused: 0, MaxErrorRate: 0.001},
@@ -280,6 +284,13 @@ func loadConfigFrom(getenv func(string) string) (cfg loadConfig, run bool, err e
 		}
 		cfg.Seed = n
 	}
+	if v := strings.TrimSpace(getenv(envShared)); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || f < 0 || f > 1 {
+			errs = append(errs, fmt.Errorf("%s=%q: want a share between 0 and 1, such as 0.2", envShared, v))
+		}
+		cfg.Shared = f
+	}
 	if v := strings.TrimSpace(getenv(envMaxErrorRate)); v != "" {
 		f, err := strconv.ParseFloat(v, 64)
 		if err != nil || f < 0 || f > 1 {
@@ -329,12 +340,14 @@ var (
 	rNotifications = route{"GET /api/v1/me/notifications", "poll"}
 	rStart         = route{"POST /api/v1/sessions", "write"}
 	rPost          = route{"POST /api/v1/sessions/{id}/messages", "write"}
+	rShareStart    = route{"POST /api/v1/sessions?view=thread (shared)", "write"}
+	rSharePost     = route{"POST /api/v1/sessions/{id}/messages?view=thread (shared)", "write"}
 	rSearch        = route{"GET /api/discovery", "search"}
 	rStream        = route{"GET /api/v1/events (to headers)", "stream"}
 )
 
 var allRoutes = []route{rMe, rAgents, rRuns, rThreads, rRecents, rHomeWaiting, rHomeAny, rProjects, rWorkspace,
-	rApprovals, rAlerts, rAlertCount, rNotifications, rStart, rPost, rSearch, rStream}
+	rApprovals, rAlerts, rAlertCount, rNotifications, rStart, rPost, rShareStart, rSharePost, rSearch, rStream}
 
 // driver runs the people against the replicas.
 type driver struct {
@@ -458,7 +471,7 @@ func (d *driver) run(t *testing.T, model *fakeModel) loadResult {
 	res.routes = d.stats.summaries()
 	res.codes = d.stats.codes()
 	res.turns = turnSummary{
-		Sent:       d.stats.count(rStart) + d.stats.count(rPost) - d.stats.failed(rStart) - d.stats.failed(rPost),
+		Sent:       d.accepted(rStart, rPost, rShareStart, rSharePost),
 		Latency:    d.turns.summary(),
 		Unseen:     int(d.turnsUnseen.Load()),
 		Unfinished: int(d.turnsUnfinished.Load()),
@@ -477,8 +490,17 @@ func (d *driver) run(t *testing.T, model *fakeModel) loadResult {
 		}
 	}
 	res.probes, res.probeNote = d.probe(prober)
-	res.verdicts = verdicts(d.cfg.Limits, res.routes)
+	res.verdicts = verdicts(d.cfg.Limits, res.routes, res.people, res.signedIn)
 	return res
+}
+
+// accepted counts the requests of these routes that were answered without failing.
+func (d *driver) accepted(routes ...route) int {
+	n := 0
+	for _, rt := range routes {
+		n += d.stats.count(rt) - d.stats.failed(rt)
+	}
+	return n
 }
 
 // settle waits until the fake model has had no load call for three seconds,
@@ -506,8 +528,12 @@ func (d *driver) probe(p *person) ([]probeSummary, string) {
 	a := scrape(r.metrics)
 	time.Sleep(idle)
 	b := scrape(r.metrics)
+	counted := has(b, "humagen_db_statements_total")
 	background := (sumOf(b, "humagen_db_statements_total", nil) - sumOf(a, "humagen_db_statements_total", nil)) / idle.Seconds()
 	note := fmt.Sprintf("Replica %s sent %.1f SQL statements a second while idle; that rate is taken off each route's count.", r.name, background)
+	if !counted {
+		note = "The stores are in memory, so no statements are counted."
+	}
 	word := words[0]
 	probes := []struct {
 		rt   route
@@ -536,7 +562,11 @@ func (d *driver) probe(p *person) ([]probeSummary, string) {
 		after := scrape(r.metrics)
 		stmts := sumOf(after, "humagen_db_statements_total", nil) - sumOf(before, "humagen_db_statements_total", nil) - background*took.Seconds()
 		s := rec.summary(pr.rt)
-		out = append(out, probeSummary{Route: pr.rt.Name, N: s.Requests, Errors: s.Errors, StatementsPer: math.Max(stmts, 0) / probeN, P50: s.P50, Max: s.Max})
+		per := math.Max(stmts, 0) / probeN
+		if !counted {
+			per = math.NaN()
+		}
+		out = append(out, probeSummary{Route: pr.rt.Name, N: s.Requests, Errors: s.Errors, StatementsPer: per, P50: s.P50, Max: s.Max})
 	}
 	return out, note
 }
@@ -560,8 +590,10 @@ type person struct {
 	arrived bool
 	// onHome is true until the person's first message opens a conversation.
 	onHome bool
-	// The session messages go to, and the turn awaited.
+	// The session messages go to, whether it is a shared thread, and the
+	// turn awaited.
 	session  string
+	shared   bool
 	awaited  string
 	sentAt   time.Time
 	answered chan struct{}
@@ -894,43 +926,79 @@ func (p *person) talk(ctx context.Context) {
 			}
 		}
 		text := markLoad + " " + phrase(p.messages, 6)
-		var v struct {
-			ID       string `json:"id"`
-			Messages []struct {
-				Run *struct {
-					ID     string `json:"id"`
-					Status string `json:"status"`
-				} `json:"run"`
-			} `json:"messages"`
-		}
-		var status int
-		if session == "" || p.messages.Float64() < newSessionShare {
-			status = p.d.call(ctx, p.d.stats, nil, p, rStart, http.MethodPost, "/api/v1/sessions",
-				map[string]string{"text": text, "project": or(p.personal, "~"), "agent": loadAgent}, &v)
-		} else {
-			status = p.d.call(ctx, p.d.stats, nil, p, rPost, http.MethodPost, "/api/v1/sessions/"+url.PathEscape(session)+"/messages",
-				map[string]string{"text": text}, &v)
-		}
-		if status != http.StatusCreated {
-			continue
-		}
-		run := ""
-		for _, m := range slices.Backward(v.Messages) {
-			if m.Run != nil {
-				run = m.Run.ID
-				break
-			}
-		}
-		if run == "" {
+		run, id, shared, ok := p.send(ctx, session, text)
+		if !ok {
 			continue
 		}
 		done := make(chan struct{})
 		p.mu.Lock()
-		p.session, p.onHome = v.ID, false
-		p.awaited, p.sentAt, p.answered = run, time.Now(), done
+		p.session, p.shared, p.onHome = id, shared, false
+		if run != "" {
+			p.awaited, p.sentAt, p.answered = run, time.Now(), done
+		}
 		p.mu.Unlock()
-		go p.await(ctx, run, done)
+		if run != "" {
+			go p.await(ctx, run, done)
+		}
 	}
+}
+
+// send posts one message: a new conversation, in the person's own project
+// as Home starts one or now and then as a shared thread in the workspace's
+// general channel, or a follow-up in the conversation open. It returns the
+// run the message started, the conversation, whether it is shared, and
+// whether the message was taken.
+func (p *person) send(ctx context.Context, session, text string) (run, id string, shared, ok bool) {
+	p.mu.Lock()
+	shared = p.shared
+	p.mu.Unlock()
+	if session == "" || p.messages.Float64() < newSessionShare {
+		session, shared = "", p.messages.Float64() < p.d.cfg.Shared
+	}
+	type started struct {
+		ID string `json:"id"`
+	}
+	var personal struct {
+		ID       string `json:"id"`
+		Messages []struct {
+			Run *started `json:"run"`
+		} `json:"messages"`
+	}
+	var posted struct {
+		Thread started   `json:"thread"`
+		Runs   []started `json:"runs"`
+	}
+	var status int
+	switch {
+	case session == "" && !shared:
+		status = p.d.call(ctx, p.d.stats, nil, p, rStart, http.MethodPost, "/api/v1/sessions",
+			map[string]string{"text": text, "project": or(p.personal, "~"), "agent": loadAgent}, &personal)
+	case session == "":
+		status = p.d.call(ctx, p.d.stats, nil, p, rShareStart, http.MethodPost, "/api/v1/sessions?view=thread",
+			map[string]any{"project": "~", "channel": "general", "text": text, "visibility": "shared", "agents": []string{loadAgent}, "mode": "all"}, &posted)
+	case !shared:
+		status = p.d.call(ctx, p.d.stats, nil, p, rPost, http.MethodPost, "/api/v1/sessions/"+url.PathEscape(session)+"/messages",
+			map[string]string{"text": text}, &personal)
+	default:
+		status = p.d.call(ctx, p.d.stats, nil, p, rSharePost, http.MethodPost, "/api/v1/sessions/"+url.PathEscape(session)+"/messages?view=thread",
+			map[string]string{"text": text}, &posted)
+	}
+	if status != http.StatusCreated {
+		return "", "", false, false
+	}
+	if shared {
+		if len(posted.Runs) > 0 {
+			run = posted.Runs[len(posted.Runs)-1].ID
+		}
+		return run, or(posted.Thread.ID, session), true, true
+	}
+	for _, m := range slices.Backward(personal.Messages) {
+		if m.Run != nil {
+			run = m.Run.ID
+			break
+		}
+	}
+	return run, or(personal.ID, session), false, true
 }
 
 // await gives up on a turn whose end the stream has not shown in

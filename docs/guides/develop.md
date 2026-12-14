@@ -137,16 +137,18 @@ Each person sends the console's own requests at its own intervals
 (`apps/console/src`): the workspace run stream and the reads each run
 event causes 150 ms later, the sidebar's sessions, the alerts every 30 s,
 the notifications every 60 s, the projects, a message about once a minute,
-and a search about every five minutes. Each person signs in as their own
-Tailscale login (`-auth=tailscale` on loopback), so each has a personal
-project. The random seed is fixed, so two runs send the same traffic.
+and a search about every five minutes. Most conversations start in the
+person's own project, as Home starts them; one in five is a shared thread
+in the workspace. Each person signs in as their own Tailscale login
+(`-auth=tailscale` on loopback), so each has a personal project. The random seed is fixed, so two runs send the same traffic.
 
 The test writes `bin/load-report.md`, with each replica's log beside it. The
 report gives each route's p50, p95 and p99, its errors and its refused
 writes. It also gives each replica's SQL statements per request and its
 connection pool use, read from its `/metrics` ([Metrics](../reference/metrics.md)).
 After the load, it sends ten requests of each route on their own and counts
-the statements each one took. The test fails when a threshold is passed:
+the statements each one took. The test fails when a person cannot sign in
+or a threshold is passed. These variables set the thresholds and the traffic:
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
@@ -155,6 +157,7 @@ the statements each one took. The test fails when a threshold is passed:
 | `HUMAGEN_LOAD_MAX_ERROR_RATE` | `0.001` | Largest share of requests that may fail |
 | `HUMAGEN_LOAD_MESSAGE_EVERY` | `1m` | Mean gap between one person's messages; `0` sends none |
 | `HUMAGEN_LOAD_SEARCH_EVERY` | `5m` | Mean gap between one person's searches; `0` sends none |
+| `HUMAGEN_LOAD_SHARED` | `0.2` | Share of new conversations started as a shared thread in the workspace's general channel; every console sees its runs |
 | `HUMAGEN_LOAD_MODEL_DELAY` | `1s` | How long the fake model takes to answer |
 | `HUMAGEN_LOAD_RAMP` | `30s`, or a quarter of the duration | People arrive spread over this |
 | `HUMAGEN_LOAD_POOL_MAX_CONNS` | the pgx default | Each replica's connection pool size (`pool_max_conns`) |
