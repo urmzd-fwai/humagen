@@ -534,7 +534,7 @@ const (
 // OwnerAction is what a person does about a node's owner.
 type OwnerAction struct {
 	Action string `json:"action"`
-	// To is who it is handed to, for hand_off.
+	// To is who it is handed to, for hand_off: a subject, or @handle.
 	To string `json:"to,omitempty"`
 }
 
@@ -574,6 +574,10 @@ func (p *Platform) DecideOwner(who auth.Principal, id string, in OwnerAction) (G
 	case OwnerDecline:
 		d.State = graph.Declined
 	case OwnerHandOff:
+		// The person may be named by @handle, as the console's people picker names them.
+		if in.To, err = p.corpusPerson(who.Tenant, in.To); err != nil {
+			return GraphNodeView{}, err
+		}
 		if !o.here(in.To) || in.To == who.Subject {
 			return GraphNodeView{}, fmt.Errorf("%w: hand it to another person in the workspace", corpora.ErrInvalid)
 		}

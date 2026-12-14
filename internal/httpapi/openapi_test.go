@@ -810,7 +810,7 @@ func TestSpecSchemasHaveTheFieldsTheGoTypesMarshal(t *testing.T) {
 		"CatalogColumn": {typ: catalog.Column{}}, "CatalogStats": {typ: catalog.Stats{}}, "CatalogEntry": {typ: catalog.Entry{}}, "CatalogMark": {typ: catalog.Mark{}},
 		"CatalogConnector": {typ: catalog.Connector{}}, "CatalogConnectorView": {typ: platform.CatalogConnectorView{}}, "CatalogPage": {typ: platform.CatalogPage{}},
 		"KnowledgeVariant": {typ: knowledge.Variant{}}, "KnowledgeSource": {typ: knowledge.Source{}},
-		"Corpus": {typ: platform.CorpusView{}}, "CorpusMember": {typ: platform.CorpusMemberView{}}, "CorpusReader": {typ: corpora.Reader{}},
+		"Corpus": {typ: platform.CorpusView{}}, "CorpusMember": {typ: platform.CorpusMemberView{}}, "CorpusReader": {typ: corpora.Reader{}}, "CorpusReaderView": {typ: platform.CorpusReaderView{}},
 		"GraphNode": {typ: graph.Node{}}, "GraphEdge": {typ: graph.Edge{}}, "GraphStaleness": {typ: graph.Staleness{}}, "GraphNodeView": {typ: platform.GraphNodeView{}}, "GraphHealth": {typ: platform.GraphHealth{}}, "GraphView": {typ: platform.GraphView{}}, "OwnerAction": {typ: platform.OwnerAction{}, written: true},
 		"CorpusHit": {typ: platform.CorpusHit{}}, "CorpusSearchWarning": {typ: platform.CorpusSearchWarning{}}, "CorpusSearch": {typ: platform.CorpusSearch{}},
 		"CorpusMemberRef": {typ: corpora.Member{}, written: true}, "CorpusCreate": {typ: platform.CorpusCreate{}, written: true}, "CorpusChange": {typ: platform.CorpusChange{}, written: true},
