@@ -272,6 +272,7 @@ func serve(o Options, args []string, d serveDefaults) error {
 	fs.Var(&specFiles, "f", "a spec file or directory of System and Platform documents (docs/reference/spec.md); repeatable. Flags win over it")
 	workspaceDir := fs.String("workspace", "", "directory agents write their files under. Empty means the user cache directory")
 	concurrency := fs.Int("concurrency", 4, "how many runs execute at once; a run that calls another agent needs a second")
+	scheduleCatchUp := fs.Duration("schedule-catch-up", spec.DefaultScheduleCatchUp, "how far back a process that becomes the leader fires the schedule occurrences that fell due while no process led, each once; 0 fires none, at most 24h")
 	roomCoalesce := fs.Int("room-coalesce-above", rooms.DefaultCoalesceAbove, "readers of one conversation on this server above which each is sent at once only what involves them, and the rest as a page")
 	roomTail := fs.Duration("room-tail-interval", rooms.DefaultTailInterval, "how often a large conversation's page is sent")
 	roomRate := fs.Int("room-max-runs-per-minute", rooms.DefaultRoomRunsPerMinute, "most runs one conversation starts in any minute")
@@ -357,6 +358,9 @@ func serve(o Options, args []string, d serveDefaults) error {
 	}
 	if err := spec.CheckGitHubLinks(*githubLinks); err != nil {
 		return err
+	}
+	if *scheduleCatchUp < 0 || *scheduleCatchUp > spec.MaxScheduleCatchUp {
+		return fmt.Errorf("-schedule-catch-up %s is outside 0 to %s", *scheduleCatchUp, spec.MaxScheduleCatchUp)
 	}
 	a2a := file.cfg.System.Spec.Server.A2A
 	if err := a2a.Check(*publicURL, *authMode); err != nil {
@@ -644,6 +648,7 @@ func serve(o Options, args []string, d serveDefaults) error {
 		SandboxOnHost:        sandboxing.onHost(),
 		SandboxImages:        sandboxing.images(),
 		Concurrency:          *concurrency,
+		ScheduleCatchUp:      *scheduleCatchUp,
 		Role:                 role,
 		Leader:               elector,
 		// How a conversation with many readers is read and admitted.

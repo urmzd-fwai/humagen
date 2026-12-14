@@ -79,6 +79,9 @@ func TestTheReferenceExamplesLoad(t *testing.T) {
 	if cfg.System.Spec.Execution.IsolatedWorkingFiles {
 		t.Fatal("the example should keep the default isolated working file transport")
 	}
+	if d, err := cfg.System.Spec.Execution.CatchUp(); err != nil || d != time.Hour {
+		t.Fatalf("the example's schedule_catch_up = %s %v", d, err)
+	}
 	if g, err := Block[EgressGate](cfg.System.Spec.Egress); err != nil || cfg.System.Spec.Egress.Kind != "gate" || g.Network != "humagen-egress" || g.Address != "10.0.9.2:3128" || g.Listen != "10.0.9.2:3128" {
 		t.Fatalf("the example's egress = %+v %+v %v", cfg.System.Spec.Egress, g, err)
 	}
@@ -817,6 +820,34 @@ func TestThePostgresPoolIsBounded(t *testing.T) {
 	} {
 		if err := check(bad); err == nil || !strings.Contains(err.Error(), "conns") {
 			t.Errorf("%s was accepted: %v", bad, err)
+		}
+	}
+}
+
+// How far back a new leader catches schedules up is a duration from 0 to
+// 24h, an hour when left out.
+func TestScheduleCatchUpIsBounded(t *testing.T) {
+	load := func(line string) (System, error) {
+		path := filepath.Join(t.TempDir(), "humagen.yaml")
+		writeFile(t, path, "api_version: humagen/v1\nkind: System\nmetadata: {name: humagen}\nspec:\n  execution: {"+line+"}\n")
+		cfg, err := Load(path)
+		if err != nil {
+			return System{}, err
+		}
+		return cfg.System, cfg.Check(Kinds{})
+	}
+	for line, want := range map[string]time.Duration{"": time.Hour, "schedule_catch_up: 0s": 0, "schedule_catch_up: 30m": 30 * time.Minute, "schedule_catch_up: 24h": 24 * time.Hour} {
+		sys, err := load(line)
+		if err != nil {
+			t.Fatalf("%q: %v", line, err)
+		}
+		if got, err := sys.Spec.Execution.CatchUp(); err != nil || got != want {
+			t.Errorf("%q reads as %s %v, want %s", line, got, err, want)
+		}
+	}
+	for _, bad := range []string{"schedule_catch_up: -1m", "schedule_catch_up: 25h", "schedule_catch_up: soon"} {
+		if _, err := load(bad); err == nil || !strings.Contains(err.Error(), "schedule_catch_up") {
+			t.Errorf("%q was accepted: %v", bad, err)
 		}
 	}
 }

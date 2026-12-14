@@ -291,6 +291,11 @@ type Config struct {
 	// Concurrency is how many runs execute at once. Zero means
 	// defaultConcurrency.
 	Concurrency int
+	// ScheduleCatchUp is how far back a process that becomes the leader
+	// fires the schedule occurrences that fell due while no process led,
+	// each once (scheduleClock). Zero fires none of them and keeps no
+	// cursor, as a process did before the clock kept one.
+	ScheduleCatchUp time.Duration
 	// Role is which parts of the platform this process runs: all of them
 	// (the default), the API only, or the turns only. A role other than all
 	// shares the run queue with other processes, so it needs Backends'
@@ -841,7 +846,7 @@ func New(cfg Config) (*Platform, error) {
 	// so a schedule created through the API takes effect without a restart.
 	// The clock runs one connector for each zone schedules are read in
 	// (schedule_clock.go).
-	clock := newScheduleClock(p.Schedules, log)
+	clock := newScheduleClock(p.Schedules, log, cfg.ScheduleCatchUp)
 	if err := p.sinks.Register(clock); err != nil {
 		return nil, fmt.Errorf("platform: register cron: %w", err)
 	}
@@ -1965,7 +1970,7 @@ func (p *Platform) Run(ctx context.Context) error {
 		// trigger is a webhook surface, which must accept on every process
 		// a load balancer may send a delivery to.
 		if t.Name() == cron.Name {
-			singletons["trigger "+t.Name()] = func(ctx context.Context) error { return t.Ingest(ctx, publish) }
+			singletons["trigger "+t.Name()] = func(ctx context.Context) error { return t.Ingest(ctx, p.admitTick) }
 			continue
 		}
 		loop("trigger "+t.Name(), func() error { return t.Ingest(ctx, publish) })
@@ -1996,6 +2001,16 @@ func (p *Platform) Run(ctx context.Context) error {
 	wg.Wait()
 	close(errc)
 	return <-errc
+}
+
+// admitTick is how the schedule clock publishes: a tick is accepted before
+// the publish returns, so the clock keeps its place in a schedule only past
+// occurrences that started their runs, and a new leader fires again any the
+// last one may not have kept. The occurrence's id joins the run it started.
+// A term that ends meanwhile reports it, and the tick stays owed.
+func (p *Platform) admitTick(ctx context.Context, e event.Envelope) error {
+	p.ingest(ctx, e)
+	return ctx.Err()
 }
 
 // ingest accepts an event an ingress adapter published.

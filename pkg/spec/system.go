@@ -651,10 +651,34 @@ type Execution struct {
 	// IsolatedWorkingFiles enables durable file checkpoints in compatible
 	// isolated images when the platform has shared state and blobs.
 	IsolatedWorkingFiles bool `json:"isolated_working_files,omitempty"`
+	// ScheduleCatchUp is how far back a process that becomes the leader
+	// fires the schedule occurrences that fell due while no process led,
+	// such as during a handover, each once: a Go duration from 0 to 24h. 0
+	// fires none of them. Left out, 1h.
+	ScheduleCatchUp string `json:"schedule_catch_up,omitempty"`
 	// RetiredBuiltin is what execution.builtin held: the model the
 	// platform's agents once ran on. It is no longer read. A config that
 	// still has it loads with a note (Parse), and it is never written.
 	RetiredBuiltin json.RawMessage `json:"builtin,omitempty"`
+}
+
+// Bounds of execution.schedule_catch_up.
+const (
+	DefaultScheduleCatchUp = time.Hour
+	MaxScheduleCatchUp     = 24 * time.Hour
+)
+
+// CatchUp is how far back a new leader fires missed schedule occurrences
+// (ScheduleCatchUp): DefaultScheduleCatchUp when left out, 0 for none.
+func (e Execution) CatchUp() (time.Duration, error) {
+	if e.ScheduleCatchUp == "" {
+		return DefaultScheduleCatchUp, nil
+	}
+	d, err := time.ParseDuration(e.ScheduleCatchUp)
+	if err != nil || d < 0 || d > MaxScheduleCatchUp {
+		return 0, fmt.Errorf("execution: schedule_catch_up %q is not a duration from 0 to %s, such as 1h", e.ScheduleCatchUp, MaxScheduleCatchUp)
+	}
+	return d, nil
 }
 
 // Rooms is how a conversation with many readers is read, and how fast runs
@@ -768,6 +792,9 @@ func (s *System) Defaults() {
 	if sp.Execution.Concurrency == 0 {
 		sp.Execution.Concurrency = 4
 	}
+	if sp.Execution.ScheduleCatchUp == "" {
+		sp.Execution.ScheduleCatchUp = DefaultScheduleCatchUp.String()
+	}
 	if sp.Server.DrainGrace == "" {
 		sp.Server.DrainGrace = DefaultDrainGrace.String()
 	}
@@ -850,6 +877,9 @@ func (s System) check(kinds Kinds) error {
 		return fmt.Errorf("system: execution.max_depth: %d is outside 1 to %d, the bus's hop limit less one", d, bus.DefaultMaxHops-1)
 	}
 	if _, err := sp.Rooms.Config(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if _, err := sp.Execution.CatchUp(); err != nil {
 		return fmt.Errorf("system: %w", err)
 	}
 	if err := sp.Server.check(); err != nil {

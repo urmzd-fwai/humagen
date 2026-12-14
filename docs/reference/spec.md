@@ -188,6 +188,7 @@ spec:
     max_depth: 4            # 1 to 7: a deeper call would pass the bus's hop limit of 8
     max_fan_out: 16
     isolated_working_files: false
+    schedule_catch_up: 1h   # how far back a new leader fires the schedule occurrences missed while no process led; the default, 0 for none, at most 24h
     # There is no built-in model or offline stand-in. The platform's own agents
     # (writer, analyst, builder, reviewers) ship with a chain, anthropic then
     # openai then google, and run on the first one a declared or
@@ -867,7 +868,16 @@ catalog crawls. The leader holds a session advisory lock on its process's
 election connection, which every lease the process holds shares (Postgres
 connections); when that connection ends, the lock goes with it and another process
 takes over within about ten seconds: it waits out the old leader's last check, so two terms never overlap while the old leader can still reach the database. On memory stores the one process
-always leads. Each process logs its role at start (`msg=process role=...`)
+always leads.
+
+The leader keeps where it is in each schedule beside the schedule, so a new
+leader, after a handover or a restart, fires the occurrences that fell due
+while no process led, each once, from no further back than
+`execution.schedule_catch_up`: a Go duration from `0s` to `24h`, `1h` when
+left out (or `-schedule-catch-up`). `0s` fires none of them, as before.
+A schedule edited, paused or resumed meanwhile starts from when the new
+leader reads it, and an occurrence the old leader started joins the run it
+started. Each process logs its role at start (`msg=process role=...`)
 and logs `platform: leading` when it becomes the leader.
 
 Today every store but feedback is still loaded into memory at start and the
