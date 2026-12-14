@@ -228,6 +228,27 @@ func (b *Batch[T]) fail(err error) {
 	}
 }
 
+// Text adds an op that sets the text of a record that is there (PutText).
+func (b *Batch[T]) Text(tenant, key string, t Text) {
+	if b.t == nil {
+		return
+	}
+	b.ops = append(b.ops, PutText(tenant, key, t))
+}
+
+// KeepsTexts reports whether the table's store keeps texts (Texts).
+func (t *Table[T]) KeepsTexts() bool { return t != nil && KeepsTexts(t.store) }
+
+// SearchText searches the table's texts in one tenant (SearchText).
+func (t *Table[T]) SearchText(tenant string, q TextQuery) ([]TextHit, error) {
+	if t == nil {
+		return nil, ErrNoTexts
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+	return SearchText(ctx, t.store, t.namespace, tenant, q)
+}
+
 // Len is how many changes the batch holds.
 func (b *Batch[T]) Len() int { return len(b.ops) }
 

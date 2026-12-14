@@ -42,6 +42,30 @@ CREATE TABLE IF NOT EXISTS ` + table + ` (
 	PRIMARY KEY (namespace, tenant, key)
 );
 ALTER TABLE ` + table + ` ADD COLUMN IF NOT EXISTS version bigint NOT NULL DEFAULT 1;
+` + textSchema
+
+// textTable keeps the texts records keep beside them (Op.Text).
+const textTable = "humagen_state_text"
+
+// textSchema is the texts' table. Its key is the record's, and a write
+// removes a text with its record. words is a tsvector of the words as the
+// caller broke them out, made with array_to_tsvector, which keeps each as it
+// is given: Postgres's parser and dictionaries never see the text, so a
+// search finds what the caller's own rule finds. The GIN index answers
+// which texts hold every word of a search; the second index pages one
+// tenant's texts newest first, which a search of a common word may walk
+// instead.
+const textSchema = `
+CREATE TABLE IF NOT EXISTS ` + textTable + ` (
+	namespace text        COLLATE "C" NOT NULL,
+	tenant    text        COLLATE "C" NOT NULL,
+	key       text        COLLATE "C" NOT NULL,
+	at        timestamptz NOT NULL,
+	words     tsvector    NOT NULL,
+	PRIMARY KEY (namespace, tenant, key)
+);
+CREATE INDEX IF NOT EXISTS ` + textTable + `_words ON ` + textTable + ` USING gin (words);
+CREATE INDEX IF NOT EXISTS ` + textTable + `_at ON ` + textTable + ` (namespace, tenant, at DESC, key);
 `
 
 // lockClass is the first half of the advisory lock a migration takes, so two
@@ -65,6 +89,7 @@ type postgresStoreConn interface {
 var (
 	_ Store = (*Postgres)(nil)
 	_ Many  = (*Postgres)(nil)
+	_ Texts = (*Postgres)(nil)
 )
 
 // OpenPostgres creates the table if it is not there. It takes no lock: any
@@ -274,7 +299,17 @@ func WriteTx(ctx context.Context, tx pgx.Tx, namespace string, ops ...Op) error 
 		})
 	}
 	b := &pgx.Batch{}
-	for _, op := range ops {
+	// checked is, for each statement queued, the op whose condition its
+	// count decides, or nil for a statement on the texts.
+	checked := make([]*Op, 0, len(ops))
+	for i := range ops {
+		op := ops[i]
+		if op.textOnly {
+			queueText(b, namespace, op)
+			checked = append(checked, nil)
+			continue
+		}
+		checked = append(checked, &ops[i])
 		switch {
 		case op.Value == nil && op.If == 0:
 			b.Queue(`DELETE FROM `+table+` WHERE namespace = $1 AND tenant = $2 AND key = $3`, namespace, op.Tenant, op.Key)
@@ -291,18 +326,92 @@ func WriteTx(ctx context.Context, tx pgx.Tx, namespace string, ops ...Op) error 
 				ON CONFLICT (namespace, tenant, key) DO UPDATE SET value = EXCLUDED.value, version = `+table+`.version + 1, updated_at = now()`,
 				namespace, op.Tenant, op.Key, op.Value)
 		}
+		switch {
+		case op.Value == nil:
+			b.Queue(`DELETE FROM `+textTable+` WHERE namespace = $1 AND tenant = $2 AND key = $3`, namespace, op.Tenant, op.Key)
+			checked = append(checked, nil)
+		case op.Text != nil:
+			queueText(b, namespace, op)
+			checked = append(checked, nil)
+		}
 	}
 	br := tx.SendBatch(ctx, b)
-	for _, op := range ops {
+	for _, op := range checked {
 		tag, err := br.Exec()
 		if err != nil {
 			_ = br.Close()
 			return err
 		}
-		if op.If != 0 && tag.RowsAffected() == 0 {
+		if op != nil && op.If != 0 && tag.RowsAffected() == 0 {
 			_ = br.Close()
 			return ErrConflict
 		}
 	}
 	return br.Close()
+}
+
+// queueText queues the statement that keeps an op's text: written only
+// beside a record that is there, and not written again when it holds the
+// same words at the same time, so a record put many times with one text
+// leaves one row. A text with no words removes the record's.
+func queueText(b *pgx.Batch, namespace string, op Op) {
+	if len(op.Text.Words) == 0 {
+		b.Queue(`DELETE FROM `+textTable+` WHERE namespace = $1 AND tenant = $2 AND key = $3`, namespace, op.Tenant, op.Key)
+		return
+	}
+	b.Queue(`INSERT INTO `+textTable+` (namespace, tenant, key, at, words)
+		SELECT $1, $2, $3, $4, array_to_tsvector($5::text[])
+		WHERE EXISTS (SELECT 1 FROM `+table+` WHERE namespace = $1 AND tenant = $2 AND key = $3)
+		ON CONFLICT (namespace, tenant, key) DO UPDATE SET at = EXCLUDED.at, words = EXCLUDED.words
+		WHERE `+textTable+`.at IS DISTINCT FROM EXCLUDED.at OR `+textTable+`.words IS DISTINCT FROM EXCLUDED.words`,
+		namespace, op.Tenant, op.Key, textAt(op.Text.At), distinctWords(op.Text.Words))
+}
+
+// SearchText implements Texts: one statement, which the GIN index on the
+// words answers, or the index of a tenant's texts by time when the planner
+// finds the words common.
+func (p *Postgres) SearchText(ctx context.Context, namespace, tenant string, q TextQuery) ([]TextHit, error) {
+	words, err := checkTextQuery(namespace, q)
+	if err != nil {
+		return nil, err
+	}
+	sql := `SELECT key, at FROM ` + textTable + ` WHERE namespace = $1 AND tenant = $2 AND words @@ $3::tsquery`
+	args := []any{namespace, tenant, tsquery(words)}
+	arg := func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	}
+	if !q.Since.IsZero() {
+		sql += ` AND at >= ` + arg(textAt(q.Since))
+	}
+	if q.After != nil {
+		at := arg(textAt(q.After.At))
+		sql += ` AND (at < ` + at + ` OR at = ` + at + ` AND key > ` + arg(q.After.Key) + `)`
+	}
+	sql += ` ORDER BY at DESC, key LIMIT ` + arg(q.Limit)
+	rows, err := p.db.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, fmt.Errorf("state: search text: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (TextHit, error) {
+		var h TextHit
+		err := row.Scan(&h.Key, &h.At)
+		h.At = h.At.UTC()
+		return h, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("state: search text: %w", err)
+	}
+	return out, nil
+}
+
+// tsquery is a query that every word holds, each a quoted lexeme taken as
+// it is.
+func tsquery(words []string) string {
+	quoted := make([]string, len(words))
+	for i, w := range words {
+		w = strings.ReplaceAll(w, `\`, `\\`)
+		quoted[i] = "'" + strings.ReplaceAll(w, "'", "''") + "'"
+	}
+	return strings.Join(quoted, " & ")
 }

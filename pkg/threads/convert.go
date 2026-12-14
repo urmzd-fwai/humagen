@@ -97,6 +97,16 @@ func (s *Store) convertThread(tenantName string, k *kept) error {
 		if m.SurfaceID != "" {
 			w.put(tenantName, postedKey(h.ID, m.SurfaceID), i+1)
 		}
+		if w.texts {
+			if t := messageText(m); len(t.Words) > 0 {
+				key := messageKey(h.ID, i+1)
+				w.ops = append(w.ops, func(b *state.Batch[json.RawMessage]) { b.Text(tenantName, key, t) })
+			}
+			if err := flush(false); err != nil {
+				return err
+			}
+			continue
+		}
 		for _, word := range words(m.Text) {
 			w.put(tenantName, wordKey(word, h.ID), struct{}{})
 			if err := flush(false); err != nil {
@@ -203,7 +213,7 @@ func check(recs []state.Record) (map[string]map[string]*kept, error) {
 			k.msgs = append(k.msgs, m)
 		case strings.HasPrefix(key, keyActivity), strings.HasPrefix(key, keySurface), strings.HasPrefix(key, keyPosted),
 			strings.HasPrefix(key, keyWord), strings.HasPrefix(key, keyFollowup), strings.HasPrefix(key, keyMember),
-			key == keyCounts, key == keyMembersBuilt:
+			key == keyCounts, key == keyMembersBuilt, key == keyTexts, key == keyTextsFrom:
 			// What a conversion that stopped part way wrote.
 		default:
 			return nil, fmt.Errorf("%w: nothing is kept under %q", ErrInvalid, key)

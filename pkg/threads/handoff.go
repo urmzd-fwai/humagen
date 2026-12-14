@@ -80,7 +80,7 @@ func (h *head) appendMessage(w *write, tenantName, id string, msg *Message, at t
 	}
 	h.Head, h.UpdatedAt = n, at
 	w.at(tenantName, messageKey(id, n), *msg, 0)
-	w.said(tenantName, id, msg.Text)
+	w.said(tenantName, id, n, *msg)
 }
 
 // HandOff hands a session to another agent from now on, and records it in
