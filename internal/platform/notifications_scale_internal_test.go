@@ -3,9 +3,11 @@ package platform
 import (
 	"context"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,25 +28,59 @@ import (
 type countedState struct {
 	state.Store
 	reads, writes atomic.Int64
+	mu            sync.Mutex
+	by            map[string]int
+}
+
+func (c *countedState) read(kind, namespace string) {
+	c.reads.Add(1)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.by == nil {
+		c.by = map[string]int{}
+	}
+	c.by[kind+" "+namespace]++
+}
+
+// quiet waits until the store has been asked nothing for 300ms, at most
+// 20 seconds.
+func (c *countedState) quiet() {
+	deadline := time.Now().Add(20 * time.Second)
+	last := c.reads.Load() + c.writes.Load()
+	for time.Now().Before(deadline) {
+		time.Sleep(300 * time.Millisecond)
+		n := c.reads.Load() + c.writes.Load()
+		if n == last {
+			return
+		}
+		last = n
+	}
+}
+
+// readsBy is the count of each kind of read in each namespace so far.
+func (c *countedState) readsBy() map[string]int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return maps.Clone(c.by)
 }
 
 func (c *countedState) Get(ctx context.Context, namespace, tenant, key string) ([]byte, error) {
-	c.reads.Add(1)
+	c.read("lookup", namespace)
 	return c.Store.Get(ctx, namespace, tenant, key)
 }
 
 func (c *countedState) Lookup(ctx context.Context, namespace, tenant, key string) (state.Record, error) {
-	c.reads.Add(1)
+	c.read("lookup", namespace)
 	return c.Store.Lookup(ctx, namespace, tenant, key)
 }
 
 func (c *countedState) LookupMany(ctx context.Context, namespace, tenant string, keys []string) ([]state.Record, error) {
-	c.reads.Add(1)
+	c.read("many", namespace)
 	return state.LookupMany(ctx, c.Store, namespace, tenant, keys)
 }
 
 func (c *countedState) List(ctx context.Context, namespace, tenant string, q state.Query) ([]state.Record, string, error) {
-	c.reads.Add(1)
+	c.read("list", namespace)
 	return c.Store.List(ctx, namespace, tenant, q)
 }
 
@@ -183,13 +219,14 @@ func TestNotificationPollReadsSessionAlertsAsThePollThatReadEveryAlert(t *testin
 	})
 }
 
-// One person's notification poll asks the store for about the same number
-// of statements whether the workspace holds 20 people or 200, each with
-// their own session alerts and messages: it reads the person's own alerts
-// and routes, not the workspace's.
+// One person's notification poll asks the store for the same number of
+// statements whether the workspace holds 20 people or 200, each with their
+// own session alerts and messages: it reads the person's own alerts and
+// routes, not the workspace's.
 func TestNotificationPollReadsAboutTheSameAsAlertsAndPeopleGrow(t *testing.T) {
 	statetest.Each(t, func(t *testing.T, open func(*testing.T) state.Store) {
 		reads := map[int]int64{}
+		by := map[int]map[string]int{}
 		for _, people := range []int{20, 200} {
 			now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 			st := &countedState{Store: open(t)}
@@ -212,13 +249,29 @@ func TestNotificationPollReadsAboutTheSameAsAlertsAndPeopleGrow(t *testing.T) {
 			if _, err := p.notificationsFor(who, p.Notifications); err != nil {
 				t.Fatal(err)
 			}
-			now = now.Add(time.Minute)
-			before := st.reads.Load()
-			got, err := p.notificationsFor(who, p.Notifications)
-			if err != nil {
-				t.Fatal(err)
+			// Work the alerts started runs beside the poll (triage,
+			// housekeeping) and adds its own statements now and then: the
+			// poll is measured once the store has been quiet a while, and
+			// its own cost is the least of three.
+			var got []Notification
+			for range 3 {
+				st.quiet()
+				before, was := st.reads.Load(), st.readsBy()
+				polled, err := p.notificationsFor(who, p.Notifications)
+				if err != nil {
+					t.Fatal(err)
+				}
+				n := st.reads.Load() - before
+				if _, seen := reads[people]; seen && n >= reads[people] {
+					continue
+				}
+				got, reads[people], by[people] = polled, n, st.readsBy()
+				for k, n := range was {
+					if by[people][k] -= n; by[people][k] == 0 {
+						delete(by[people], k)
+					}
+				}
 			}
-			reads[people] = st.reads.Load() - before
 			items := 0
 			for _, n := range got {
 				items += len(n.Items)
@@ -232,9 +285,9 @@ func TestNotificationPollReadsAboutTheSameAsAlertsAndPeopleGrow(t *testing.T) {
 				t.Fatalf("delivered %d items to p-3, want their two alerts: %+v", items, got)
 			}
 		}
-		t.Logf("statements of one poll: %d among 20 people, %d among 200", reads[20], reads[200])
-		if reads[200] > reads[20]+2 {
-			t.Fatalf("one poll read %d statements among 20 people and %d among 200; want about the same", reads[20], reads[200])
+		t.Logf("statements of one poll: %d among 20 people %v, %d among 200 %v", reads[20], by[20], reads[200], by[200])
+		if reads[200] > reads[20] {
+			t.Fatalf("one poll read %d statements among 20 people and %d among 200; want no more among 200", reads[20], reads[200])
 		}
 	})
 }
