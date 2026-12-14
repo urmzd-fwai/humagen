@@ -138,6 +138,9 @@ type Store struct {
 	cache sync.Map
 	caps  Caps
 	kept  *state.Table[json.RawMessage]
+	// owners is each person's personal project, by tenant and subject: the
+	// keyed lookup EnsurePersonal reads before it reads the tree.
+	owners *state.Table[owner]
 	// dir is the directory of the tenants that have written anything.
 	dir *state.Tenants
 	// filed is what the store asks before it forgets a deleted name. Nil
@@ -149,9 +152,11 @@ type Store struct {
 const MaxHomes = 2000
 
 // most is the most records a tenant can hold: every bound it is written
-// within, with room for its head and its history key.
+// within, personal projects and their channels included, with room for its
+// head and its history key.
 func (s *Store) most() int {
-	return s.caps.Projects + 1 + MaxHistory + MaxTombstones + (s.caps.Projects+1)*MaxChannels + MaxHomes + 2
+	projects := s.caps.Projects + s.caps.Personal + 1
+	return projects + MaxHistory + MaxTombstones + projects*MaxChannels + MaxHomes + 2
 }
 
 // Option configures a Store.
@@ -165,6 +170,7 @@ func WithCaps(c Caps) Option {
 		s.caps = Caps{
 			Projects: cmp.Or(c.Projects, d.Projects), Depth: cmp.Or(c.Depth, d.Depth),
 			Children: cmp.Or(c.Children, d.Children), Company: cmp.Or(c.Company, d.Company),
+			Personal: cmp.Or(c.Personal, d.Personal),
 		}
 	}
 }
@@ -204,6 +210,7 @@ func Open(st state.Store, opts ...Option) (*Store, error) {
 		o(s)
 	}
 	s.kept = state.NewTable[json.RawMessage](st, namespace)
+	s.owners = state.NewTable[owner](st, ownersNamespace)
 	dir, err := state.OpenTenants(st, namespace)
 	if err != nil {
 		return nil, fmt.Errorf("projects: open the tenant directory: %w", err)
@@ -333,27 +340,9 @@ func (t *tenant) load(key string, raw json.RawMessage) error {
 			return fmt.Errorf("%w: invalid history cursor key", ErrInvalid)
 		}
 	case strings.HasPrefix(key, keyProject):
-		var r stored
-		if err := json.Unmarshal(raw, &r); err != nil {
-			return fmt.Errorf("project %q: %w", key, err)
-		}
-		p := r.project()
-		p.Agents.Default = legacy.Default(p.Agents.Default)
-		if p.Name != strings.TrimPrefix(key, keyProject) {
-			return fmt.Errorf("%w: the project %q is kept under %q", ErrInvalid, p.Name, key)
-		}
-		// A record written before projects had agents has no enable list.
-		// The root keeps it nil, so the upgrade knows to enable every agent
-		// there; any other project enables nothing, which is an empty list.
-		if !p.IsRoot() {
-			p.Agents = p.Agents.listed()
-		}
-		// One written before projects had experts lists none.
-		p.Experts = cloneExperts(p.Experts)
-		// A record from before roles lists nobody. It reads as what it
-		// meant, and is written with members the next time it changes.
-		if p.Members == nil {
-			p.Members = legacyMembers(p.Name)
+		p, err := decodeProject(key, raw)
+		if err != nil {
+			return err
 		}
 		t.projects[p.Name] = p
 	case strings.HasPrefix(key, keyHistory):
@@ -415,6 +404,34 @@ func (t *tenant) load(key string, raw json.RawMessage) error {
 		return fmt.Errorf("%w: nothing is kept under %q", ErrInvalid, key)
 	}
 	return nil
+}
+
+// decodeProject reads a project's record, kept under key, as the tree holds
+// it.
+func decodeProject(key string, raw json.RawMessage) (Project, error) {
+	var r stored
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return Project{}, fmt.Errorf("project %q: %w", key, err)
+	}
+	p := r.project()
+	p.Agents.Default = legacy.Default(p.Agents.Default)
+	if p.Name != strings.TrimPrefix(key, keyProject) {
+		return Project{}, fmt.Errorf("%w: the project %q is kept under %q", ErrInvalid, p.Name, key)
+	}
+	// A record written before projects had agents has no enable list.
+	// The root keeps it nil, so the upgrade knows to enable every agent
+	// there; any other project enables nothing, which is an empty list.
+	if !p.IsRoot() {
+		p.Agents = p.Agents.listed()
+	}
+	// One written before projects had experts lists none.
+	p.Experts = cloneExperts(p.Experts)
+	// A record from before roles lists nobody. It reads as what it
+	// meant, and is written with members the next time it changes.
+	if p.Members == nil {
+		p.Members = legacyMembers(p.Name)
+	}
+	return p, nil
 }
 
 // check holds loaded records to what a tree must be: valid records, unique
@@ -742,13 +759,19 @@ func (s *Store) place(tree *Tree, p Project, w Writer) error {
 	if !ok {
 		return fmt.Errorf("%w: there is no project %q to put it under", ErrInvalid, p.Parent)
 	}
-	if tree.Len() >= s.caps.Projects {
+	// A personal project is one per person, so it counts toward its own cap
+	// and not toward the projects people make, which it would otherwise use
+	// up one sign-in at a time.
+	switch {
+	case p.PersonalOwner != "" && tree.Personal() >= s.caps.Personal:
+		return fmt.Errorf("%w: a workspace has at most %d personal projects", ErrLimit, s.caps.Personal)
+	case p.PersonalOwner == "" && tree.Shared() >= s.caps.Projects:
 		return fmt.Errorf("%w: a workspace has at most %d projects", ErrLimit, s.caps.Projects)
 	}
 	switch {
 	case tree.Depth(p.Parent)+1 > s.caps.Depth:
 		return fmt.Errorf("%w: a project sits at most %d levels below the workspace", ErrInvalid, s.caps.Depth)
-	case len(tree.Children(p.Parent)) >= s.caps.Children:
+	case p.PersonalOwner == "" && tree.sharedChildren(p.Parent) >= s.caps.Children:
 		return fmt.Errorf("%w: a project has at most %d sub-projects", ErrInvalid, s.caps.Children)
 	}
 	if err := tree.kindRules(p, parent, nil); err != nil {
@@ -812,6 +835,15 @@ func (s *Store) create(tenantName string, p Project, w Writer, at time.Time, cre
 	}
 	if err := p.validate(); err != nil {
 		return Project{}, err
+	}
+	if p.PersonalOwner != "" {
+		// A tenant holds one personal project per person (check). Another
+		// process may have made this person's since the caller looked. A
+		// write lands only at the head it read, so this check sees the
+		// tenant it would land on, and returns that project instead.
+		if have, ok := tx.t.personal(p.PersonalOwner); ok {
+			return have.clone(), nil
+		}
 	}
 	if have, ok := tx.t.lookup(p.Name); ok {
 		return Project{}, fmt.Errorf("%w: %q", ErrExists, have.Name)
