@@ -311,7 +311,7 @@ func TestAPartReadsOnlyItsRuns(t *testing.T) {
 	const tenant, parts = "acme", 3
 	sub := bus.Subscription{Tenant: tenant, Channels: []string{wire.ChannelScheme + "://"}, Types: []string{"run"}}
 	var mine, others []string
-	for i := 0; len(mine) < 3 || len(others) < 3; i++ {
+	for i := 0; len(mine) < 3 || len(others) < 6; i++ {
 		id := fmt.Sprintf("r%d", i)
 		if partitionOf(id, parts) == 1 {
 			mine = append(mine, id)
@@ -359,13 +359,13 @@ func TestAPartReadsOnlyItsRuns(t *testing.T) {
 		}
 		read = append(read, d.Event.Run)
 	}
-	if !slices.Equal(read, mine[1:]) {
-		t.Fatalf("the part read %v, want %v (floor %d)", read, mine[1:], floor)
+	if !slices.Equal(read, mine[1:3]) {
+		t.Fatalf("the part read %v, want %v (floor %d)", read, mine[1:3], floor)
 	}
 	// Only other parts' events follow: the part passes over them and
 	// commits past them while it waits for one of its own.
-	for range 3 {
-		publish(fmt.Sprintf("x-%d", time.Now().UnixNano()))
+	for _, id := range others[3:6] {
+		publish(id)
 	}
 	lag := func() bus.Lag {
 		l, err := b.Lag(ctx, partitionGroup(ObserverGroup, 1, parts), bus.Subscription{Tenant: tenant})
@@ -385,8 +385,8 @@ func TestAPartReadsOnlyItsRuns(t *testing.T) {
 			t.Fatalf("the part read %s, another part's", d.Event.Run)
 		}
 	}
-	if l := lag(); l.Cursor == 0 || l.Cursor < floor {
-		t.Fatalf("the part's cursor is %d, short of what it passed over (top %d)", l.Cursor, l.Top)
+	if l := lag(); l.Cursor != l.Top {
+		t.Fatalf("the part's cursor is %d, short of the %d it passed over", l.Cursor, l.Top)
 	}
 }
 

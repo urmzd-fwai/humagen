@@ -104,33 +104,62 @@ func (f filteredParts) floor(ctx context.Context, group, part, tenant string) ui
 // partStream is one part's view of a group whose member reads every part:
 // it passes over the events of the other parts and those at or below its
 // floor. A part may go a long time without an event of its own, so it
-// commits what it passed over now and then: every event before it has been
-// handled, since a group stream serves one goroutine that calls Recv again
-// only once it is done with the last delivery.
+// commits what it passed over within observeCommitEvery, waiting for an
+// event or not: every event before it has been handled, since a group
+// stream serves one goroutine that calls Recv again only once it is done
+// with the last delivery.
 type partStream struct {
 	bus.GroupStream
 	part, parts int
 	floor       uint64
-	// last is when passed-over positions were last committed.
-	last time.Time
+	// passed is the last position passed over, and committed the last
+	// committed of them, at last.
+	passed, committed uint64
+	last              time.Time
 }
 
 // Recv implements bus.GroupStream.
 func (s *partStream) Recv(ctx context.Context) (bus.Delivery, error) {
 	for {
-		d, err := s.GroupStream.Recv(ctx)
+		wait, stop := ctx, context.CancelFunc(func() {})
+		if s.passed > s.committed {
+			wait, stop = context.WithDeadline(ctx, s.last.Add(observeCommitEvery))
+		}
+		d, err := s.GroupStream.Recv(wait)
+		stop()
 		if err != nil {
+			if ctx.Err() == nil && wait.Err() != nil {
+				// Nothing came while what was passed over waited to be
+				// committed.
+				if err := s.commitPassed(ctx); err != nil {
+					return bus.Delivery{}, err
+				}
+				continue
+			}
 			return d, err
 		}
 		if d.Pos > s.floor && partitionOf(d.Event.Run, s.parts) == s.part {
 			return d, nil
 		}
-		if time.Since(s.last) < observeCommitEvery {
-			continue
-		}
-		s.last = time.Now()
-		if err := s.Commit(ctx, d.Pos); errors.Is(err, bus.ErrLeaseLost) {
-			return bus.Delivery{}, err
+		s.passed = d.Pos
+		if time.Since(s.last) >= observeCommitEvery {
+			if err := s.commitPassed(ctx); err != nil {
+				return bus.Delivery{}, err
+			}
 		}
 	}
+}
+
+// commitPassed commits the last position passed over. A lost lease ends
+// the stream; any other failure is tried again at the next commit.
+func (s *partStream) commitPassed(ctx context.Context) error {
+	s.last = time.Now()
+	err := s.Commit(ctx, s.passed)
+	switch {
+	case err == nil:
+		s.committed = s.passed
+	case errors.Is(err, bus.ErrLeaseLost):
+		return err
+	}
+	return nil
 }
