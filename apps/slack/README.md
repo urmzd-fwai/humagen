@@ -488,3 +488,13 @@ credential. The server checks the actual installation identity, current run
 placement and read access, direction, action policy and private-context flags.
 A refusal or unavailable guard withholds output. Guest approval remains denied.
 These paths have automated native-host tests; live Slack delivery is not claimed.
+
+### Rotating bot credentials
+
+Set `SLACK_BOT_TOKEN_FILE_<team ID>` on the server to a read-only projected
+access token file. The standalone app uses `SLACK_BOT_TOKEN_FILE`. Keep the
+normal token reference for startup. A separate process must renew the token
+and replace the file atomically. Mount the directory without a Kubernetes
+subPath. The client verifies the team and bot before using a replacement.
+An unreadable or invalid file stops the request. The app never needs the
+refresh token.

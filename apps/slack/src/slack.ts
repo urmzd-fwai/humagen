@@ -61,15 +61,39 @@ export function warningsOf(body: Record<string, unknown>): string[] {
   return [...new Set([...one, ...listed].map((w) => w.trim()).filter(Boolean))];
 }
 
+// Kubernetes atomically replaces the projected file. Check the bot identity
+// before sending any workspace data with a replacement credential.
+export function rotatingBot(read: () => Promise<string>, team: string, request = fetch) {
+  let verified = "";
+  let user = "";
+  return async () => {
+    const token = (await read()).trim();
+    if (!token || /\s/.test(token)) throw new Error("Invalid Slack bot token file");
+    if (token !== verified) {
+      const who = await slackClient(token, { fetch: request, retries: 0 }).call<{
+        team_id: string;
+        user_id: string;
+        bot_id: string;
+      }>("auth.test");
+      if (!who.bot_id || !who.user_id || who.team_id !== team || (user && user !== who.user_id)) {
+        throw new Error("Unexpected Slack bot identity");
+      }
+      user = who.user_id;
+      verified = token;
+    }
+    return token;
+  };
+}
+
 export function slackClient(
-  token: string,
+  token: string | (() => Promise<string>),
   opts: { fetch?: typeof fetch; retries?: number; log?: (line: string) => void } = {},
 ): SlackApi {
   const call = opts.fetch ?? fetch;
   return {
     async call(method, args = {}, signal) {
       for (let attempt = 0; ; attempt++) {
-        const authorization = `Bearer ${token}`;
+        const authorization = `Bearer ${typeof token === "string" ? token : await token()}`;
         const res = await call(
           `https://slack.com/api/${method}`,
           FORM.has(method)

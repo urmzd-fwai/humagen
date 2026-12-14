@@ -1,10 +1,11 @@
 #!/usr/bin/env node
+import { readFile } from "node:fs/promises";
 import { App } from "./app.tsx";
 import { NEEDED, readConfig, USEFUL } from "./config.ts";
 import { httpHumagen } from "./humagen.ts";
 import { fileJournal, journaled, recoverStreams } from "./journal.ts";
 import { filePlanStore, planStorePath } from "./plancanvas.ts";
-import { slackClient, socketMode } from "./slack.ts";
+import { rotatingBot, slackClient, socketMode } from "./slack.ts";
 
 const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
 
@@ -35,7 +36,11 @@ async function main() {
   }
 
   // The bot token decides the team in the same way.
-  const bot = slackClient(config.slack.botToken, { log });
+  const file = process.env.SLACK_BOT_TOKEN_FILE;
+  const bot = slackClient(
+    file ? rotatingBot(() => readFile(file, "utf8"), config.slack.team) : config.slack.botToken,
+    { log },
+  );
   const who = await bot.call<{ team_id: string; user_id: string }>("auth.test");
   if (who.team_id !== config.slack.team) {
     throw new Error(
