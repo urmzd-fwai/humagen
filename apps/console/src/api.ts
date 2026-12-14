@@ -1390,10 +1390,15 @@ export const api = {
     call<MemoryAnswer>("POST", "/api/v1/me/memory/ask", { text }, signal),
   /** Delete every note and proposal of your own memory. */
   forgetAllPersonal: () => call<void>("DELETE", "/api/v1/me/memory"),
-  audit: (filters: Record<string, string> = {}) =>
-    call<{ records: AuditRecord[] }>("GET", `/api/v1/audit?${new URLSearchParams(filters)}`).then(
-      (r) => r.records,
-    ),
+  /**
+   * A page of the audit, newest first, in the filters' window. `next` is the
+   * cursor of the page after it, passed back as `before`, or null at the end.
+   */
+  audit: (filters: Record<string, string> = {}, before?: string) =>
+    call<{ records: AuditRecord[]; next?: string | null }>(
+      "GET",
+      `/api/v1/audit?${new URLSearchParams({ ...filters, ...(before ? { before } : {}) })}`,
+    ).then((r) => ({ records: r.records, next: r.next ?? null })),
   readAudit: () =>
     call<{ records: ReadAuditRecord[] }>("GET", "/api/v1/read-audit").then((r) => r.records),
   me: () => call<Me>("GET", "/api/v1/me"),

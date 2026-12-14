@@ -1353,6 +1353,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	exerciseSessionVoiceContract(t, c)
 
 	c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit?limit=501", "", http.StatusBadRequest)
+	c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit?before=not-a-cursor", "", http.StatusBadRequest)
 	c.call(auditAdmin, "GET", "/api/v1/read-audit", "/api/v1/read-audit?limit=501", "", http.StatusBadRequest)
 
 	// A workspace with nothing in it, then every refusal that needs no setup.
@@ -2673,6 +2674,12 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(auditAdmin, "GET", "/api/v1/sessions/{id}", "/api/v1/sessions/"+obj(draft.field("thread"))["id"].(string)+"?view=thread", "", http.StatusOK)
 	auditRows := c.call(auditAdmin, "GET", "/api/v1/read-audit", "/api/v1/read-audit", "", http.StatusOK)
 	c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit", "", http.StatusOK)
+	// A page of one is followed by the page after it.
+	if next := c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit?limit=1", "", http.StatusOK).str("next"); next != "" {
+		c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit?limit=1&before="+next, "", http.StatusOK)
+	} else {
+		t.Error("a page of one audit record of several had no next")
+	}
 	c.call(auditAdmin, "GET", "/api/v1/me/notifications", "/api/v1/me/notifications", "", http.StatusOK)
 	c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit?limit=501", "", http.StatusBadRequest)
 	if len(sliceOf(auditRows.field("records"))) == 0 {

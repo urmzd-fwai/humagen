@@ -8233,6 +8233,7 @@ export interface DeclineSkillProposalBody {
 
 export interface ListAuditResponse {
   records: AuditRecord[];
+  next: string | null;
 }
 
 export interface ListReadAuditResponseRecordsItem {
