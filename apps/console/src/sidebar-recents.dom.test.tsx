@@ -508,7 +508,7 @@ test("Recents reads again only the sessions the news names, and its first page o
       sessionMode
       changes={news}
       onToggle={() => {}}
-      route={{ page: "home" }}
+      route={{ page: "sessions" }}
       go={() => {}}
       me={me}
       prefs={prefs}
