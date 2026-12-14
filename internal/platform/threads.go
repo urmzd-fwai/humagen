@@ -2721,7 +2721,7 @@ func (p *Platform) threadPage(tenant string, q runs.ThreadQuery, seer *Seer, kee
 	// each batch's records and summaries together, until the page is full.
 	conversations := p.conversationsFrom(tenant, from)
 	page := []ThreadSummary{}
-	for n := limit + 1; ; n = min(n*4, state.MaxList) {
+	for n := firstBatch(limit); ; n = min(n*4, state.MaxList) {
 		batch, cut, err := conversations.take(n)
 		if err != nil {
 			return nil, "", err
