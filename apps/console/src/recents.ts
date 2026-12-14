@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, call, type ThreadSummary } from "./api.ts";
+import { applyNamed, type SessionNews } from "./runNews.ts";
 import { sessionCenter, sessionThread } from "./sessionCenter.ts";
 import { startedPage } from "./started.ts";
 import { within } from "./timeout.ts";
@@ -13,17 +14,29 @@ const keep = (t: ThreadSummary, agent: string, standing: Standing) =>
   (!agent || t.agents.includes(agent)) &&
   (standing === "" || (standing === "running" ? t.active > 0 : t.failed > 0));
 
+/** What Recents lists: the reader's own sessions that people started, as filtered. */
+const sessionFilters = (agent: string, standing: Standing): Record<string, string> => ({
+  roots: "true",
+  mine: "true",
+  ...(agent ? { agent } : {}),
+  ...(standing ? { status: standing === "running" ? "working" : "failed" } : {}),
+});
+
 async function sessionPage(agent: string, standing: Standing, after?: string) {
   const page = await sessionCenter.sessions({
-    roots: "true",
-    mine: "true",
+    ...sessionFilters(agent, standing),
     limit: String(PAGE),
-    ...(agent ? { agent } : {}),
-    ...(standing ? { status: standing === "running" ? "working" : "failed" } : {}),
     ...(after ? { after } : {}),
   });
   return { threads: page.sessions.map(sessionThread), next: page.next || null };
 }
+
+const isSessionNews = (signal: unknown): signal is SessionNews =>
+  typeof signal === "object" &&
+  signal !== null &&
+  "seq" in signal &&
+  "sessions" in signal &&
+  "whole" in signal;
 
 /**
  * The Recents list, a page at a time.
@@ -32,6 +45,11 @@ async function sessionPage(agent: string, standing: Standing, after?: string) {
  *   run starting or ending reaches the list. The fresh page replaces the top
  *   of what is loaded, and older pages a person already asked for stay where
  *   they are, so neither the rows nor the scroll position jump.
+ * - In session mode `signal` is the news of which sessions changed
+ *   (`SessionNews`). Only those are read again, by id with the list's
+ *   filters, and put in place: a session the filters no longer keep leaves
+ *   the list, and one they now keep joins it. The first page is read again
+ *   only when the news says the list may have missed some.
  * - A conversation that moves to the top between pages is shown once, in its
  *   new place.
  * - Changing a filter starts again from the first page.
@@ -62,8 +80,29 @@ export function useRecents(
   const key = `${agent}|${standing}`;
   const current = useRef(key);
   const loaded = useRef({ key: "", pages: 0 });
+  // In session mode the first page is read again only for news that says
+  // the list may have missed some; other news names what changed.
+  const news = sessionMode && isSessionNews(signal) ? signal : null;
+  const lastWhole = useRef(0);
+  if (news?.whole) lastWhole.current = news.seq;
+  const reread = news ? lastWhole.current : signal;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: signal is the reason to run again, not a value read here
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the news is read once per seq
+  useEffect(() => {
+    if (!news || news.whole || news.sessions.length === 0) return;
+    const asked = news.sessions;
+    const forKey = key;
+    sessionCenter
+      .named(sessionFilters(agent, standing), asked)
+      .then((found) => {
+        if (current.current !== forKey) return;
+        setRows((old) => applyNamed(old, asked, found.map(sessionThread)));
+      })
+      // A read that failed leaves what is on screen until the next news.
+      .catch(() => {});
+  }, [news?.seq]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reread is the reason to run again, not a value read here
   useEffect(() => {
     current.current = key;
     const fresh = loaded.current.key !== key;
@@ -111,7 +150,7 @@ export function useRecents(
       .finally(() => {
         if (current.current === key) setLoading((l) => (l === "first" ? null : l));
       });
-  }, [key, signal, again, sessionMode]);
+  }, [key, reread, again, sessionMode]);
 
   const more = useCallback(() => {
     if (local !== null) {

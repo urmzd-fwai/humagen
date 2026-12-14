@@ -159,10 +159,30 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, who auth.P
 		fail(w, 400, "mine is true or false")
 		return
 	}
-	page, next, err := s.P.SessionsPage(r.Context(), who, platform.SessionQuery{
+	query := platform.SessionQuery{
 		Parent: q.Get("parent"), Agent: q.Get("agent"), Project: q.Get("project"), Status: q.Get("status"),
 		Roots: q.Get("roots") == "true", Mine: q.Get("mine") == "true",
-	}, limit, q.Get("after"))
+	}
+	ids, named := namedIDs(w, r)
+	if !named {
+		return
+	}
+	if ids != nil {
+		// The sessions named that the query keeps, as a page shows them:
+		// there is no next page, so a cursor or a size is not taken.
+		if q.Has("after") || q.Has("limit") {
+			fail(w, 400, "id takes no after or limit")
+			return
+		}
+		found, err := s.P.SessionsByID(r.Context(), who, query, ids)
+		if err != nil {
+			s.problem(w, err)
+			return
+		}
+		ok(w, 200, map[string]any{"sessions": found, "next": ""})
+		return
+	}
+	page, next, err := s.P.SessionsPage(r.Context(), who, query, limit, q.Get("after"))
 	if errors.Is(err, threads.ErrCursor) {
 		fail(w, 400, "after is not the next of a page of sessions")
 		return

@@ -268,6 +268,7 @@ paths:
         - {name: within, in: query, required: false, description: "With `view=thread`: only conversations filed in this project or in any project below it. `~` is the whole workspace.", schema: {type: string, maxLength: 63}}
         - {name: channel, in: query, required: false, description: "With `view=thread`: only conversations in this channel of their project.", schema: {type: string, maxLength: 40}}
         - {name: view, in: query, required: false, description: "Left out for sessions, `thread` for threads, `message` for root messages.", schema: {type: string, enum: [thread, message]}}
+        - {name: id, in: query, required: false, description: "Repeated, at most 50 times: only these sessions, or these conversations with `view=thread`, each as a page shows it, in the order named. One the query leaves out, the reader may not read, or that is archived or not there is left out, so a client reads again only what an event named. Sessions take the other filters and no `after` or `limit`; `view=thread` takes no other filter or cursor. `next` is empty.", style: form, explode: true, schema: {type: array, maxItems: 50, items: {type: string, minLength: 1, maxLength: 200}}}
       responses:
         "200":
           description: "One page: of sessions, of threads with `view=thread`, of root messages with `view=message`."
@@ -5011,14 +5012,21 @@ paths:
       operationId: listRuns
       tags: [runs]
       summary: List recent runs
-      description: The 200 most recent runs in the workspace, newest first. Not paged.
+      description: |
+        The 200 most recent runs in the workspace, newest first. Not paged.
+        With `id`, only the runs named, so a client reads again only what an
+        event named: one the reader may not see, an evaluation's, or not
+        there is left out.
       x-permission: runs:read
+      parameters:
+        - {name: id, in: query, required: false, description: "Repeated, at most 50 times: only these runs, newest first.", style: form, explode: true, schema: {type: array, maxItems: 50, items: {type: string, minLength: 1, maxLength: 200}}}
       responses:
         "200":
           description: The runs.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/RunList"}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}

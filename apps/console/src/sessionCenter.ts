@@ -8,7 +8,7 @@ import type {
   ChangeAlertStateBody,
   ListAlertsResponse,
 } from "../../../packages/client/src/generated/types.ts";
-import { call, type ThreadSummary } from "./api.ts";
+import { call, named, type ThreadSummary } from "./api.ts";
 import { parse, type Route } from "./route.ts";
 export type { AgentSessionSummary, Alert };
 export const sessionCenter = {
@@ -16,6 +16,14 @@ export const sessionCenter = {
     call<AgentSessionPage>(
       "GET",
       `/api/v1/sessions?${new URLSearchParams({ limit: "50", ...filters })}`,
+    ),
+  /**
+   * Only the sessions named, at most 50, that the filters keep, as a page
+   * with the same filters shows them: what an event named, read again.
+   */
+  named: (filters: Record<string, string>, ids: readonly string[]) =>
+    call<AgentSessionPage>("GET", `/api/v1/sessions?${named(ids, filters)}`).then(
+      (r) => r.sessions,
     ),
   alerts: (filters: Record<string, string> = {}) =>
     call<ListAlertsResponse>("GET", `/api/v1/alerts?${new URLSearchParams(filters)}`).then(

@@ -1350,6 +1350,11 @@ func (x *Index) ConversationSummaries(tenant string, ids []string) (map[string]T
 			if err := json.Unmarshal(rec.Value, &s); err != nil {
 				return nil, fmt.Errorf("runs: %q: %w", rec.Key, err)
 			}
+			// A conversation named before any run is in it holds none, and
+			// is not listed (storedThread.Runs).
+			if s.Runs == 0 {
+				continue
+			}
 			out[s.ID] = s.summary()
 		}
 	}

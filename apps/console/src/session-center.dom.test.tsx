@@ -78,7 +78,6 @@ test("Home keeps the composer clear with no decisions", async () => {
   let has: boolean | undefined;
   const { container } = render(
     <HomeStarted
-      tick={0}
       onHasSessions={(h) => {
         has = h;
       }}
@@ -461,7 +460,7 @@ test("Home links only to decisions the reader can answer", async () => {
   const other = session("s_other");
   other.conversation.waiting = 1;
   net = stubFetch({ "GET /api/v1/sessions": () => ({ sessions: [other, mine], next: "" }) });
-  render(<HomeStarted tick={1} onHasSessions={() => {}} />);
+  render(<HomeStarted onHasSessions={() => {}} />);
   const link = await screen.findByRole("link", { name: /Publish the briefing/ });
   assert.equal(link.getAttribute("href"), "/messages/s_mine");
   assert.equal(screen.queryByText(other.title), null);
@@ -487,4 +486,36 @@ test("session groups keep reader decisions first and never repeat a running row"
       ["recent", ["other", "done"]],
     ],
   );
+});
+
+test("Sessions reads again only the sessions the news names, with the page's filters", async () => {
+  const pages: string[] = [];
+  const named: URLSearchParams[] = [];
+  net = stubFetch({
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions": (_body, q) => {
+      if (q.has("id")) {
+        named.push(q);
+        // s_done stopped working, so the working filter no longer keeps it.
+        return { sessions: [{ ...session("s_started"), title: "Just started" }], next: "" };
+      }
+      pages.push(q.toString());
+      return { sessions: [session("s_done"), session("s_left")], next: "" };
+    },
+  });
+  const page = (news: { seq: number; sessions: string[]; whole: boolean }) => (
+    <SessionsPage route={{ page: "sessions", status: "working" }} go={() => {}} news={news} />
+  );
+  const view = render(page({ seq: 0, sessions: [], whole: false }));
+  await screen.findByRole("link", { name: /Work s_done/ });
+  view.rerender(page({ seq: 1, sessions: ["s_done", "s_started"], whole: false }));
+  await screen.findByRole("link", { name: /Just started/ });
+  assert.equal(screen.queryByRole("link", { name: /Work s_done/ }), null);
+  assert.ok(screen.getByRole("link", { name: /Work s_left/ }));
+  assert.equal(pages.length, 1, "the first page is not read again");
+  assert.deepEqual(named[0]?.getAll("id"), ["s_done", "s_started"]);
+  assert.equal(named[0]?.get("status"), "working");
+  assert.equal(named[0]?.get("mine"), "true");
+  view.rerender(page({ seq: 2, sessions: [], whole: true }));
+  await waitFor(() => assert.equal(pages.length, 2));
 });

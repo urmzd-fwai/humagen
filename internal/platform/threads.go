@@ -2741,25 +2741,11 @@ func (p *Platform) threadPage(tenant string, q runs.ThreadQuery, seer *Seer, kee
 		}
 		sum, ok := byID[rec.ID]
 		if !ok {
-			sum = &ThreadSummary{ThreadSummary: runs.ThreadSummary{
-				ID: rec.ID, Title: runs.DeriveTitle(rec.First), Origin: runs.OriginAPI, Agents: []string{}, People: []string{}, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt,
-			}}
+			sum = &ThreadSummary{ThreadSummary: recordOnlySummary(rec)}
 			byID[rec.ID] = sum
 			order = append(order, sum)
 		}
-		sum.Project, sum.Channel, sum.Visibility, sum.Messages = rec.Project, rec.Channel, rec.Visibility, rec.Messages
-		sum.Source = threadSource(rec.Thread)
-		if rec.Title != "" {
-			sum.Title, sum.Named, sum.TitleSource = rec.Title, true, rec.TitleSource
-		}
-		if rec.UpdatedAt.After(sum.UpdatedAt) {
-			sum.UpdatedAt = rec.UpdatedAt
-		}
-		for _, who := range rec.Participants {
-			if who.Kind == threads.Person && !slices.Contains(sum.People, who.Name) {
-				sum.People = append(sum.People, who.Name)
-			}
-		}
+		withRecord(sum, rec)
 	}
 	order = slices.DeleteFunc(order, func(s *ThreadSummary) bool {
 		if q.Before != "" {
@@ -2809,6 +2795,114 @@ func (p *Platform) threadPage(tenant string, q runs.ThreadQuery, seer *Seer, kee
 		}
 	}
 	return page, "", nil
+}
+
+// recordOnlySummary is a conversation no run is in yet, as its record says:
+// a thread people started that no agent has answered.
+func recordOnlySummary(rec threads.Summary) runs.ThreadSummary {
+	return runs.ThreadSummary{
+		ID: rec.ID, Title: runs.DeriveTitle(rec.First), Origin: runs.OriginAPI, Agents: []string{}, People: []string{}, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt,
+	}
+}
+
+// withRecord adds what a conversation's record says to its summary: where
+// it is filed, who reads it, its messages, its name, the people taking part,
+// and its latest activity when the record changed last.
+func withRecord(sum *ThreadSummary, rec threads.Summary) {
+	sum.Project, sum.Channel, sum.Visibility, sum.Messages = rec.Project, rec.Channel, rec.Visibility, rec.Messages
+	sum.Source = threadSource(rec.Thread)
+	if rec.Title != "" {
+		sum.Title, sum.Named, sum.TitleSource = rec.Title, true, rec.TitleSource
+	}
+	if rec.UpdatedAt.After(sum.UpdatedAt) {
+		sum.UpdatedAt = rec.UpdatedAt
+	}
+	for _, who := range rec.Participants {
+		if who.Kind == threads.Person && !slices.Contains(sum.People, who.Name) {
+			sum.People = append(sum.People, who.Name)
+		}
+	}
+}
+
+// MaxByID is the most records one read by id names: the runs, sessions or
+// conversations a console asks for again after their events.
+const MaxByID = 50
+
+// ThreadSummariesAs is each of several conversations at a glance, as a page
+// of ThreadPageAs shows it, for the ones the reader may read. One that is
+// archived, an evaluation's, or not there is left out, as a page leaves it
+// out. They come in the order asked, each once. It reads a few statements
+// for all of them, never the tenant's whole list: a console that is told a
+// conversation changed reads that one again, not the list.
+func (p *Platform) ThreadSummariesAs(who auth.Principal, ids []string) ([]ThreadSummary, error) {
+	ids = distinctIDs(ids, MaxByID)
+	if len(ids) == 0 {
+		return []ThreadSummary{}, nil
+	}
+	tenant := who.Tenant
+	recs, err := p.Threads.ManySummaries(tenant, ids)
+	if err != nil {
+		return nil, err
+	}
+	kept, err := p.Runs.ConversationSummaries(tenant, ids)
+	if err != nil {
+		return nil, err
+	}
+	firsts, err := p.Runs.Many(tenant, ids)
+	if err != nil {
+		return nil, err
+	}
+	seer := p.Seer(who).Snapshot()
+	byRec := make(map[string]threads.Summary, len(recs))
+	for _, rec := range recs {
+		byRec[rec.ID] = rec
+		seer.Hold(rec.Thread)
+	}
+	seer.Read(ids...)
+	out := []ThreadSummary{}
+	for _, id := range ids {
+		rec, recorded := byRec[id]
+		k, indexed := kept[id]
+		switch {
+		case !recorded && !indexed,
+			recorded && rec.Archive != nil,
+			indexed && k.Origin == OriginEval:
+			continue
+		}
+		if first, ok := firsts[id]; ok && IsEvaluation(first) {
+			continue
+		}
+		sum := ThreadSummary{ThreadSummary: k, Visibility: threads.Shared}
+		if !indexed {
+			sum.ThreadSummary = recordOnlySummary(rec)
+		}
+		if recorded {
+			withRecord(&sum, rec)
+		}
+		if !seer.Place(conversationPlace(id, sum.Project, firsts[id])) {
+			continue
+		}
+		out = append(out, sum)
+	}
+	return out, nil
+}
+
+// distinctIDs is ids without blanks or repeats, in the order given, and at
+// most most of them.
+func distinctIDs(ids []string, most int) []string {
+	out := make([]string, 0, min(len(ids), most))
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+		if len(out) == most {
+			break
+		}
+	}
+	return out
 }
 
 // A cursor into a list of conversations is the run index's: when the last

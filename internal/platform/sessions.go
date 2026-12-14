@@ -683,6 +683,19 @@ type SessionQuery struct {
 	Roots, Mine                    bool
 }
 
+// selects reports whether a session's record is one the query keeps for the
+// reader subject, before what the reader may read and what status its turns
+// give it are decided. An archived session leaves every listing.
+func (q SessionQuery) selects(th threads.Thread, subject string) bool {
+	if th.Session == nil || th.Archive != nil || (q.Parent != "" && th.Session.Parent != q.Parent) || (q.Agent != "" && th.Session.Agent != q.Agent) || (q.Project != "" && th.Project != projects.NameOf(q.Project)) {
+		return false
+	}
+	if q.Roots && threads.SessionParent(th.Session.Parent) {
+		return false
+	}
+	return !q.Mine || sessionOf(th, subject)
+}
+
 // sessionSummary is one session at a glance, read on its own.
 func (p *Platform) sessionSummary(who auth.Principal, th threads.Thread) SessionSummary {
 	row := sessionRow{head: threads.Summary{Thread: th}, at: th.UpdatedAt}
@@ -844,16 +857,8 @@ func (p *Platform) sessionRows(who auth.Principal, q SessionQuery) ([]sessionRow
 	if q.Parent != "" && !p.seesParent(who, q.Parent) {
 		return nil, nil, threads.ErrNotFound
 	}
-	inProject := q.Project != ""
-	project := projects.NameOf(q.Project)
 	heads, _, err := p.Threads.Summaries(who.Tenant, func(th threads.Thread) bool {
-		if th.Session == nil || th.Archive != nil || (q.Parent != "" && th.Session.Parent != q.Parent) || (q.Agent != "" && th.Session.Agent != q.Agent) || (inProject && th.Project != project) {
-			return false
-		}
-		if q.Roots && threads.SessionParent(th.Session.Parent) {
-			return false
-		}
-		return !q.Mine || sessionOf(th, who.Subject)
+		return q.selects(th, who.Subject)
 	})
 	if err != nil {
 		return nil, nil, err
@@ -963,6 +968,63 @@ func (p *Platform) ListSessions(ctx context.Context, who auth.Principal, parent,
 		if status == "" || status == v.Status {
 			out = append(out, v)
 		}
+	}
+	return disclosedSessions(seer, out)
+}
+
+// SessionsByID is each of several sessions at a glance, as a listing with
+// the same query shows it, for the ones the query selects and the reader may
+// read. They come in the order asked, each once, at most MaxByID of them. A
+// session the query leaves out, archived, or not there is left out. It reads
+// a few statements for all of them, never the tenant's whole list, so a
+// console told that sessions changed reads those again and not its pages.
+// Only what it returns is disclosed, as a page is (SessionsPage).
+func (p *Platform) SessionsByID(ctx context.Context, who auth.Principal, q SessionQuery, ids []string) ([]SessionSummary, error) {
+	if q.Parent != "" && !p.seesParent(who, q.Parent) {
+		return nil, threads.ErrNotFound
+	}
+	ids = distinctIDs(ids, MaxByID)
+	if len(ids) == 0 {
+		return []SessionSummary{}, nil
+	}
+	heads, err := p.Threads.ManySummaries(who.Tenant, ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]threads.Summary, len(heads))
+	for _, h := range heads {
+		if q.selects(h.Thread, who.Subject) {
+			byID[h.ID] = h
+		}
+	}
+	seer := p.Seer(who).Snapshot().Holding()
+	rows := make([]sessionRow, 0, len(byID))
+	kept := make([]string, 0, len(byID))
+	for _, id := range ids {
+		if h, ok := byID[id]; ok {
+			seer.Hold(h.Thread)
+			rows = append(rows, sessionRow{head: h, at: h.UpdatedAt})
+			kept = append(kept, id)
+		}
+	}
+	summaries, err := p.Runs.ConversationSummaries(who.Tenant, kept)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		if k, ok := summaries[rows[i].head.ID]; ok {
+			rows[i].kept = k
+			if k.UpdatedAt.After(rows[i].at) {
+				rows[i].at = k.UpdatedAt
+			}
+		}
+	}
+	out, err := p.summarizeSessions(who, seenSessions(seer, rows), true)
+	if err != nil {
+		return nil, err
+	}
+	if q.Status != "" {
+		out = slices.DeleteFunc(out, func(v SessionSummary) bool { return v.Status != q.Status })
 	}
 	return disclosedSessions(seer, out)
 }
