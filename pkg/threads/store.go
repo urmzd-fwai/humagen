@@ -1577,13 +1577,17 @@ func (s *Store) List(tenantName string, q Query) ([]Thread, string, error) {
 		}
 		after = activityKey(at, id)
 	}
-	most, err := s.bound(tenantName)
-	if err != nil {
-		return nil, "", err
-	}
+	most, raised := s.limits(tenantName).Threads, false
 	page := []Thread{}
 	lastAt, lastID := int64(0), ""
-	for read := 0; read < most; {
+	for read := 0; ; {
+		done, upTo, again, err := s.past(tenantName, read, most, raised)
+		if err != nil {
+			return nil, "", err
+		}
+		if most, raised = upTo, again; done {
+			break
+		}
 		items, next, err := s.kept.List(tenantName, state.Query{Prefix: keyActivity, After: after, Limit: state.MaxList})
 		if err != nil {
 			return nil, "", readErr(err)
@@ -1632,11 +1636,7 @@ type Summary struct {
 // heads reads every record of a tenant's threads, which hold at most their
 // limit (bound). It is the read a raised Limits.Threads makes larger.
 func (s *Store) heads(tenantName string, fn func(h head)) error {
-	most, err := s.bound(tenantName)
-	if err != nil {
-		return err
-	}
-	items, err := s.kept.All(tenantName, keyThread, most)
+	items, err := s.all(tenantName, keyThread)
 	if err != nil {
 		return readErr(err)
 	}

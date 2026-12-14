@@ -56,13 +56,10 @@ func (s *Store) Search(tenantName, query string, since time.Time, limit int, kee
 	if len(terms) == 0 || len(terms) > maxTerms {
 		return out, nil
 	}
-	most, err := s.bound(tenantName)
-	if err != nil {
-		return nil, err
-	}
+	most := s.limits(tenantName).Threads
 	var in map[string]bool
 	for _, term := range terms {
-		items, err := s.kept.All(tenantName, keyWord+term+":", most)
+		items, err := s.all(tenantName, keyWord+term+":")
 		if err != nil {
 			return nil, readErr(err)
 		}

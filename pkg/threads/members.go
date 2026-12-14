@@ -105,13 +105,17 @@ func (s *Store) Members(tenantName string, m Member) ([]string, error) {
 	if err := s.buildMembers(tenantName); err != nil {
 		return nil, err
 	}
-	most, err := s.bound(tenantName)
-	if err != nil {
-		return nil, err
-	}
+	most, raised := s.limits(tenantName).Threads, false
 	prefix := memberPrefix(m)
 	var out []string
-	for after := ""; len(out) < most; {
+	for after := ""; ; {
+		done, upTo, again, err := s.past(tenantName, len(out), most, raised)
+		if err != nil {
+			return nil, err
+		}
+		if most, raised = upTo, again; done {
+			break
+		}
 		items, next, err := s.kept.List(tenantName, state.Query{Prefix: prefix, After: after, Limit: state.MaxList})
 		if err != nil {
 			return nil, readErr(err)
@@ -123,6 +127,13 @@ func (s *Store) Members(tenantName string, m Member) ([]string, error) {
 			break
 		}
 		after = next
+	}
+	if len(out) > most && !raised {
+		// The last page met more than the limit: the tenant may hold more.
+		var err error
+		if most, err = s.bound(tenantName); err != nil {
+			return nil, err
+		}
 	}
 	return out[:min(len(out), most)], nil
 }
