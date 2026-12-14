@@ -87,7 +87,7 @@ func TestRestart(t *testing.T) {
 func TestRestartKeepsTheCap(t *testing.T) {
 	st := state.NewMemory()
 	e, _ := Open(st)
-	for range maxAlerts + 5 {
+	for range MaxAlerts + 5 {
 		if _, _, err := e.Raise("acme", "k", Alert{Kind: Budget, At: t0}); err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +99,7 @@ func TestRestartKeepsTheCap(t *testing.T) {
 	}
 	again, _ := Open(st)
 	got := must(again.Alerts("acme"))
-	if len(got) != maxAlerts || got[0].ID != must(e.Alerts("acme"))[0].ID || got[len(got)-1].ID != "al-6" {
+	if len(got) != MaxAlerts || got[0].ID != must(e.Alerts("acme"))[0].ID || got[len(got)-1].ID != "al-6" {
 		t.Fatalf("after restart: %d alerts, newest %s, oldest %s", len(got), got[0].ID, got[len(got)-1].ID)
 	}
 }

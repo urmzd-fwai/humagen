@@ -1,6 +1,7 @@
 package people
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -39,8 +40,33 @@ func handleKey(handle string) string { return byKey + handle }
 
 // Store keeps every workspace's directory.
 type Store struct {
-	st    state.Store
-	taken func(tenant, handle string) bool
+	st     state.Store
+	taken  func(tenant, handle string) bool
+	limits func(tenant string) Limits
+}
+
+// Limits are how many people a workspace records and keeps waiting. A zero
+// field is its default: MaxPeople and MaxWaiting.
+type Limits struct {
+	People  int
+	Waiting int
+}
+
+// WithLimits gives each workspace limits of its own: fn returns a tenant's,
+// and a zero field keeps the default. fn is called on every new person, new
+// person waiting and search, so it must be cheap and must not call the
+// store.
+func WithLimits(fn func(tenant string) Limits) Option {
+	return func(s *Store) { s.limits = fn }
+}
+
+// limitsOf is a tenant's limits, each one left out at its default.
+func (s *Store) limitsOf(tenantName string) Limits {
+	var l Limits
+	if s.limits != nil {
+		l = s.limits(tenantName)
+	}
+	return Limits{People: cmp.Or(l.People, MaxPeople), Waiting: cmp.Or(l.Waiting, MaxWaiting)}
 }
 
 // Option configures a Store.
@@ -215,8 +241,8 @@ func (s *Store) handleFor(c context.Context, tenantName, name, subject string) (
 // Seen records a sighting: a new person, or what is new about one already
 // recorded. A sign-in also marks when they were last seen. A sighting that
 // changes nothing writes nothing while the last sign-in is under Quiet old,
-// so a busy session does not write on every request. A new person past
-// MaxPeople is ErrLimit.
+// so a busy session does not write on every request. A new person past the
+// tenant's people limit is ErrLimit.
 func (s *Store) Seen(tenantName string, at Sighting, when time.Time) (Person, error) {
 	if !validSubject(at.Subject) {
 		return Person{}, fmt.Errorf("%w: a subject is one line of at most %d characters", ErrInvalid, MaxSubject)
@@ -316,8 +342,8 @@ func (s *Store) add(c context.Context, tenantName string, at Sighting, name stri
 	if err != nil {
 		return Person{}, err
 	}
-	if n >= MaxPeople {
-		return Person{}, fmt.Errorf("%w: a workspace lists at most %d people", ErrLimit, MaxPeople)
+	if most := s.limitsOf(tenantName).People; n >= most {
+		return Person{}, fmt.Errorf("%w: a workspace lists at most %d people", ErrLimit, most)
 	}
 	handle, err := s.handleFor(c, tenantName, name, at.Subject)
 	if err != nil {
@@ -404,7 +430,8 @@ type Query struct {
 // List returns a page of a workspace's people, by handle, and the cursor of
 // the page after it, "" when there is none. A cursor that is not one is
 // ErrInvalid. A search reads the workspace's handles a page at a time, at
-// most MaxPeople of them.
+// most the tenant's people limit of them: that limit bounds this read, so
+// raising it makes every search read more.
 func (s *Store) List(tenantName string, q Query) ([]Person, string, error) {
 	if q.Before != "" && !ValidHandle(q.Before) {
 		return nil, "", fmt.Errorf("%w: that is not a cursor this list gave", ErrInvalid)
@@ -424,7 +451,7 @@ func (s *Store) List(tenantName string, q Query) ([]Person, string, error) {
 	if q.Before != "" {
 		after = handleKey(q.Before)
 	}
-	for read := 0; read <= MaxPeople; {
+	for read, most := 0, s.limitsOf(tenantName).People; read <= most; {
 		// One more than the page is read, to know whether another follows.
 		n := limit + 1 - len(page)
 		if needle != "" {

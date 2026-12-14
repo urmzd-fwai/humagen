@@ -100,6 +100,9 @@ func TestTheReferenceExamplesLoad(t *testing.T) {
 	if s := w.Suggestions; s == nil || !s.On() || s.Enabled == nil || len(s.Off) != 0 {
 		t.Fatalf("the example's suggestions = %+v", s)
 	}
+	if l := w.Limits; l == nil || l.People != DefaultPeople || l.Projects != DefaultProjects || l.Alerts != DefaultAlerts || w.Limit().Corpora != DefaultCorpora {
+		t.Fatalf("the example's limits = %+v", l)
+	}
 	if h := w.Housekeeping; h == nil || h.Runs() != DefaultHousekeepingRuns || h.Spend() != DefaultHousekeepingSpend || h.DailyRuns == nil || h.DailySpendMicros == nil {
 		t.Fatalf("the example's housekeeping = %+v", h)
 	}

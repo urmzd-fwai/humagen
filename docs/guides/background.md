@@ -86,7 +86,7 @@ reports in that turn's conversation. Only results that background work or
 | Goal `turns` | 1 to 25, default 10 |
 | Goal `for` | up to 24h, default 4h |
 | Task | one run, within 24h |
-| Still running | 20 per person, 500 per workspace |
+| Still running | 20 per person, 500 per workspace, unless `workspace.limits` raises them ([Workspace limits](../reference/spec.md#workspace-limits)) |
 | Ended work kept | 30 days |
 
 Spans read as `15m`, `2h` or `3d`.

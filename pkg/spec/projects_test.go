@@ -115,7 +115,7 @@ func TestEachProjectCheckNamesItsPath(t *testing.T) {
 			`workspace.projects[1].members: "Globex" would be more open than "Field"`,
 		},
 		// The fields' bounds, which the store would refuse at start.
-		"501 projects":                 {tree(many...), `workspace.projects: a workspace has at most 500 projects, not 501`},
+		"501 projects":                 {tree(many...), `workspace.projects: a workspace has at most 500 projects (workspace.limits.projects), not 501`},
 		"a long title":                 {tree(`{name: Field, title: ` + strings.Repeat("t", 81) + `}`), `workspace.projects[0].title: at most 80 characters, not 81`},
 		"a title on two lines":         {tree(`{name: Field, title: "Field\nengineering"}`), `workspace.projects[0].title: one line of plain text`},
 		"a long description":           {tree(`{name: Field, description: ` + strings.Repeat("d", 501) + `}`), `workspace.projects[0].description: at most 500 characters`},
