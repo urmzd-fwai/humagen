@@ -145,9 +145,16 @@ system:
     #               Docker socket: mounting the node's gives humagen root on
     #               the node, so do not. Set host and tls_dir to drive a
     #               daemon on a separate sandbox host over TLS instead.
+    #   kubernetes  a pod per run in a namespace of its own, on the gvisor
+    #               RuntimeClass; capacity grows with nodes, bounded by the
+    #               namespace's ResourceQuota (kubernetesSandbox below). The
+    #               server and the worker get a service account token and a
+    #               Role there. For example, on GKE Autopilot:
+    #                 kind: kubernetes
+    #                 kubernetes:
+    #                   unenforced_pids: true
+    #                   resources: {cpu_millis: 1000, memory_bytes: 1073741824}
     #   local       host processes in this pod, not isolated; development only.
-    # A Kubernetes driver that runs each run's instance as its own pod is not
-    # built yet.
     sandbox:
       kind: unisolated
 
@@ -237,8 +244,30 @@ serviceAccount:
   create: true
   name: ""
   annotations: {}
-  # humagen does not call the Kubernetes API.
+  # humagen calls the Kubernetes API only with the kubernetes sandbox, which
+  # mounts the token whatever this says.
   automountToken: false
+
+# -- What the kubernetes sandbox (system.spec.sandbox.kind: kubernetes) needs
+# in its namespace (system.spec.sandbox.kubernetes.namespace, humagen-sandbox
+# by default, never the release's): the namespace itself, under the
+# restricted Pod Security standard; the pods' own service account (no token,
+# no cloud identity); a NetworkPolicy that denies them all traffic; the
+# ResourceQuota that is the deployment's sandbox capacity; and a Role, bound
+# to humagen's service account, to create, read, exec into and delete pods
+# there and keep owner Leases. Nothing renders for another sandbox kind.
+kubernetesSandbox:
+  # false when the namespace exists already, made by Terraform for example.
+  createNamespace: true
+  # Every sandbox pod at once, across every server and worker pod. Each pod
+  # asks for its spec resources plus 50m CPU and 64 MiB for the container
+  # that writes the project. Raise these, and add nodes, to serve more.
+  quota:
+    pods: "32"
+    requests.cpu: "36"
+    requests.memory: 36Gi
+    limits.cpu: "36"
+    limits.memory: 36Gi
 
 podAnnotations: {}
 googleDirectory:

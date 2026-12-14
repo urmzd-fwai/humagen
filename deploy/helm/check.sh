@@ -67,6 +67,9 @@ refuse() {
 	fi
 }
 refuse --set system.spec.auth.kind=dev
+# The kubernetes sandbox needs a namespace of its own and a quota, its capacity.
+refuse -f "$chart/ci/kubernetes-sandbox-values.yaml" --namespace sandboxes --set system.spec.sandbox.kubernetes.namespace=sandboxes
+refuse -f "$chart/ci/kubernetes-sandbox-values.yaml" --set kubernetesSandbox.quota=null
 # tailscale trusts headers from the pod's loopback: only with the Tailscale
 # proxy container in the pod (ci/tailscale-values.yaml), never behind an
 # Ingress, never under development.loopback, and the proxy only for tailscale.
