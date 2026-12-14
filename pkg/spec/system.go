@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/urmzd/humagen-sdk/orchestration/bus"
+	"github.com/urmzd/humagen/internal/dataguard"
 	"github.com/urmzd/humagen/internal/legacy"
+	"github.com/urmzd/humagen/pkg/checkouts"
 	"github.com/urmzd/humagen/pkg/credentials"
 	"github.com/urmzd/humagen/pkg/rooms"
 	"github.com/urmzd/humagen/pkg/speech"
@@ -101,6 +103,13 @@ type SystemSpec struct {
 	// Rooms is how a conversation with many readers is read, and how fast
 	// runs start in it (RFC 0004).
 	Rooms Rooms `json:"rooms,omitzero"`
+	// Checkouts bound a session's repositories in its runs' sandboxes
+	// (docs/reference/sessions.md, "Repositories in the sandbox").
+	Checkouts Checkouts `json:"checkouts,omitzero"`
+	// DataGuard is how this server's processes reach the model data guard
+	// (docs/guides/model-data-guard.md). Where the guard is comes from
+	// $HUMAGEN_DATA_GUARD_URL and $HUMAGEN_DATA_GUARD_TLS.
+	DataGuard DataGuard `json:"data_guard,omitzero"`
 	// PersonRefs is where each workspace's people may keep their own tool
 	// credentials, by tenant: how the references they give may start, each
 	// naming the person whose references it holds with {subject}
@@ -682,6 +691,74 @@ type Rooms struct {
 	MaxMessagesPerProject int `json:"max_messages_per_project,omitempty"`
 }
 
+// Checkouts bound a session's repositories in its runs' sandboxes: the
+// commits one host keeps and downloads at once, how large one repository
+// and one run's repositories may be, and how long they may take. Each field
+// left out is pkg/checkouts' default.
+type Checkouts struct {
+	// CacheBytes bounds the commits kept on one host, as its disk is
+	// charged (blocks and inodes). Left out, 8 GiB.
+	CacheBytes int64 `json:"cache_bytes,omitempty"`
+	// WorkspaceBytes is one workspace's share of them. Left out, 2 GiB. It
+	// must hold one repository's download in flight.
+	WorkspaceBytes int64 `json:"workspace_bytes,omitempty"`
+	// Fills is how many commits one host downloads at once. Left out, 4.
+	Fills int `json:"fills,omitempty"`
+	// RepoBytes and RepoFiles bound one repository's files. Left out,
+	// 256 MiB and 20,000.
+	RepoBytes int64 `json:"repo_bytes,omitempty"`
+	RepoFiles int   `json:"repo_files,omitempty"`
+	// RunBytes bounds all of one run's repositories together, at least
+	// RepoBytes. Left out, 1 GiB.
+	RunBytes int64 `json:"run_bytes,omitempty"`
+	// RepoTimeout bounds one repository's download, and RunTimeout all of
+	// a run's, Go durations from 10s to 30m. Left out, 2m and 4m.
+	RepoTimeout string `json:"repo_timeout,omitempty"`
+	RunTimeout  string `json:"run_timeout,omitempty"`
+}
+
+// Limits is the block as pkg/checkouts reads it. Zero fields stay zero, its
+// defaults.
+func (c Checkouts) Limits() (checkouts.Limits, error) {
+	l := checkouts.Limits{CacheBytes: c.CacheBytes, TenantBytes: c.WorkspaceBytes, Fills: c.Fills,
+		RepoBytes: c.RepoBytes, RepoFiles: c.RepoFiles, RunBytes: c.RunBytes}
+	for _, f := range []struct {
+		name, v string
+		to      *time.Duration
+	}{{"repo_timeout", c.RepoTimeout, &l.RepoTimeout}, {"run_timeout", c.RunTimeout, &l.RunTimeout}} {
+		if f.v == "" {
+			continue
+		}
+		d, err := time.ParseDuration(f.v)
+		if err != nil || d <= 0 {
+			return l, fmt.Errorf("checkouts: %s %q is not a duration, such as 2m", f.name, f.v)
+		}
+		*f.to = d
+	}
+	return l, l.Check()
+}
+
+// DataGuard is how a process reaches the model data guard.
+type DataGuard struct {
+	// MaxConns is the most connections one process holds to the guard at
+	// once, for chat and for embeddings each; a request past it waits for
+	// one. Left out, 4.
+	MaxConns int `json:"max_conns,omitempty"`
+}
+
+// Bounds on data_guard.max_conns.
+const (
+	DefaultDataGuardConns = dataguard.DefaultMaxConns
+	MaxDataGuardConns     = dataguard.MaxConns
+)
+
+func (g DataGuard) check() error {
+	if g.MaxConns < 0 || g.MaxConns > MaxDataGuardConns {
+		return fmt.Errorf("data_guard: max_conns is 1 to %d, or left out", MaxDataGuardConns)
+	}
+	return nil
+}
+
 // Config is the rooms block as pkg/rooms reads it, its defaults filled.
 func (r Rooms) Config() (rooms.Config, error) {
 	c := rooms.Config{CoalesceAbove: r.CoalesceAbove, RoomRunsPerMinute: r.MaxRunsPerMinute, PersonRuns: r.MaxRunsPerPerson,
@@ -792,6 +869,9 @@ func (s *System) Defaults() {
 	if sp.Rooms.MaxMessagesPerProject == 0 {
 		sp.Rooms.MaxMessagesPerProject = rooms.DefaultProjectPostsPerMinute
 	}
+	if sp.DataGuard.MaxConns == 0 {
+		sp.DataGuard.MaxConns = DefaultDataGuardConns
+	}
 }
 
 // Tenant is the fixed tenant, or empty when it comes from a claim.
@@ -850,6 +930,12 @@ func (s System) check(kinds Kinds) error {
 		return fmt.Errorf("system: execution.max_depth: %d is outside 1 to %d, the bus's hop limit less one", d, bus.DefaultMaxHops-1)
 	}
 	if _, err := sp.Rooms.Config(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if err := sp.DataGuard.check(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if _, err := sp.Checkouts.Limits(); err != nil {
 		return fmt.Errorf("system: %w", err)
 	}
 	if err := sp.Server.check(); err != nil {

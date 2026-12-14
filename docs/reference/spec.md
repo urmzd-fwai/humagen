@@ -223,6 +223,19 @@ spec:
     max_messages_per_person: 30    # messages one person posts in a workspace's threads in any minute
     max_messages_per_project: 120  # messages one project, its root included, takes in any minute
 
+  checkouts:                # a session's repositories in its runs' sandboxes (Repository checkouts); each left out is the default shown in its comment
+    cache_bytes: 34359738368     # commits kept on one host, as its disk is charged. Left out: 8 GiB
+    workspace_bytes: 8589934592  # one workspace's share; holds at least one download in flight. Left out: 2 GiB
+    fills: 8                # commits one host downloads at once. Left out: 4
+    repo_bytes: 268435456   # one repository's files: 256 MiB, the default
+    repo_files: 20000       # one repository's files: the default
+    run_bytes: 1073741824   # all of one run's repositories, at least repo_bytes: 1 GiB, the default
+    repo_timeout: 2m        # one repository's download, 10s to 30m: the default
+    run_timeout: 4m         # all of a run's checkouts, repo_timeout to 30m: the default
+
+  data_guard:               # how each process reaches the model data guard, which $HUMAGEN_DATA_GUARD_URL names
+    max_conns: 16           # connections one process holds to the guard at once, for chat and for embeddings each. Left out: 4
+
   secret_env:               # variables a workspace's clients may reference, by tenant
     default: [HUMAGEN_SLACK_TOKEN]
 
@@ -906,6 +919,29 @@ as PgBouncer with `pool_mode = session`. The leader and the leases hold
 session advisory locks, and the bus and the notices LISTEN, so a pooler in
 transaction mode, which hands a connection to another client between
 statements, breaks both.
+
+### Repository checkouts
+
+`checkouts` bounds a session's repositories in its runs' sandboxes
+([sessions](sessions.md#repositories-in-the-sandbox)). Each server process
+keeps the commits it downloaded in a cache on its own disk, at most
+`cache_bytes` as the disk charges them and `workspace_bytes` for one
+workspace, and downloads at most `fills` commits at once. One repository
+holds at most `repo_bytes` in `repo_files` files, and a run's repositories
+together at most `run_bytes`. A repository's download may take
+`repo_timeout`, and all of a run's `run_timeout`; the run waits that long at
+most before its first tool runs. `humagenctl config check` refuses a
+`workspace_bytes` that cannot hold one download in flight and a `run_bytes`
+below `repo_bytes`. The cache is per host, so each replica keeps its own.
+
+A checkout reads through a GitHub App token minted for that one repository
+with read permissions only. The server keeps it in memory for that
+repository and gives it to the next checkout while it outlives that
+checkout by a minute, so a busy repository is minted about one token an
+hour rather than one a checkout. Reuse widens nothing: whether the
+repository may be read is decided before each checkout, the token reads
+that one repository only, and a token GitHub refuses is dropped and minted
+again.
 
 ### Links on GitHub
 

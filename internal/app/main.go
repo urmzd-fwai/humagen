@@ -242,6 +242,7 @@ func serve(o Options, args []string, d serveDefaults) error {
 	}
 	requireChatGuard := fs.Bool("require-chat-guard", false, "require a verified data guard decision for every chat request")
 	requireEmbeddingGuard := fs.Bool("require-embedding-guard", false, "require a verified data guard decision for every configured embedding provider")
+	guardConns := fs.Int("data-guard-max-conns", dataguard.DefaultMaxConns, "the most connections this process holds to the data guard at once, for chat and for embeddings each (data_guard.max_conns); a request past it waits")
 	localTailscale := fs.Bool("development-tailscale-sign-in", false, "allow local development sign-in through Tailscale Serve on loopback")
 	authMode := fs.String("auth", authDefault, `who may call: "oidc" (or "okta") for SSO; "tailscale" behind local Tailscale Serve; "iap" behind Google Cloud Identity-Aware Proxy; "mock" for the loopback development identity provider; "dev" for a loopback preview with no sign-in`)
 	tenant := fs.String("tenant", "default", "tenant every caller is confined to, unless -tenant-claim is set")
@@ -490,8 +491,11 @@ func serve(o Options, args []string, d serveDefaults) error {
 	guardedEmbedding := *requireEmbeddingGuard || primarySignIn || guardURL != ""
 	var embedder *dataguard.Embedding
 	var unprotectedEmbedder knowledge.Embedder
+	if *guardConns < 1 || *guardConns > dataguard.MaxConns {
+		return fmt.Errorf("-data-guard-max-conns=%d is outside 1 to %d", *guardConns, dataguard.MaxConns)
+	}
 	if guardedEmbedding {
-		embedder, err = openProtectedEmbedder(ctx, file, getenv)
+		embedder, err = openProtectedEmbedder(ctx, file, getenv, dataguard.WithMaxConns(*guardConns))
 	} else {
 		unprotectedEmbedder, err = openUnprotectedEmbedder(ctx, o, file, getenv)
 	}
@@ -519,7 +523,7 @@ func serve(o Options, args []string, d serveDefaults) error {
 	if guardedChat {
 		var client *dataguard.Client
 		if guardURL != "" {
-			client, err = dataguard.NewClient(guardURL, getenv("HUMAGEN_DATA_GUARD_TLS"))
+			client, err = dataguard.NewClient(guardURL, getenv("HUMAGEN_DATA_GUARD_TLS"), dataguard.WithMaxConns(*guardConns))
 			if err != nil {
 				return err
 			}
@@ -592,6 +596,10 @@ func serve(o Options, args []string, d serveDefaults) error {
 			log.Warn("telemetry could not finish exporting", "error", err)
 		}
 	}()
+	checkoutLimits, err := file.cfg.System.Spec.Checkouts.Limits()
+	if err != nil {
+		return err
+	}
 	sessionAccess := make(map[string]*spec.SessionAccess)
 	for _, workspace := range file.cfg.Platforms {
 		if access := workspace.Spec.Workspace.SessionAccess; access != nil {
@@ -599,6 +607,7 @@ func serve(o Options, args []string, d serveDefaults) error {
 		}
 	}
 	cfg := platform.Config{
+		Checkouts:            checkoutLimits,
 		SessionAccess:        sessionAccess,
 		RequirePrimaryPerson: primarySignIn,
 		A2APeers:             file.cfg.System.Spec.A2APeers,

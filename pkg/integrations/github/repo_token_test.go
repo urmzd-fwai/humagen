@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -42,6 +43,9 @@ type mintServer struct {
 	answer   string
 	status   int
 	seen     []string // Authorization of each repository request
+	// refuse answers this many repository requests 401, as GitHub answers
+	// a revoked token.
+	refuse int
 }
 
 func newMintServer(t *testing.T) *mintServer {
@@ -69,6 +73,10 @@ func newMintServer(t *testing.T) *mintServer {
 				return
 			}
 			_, _ = io.WriteString(w, `{"token":"`+narrowToken+`","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":"read","metadata":"read"},"repository_selection":"selected","repositories":[{"name":"web"}]}`)
+		case r.URL.Path == "/repos/acme/web" && s.refuse > 0:
+			s.refuse--
+			s.seen = append(s.seen, r.Header.Get("Authorization"))
+			w.WriteHeader(http.StatusUnauthorized)
 		case r.URL.Path == "/repos/acme/web":
 			s.seen = append(s.seen, r.Header.Get("Authorization"))
 			_, _ = io.WriteString(w, `{"default_branch":"main"}`)
@@ -279,5 +287,106 @@ func TestARepositoryReaderChecksOutThroughTheGuardAndCodeload(t *testing.T) {
 		if strings.HasPrefix(a, "Bearer ") && strings.TrimPrefix(a, "Bearer ") != narrowToken && strings.Count(a, ".") != 2 {
 			t.Fatalf("the API saw a token other than the narrow one: %q", a)
 		}
+	}
+}
+
+// narrowAnswer is GitHub's answer for a token for acme/web that expires
+// after lasts.
+func narrowAnswer(token string, lasts time.Duration) string {
+	return `{"token":"` + token + `","expires_at":"` + time.Now().Add(lasts).UTC().Format(time.RFC3339) + `","permissions":{"contents":"read","metadata":"read"},"repository_selection":"selected","repositories":[{"name":"web"}]}`
+}
+
+func (s *mintServer) minted() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.requests)
+}
+
+// A repository's token is minted once and given again while it outlives
+// the caller's context by a minute, or ten minutes and one from now for a
+// context with no deadline, and minted again once it would not.
+func TestARepositoryTokenIsReusedWhileItOutlivesItsCaller(t *testing.T) {
+	s := newMintServer(t)
+	s.answer = narrowAnswer(narrowToken, time.Hour)
+	api := appAPI(t, s)
+	for _, repo := range []string{"web", "web", "WEB"} {
+		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
+		if _, err := api.RepoReader(ctx, "acme", repo); err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+	}
+	if _, err := api.RepoReader(context.Background(), "acme", "web"); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.minted(); n != 1 {
+		t.Fatalf("four readers of one repository minted %d tokens, want 1", n)
+	}
+	// A caller that may still be reading when the token expires gets a
+	// new one.
+	ctx, cancel := context.WithTimeout(t.Context(), 59*time.Minute+30*time.Second)
+	defer cancel()
+	if _, err := api.RepoReader(ctx, "acme", "web"); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.minted(); n != 2 {
+		t.Fatalf("a caller past the token's last minute minted %d tokens in all, want 2", n)
+	}
+
+	short := newMintServer(t)
+	short.answer = narrowAnswer(narrowToken, 5*time.Minute)
+	api = appAPI(t, short)
+	for range 2 {
+		if _, err := api.RepoReader(context.Background(), "acme", "web"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := short.minted(); n != 2 {
+		t.Fatalf("a token with five minutes left was given to a caller with no deadline: %d minted, want 2", n)
+	}
+}
+
+// A token GitHub refuses is not given again: the next reader of the
+// repository is minted a new one.
+func TestARefusedRepositoryTokenIsMintedAgain(t *testing.T) {
+	s := newMintServer(t)
+	s.answer = narrowAnswer(narrowToken, time.Hour)
+	s.refuse = 1
+	api := appAPI(t, s)
+	reader, err := api.RepoReader(t.Context(), "acme", "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.ResolveCommit(t.Context(), "acme", "web", ""); err == nil {
+		t.Fatal("a refused token resolved a commit")
+	}
+	reader, err = api.RepoReader(t.Context(), "acme", "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := s.minted(); n != 2 {
+		t.Fatalf("after a refusal %d tokens were minted, want 2", n)
+	}
+	if sha, err := reader.ResolveCommit(t.Context(), "acme", "web", ""); err != nil || sha != repoSHA {
+		t.Fatalf("the new token resolved %q, %v", sha, err)
+	}
+}
+
+// At most maxRepoTokens are kept: past that, the one that expires soonest
+// goes.
+func TestTheKeptRepositoryTokensAreBounded(t *testing.T) {
+	src := &AppTokenSource{}
+	now := time.Now()
+	for i := range maxRepoTokens + 10 {
+		src.keepRepoToken(fmt.Sprintf("repo-%d", i), repoTokenEntry{token: "t", expiresAt: now.Add(time.Hour + time.Duration(i)*time.Second)}, now)
+	}
+	if len(src.repoTokens) != maxRepoTokens {
+		t.Fatalf("kept %d tokens, want %d", len(src.repoTokens), maxRepoTokens)
+	}
+	if _, ok := src.repoTokens["repo-0"]; ok {
+		t.Fatal("the token that expires soonest was kept")
+	}
+	if _, ok := src.repoTokens[fmt.Sprintf("repo-%d", maxRepoTokens+9)]; !ok {
+		t.Fatal("the newest token was not kept")
 	}
 }

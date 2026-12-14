@@ -419,8 +419,10 @@ such as a passwordless `HUMAGEN_POSTGRES_URL` in `extraEnv` for IAM sign-in
 through the Cloud SQL Auth Proxy, KEDA reads that instead and neither the
 TriggerAuthentication nor `existingSecret` is needed. Its default query
 counts the runs in `orchestration_run_queue` that are due to be claimed or held by a
-live lease; `targetQueryValue` is the rows per worker, best set to
-`execution.concurrency`. It needs KEDA installed in the cluster.
+live lease; `targetQueryValue` is the rows per worker. Left empty, it is
+`system.spec.execution.concurrency`, the turns one process runs at once (4
+when left out), so raising concurrency raises both. It needs KEDA installed
+in the cluster.
 
 ### Tailscale sign-in
 

@@ -74,6 +74,7 @@ import (
 	"github.com/urmzd/humagen/pkg/call"
 	"github.com/urmzd/humagen/pkg/callpolicy"
 	"github.com/urmzd/humagen/pkg/catalog"
+	"github.com/urmzd/humagen/pkg/checkouts"
 	"github.com/urmzd/humagen/pkg/clients"
 	"github.com/urmzd/humagen/pkg/connectionauth"
 	"github.com/urmzd/humagen/pkg/contextflags"
@@ -144,6 +145,11 @@ type Config struct {
 	// RoomCounters keeps the room gate's counts. Nil is
 	// Backends.RoomCounters, or in memory without them.
 	RoomCounters rooms.Counters
+	// Checkouts bound a session's repositories in its runs' instances:
+	// the commits this host keeps, its downloads at once, the size of one
+	// repository and of a run's, and how long they take. Zero fields are
+	// pkg/checkouts' defaults.
+	Checkouts checkouts.Limits
 	// ProjectTemplates replaces the embedded file-defined catalog when non-nil.
 	ProjectTemplates []projects.Template
 	// Email is a configured relay and explicit tenant/subject recipient mapping. Nil disables email.

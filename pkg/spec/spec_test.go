@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/urmzd/humagen/internal/wire"
+	"github.com/urmzd/humagen/pkg/checkouts"
 	"github.com/urmzd/humagen/pkg/toolprovider"
 )
 
@@ -85,6 +86,12 @@ func TestTheReferenceExamplesLoad(t *testing.T) {
 	if r, err := cfg.System.Spec.Rooms.Config(); err != nil || r.CoalesceAbove != 200 || r.TailInterval != 3*time.Second || r.RoomRunsPerMinute != 600 || r.PersonRuns != 25 ||
 		r.PersonPostsPerMinute != 30 || r.ProjectPostsPerMinute != 120 {
 		t.Fatalf("rooms = %+v %v", r, err)
+	}
+	if c, err := cfg.System.Spec.Checkouts.Limits(); err != nil || c.CacheBytes != 32<<30 || c.Fills != 8 || c.RepoTimeout != 2*time.Minute || c.WithDefaults().RunBytes != 1<<30 {
+		t.Fatalf("the example's checkouts = %+v %v", c, err)
+	}
+	if g := cfg.System.Spec.DataGuard; g.MaxConns != 16 {
+		t.Fatalf("the example's data guard = %+v", g)
 	}
 	if pg, err := Block[URLBlock](cfg.System.Spec.Stores); err != nil || pg.URL.Ref != "env:HUMAGEN_POSTGRES_URL" || pg.MaxConns != 10 || pg.MinConns != 2 {
 		t.Fatalf("the example's postgres stores = %+v %v", pg, err)
@@ -784,6 +791,27 @@ func TestRoomsAreBounded(t *testing.T) {
 	}
 	if c, err := (Rooms{MaxMessagesPerPerson: 300, MaxMessagesPerProject: 5000}).Config(); err != nil || c.PersonPostsPerMinute != 300 || c.ProjectPostsPerMinute != 5000 {
 		t.Fatalf("raised = %+v %v", c, err)
+	}
+}
+
+// The checkouts block reads as pkg/checkouts' limits, and is refused at
+// load when a checkout could never fit in it.
+func TestCheckoutsAreSettingsWithinBounds(t *testing.T) {
+	l, err := (Checkouts{}).Limits()
+	if err != nil || l != (checkouts.Limits{}) {
+		t.Fatalf("left out = %+v %v", l, err)
+	}
+	l, err = (Checkouts{CacheBytes: 100 << 30, WorkspaceBytes: 20 << 30, Fills: 12, RepoBytes: 1 << 30, RepoFiles: 100_000, RunBytes: 4 << 30, RepoTimeout: "10m", RunTimeout: "15m"}).Limits()
+	if err != nil || l.Fills != 12 || l.TenantBytes != 20<<30 || l.RepoTimeout != 10*time.Minute || l.RunTimeout != 15*time.Minute {
+		t.Fatalf("raised = %+v %v", l, err)
+	}
+	for _, bad := range []Checkouts{{RepoTimeout: "soon"}, {RunTimeout: "-1m"}, {Fills: 100}, {WorkspaceBytes: 1 << 20}, {RepoBytes: 2 << 30}} {
+		if _, err := bad.Limits(); err == nil || !strings.Contains(err.Error(), "checkouts:") {
+			t.Errorf("%+v: %v", bad, err)
+		}
+	}
+	if err := (DataGuard{MaxConns: 2000}).check(); err == nil {
+		t.Error("data_guard.max_conns 2000 was accepted")
 	}
 }
 

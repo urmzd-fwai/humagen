@@ -120,6 +120,11 @@ type AppTokenSource struct {
 	mu        sync.Mutex
 	token     string
 	expiresAt time.Time
+
+	// repoTokens are the repository readers' tokens, by repository
+	// (RepoToken).
+	repoMu     sync.Mutex
+	repoTokens map[string]repoTokenEntry
 }
 
 // NewAppTokenSource validates cfg and returns a caching installation token source.

@@ -16,12 +16,12 @@ import (
 const embedderKeyEnv = "HUMAGEN_EMBEDDER_KEY"
 
 // Protected deployments construct only targets whose transport belongs to Humagen.
-func openProtectedEmbedder(ctx context.Context, l loaded, getenv func(string) string) (*dataguard.Embedding, error) {
+func openProtectedEmbedder(ctx context.Context, l loaded, getenv func(string) string, opts ...dataguard.ClientOption) (*dataguard.Embedding, error) {
 	target, err := builtinEmbedder(ctx, l.cfg.System.Spec.Knowledge.Embedder, getenv)
 	if err != nil || target == nil {
 		return nil, err
 	}
-	return dataguard.ProtectEmbedding(target, getenv("HUMAGEN_DATA_GUARD_URL"), getenv("HUMAGEN_DATA_GUARD_TLS"))
+	return dataguard.ProtectEmbedding(target, getenv("HUMAGEN_DATA_GUARD_URL"), getenv("HUMAGEN_DATA_GUARD_TLS"), opts...)
 }
 
 func openUnprotectedEmbedder(ctx context.Context, o Options, l loaded, getenv func(string) string) (knowledge.Embedder, error) {

@@ -305,6 +305,7 @@ func loadFiles(ctx context.Context, o Options, paths []string, keys credref.Reso
 	set("room-max-runs-per-person", strconv.Itoa(sp.Rooms.MaxRunsPerPerson))
 	set("room-max-messages-per-person", strconv.Itoa(sp.Rooms.MaxMessagesPerPerson))
 	set("room-max-messages-per-project", strconv.Itoa(sp.Rooms.MaxMessagesPerProject))
+	set("data-guard-max-conns", strconv.Itoa(sp.DataGuard.MaxConns))
 	if len(sp.SecretEnv) > 0 {
 		var parts []string
 		for _, t := range slices.Sorted(maps.Keys(sp.SecretEnv)) {
