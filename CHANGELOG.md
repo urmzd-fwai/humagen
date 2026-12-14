@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.294.0 -->
+## 0.294.0 (2026-12-14)
+
+### Features
+
+- **skills**: add read-only team workflows and focused project recaps (#863) ([8527e6b](https://github.com/urmzd/humagen/commit/8527e6b5061d49128b3be32dd76cfc88360694f7))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.293.3...v0.294.0)
+
+
 <!-- sr:release 0.293.3 -->
 ## 0.293.3 (2026-12-14)
 

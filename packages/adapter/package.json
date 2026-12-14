@@ -1,6 +1,6 @@
 {
   "name": "@humagen/adapter",
-  "version": "0.293.3",
+  "version": "0.294.0",
   "private": true,
   "type": "module",
   "description": "The one adapter between humagen's API and the humagen UI model, shared by the console and the Slack app.",
