@@ -2,6 +2,7 @@ package drive
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -15,8 +16,21 @@ import (
 // read whole, but not found by search.
 const maxIndexed = 64 << 10
 
-// maxIndexes bounds how many trees' indexes are held at once.
-const maxIndexes = 1024
+// DefaultSearchCache is how many bytes of searched content a store keeps in
+// memory when WithSearchCache does not say.
+const DefaultSearchCache = 128 << 20
+
+// WithSearchCache sets how many bytes of searched content the store keeps in
+// memory: each file's words and text, by the hash of its content. The least
+// recently searched content goes first. Zero or less keeps
+// DefaultSearchCache.
+func WithSearchCache(bytes int64) Option {
+	return func(s *Store) {
+		if bytes > 0 {
+			s.searched = newLRU(bytes)
+		}
+	}
+}
 
 // Hit is one file a search found.
 type Hit struct {
@@ -28,13 +42,30 @@ type Hit struct {
 	Snippet string `json:"snippet"`
 }
 
-// index is one version's words, by path. A version of one generation of a
-// tree never changes, so an index of it is right for as long as it is kept.
-type index struct {
-	gen     string
-	version int64
-	words   map[string][]string
-	text    map[string]string
+// indexed is what search keeps of one content, by its hash: its words,
+// sorted, and its text, for snippets. Content search does not read (larger
+// than maxIndexed, or not UTF-8) is kept as skip, so it is not read again.
+// Content never changes under its hash, so an indexed content is right for as
+// long as it is kept, in every tree and every version that holds it: a new
+// version of a tree reads only the files it changed.
+type indexed struct {
+	words []string
+	text  string
+	skip  bool
+}
+
+// indexedOverhead is an estimate of what one cached content costs beyond its
+// words and text: the cache's element, map entry and key, and the slice.
+const indexedOverhead = 256
+
+// size is an estimate of the bytes an indexed content holds, at least what it
+// keeps alive: each word is a string header and its bytes, in one buffer.
+func (x *indexed) size(key string) int64 {
+	n := indexedOverhead + len(key) + len(x.text) + 16*len(x.words)
+	for _, w := range x.words {
+		n += len(w)
+	}
+	return int64(n)
 }
 
 func words(text string) []string {
@@ -43,53 +74,74 @@ func words(text string) []string {
 	return slices.Compact(out)
 }
 
-// indexOf returns the index of a tree's head, read per call: the index
-// cached for the head's generation and version, or one built from the head's
-// files, at most MaxEntries of at most maxIndexed bytes each.
-func (s *Store) indexOf(ctx context.Context, tenant string, tree Tree) (*index, error) {
-	h, _, err := s.head(ctx, tenant, tree)
-	if err != nil {
-		return nil, err
+// packed is words copied into one buffer of their own, so they keep nothing
+// else alive: words cuts its words from the whole lowered text.
+func packed(ws []string) []string {
+	n := 0
+	for _, w := range ws {
+		n += len(w)
 	}
-	k := tk(tenant, tree)
-	s.indexMu.Lock()
-	x := s.indexes[k]
-	s.indexMu.Unlock()
-	if x != nil && x.gen == h.Gen && x.version == h.Version {
-		return x, nil
+	var b strings.Builder
+	b.Grow(n)
+	for _, w := range ws {
+		b.WriteString(w)
 	}
-	v, err := s.version(ctx, tenant, h, h.Version)
-	if err != nil {
-		return nil, err
+	all, out := b.String(), make([]string, len(ws))
+	at := 0
+	for i, w := range ws {
+		out[i] = all[at : at+len(w)]
+		at += len(w)
 	}
-	x = &index{gen: h.Gen, version: v.N, words: map[string][]string{}, text: map[string]string{}}
-	for _, e := range v.Entries {
-		if e.Size > maxIndexed {
-			continue
+	return out
+}
+
+// indexedContent returns what search keeps of one content: from the cache,
+// or read from the blob store once however many searches ask for it at the
+// same time, and cached. The read does not fill the content cache, which
+// keeps what installs read.
+func (s *Store) indexedContent(ctx context.Context, tenant, hash string) (*indexed, error) {
+	k := "s\x00" + tenant + "\x00" + hash
+	if x, ok := s.searched.get(k); ok {
+		return x.(*indexed), nil
+	}
+	got, err, _ := s.indexing.Do(k, func() (any, error) {
+		if x, ok := s.searched.get(k); ok {
+			return x, nil
 		}
-		b, err := s.Content(ctx, tenant, e.Hash)
-		if err != nil {
+		b, err := s.read(ctx, tenant, hash, maxIndexed, false)
+		x := &indexed{skip: true}
+		switch {
+		case errors.Is(err, ErrTooLarge):
+		case err != nil:
 			return nil, err
+		case utf8.Valid(b):
+			x = &indexed{words: packed(words(string(b))), text: string(b)}
 		}
-		if !utf8.Valid(b) {
-			continue
-		}
-		x.words[e.Path] = words(e.Path + " " + string(b))
-		x.text[e.Path] = string(b)
+		s.searched.put(k, x, x.size(k))
+		return x, nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	s.indexMu.Lock()
-	if len(s.indexes) >= maxIndexes {
-		// Indexes are derived: dropping them costs a rebuild, nothing else.
-		clear(s.indexes)
-	}
-	s.indexes[k] = x
-	s.indexMu.Unlock()
-	return x, nil
+	return got.(*indexed), nil
+}
+
+// found is a hit before its snippet, with the content it is cut from. It
+// keeps the hash, not the text, so a search holds the text of at most the
+// hits it answers.
+type found struct {
+	Hit
+	hash string
 }
 
 // Search finds the files in trees that hold the query's words, ranked by how
 // many they hold. Trees the actor may not read are left out, not refused.
 // It answers at most limit hits, and at most MaxPage.
+//
+// It reads each tree's head and its version, then each file's content once
+// per process, while it stays among the most recently searched within the
+// search cache (WithSearchCache): a tree changed since the last search reads
+// only the files that changed.
 func (s *Store) Search(ctx context.Context, tenant string, who Actor, trees []Tree, query string, limit int) ([]Hit, error) {
 	if len(query) > maxQuery || len(trees) > MaxSearchTrees {
 		return nil, fmt.Errorf("%w: a search reads at most %d trees with a query of at most %d bytes", ErrInvalid, MaxSearchTrees, maxQuery)
@@ -101,28 +153,50 @@ func (s *Store) Search(ctx context.Context, tenant string, who Actor, trees []Tr
 	if limit <= 0 || limit > MaxPage {
 		limit = MaxPage
 	}
-	hits := []Hit{}
+	hits := []found{}
 	for _, tree := range trees {
 		if tree.Valid() != nil || !who.grant(tree).Read {
 			continue
 		}
-		x, err := s.indexOf(ctx, tenant, tree)
+		h, _, err := s.head(ctx, tenant, tree)
 		if err != nil {
 			return nil, err
 		}
-		for p, have := range x.words {
+		v, err := s.version(ctx, tenant, h, h.Version)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range v.Entries {
+			if e.Size > maxIndexed {
+				continue
+			}
+			x, err := s.indexedContent(ctx, tenant, e.Hash)
+			if err != nil {
+				return nil, err
+			}
+			if x.skip {
+				continue
+			}
+			var inPath []string
 			score := 0
 			for _, term := range terms {
-				if _, ok := slices.BinarySearch(have, term); ok {
+				_, ok := slices.BinarySearch(x.words, term)
+				if !ok {
+					if inPath == nil {
+						inPath = words(e.Path)
+					}
+					_, ok = slices.BinarySearch(inPath, term)
+				}
+				if ok {
 					score++
 				}
 			}
 			if score > 0 {
-				hits = append(hits, Hit{Tree: tree, Path: p, Version: x.version, Score: score, Snippet: textindex.Snippet(x.text[p], query)})
+				hits = append(hits, found{Hit: Hit{Tree: tree, Path: e.Path, Version: v.N, Score: score}, hash: e.Hash})
 			}
 		}
 	}
-	slices.SortFunc(hits, func(a, b Hit) int {
+	slices.SortFunc(hits, func(a, b found) int {
 		if a.Score != b.Score {
 			return b.Score - a.Score
 		}
@@ -131,5 +205,15 @@ func (s *Store) Search(ctx context.Context, tenant string, who Actor, trees []Tr
 		}
 		return strings.Compare(a.Path, b.Path)
 	})
-	return hits[:min(len(hits), limit)], nil
+	out := make([]Hit, 0, min(len(hits), limit))
+	for _, f := range hits[:min(len(hits), limit)] {
+		// From the cache, unless later files pushed it out.
+		x, err := s.indexedContent(ctx, tenant, f.hash)
+		if err != nil {
+			return nil, err
+		}
+		f.Snippet = textindex.Snippet(x.text, query)
+		out = append(out, f.Hit)
+	}
+	return out, nil
 }

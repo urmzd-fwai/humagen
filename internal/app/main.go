@@ -633,6 +633,7 @@ func serve(o Options, args []string, d serveDefaults) error {
 		Workspace:            *workspaceDir,
 		Sandbox:              sbx,
 		IsolatedWorkingFiles: file.cfg.System.Spec.Execution.IsolatedWorkingFiles,
+		MemorySearchCache:    file.cfg.System.Spec.Memory.SearchCacheBytes,
 		SandboxContained:     sandboxing.contained(),
 		HostWorkdirs:         workdirs,
 		SandboxOnHost:        sandboxing.onHost(),
