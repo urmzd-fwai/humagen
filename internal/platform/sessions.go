@@ -971,9 +971,15 @@ func keptStatus(r sessionRow, status string) bool {
 
 // sessionsByActivity is SessionsPage for a query the membership index does
 // not name: the rows the reader's alerts raise first, read by id, then the
-// rest in activity order (conversationsFrom), a batch at a time, until the
-// page and one more row are found. Only the rows read are examined, and only
-// the page is summarized and disclosed, as SessionsPage does.
+// rest in activity order (conversationsFrom). The rows are taken in that one
+// order a batch at a time, until the page and one more row are found. Only
+// the rows read are examined, and only the page is summarized and
+// disclosed, as SessionsPage does.
+//
+// What a page costs does not depend on how many rows alerts raise: the
+// raised rows are read together, the first batch of the activity order is
+// read whether or not the page needs it, and a status is read for a batch
+// of the one order, raised or not.
 func (p *Platform) sessionsByActivity(who auth.Principal, q SessionQuery, limit int, after string) ([]SessionSummary, string, error) {
 	cursorRank, cursorAt, cursorID := 0, int64(0), ""
 	if after != "" {
@@ -991,79 +997,40 @@ func (p *Platform) sessionsByActivity(who auth.Principal, q SessionQuery, limit 
 		return nil, "", err
 	}
 	selects := func(th threads.Thread) bool { return q.selects(th, who.Subject) }
-	// rowsFor is the rows of the records of ids the query selects, in no
-	// order.
+	// rowsFor is the rows of the records of ids the query selects, in a
+	// listing's order.
 	rowsFor := func(ids []string) ([]sessionRow, error) {
 		recs, err := p.Threads.ManySummaries(who.Tenant, ids)
 		if err != nil {
 			return nil, err
 		}
-		return p.rowsOf(who.Tenant, slices.DeleteFunc(recs, func(h threads.Summary) bool { return !selects(h.Thread) }), ranks, seer)
-	}
-	// The page is gathered from rows in order: those the reader may read,
-	// past the cursor, of the status asked for. A status is known from a
-	// session's turns, so rows that could have it are summarized a batch
-	// at a time; the rest are summarized once the page is known.
-	var page []sessionRow
-	var summarized []SessionSummary
-	more := false
-	take := func(rows []sessionRow) (bool, error) {
-		var batch []sessionRow
-		for _, r := range rows {
-			if !past(r) || q.Status != "" && !keptStatus(r, q.Status) || !seenSession(seer, r.head.ID) {
-				continue
-			}
-			batch = append(batch, r)
-		}
-		if q.Status == "" {
-			for _, r := range batch {
-				if len(page) == limit {
-					more = true
-					return true, nil
-				}
-				page = append(page, r)
-			}
-			return false, nil
-		}
-		all, err := p.summarizeSessions(who, batch, true)
-		if err != nil {
-			return false, err
-		}
-		for i, v := range all {
-			if v.Status != q.Status {
-				continue
-			}
-			if len(page) == limit {
-				more = true
-				return true, nil
-			}
-			page, summarized = append(page, batch[i]), append(summarized, v)
-		}
-		return false, nil
+		rows, err := p.rowsOf(who.Tenant, slices.DeleteFunc(recs, func(h threads.Summary) bool { return !selects(h.Thread) }), ranks, seer)
+		sortSessionRows(rows)
+		return rows, err
 	}
 	raised := make([]string, 0, len(ranks))
 	for id := range ranks {
 		raised = append(raised, id)
 	}
-	first, err := rowsFor(raised)
+	ahead, err := rowsFor(raised)
 	if err != nil {
 		return nil, "", err
 	}
-	sortSessionRows(first)
-	done, err := take(first)
-	if err != nil {
-		return nil, "", err
+	// The rest, in activity order, from the cursor when it is past the
+	// raised rows.
+	from := placed{}
+	if after != "" && cursorRank == 0 {
+		from = placed{id: cursorID, at: time.Unix(0, cursorAt)}
 	}
-	if !done {
-		from := placed{}
-		if after != "" && cursorRank == 0 {
-			from = placed{id: cursorID, at: time.Unix(0, cursorAt)}
-		}
-		conversations := p.conversationsFrom(who.Tenant, from)
-		for n := limit + 1; !done; n = min(n*4, state.MaxList) {
-			batch, cut, err := conversations.take(n)
+	conversations := p.conversationsFrom(who.Tenant, from)
+	var rest []sessionRow
+	ended, cut := false, false
+	readRest := func(n int) error {
+		for len(rest) < n && !ended {
+			want := max(n-len(rest), firstBatch(limit))
+			batch, stopped, err := conversations.take(want)
 			if err != nil {
-				return nil, "", err
+				return err
 			}
 			ids := make([]string, 0, len(batch))
 			for _, c := range batch {
@@ -1073,39 +1040,128 @@ func (p *Platform) sessionsByActivity(who auth.Principal, q SessionQuery, limit 
 			}
 			rows, err := rowsFor(ids)
 			if err != nil {
-				return nil, "", err
+				return err
 			}
-			// In the activity order, as the conversations came.
-			sortSessionRows(rows)
-			if done, err = take(rows); err != nil {
-				return nil, "", err
-			}
-			if cut && !done {
-				// Read as far as one page may: the next page goes on from
-				// the last conversation looked at.
-				more = true
-				out, err := p.pageOut(who, seer, page, summarized)
-				if err != nil {
-					return nil, "", err
-				}
-				return out, sessionListCursor(0, conversations.last.at, conversations.last.id), nil
-			}
-			if len(batch) < n {
-				break
+			rest = append(rest, rows...)
+			if stopped {
+				ended, cut = true, true
+			} else if len(batch) < want {
+				ended = true
 			}
 		}
+		return nil
+	}
+	if err := readRest(firstBatch(limit)); err != nil {
+		return nil, "", err
+	}
+	// next is the next n rows of the one order: raised, then the rest.
+	next := func(n int) ([]sessionRow, error) {
+		var out []sessionRow
+		k := min(n, len(ahead))
+		out, ahead = append(out, ahead[:k]...), ahead[k:]
+		if len(out) < n {
+			if err := readRest(n - len(out)); err != nil {
+				return nil, err
+			}
+			k := min(n-len(out), len(rest))
+			out, rest = append(out, rest[:k]...), rest[k:]
+		}
+		return out, nil
+	}
+	// The page is gathered from rows in order: those the reader may read,
+	// past the cursor, of the status asked for. A status is known from a
+	// session's turns, so the rows that could have it are summarized in
+	// groups of as many as the page still wants (and one more, to know a
+	// page follows), growing while a group finds none; without a status,
+	// the page alone is summarized once known. So how many rows are
+	// summarized depends on the rows that qualify, not on how many were
+	// passed over to find them.
+	var page, waiting []sessionRow
+	var summarized []SessionSummary
+	more := false
+	group := 0
+	fill := func() (bool, error) {
+		for len(waiting) > 0 {
+			if q.Status == "" {
+				if len(page) == limit {
+					more = true
+					return true, nil
+				}
+				page, waiting = append(page, waiting[0]), waiting[1:]
+				continue
+			}
+			k := min(len(waiting), max(limit+1-len(page), group))
+			batch := waiting[:k]
+			waiting = waiting[k:]
+			all, err := p.summarizeSessions(who, batch, true)
+			if err != nil {
+				return false, err
+			}
+			found := false
+			for i, v := range all {
+				if v.Status != q.Status {
+					continue
+				}
+				found = true
+				if len(page) == limit {
+					more = true
+					return true, nil
+				}
+				page, summarized = append(page, batch[i]), append(summarized, v)
+			}
+			if !found {
+				group = max(group*2, k*2)
+			}
+		}
+		return false, nil
+	}
+	for n := firstBatch(limit); ; n = min(n*4, state.MaxList) {
+		rows, err := next(n)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, r := range rows {
+			if past(r) && (q.Status == "" || keptStatus(r, q.Status)) && seenSession(seer, r.head.ID) {
+				waiting = append(waiting, r)
+			}
+		}
+		done, err := fill()
+		if err != nil {
+			return nil, "", err
+		}
+		if done || len(rows) < n {
+			break
+		}
+	}
+	if cut && !more && len(ahead) == 0 && len(rest) == 0 {
+		// Read as far as one page may: the next page goes on from the last
+		// conversation looked at.
+		out, err := p.pageOut(who, seer, page, summarized)
+		if err != nil {
+			return nil, "", err
+		}
+		return out, sessionListCursor(0, conversations.last.at, conversations.last.id), nil
 	}
 	out, err := p.pageOut(who, seer, page, summarized)
 	if err != nil {
 		return nil, "", err
 	}
-	next := ""
+	cursor := ""
 	if more && len(page) > 0 {
 		last := page[len(page)-1]
-		next = sessionListCursor(last.rank, last.at, last.head.ID)
+		cursor = sessionListCursor(last.rank, last.at, last.head.ID)
 	}
-	return out, next, nil
+	return out, cursor, nil
 }
+
+// firstBatch is how many conversations a page reads of the activity order
+// at first: one more than the page, and at least a batch, since a read of
+// a few costs a statement as a read of many does.
+func firstBatch(limit int) int { return max(limit+1, minBatch) }
+
+// minBatch is the fewest conversations one read of the activity order asks
+// for.
+const minBatch = 64
 
 // pageOut summarizes a page's rows, unless they were summarized to know
 // their status, and discloses them.
