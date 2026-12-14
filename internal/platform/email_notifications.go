@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/urmzd/humagen/pkg/auth"
+	"github.com/urmzd/humagen/pkg/inbox"
 	"github.com/urmzd/humagen/pkg/notifications"
 	"github.com/urmzd/humagen/pkg/prefs"
 )
@@ -130,15 +131,39 @@ func (p *Platform) DeliverEmailNotifications(ctx context.Context) (int, error) {
 				continue
 			}
 			reader := p.inboxReader(p.Projects.Tree(r.tenant), fresh)
-			attention, err := p.sessionAlertDeliveries(fresh, p.now())
+			// The delivery's messages and the session alerts they stand
+			// for are read together, never every alert of the workspace.
+			ids := make([]string, 0, len(delivery.Items))
+			for _, item := range delivery.Items {
+				ids = append(ids, item.Inbox)
+			}
+			msgs, err := p.Inbox.GetManyAs(r.tenant, ids, reader, nil)
 			if err != nil {
 				return sent, err
 			}
+			att := newAttention()
+			read := make([]inbox.Message, 0, len(msgs))
+			for _, m := range msgs {
+				read = append(read, m)
+			}
+			if err := p.attend(r.tenant, read, att); err != nil {
+				return sent, err
+			}
 			visible := func(id string) bool {
-				m, err := p.Inbox.GetAs(r.tenant, id, reader)
-				kind, allowed := p.notificationPolicy(fresh, m, p.now(), attention)
+				m, ok := msgs[id]
+				if !ok {
+					var err error
+					if m, err = p.Inbox.GetAs(r.tenant, id, reader); err != nil {
+						return false
+					}
+					msgs[id] = m
+					if err := p.attend(r.tenant, []inbox.Message{m}, att); err != nil {
+						return false
+					}
+				}
+				kind, allowed := p.attentionPolicy(p.Seer(fresh), fresh, m, p.now(), att)
 				mode := dispatch.NotificationDelivery(kind, p.now())
-				return err == nil && allowed && mode != prefs.Off && (mode != prefs.Digest || delivery.Mode != prefs.Immediate)
+				return allowed && mode != prefs.Off && (mode != prefs.Digest || delivery.Mode != prefs.Immediate)
 			}
 			count := 0
 			for _, item := range delivery.Items {

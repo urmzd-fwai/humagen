@@ -48,10 +48,12 @@ func (p *Platform) notificationsFor(who auth.Principal, deliveries *notification
 	// (inboxQueryWith).
 	reader.ProjectOf = seer.inboxProject
 	now := p.now()
-	attention, err := p.sessionAlertDeliveries(who, now)
-	if err != nil {
+	if err := p.repairSessionAlerts(seer, who, now); err != nil {
 		return nil, err
 	}
+	// The session alerts the poll's messages stand for are read with each
+	// page of them (attend), never by reading every alert of the workspace.
+	att := newAttention()
 	cut := now.Add(-p.inboxRetention(who.Tenant))
 	cache := map[string]inbox.Message{}
 	// absent holds the messages a batched read found do not exist for the
@@ -70,11 +72,14 @@ func (p *Platform) notificationsFor(who auth.Principal, deliveries *notification
 			}
 			cache[id] = m
 		}
+		if err := p.attend(who.Tenant, []inbox.Message{m}, att); err != nil {
+			return notifications.Candidate{}, false
+		}
 		if m.State == inbox.Snoozed && !now.Before(m.SnoozedUntil) {
 			m.State, m.Hidden = inbox.Open, false
 			cache[id] = m
 		}
-		kind, visible := p.notificationPolicyWith(seer, who, m, now, attention)
+		kind, visible := p.attentionPolicy(seer, who, m, now, att)
 		if !visible {
 			return notifications.Candidate{}, false
 		}
@@ -82,7 +87,7 @@ func (p *Platform) notificationsFor(who auth.Principal, deliveries *notification
 		if stamp.IsZero() {
 			stamp = m.At
 		}
-		if a, canonical := attention[id]; canonical {
+		if a, canonical := att.mapped[id]; canonical {
 			stamp = a.At
 			if !now.Before(a.SnoozedUntil) && a.SnoozedUntil.After(stamp) {
 				stamp = a.SnoozedUntil
@@ -119,6 +124,9 @@ func (p *Platform) notificationsFor(who auth.Principal, deliveries *notification
 		if err != nil {
 			return nil, err
 		}
+		if err := p.attend(who.Tenant, rows, att); err != nil {
+			return nil, err
+		}
 		for _, m := range rows {
 			cache[m.ID] = m
 			if seen[m.ID] {
@@ -148,6 +156,13 @@ func (p *Platform) notificationsFor(who auth.Principal, deliveries *notification
 	}
 	if len(missing) > 0 {
 		if found, err := p.Inbox.GetManyAs(who.Tenant, missing, reader, seer.readSources); err == nil {
+			msgs := make([]inbox.Message, 0, len(found))
+			for _, m := range found {
+				msgs = append(msgs, m)
+			}
+			if err := p.attend(who.Tenant, msgs, att); err != nil {
+				return nil, err
+			}
 			for _, id := range missing {
 				if m, ok := found[id]; ok {
 					cache[id] = m
@@ -175,7 +190,7 @@ func (p *Platform) notificationsFor(who auth.Principal, deliveries *notification
 			m := cache[id]
 			// CurrentPlace and RunPlace, from the poll's snapshot.
 			place := seer.current(Place{Project: m.Source.Project, Thread: m.Source.Thread})
-			if m.Source.Run != "" && attention[id].Session == "" {
+			if _, mapped := att.mapped[id]; m.Source.Run != "" && !mapped {
 				if run, err := seer.run(m.Source.Run); err == nil {
 					place = seer.current(placeOfRun(run))
 				}

@@ -309,6 +309,8 @@ type Engine struct {
 //	                       raises, that stays quiet while one is open
 //	dismissed/<key>        a person's dismissal of a key (dismissals.go)
 //	dismissals             what every dismissal write takes in turn
+//	to/<recipient>/<n>     an open session alert, by whom it is for (recipients.go)
+//	session-event/<key>    the alert ProjectSession raised for a key
 //
 // A scope and an agent are hashed: either may hold a "/". At most maxAlerts
 // alerts are kept: raising an alert at capacity drops the oldest resolved one.
@@ -331,6 +333,9 @@ type stored struct {
 	// Dismissed is, under a dismissed key, the dismissal kept for a key
 	// (dismissals.go).
 	Dismissed *Dismissal `json:"dismissed,omitempty"`
+	// For is, under a recipient key, the id of the alert filed there
+	// (recipients.go).
+	For string `json:"for,omitempty"`
 }
 
 // storedAlert is an alert with what its wire form leaves out.
@@ -395,6 +400,9 @@ func Open(st state.Store) (*Engine, error) {
 	}
 	e := &Engine{kept: state.NewTable[stored](st, namespace)}
 	if err := e.convert(); err != nil {
+		return nil, fmt.Errorf("alerts: convert: %w", err)
+	}
+	if err := e.convertRecipients(); err != nil {
 		return nil, fmt.Errorf("alerts: convert: %w", err)
 	}
 	return e, nil
@@ -627,6 +635,7 @@ func (e *Engine) Ack(tenantName, id, by string, at time.Time) (Alert, error) {
 		a.SnoozedUntil = time.Time{}
 		b := e.kept.Batch()
 		b.PutAt(tenantName, key, stored{Alert: &a}, cur.Version)
+		refile(b, tenantName, cur.Value.Alert, &a)
 		if err := e.release(b, tenantName, a); err != nil {
 			return err
 		}
@@ -758,7 +767,9 @@ func (w *raising) add(a Alert, scope string) error {
 	}
 	w.t.Next++
 	a.ID = "al-" + strconv.Itoa(w.t.Next)
-	w.b.Create(w.tenant, alertKey(a.ID), stored{Alert: &storedAlert{Alert: a, Notify: a.Notify, Scope: scope, Projection: a.Projection}})
+	kept := &storedAlert{Alert: a, Notify: a.Notify, Scope: scope, Projection: a.Projection}
+	w.b.Create(w.tenant, alertKey(a.ID), stored{Alert: kept})
+	refile(w.b, w.tenant, nil, kept)
 	if scope != "" {
 		w.b.Create(w.tenant, scope, stored{Open: a.ID})
 	}

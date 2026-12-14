@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"strings"
 	"time"
 
 	"github.com/urmzd/humagen/pkg/alerts"
@@ -38,62 +39,138 @@ func sessionAlertFor(a alerts.Alert, who auth.Principal) bool {
 	return false
 }
 
-// sessionAlertDeliveries maps transport rows to canonical attention. Only
-// visible recipients may repair a missing transport; neither this read nor a
-// transport's unread flag changes an alert's state.
-func (p *Platform) sessionAlertDeliveries(who auth.Principal, at time.Time) (map[string]alerts.Alert, error) {
-	all, err := p.Alerts.Alerts(who.Tenant)
+// attention is what one notification poll read of the session alerts its
+// messages stand for, so each alert is read once for the poll, together
+// with the others of a page, and never by reading every alert of the
+// workspace.
+type attention struct {
+	// mapped is, by message, the session alert the message is the
+	// transport of (raised under the alert's key) or the projection of
+	// (ProjectSession recorded it for the message's key), as read. Its
+	// time stamps the message's delivery.
+	mapped map[string]alerts.Alert
+	// byID is every alert read, by id.
+	byID map[string]alerts.Alert
+	// checked is every message whose alerts were read.
+	checked map[string]bool
+}
+
+func newAttention() *attention {
+	return &attention{mapped: map[string]alerts.Alert{}, byID: map[string]alerts.Alert{}, checked: map[string]bool{}}
+}
+
+// attend reads the session alerts of the messages not read before, all of
+// them together: the records ProjectSession kept for their keys in one
+// statement, and the alerts they name and their sources name in one more.
+func (p *Platform) attend(tenant string, msgs []inbox.Message, att *attention) error {
+	todo := make([]inbox.Message, 0, len(msgs))
+	keys, ids := []string{}, []string{}
+	for _, m := range msgs {
+		if att.checked[m.ID] {
+			continue
+		}
+		todo = append(todo, m)
+		if m.Key != "" {
+			keys = append(keys, m.Key)
+		}
+		if id, ok := strings.CutPrefix(m.Key, alertKey("")); ok && id != "" {
+			ids = append(ids, id)
+		}
+		if m.Source.Alert != "" {
+			ids = append(ids, m.Source.Alert)
+		}
+	}
+	if len(todo) == 0 {
+		return nil
+	}
+	projected, err := p.Alerts.Projected(tenant, keys)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	out := map[string]alerts.Alert{}
-	seer := p.Seer(who)
-	for _, a := range all {
-		if a.Session == "" {
-			continue
-		}
-		stored := a
-		a = a.View(at)
-		if a.Projection != "" {
-			out[a.Projection] = stored
-			continue
-		}
-		m, ok := p.Inbox.ByKey(who.Tenant, alertKey(a.ID))
-		if !ok && a.State == alerts.OpenState && who.Can(auth.AlertsRead) && sessionAlertFor(a, who) && seer.Alert(a) {
-			if err := p.inboxAlertCompletion(who.Tenant, a); err != nil {
-				return nil, err
+	for _, id := range projected {
+		ids = append(ids, id)
+	}
+	found, err := p.Alerts.AlertsByID(tenant, ids)
+	if err != nil {
+		return err
+	}
+	for id, a := range found {
+		att.byID[id] = a
+	}
+	for _, m := range todo {
+		att.checked[m.ID] = true
+		// The transport inboxAlertCompletion raised for a session alert.
+		if id, ok := strings.CutPrefix(m.Key, alertKey("")); ok {
+			if a, ok := found[id]; ok && a.Session != "" && a.Projection == "" {
+				att.mapped[m.ID] = a
+				continue
 			}
-			m, ok = p.Inbox.ByKey(who.Tenant, alertKey(a.ID))
 		}
-		if ok {
-			out[m.ID] = stored
+		if id, ok := projected[m.Key]; ok {
+			if a, ok := found[id]; ok && a.Session != "" && a.Projection == m.ID {
+				att.mapped[m.ID] = a
+			}
 		}
 	}
-	return out, nil
+	return nil
 }
 
-// notificationPolicy rechecks canonical state and access immediately before
-// dispatch. Transport reads never resolve or suppress canonical attention.
-func (p *Platform) notificationPolicy(who auth.Principal, m inbox.Message, at time.Time, attention map[string]alerts.Alert) (string, bool) {
-	return p.notificationPolicyWith(p.Seer(who), who, m, at, attention)
+// repairSessionAlerts raises the transport of each of a person's open
+// session alerts that has none, as an interrupted CreateSessionAlert left
+// it. Only a visible recipient repairs one. It reads the person's own open
+// session alerts (alerts.Engine.SessionAlertsFor) and their transports
+// together, never every alert of the workspace; neither this read nor a
+// transport's unread flag changes an alert's state.
+func (p *Platform) repairSessionAlerts(seer *Seer, who auth.Principal, at time.Time) error {
+	if !who.Can(auth.AlertsRead) {
+		return nil
+	}
+	roles := make([]string, 0, len(who.Roles))
+	for _, r := range who.Roles {
+		roles = append(roles, string(r))
+	}
+	open, err := p.Alerts.SessionAlertsFor(who.Tenant, who.Subject, roles)
+	if err != nil {
+		return err
+	}
+	due, keys := []alerts.Alert{}, []string{}
+	for _, a := range open {
+		a = a.View(at)
+		if a.State == alerts.OpenState && sessionAlertFor(a, who) {
+			due, keys = append(due, a), append(keys, alertKey(a.ID))
+		}
+	}
+	if len(due) == 0 {
+		return nil
+	}
+	kept, err := p.Inbox.ByKeys(who.Tenant, keys)
+	if err != nil {
+		return err
+	}
+	for _, a := range due {
+		if _, ok := kept[alertKey(a.ID)]; ok || !seer.Alert(a) {
+			continue
+		}
+		if err := p.inboxAlertCompletion(who.Tenant, a); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// notificationPolicyWith is notificationPolicy asking seer what the reader
-// may read. One poll asks about many messages of the same threads and runs,
-// and a snapshot seer (Seer.Snapshot) reads each of those once for the poll.
-func (p *Platform) notificationPolicyWith(seer *Seer, who auth.Principal, m inbox.Message, at time.Time, attention map[string]alerts.Alert) (string, bool) {
-	a, canonical := attention[m.ID]
+// attentionPolicy rechecks canonical state and access immediately before
+// dispatch, from the alerts the poll read (attend). Transport reads never
+// resolve or suppress canonical attention. seer answers what the reader may
+// read; a snapshot seer (Seer.Snapshot) reads each thread and run once for
+// the poll.
+func (p *Platform) attentionPolicy(seer *Seer, who auth.Principal, m inbox.Message, at time.Time, att *attention) (string, bool) {
+	a, canonical := att.mapped[m.ID]
 	if !canonical && m.Source.Alert != "" {
-		var err error
-		a, err = p.Alerts.Alert(who.Tenant, m.Source.Alert)
-		canonical = err == nil && a.Session != ""
+		a, canonical = att.byID[m.Source.Alert]
+		canonical = canonical && a.Session != ""
 	}
 	if canonical {
-		current, err := p.Alerts.Alert(who.Tenant, a.ID)
-		if err != nil {
-			return "", false
-		}
-		a = current.View(at)
+		a = a.View(at)
 		return string(a.Priority), a.State == alerts.OpenState && who.Can(auth.AlertsRead) && sessionAlertFor(a, who) && seer.Alert(a)
 	}
 	return string(m.Kind), who.Can(reads(m.Kind)) && seer.Message(m) && m.Unread && !m.Hidden && m.State == inbox.Open
