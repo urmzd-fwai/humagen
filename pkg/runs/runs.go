@@ -1154,7 +1154,22 @@ type Window struct {
 
 // Recent sums a tenant's runs that started since a time. An empty agent or
 // project matches every agent or project; both narrow when set.
+//
+// A window that starts within RollupHorizon is summed from the rollups,
+// counted to the second: a run that started in the second the window
+// starts in counts. It reads the same few records however many runs
+// started in it. Until a tenant's runs from before rollups are counted
+// (KeepRollups), and for an older window, it reads at most MaxScan runs
+// from the newest.
 func (x *Index) Recent(tenant, agent, project string, since time.Time) Window {
+	if w, ok := x.window(tenant, agent, project, since); ok {
+		return w
+	}
+	return x.readRecent(tenant, agent, project, since)
+}
+
+// readRecent is Recent read run by run, from the newest.
+func (x *Index) readRecent(tenant, agent, project string, since time.Time) Window {
 	var w Window
 	err := x.scan(tenant, func(r *Run) bool {
 		if r.CreatedAt.Before(since.Add(-scanSlack)) {

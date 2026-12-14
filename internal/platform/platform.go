@@ -1930,6 +1930,7 @@ func (p *Platform) Run(ctx context.Context) error {
 		"catalog crawl":       p.crawlCatalog,
 		"knowledge graph":     p.refreshGraphs,
 		"working files":       p.retainWorkingFiles,
+		"run rollups":         p.keepRunRollups,
 		// Suggestions to the people who can act (workspace_maintenance.go).
 		"workspace maintenance": p.runWorkspaceMaintenance,
 		"inbox retention": func(ctx context.Context) error {
