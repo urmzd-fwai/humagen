@@ -1902,15 +1902,18 @@ func (p *Platform) Run(ctx context.Context) error {
 	for _, run := range p.Runs.Unfinished() {
 		p.watch(run.Tenant)
 	}
-	p.watching.begin(func(tenant string) {
+	// A tenant's loops run on a context of its own, which ends when it goes
+	// idle here (idle_tenants.go).
+	p.watching.begin(ctx, func(ctx context.Context, tenant string) {
 		p.observers.watch(tenant)
-		loop("egress "+tenant, func() error { return p.deliver.Run(ctx, tenant) })
+		loop("egress "+tenant, func() error { return p.deliverTenant(ctx, tenant) })
 		// Each system event's job reads through a group of its own
 		// (system_event_groups.go).
 		for _, g := range p.systemGroups() {
 			loop(g.name+" "+tenant, func() error { return p.runSystemGroup(ctx, tenant, g) })
 		}
 	})
+	loop("idle tenants", func() error { return p.unwatchIdle(ctx) })
 	// A run another replica admitted is not watched here, and when that
 	// replica stops, its tenant's observer and egress would have no member
 	// left until a run is admitted again: the run goes on here (the queue
@@ -2211,11 +2214,16 @@ func (p *Platform) observeTenant(ctx context.Context, group, tenant string, obse
 
 // tenants is the set of tenants whose events the platform watches.
 type tenants struct {
-	mu      sync.Mutex
-	seen    map[string]bool
+	mu   sync.Mutex
+	seen map[string]bool
+	// stops ends each started tenant's loops.
+	stops   map[string]context.CancelFunc
 	pending []string
-	start   func(tenant string)
-	ended   bool
+	// ctx is what a started tenant's loops run on, each on a context of
+	// its own under it.
+	ctx   context.Context
+	start func(ctx context.Context, tenant string)
+	ended bool
 }
 
 // unfinishedScan is how often a process looks for tenants with runs not yet
@@ -2248,17 +2256,52 @@ func (p *Platform) watchHere(tenant string) bool {
 		w.pending = append(w.pending, tenant)
 		return true
 	}
-	w.start(tenant)
+	w.startLocked(tenant)
 	return true
 }
 
-// begin starts every tenant remembered so far, and every one after.
-func (w *tenants) begin(start func(tenant string)) {
+// unwatch stops observing and delivering a tenant's events in this process
+// until it is watched again. Its groups keep their cursors on the bus.
+func (p *Platform) unwatch(tenant string) {
+	w := &p.watching
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.start = start
+	stop, ok := w.stops[tenant]
+	if !ok {
+		return
+	}
+	stop()
+	delete(w.stops, tenant)
+	delete(w.seen, tenant)
+	p.observers.unwatch(tenant)
+}
+
+// watched is the tenants started in this process.
+func (p *Platform) watched() []string {
+	w := &p.watching
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Collect(maps.Keys(w.stops))
+}
+
+// startLocked starts tenant's loops on a context of its own. The caller
+// holds w.mu.
+func (w *tenants) startLocked(tenant string) {
+	ctx, stop := context.WithCancel(w.ctx)
+	if w.stops == nil {
+		w.stops = map[string]context.CancelFunc{}
+	}
+	w.stops[tenant] = stop
+	w.start(ctx, tenant)
+}
+
+// begin starts every tenant remembered so far, and every one after.
+func (w *tenants) begin(ctx context.Context, start func(ctx context.Context, tenant string)) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.ctx, w.start = ctx, start
 	for _, t := range w.pending {
-		start(t)
+		w.startLocked(t)
 	}
 	w.pending = nil
 }

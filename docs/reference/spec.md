@@ -886,6 +886,10 @@ example above sets it under `execution`.
 - A run's ending (its answer, its surface reply, alerts, housekeeping) runs
   on a pool of 32 workers in the server that folded it, so a slow one holds
   up no other run.
+- A server stops watching a workspace whose events have not moved for 10
+  minutes and that has no run unfinished, so idle workspaces hold no reader
+  or lease on the bus. Its next run, or anything published for it, has it
+  watched again, and it reads on from where it stopped.
 
 ### Links on GitHub
 

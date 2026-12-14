@@ -82,6 +82,19 @@ func (o *observers) watch(tenant string) {
 	o.placeLocked(tenant)
 }
 
+// unwatch stops the parts of tenant read here, and places it no more.
+func (o *observers) unwatch(tenant string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	delete(o.tenants, tenant)
+	for k, stop := range o.running {
+		if k.tenant == tenant {
+			stop()
+			delete(o.running, k)
+		}
+	}
+}
+
 // announce tells the other processes this one started watching tenant.
 // With one part every process that watches a tenant reads it, so there is
 // nothing to tell.
