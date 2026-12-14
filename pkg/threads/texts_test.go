@@ -297,3 +297,53 @@ func TestTextSearchReadsStayFlatAsThreadsGrow(t *testing.T) {
 		}
 	})
 }
+
+// buildOnWords finishes a tenant's text build the first time the word
+// index is read: the moment a build that ends between a search's two reads
+// would leave the least behind.
+type buildOnWords struct {
+	state.Store
+	started atomic.Bool
+	build   func()
+}
+
+func (b *buildOnWords) List(ctx context.Context, namespace, tenant string, q state.Query) ([]state.Record, string, error) {
+	if namespace == "threads" && strings.HasPrefix(q.Prefix, "w:") && b.build != nil && b.started.CompareAndSwap(false, true) {
+		b.build()
+	}
+	return b.Store.List(ctx, namespace, tenant, q)
+}
+
+func (b *buildOnWords) SearchText(ctx context.Context, namespace, tenant string, q state.TextQuery) ([]state.TextHit, error) {
+	return state.SearchText(ctx, b.Store, namespace, tenant, q)
+}
+
+// A search while the texts are built finds what the word index found, even
+// when the build ends and removes the word index between the search's reads.
+func TestASearchDuringTheBuildLosesNothing(t *testing.T) {
+	statetest.Each(t, func(t *testing.T, open func(t *testing.T) state.Store) {
+		st := open(t)
+		earlier, err := threads.Open(noTexts{st})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := referenceSet(t, earlier)
+		want := searched(t, earlier, ids, referenceQuery{q: "zephyr"})
+		hooked := &buildOnWords{Store: st}
+		s, err := threads.Open(hooked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hooked.build = func() {
+			if err := s.BuildTexts("acme"); err != nil {
+				t.Error(err)
+			}
+		}
+		if got := searched(t, s, ids, referenceQuery{q: "zephyr"}); !slices.Equal(got, want) {
+			t.Fatalf("found %v while the build ended, want %v", got, want)
+		}
+		if recs, _, err := st.List(t.Context(), "threads", "acme", state.Query{Prefix: "w:", Limit: 1}); err != nil || len(recs) != 0 {
+			t.Fatalf("the build did not end: %d, %v", len(recs), err)
+		}
+	})
+}

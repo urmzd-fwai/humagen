@@ -57,19 +57,25 @@ func (s *Store) Search(tenantName, query string, since time.Time, limit int, kee
 	if terms == nil {
 		return []Message{}, nil
 	}
-	out, err := s.searchTexts(tenantName, query, terms, since, limit, keep)
+	ready, err := s.textsReady(tenantName)
 	if err != nil {
 		return nil, err
 	}
-	ready, err := s.textsReady(tenantName)
+	// Until the texts are built the word index is read first and the
+	// texts after: a build removes the word index only once every message
+	// has its text, so what a build removes between the two reads is in
+	// the second.
+	var old []Message
+	if !ready {
+		if old, err = s.searchWords(tenantName, query, since, limit, keep); err != nil {
+			return nil, err
+		}
+	}
+	out, err := s.searchTexts(tenantName, query, terms, since, limit, keep)
 	if err != nil || ready {
 		return out, err
 	}
 	s.buildSoon(tenantName)
-	old, err := s.searchWords(tenantName, query, since, limit, keep)
-	if err != nil {
-		return nil, err
-	}
 	seen := make(map[string]bool, len(out))
 	for _, m := range out {
 		seen[m.Thread+":"+m.ID] = true
