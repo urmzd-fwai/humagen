@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/urmzd/humagen/internal/wire"
 	"github.com/urmzd/humagen/pkg/background"
 	"github.com/urmzd/humagen/pkg/inbox"
+	"github.com/urmzd/humagen/pkg/operations"
 	"github.com/urmzd/humagen/pkg/runs"
 	"github.com/urmzd/humagen/pkg/state"
 )
@@ -287,5 +289,52 @@ func TestReminderPassesReadTheLedgerOnlyForDueQuestions(t *testing.T) {
 	p.reconcileOperationReminders(t.Context())
 	if got := reads() - before; got == 0 {
 		t.Fatal("a pass with reminders due read nothing")
+	}
+}
+
+// The leader's operations passes read what is due from the operations
+// indexes: once the first pass has checked them, a pass costs the same
+// statements on the operations store however many assignments a workspace
+// holds, and an assignment whose deadline passed is still escalated.
+func TestOperationsPassesReadDueWorkFromTheIndexes(t *testing.T) {
+	quiet := map[int]map[string]int{}
+	for _, n := range []int{10, 1200} {
+		st := &statements{Store: state.NewMemory()}
+		base := time.Now().UTC()
+		at := base
+		p, err := New(Config{Workspace: t.TempDir(), Backends: Backends{State: st}, Now: func() time.Time { return at }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range n {
+			a := operations.Assignment{ID: fmt.Sprintf("later-%04d", i), Agent: "worker", Owner: "owner", Goal: "Review", DoneWhen: "Report", State: operations.Requested, DueAt: base.Add(time.Duration(i+1) * time.Hour)}
+			if _, err := p.Operations.SetAssignment("acme", a, 0, "owner", base); err != nil {
+				t.Fatal(err)
+			}
+		}
+		late := operations.Assignment{ID: "late", Agent: "worker", Owner: "owner", Goal: "Review", DoneWhen: "Report", State: operations.Requested, DueAt: base.Add(time.Minute)}
+		if _, err := p.Operations.SetAssignment("acme", late, 0, "owner", base); err != nil {
+			t.Fatal(err)
+		}
+		at = base.Add(2 * time.Minute)
+		pass := func() {
+			p.settleOperations(t.Context())
+			p.syncAssignmentSchedules()
+		}
+		pass()
+		if a, _, _ := p.Operations.Assignment("acme", "late"); a.State != operations.NeedsPerson || !a.DeadlineMissed {
+			t.Fatalf("%d assignments: the late one is %q (missed %v)", n, a.State, a.DeadlineMissed)
+		}
+		by := st.during(pass)
+		quiet[n] = map[string]int{}
+		for k, v := range by {
+			if strings.HasSuffix(k, " operations") {
+				quiet[n][k] = v
+			}
+		}
+		_ = p.Close()
+	}
+	if !maps.Equal(quiet[10], quiet[1200]) {
+		t.Fatalf("an operations pass costs more with more assignments:\n10:  %v\n1200: %v", quiet[10], quiet[1200])
 	}
 }

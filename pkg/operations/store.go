@@ -24,6 +24,7 @@ import (
 //	#count                    how many of the four above the tenant holds
 //	#notice                   where the next page of Due's notices starts
 //	run:<run>                 the keys of the records a run may settle
+//	ix:...                    the indexes the leader reads by (indexes.go)
 //
 // The tenant "" holds the directory of tenants (state.Tenants) and the
 // converted marker.
@@ -275,6 +276,11 @@ func (s *Store) write(t, k string, fn func(old record, ok bool) (record, error))
 		}
 		b := &batch{}
 		b.put(t, k, r, at)
+		var had []string
+		if ok {
+			had = indexes(k, old)
+		}
+		reindex(t, b, k, had, r)
 		if !ok {
 			if err := s.grow(t, b); err != nil {
 				return err
@@ -640,6 +646,7 @@ func (s *Store) Settle(t, run string, success bool, at time.Time) error {
 			if !ok {
 				continue
 			}
+			had := indexes(k, r)
 			changed := false
 			if a := r.Assignment; a != nil && a.RunID == run && (a.State == InProgress || (a.State == NeedsPerson && a.DeadlineMissed)) {
 				a.State = Result
@@ -668,6 +675,7 @@ func (s *Store) Settle(t, run string, success bool, at time.Time) error {
 			}
 			if changed {
 				b.put(t, k, r, v)
+				reindex(t, b, k, had, r)
 			}
 		}
 		b.ops = append(b.ops, state.DeleteAt(t, runKey(run), iv))
@@ -790,40 +798,70 @@ func notice(r record) Notice {
 // the same notice so the inbox can recover a crash between the two stores.
 // Notices come at most MaxResults at a time; where the next page starts is
 // stored, so every process continues from it.
+//
+// It reads the indexes, not every record: the deadlines that passed, oldest
+// first and at most MaxResults a call, and one page of the work that needs a
+// person, with the records each names in one statement. A call costs the
+// same few statements however many assignments and handoffs the tenant
+// holds, plus one write for each deadline it records as missed.
 func (s *Store) Due(t string, at time.Time) ([]Notice, error) {
+	keys, records, err := s.listIndex(t, duePrefix, "", MaxResults)
+	if err != nil {
+		return nil, err
+	}
+	for i, key := range keys {
+		if when, ok := dueOf(key); ok && at.UnixNano() <= when {
+			// The index is in deadline order: the rest are not due yet.
+			break
+		}
+		k := records[i]
+		missed := false
+		_, err := s.write(t, k, func(r record, ok bool) (record, error) {
+			if !ok || !missDeadline(&r, at) {
+				return record{}, state.ErrUnchanged
+			}
+			missed = true
+			return r, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !missed {
+			// A key its record no longer has, from a write an older process
+			// made: written again with the keys it has, so it is not read
+			// again.
+			if _, err := s.indexAgain(t, k, []string{key}); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	var after string
 	nv, err := s.lookup(t, noticeKey, &after)
 	if err != nil && !errors.Is(err, state.ErrNotFound) {
 		return nil, err
 	}
-	next := after
+	from := ""
+	if after != "" {
+		from = attnPrefix + after
+	}
+	keys, records, err = s.listIndex(t, attnPrefix, from, MaxResults)
+	if err != nil {
+		return nil, err
+	}
+	got, err := s.many(t, records)
+	if err != nil {
+		return nil, err
+	}
 	out := []Notice{}
-	for _, prefix := range []string{"assignment:", "handoff:"} {
-		err := s.scan(t, prefix, "", func(k string, r record) (bool, error) {
-			if missDeadline(&r, at) {
-				var err error
-				r, err = s.write(t, k, func(r record, ok bool) (record, error) {
-					if !ok || !missDeadline(&r, at) {
-						return record{}, state.ErrUnchanged
-					}
-					return r, nil
-				})
-				if err != nil {
-					return false, err
-				}
-			}
-			if n := notice(r); n.ID != "" && len(out) < MaxResults && k > after {
-				out = append(out, n)
-				next = k
-			}
-			return true, nil
-		})
-		if err != nil {
-			return nil, err
+	for _, k := range records {
+		if n := notice(got[k]); n.ID != "" {
+			out = append(out, n)
 		}
 	}
-	if len(out) < MaxResults {
-		next = ""
+	next := ""
+	if len(keys) == MaxResults {
+		next = records[len(records)-1]
 	}
 	if next != after || nv == 0 && next != "" {
 		b := &batch{}

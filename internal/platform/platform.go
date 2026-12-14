@@ -540,6 +540,7 @@ type Platform struct {
 	assignmentSettlementCursor sync.Map
 	operationReminderCursor    sync.Map
 	operationScheduleCursor    sync.Map
+	operationsIndexed          sync.Map
 	CallPolicies               *callpolicy.Store
 	Operations                 *operations.Store
 	Usage                      *usage.Ledger

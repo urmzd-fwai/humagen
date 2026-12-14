@@ -22,7 +22,7 @@ func (p *Platform) syncTenantAssignmentSchedules(tenant string) {
 		if v, ok := p.operationScheduleCursor.Load(tenant); ok {
 			after = v.(string)
 		}
-		assignments, next, err := p.Operations.AssignmentPage(tenant, after, operations.MaxResults, func(a operations.Assignment) bool { return a.Schedule != "" })
+		assignments, next, err := p.Operations.AssignmentsIn(tenant, operations.Scheduled, after, operations.MaxResults)
 		if err != nil {
 			p.log.Error("platform: assignments could not be read", "error", err)
 			return
