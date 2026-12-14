@@ -198,7 +198,7 @@ test("a run event reads again only the runs and conversations it named, and a re
     stream.onmessage?.(event("r1", "run.started.v1", "2026-10-01T09:02:00Z"));
   });
   await settle(400);
-  assert.deepEqual(asked, []);
+  assert.equal(asked.length, 0, asked.join("; "));
   // The source reconnected by itself: what was sent meanwhile was missed.
   await act(async () => {
     stream.onopen?.();
