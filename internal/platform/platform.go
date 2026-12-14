@@ -509,6 +509,16 @@ type Platform struct {
 	emailCursor          int
 	emailMu              sync.Mutex
 	emailPreferenceLocks [64]sync.Mutex
+	// emailWakes holds what the inbox's notices said changed, for the
+	// email worker's next pass; emailOwner names this process in its
+	// claims; emailSwept is set once its first pass checked everyone;
+	// emailAllAt is when a change no one person was named for last
+	// checked everyone in a workspace, and emailAllPending one waiting to.
+	emailWakes      *emailWakes
+	emailOwner      string
+	emailSwept      bool
+	emailAllAt      map[string]time.Time
+	emailAllPending map[string]bool
 	// AgentColors reserves each workspace's stable agent hues.
 	AgentColors *agentcolors.Store
 	// AgentLooks keeps how each agent is drawn and the name people see.
@@ -885,6 +895,7 @@ func New(cfg Config) (*Platform, error) {
 	}
 	p.closers = append(p.closers, closeGroups)
 	p.closers = append(p.closers, p.closeCheckouts)
+	p.watchEmail()
 
 	if p.cfg.Sandbox.Isolated() {
 		p.log.Info("platform: sandbox: each run's tools execute in an instance of their own", "sandbox", p.cfg.Sandbox.String())

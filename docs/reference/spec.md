@@ -249,6 +249,7 @@ spec:
       username: notifications
       password: {ref: env:HUMAGEN_SMTP_PASSWORD}
       tls: starttls         # default; implicit also requires verified TLS
+      workers: 8            # people the leader sends email to at once. Left out: 8, at most 64
       recipients:
         default:
           "issuer|person-subject": person@example.test
@@ -270,8 +271,10 @@ spec:
     # kubernetes: {context: prod, namespace: humagen, host: humagen.example.com, image: {repository: ghcr.io/urmzd/humagen, tag: v0.10.0}}
 ```
 
-Email recipient mappings use the exact authenticated tenant and subject. Delivery
-checks current standing permissions and preferences. It sends a readable update
+Email recipient mappings use the exact authenticated tenant and subject, at
+most 5000 in a workspace. Delivery checks current standing permissions and
+preferences. The leader sends to the people with email due, `workers` of them
+at once. It sends a readable update
 count and an inbox link, for what the person's notification settings deliver,
 and email is off until the person opts in. The explicit
 `insecure_loopback` TLS mode accepts only literal loopback addresses without

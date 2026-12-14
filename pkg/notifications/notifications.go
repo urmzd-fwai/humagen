@@ -501,6 +501,10 @@ func (s *Store) Retain(tenant string, cut time.Time) error {
 			next = n
 			ops := []state.Op{}
 			for _, record := range recs {
+				// The due index and claims are the worker's (due.go).
+				if internal(record.Key) {
+					continue
+				}
 				var r Record
 				if err := json.Unmarshal(record.Value, &r); err != nil {
 					return err

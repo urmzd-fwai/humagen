@@ -69,10 +69,12 @@ func TestNotificationEmailSpecFailsClosed(t *testing.T) {
 		}},
 		{"bounded recipients", func(e *NotificationEmail) {
 			e.Recipients = map[string]map[string]string{"acme": {}}
-			for i := 0; i < 1001; i++ {
+			for i := 0; i < 5001; i++ {
 				e.Recipients["acme"][fmt.Sprintf("person-%d", i)] = "ana@example.test"
 			}
 		}},
+		{"negative workers", func(e *NotificationEmail) { e.Workers = -1 }},
+		{"too many workers", func(e *NotificationEmail) { e.Workers = 65 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := base

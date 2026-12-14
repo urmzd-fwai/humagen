@@ -985,6 +985,50 @@ func (s *Store) ByKeys(tenantName string, keys []string) (map[string]Message, er
 	return out, nil
 }
 
+// ByIDs is ByID for several ids at once: each message that exists, for the
+// platform's own use, in the order asked. Who may read each is the caller's
+// to decide. It reads them in two statements for each state.MaxList ids.
+func (s *Store) ByIDs(tenantName string, ids []string) ([]Message, error) {
+	out := make([]Message, 0, len(ids))
+	for chunk := range slices.Chunk(ids, state.MaxList) {
+		x := newTx(s.st, tenantName)
+		pointers := make([]string, 0, len(chunk))
+		for _, id := range chunk {
+			if _, ok := num(id); ok {
+				pointers = append(pointers, ptrKey(id))
+			}
+		}
+		if err := x.prime(pointers); err != nil {
+			return nil, fmt.Errorf("inbox: read: %w", err)
+		}
+		alls := []string{}
+		for _, id := range chunk {
+			var p pointer
+			if _, ok := num(id); !ok {
+				continue
+			}
+			if ok, err := x.get(ptrKey(id), &p); err != nil {
+				return nil, fmt.Errorf("inbox: read: %w", err)
+			} else if ok {
+				alls = append(alls, allKey(p.At, id))
+			}
+		}
+		if err := x.prime(alls); err != nil {
+			return nil, fmt.Errorf("inbox: read: %w", err)
+		}
+		for _, id := range chunk {
+			m, err := x.message(id)
+			if err != nil {
+				return nil, fmt.Errorf("inbox: read: %w", err)
+			}
+			if m != nil {
+				out = append(out, m.clone())
+			}
+		}
+	}
+	return out, nil
+}
+
 // Get returns one message as a reader known only by their subject sees it.
 func (s *Store) Get(tenantName, id, reader string) (Message, error) {
 	return s.GetAs(tenantName, id, Reader{Subject: reader})
