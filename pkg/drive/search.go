@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -48,51 +49,55 @@ type Hit struct {
 // Content never changes under its hash, so an indexed content is right for as
 // long as it is kept, in every tree and every version that holds it: a new
 // version of a tree reads only the files it changed.
+//
+// The words are kept back to back in one string, with where each ends, so a
+// word costs its bytes and four more, not a string header of sixteen.
 type indexed struct {
-	words []string
+	words string
+	ends  []uint32
 	text  string
 	skip  bool
 }
 
+// newIndexed keeps text and its words, as words gives them.
+func newIndexed(text string, ws []string) *indexed {
+	var b strings.Builder
+	ends := make([]uint32, len(ws))
+	for i, w := range ws {
+		b.WriteString(w)
+		ends[i] = uint32(b.Len())
+	}
+	return &indexed{words: b.String(), ends: ends, text: text}
+}
+
+// word is the ith word.
+func (x *indexed) word(i int) string {
+	start := uint32(0)
+	if i > 0 {
+		start = x.ends[i-1]
+	}
+	return x.words[start:x.ends[i]]
+}
+
+// has reports whether the content holds a word.
+func (x *indexed) has(term string) bool {
+	_, ok := sort.Find(len(x.ends), func(i int) int { return strings.Compare(term, x.word(i)) })
+	return ok
+}
+
 // indexedOverhead is an estimate of what one cached content costs beyond its
-// words and text: the cache's element, map entry and key, and the slice.
+// words and text: the cache's element, map entry and key, and the headers.
 const indexedOverhead = 256
 
-// size is an estimate of the bytes an indexed content holds, at least what it
-// keeps alive: each word is a string header and its bytes, in one buffer.
+// size is an estimate of the bytes an indexed content keeps alive.
 func (x *indexed) size(key string) int64 {
-	n := indexedOverhead + len(key) + len(x.text) + 16*len(x.words)
-	for _, w := range x.words {
-		n += len(w)
-	}
-	return int64(n)
+	return int64(indexedOverhead + len(key) + len(x.text) + len(x.words) + 4*len(x.ends))
 }
 
 func words(text string) []string {
 	out := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
 	slices.Sort(out)
 	return slices.Compact(out)
-}
-
-// packed is words copied into one buffer of their own, so they keep nothing
-// else alive: words cuts its words from the whole lowered text.
-func packed(ws []string) []string {
-	n := 0
-	for _, w := range ws {
-		n += len(w)
-	}
-	var b strings.Builder
-	b.Grow(n)
-	for _, w := range ws {
-		b.WriteString(w)
-	}
-	all, out := b.String(), make([]string, len(ws))
-	at := 0
-	for i, w := range ws {
-		out[i] = all[at : at+len(w)]
-		at += len(w)
-	}
-	return out
 }
 
 // indexedContent returns what search keeps of one content: from the cache,
@@ -115,7 +120,8 @@ func (s *Store) indexedContent(ctx context.Context, tenant, hash string) (*index
 		case err != nil:
 			return nil, err
 		case utf8.Valid(b):
-			x = &indexed{words: packed(words(string(b))), text: string(b)}
+			text := string(b)
+			x = newIndexed(text, words(text))
 		}
 		s.searched.put(k, x, x.size(k))
 		return x, nil
@@ -180,7 +186,7 @@ func (s *Store) Search(ctx context.Context, tenant string, who Actor, trees []Tr
 			var inPath []string
 			score := 0
 			for _, term := range terms {
-				_, ok := slices.BinarySearch(x.words, term)
+				ok := x.has(term)
 				if !ok {
 					if inPath == nil {
 						inPath = words(e.Path)

@@ -64,10 +64,7 @@ func TestTheSearchCacheStaysWithinItsBytes(t *testing.T) {
 	for el := s.searched.order.Front(); el != nil; el = el.Next() {
 		it := el.Value.(*item)
 		x := it.val.(*indexed)
-		kept := len(x.text)
-		for _, w := range x.words {
-			kept += len(w)
-		}
+		kept := len(x.text) + len(x.words) + 4*len(x.ends)
 		if int64(kept) > it.size {
 			t.Fatalf("%q keeps %d bytes and counts %d", it.key, kept, it.size)
 		}
