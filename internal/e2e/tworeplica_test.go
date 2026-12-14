@@ -351,6 +351,12 @@ type replica struct {
 	exited              chan error
 	// env is added to the process's environment.
 	env []string
+	// args are added to the command line after the defaults, so a flag
+	// given here wins over the same flag above.
+	args []string
+	// quiet keeps the log out of a failed test's output: the load test
+	// writes it to a file instead.
+	quiet bool
 }
 
 func newReplica(t *testing.T, name, bin, dir, db, modelURL string) *replica {
@@ -374,7 +380,7 @@ spec:
 			_ = r.cmd.Process.Signal(syscall.SIGKILL)
 			_ = r.wait(30 * time.Second)
 		}
-		if t.Failed() {
+		if t.Failed() && !r.quiet {
 			t.Logf("replica %s log:\n%s", r.name, r.log.String())
 		}
 	})
@@ -390,7 +396,13 @@ func (r *replica) start() {
 		// Blobs on one directory, as replicas share one bucket.
 		"-storage", "disk", "-storage-dir", filepath.Join(r.dir, "blobs"),
 		"-workspace", ws, "-drain-grace", "3s")
-	cmd.Env = append(append(os.Environ(), "HUMAGEN_POSTGRES_URL="+r.db, "E2E_FAKE_KEY=fake"), r.env...)
+	cmd.Args = append(cmd.Args, r.args...)
+	cmd.Env = append(os.Environ(), "E2E_FAKE_KEY=fake")
+	// No database keeps the stores in memory: one process only.
+	if r.db != "" {
+		cmd.Env = append(cmd.Env, "HUMAGEN_POSTGRES_URL="+r.db)
+	}
+	cmd.Env = append(cmd.Env, r.env...)
 	fmt.Fprintf(r.log, "--- start %s\n", time.Now().Format(time.RFC3339Nano))
 	cmd.Stdout, cmd.Stderr = r.log, r.log
 	if err := cmd.Start(); err != nil {
