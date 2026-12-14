@@ -6,7 +6,7 @@ import { stubFetch } from "./dom.ts";
 import { forgetConfiguredProviders, ModelChain } from "./ModelChain.tsx";
 import { ModelProviderSettings } from "./ModelProviders.tsx";
 
-// There is no built-in model: an administrator enables Anthropic, OpenAI or Google by
+// There is no built-in model: an administrator enables Anthropic, OpenAI, Google or Fireworks by
 // name, which agents' models name, or adds an OpenAI-compatible server.
 
 let net: ReturnType<typeof stubFetch> | undefined;
@@ -24,11 +24,11 @@ const setup = (workspace: ModelProvider[], deployment: string[] = []) => ({
     kind: name as "anthropic",
     source: "deployment" as const,
   })),
-  kinds: ["anthropic", "google", "openai"],
+  kinds: ["anthropic", "fireworks", "google", "openai"],
   workspace,
 });
 
-test("the three kinds are listed, and enabling one sends its key under its own name", async () => {
+test("the four kinds are listed, and enabling one sends its key under its own name", async () => {
   let workspace: ModelProvider[] = [];
   net = stubFetch({
     "GET /api/v1/model-providers": () => setup(workspace),
@@ -50,9 +50,9 @@ test("the three kinds are listed, and enabling one sends its key under its own n
     within(list)
       .getAllByRole("listitem")
       .map((li) => li.querySelector("span")?.textContent),
-    ["Anthropic", "OpenAI", "Google"],
+    ["Anthropic", "OpenAI", "Google", "Fireworks"],
   );
-  assert.equal(within(list).getAllByText("Not set up").length, 3);
+  assert.equal(within(list).getAllByText("Not set up").length, 4);
   fireEvent.click(within(list).getByRole("button", { name: "Set Up Anthropic" }));
   const form = screen.getByRole("form", { name: "Model provider" });
   assert.equal(within(form).queryByLabelText(/^Name/), null, "a kind is enabled by its own name");
@@ -63,6 +63,27 @@ test("the three kinds are listed, and enabling one sends its key under its own n
   assert.equal(put?.path, "/api/v1/model-providers/anthropic");
   assert.deepEqual(put?.body, { kind: "anthropic", key: "sk-secret" });
   assert.equal(screen.queryByText(/sk-secret/), null, "the key is never shown");
+});
+
+test("Fireworks uses its own kind and the workspace key reference", async () => {
+  const ref = "env:FIREWORKS_API_KEY";
+  const path = "/api/v1/model-providers/fireworks";
+  net = stubFetch({
+    "GET /api/v1/model-providers": () => ({ ...setup([]), key_refs: [ref] }),
+    [`PUT ${path}`]: () => ({ name: "fireworks", kind: "fireworks", key_ref: ref }),
+    [`POST ${path}/check`]: () => ({ status: "operational", name: "fireworks" }),
+  });
+  render(<ModelProviderSettings canEdit />);
+  fireEvent.click(await screen.findByRole("button", { name: "Set Up Fireworks" }));
+  const form = screen.getByRole("form", { name: "Model provider" });
+  assert.equal(within(form).queryByLabelText(/^Base URL/), null);
+  fireEvent.click(within(form).getByRole("button", { name: "Set Up" }));
+  await waitFor(() =>
+    assert.deepEqual(net?.seen.find((r) => r.method === "PUT")?.body, {
+      kind: "fireworks",
+      key_ref: ref,
+    }),
+  );
 });
 
 test("an OpenAI-compatible server is added by name and address", async () => {

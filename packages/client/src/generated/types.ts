@@ -1091,7 +1091,7 @@ export interface ModelProviderVertex {
 /** A model provider the workspace's administrators set up. Its key is never returned. */
 export interface ModelProvider {
   name: string;
-  kind: "anthropic" | "google" | "openai";
+  kind: "anthropic" | "fireworks" | "google" | "openai";
   base_url?: string;
   vertex?: ModelProviderVertex;
   /** The key's env:NAME reference, when it is one. */
@@ -8267,20 +8267,20 @@ export interface AmendAgentSetupBody {
 export interface ListModelProvidersResponseProvidersItem {
   name: string;
   declared: boolean;
-  kind?: "anthropic" | "google" | "openai";
+  kind?: "anthropic" | "fireworks" | "google" | "openai";
   source?: "deployment" | "workspace";
   native_tools?: NativeToolName[];
 }
 
 export interface ListModelProvidersResponse {
   providers: ListModelProvidersResponseProvidersItem[];
-  kinds: ("anthropic" | "google" | "openai")[];
+  kinds: ("anthropic" | "fireworks" | "google" | "openai")[];
   workspace?: ModelProvider[];
   key_refs?: string[];
 }
 
 export interface SetModelProviderBody {
-  kind: "anthropic" | "google" | "openai";
+  kind: "anthropic" | "fireworks" | "google" | "openai";
   base_url?: string;
   vertex?: ModelProviderVertex;
   key_ref?: string;

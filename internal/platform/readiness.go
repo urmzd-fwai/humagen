@@ -308,13 +308,16 @@ func (p *Platform) PeopleWaiting(tenant string) ([]people.Waiting, error) {
 // providers' keys from, in the order it declares them.
 var ModelKeyEnv = []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY"}
 
-// ModelKeyRefs are the references to ModelKeyEnv a workspace's model
+// Fireworks can be selected explicitly without joining the automatic fallback chain.
+var workspaceModelKeys = append(slices.Clone(ModelKeyEnv), "FIREWORKS_API_KEY")
+
+// ModelKeyRefs are the references to workspaceModelKeys a workspace's model
 // providers may name as their key: the ones the server's configuration
 // gives the workspace and that hold a value, as humagenctl start gives what it
 // found.
 func (p *Platform) ModelKeyRefs(tenant string) []string {
 	out := []string{}
-	for _, name := range ModelKeyEnv {
+	for _, name := range workspaceModelKeys {
 		ref := "env:" + name
 		if _, ok := p.modelEnvSecret(tenant, ref); ok {
 			out = append(out, ref)
@@ -325,8 +328,9 @@ func (p *Platform) ModelKeyRefs(tenant string) []string {
 
 // modelEnvSecret reads the key an "env:NAME" reference names for one of
 // tenant's model providers: a variable a client may reference (envSecret),
-// or a model key variable (ModelKeyEnv) the server's configuration gives the
-// workspace (Config.SecretRefs), as humagenctl start gives the ones it found.
+// or a model key variable (workspaceModelKeys) the server's configuration
+// gives the workspace (Config.SecretRefs), as humagenctl start gives the ones
+// it found.
 // A client never sends a model key to its surface: clients.EnvRef, which
 // envSecret reads through, refuses any name without the HUMAGEN_ prefix,
 // model key names among them.
@@ -335,7 +339,7 @@ func (p *Platform) modelEnvSecret(tenant, ref string) (string, bool) {
 		return v, true
 	}
 	name, ok := strings.CutPrefix(ref, "env:")
-	if !ok || tenant == "" || p.cfg.Env == nil || !slices.Contains(ModelKeyEnv, name) || !slices.Contains(p.cfg.SecretRefs[tenant], name) {
+	if !ok || tenant == "" || p.cfg.Env == nil || !slices.Contains(workspaceModelKeys, name) || !slices.Contains(p.cfg.SecretRefs[tenant], name) {
 		return "", false
 	}
 	v, _ := p.cfg.Env(name)

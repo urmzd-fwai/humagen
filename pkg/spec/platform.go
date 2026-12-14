@@ -450,7 +450,7 @@ func KindOf(p Project) string {
 }
 
 // Model is a model provider agents name as their provider: a slot
-// (anthropic, openai, google, groq) with its name. A local server that
+// (anthropic, openai, google, groq, fireworks) with its name. A local server that
 // speaks the OpenAI API is openai with its base_url.
 // groq is openai with Groq's base URL and GROQ_API_KEY filled in.
 type Model struct {
@@ -1264,10 +1264,18 @@ func checkBaseURL(base string) error {
 	return nil
 }
 
-// ModelDefaults is a model block with its kind's defaults filled in: groq
-// is the OpenAI-compatible API at GroqBaseURL, keyed by env:GROQ_API_KEY
-// unless the block says otherwise.
+// FireworksBaseURL is the Fireworks inference API.
+const FireworksBaseURL = "https://api.fireworks.ai/inference/v1"
+
+// ModelDefaults fills in the hosted endpoint and credential reference.
 func ModelDefaults(kind string, b ModelBlock) ModelBlock {
+	if kind == "fireworks" {
+		b.BaseURL = FireworksBaseURL
+		if !b.Key.Set() {
+			b.Key = &Ref{Ref: "env:FIREWORKS_API_KEY"}
+		}
+		return b
+	}
 	if kind != "groq" {
 		return b
 	}
@@ -1281,6 +1289,9 @@ func ModelDefaults(kind string, b ModelBlock) ModelBlock {
 }
 
 func checkModel(kind string, b ModelBlock) error {
+	if kind == "fireworks" && b.BaseURL != "" && b.BaseURL != FireworksBaseURL {
+		return fmt.Errorf("fireworks uses its own inference endpoint")
+	}
 	if err := checkBaseURL(b.BaseURL); err != nil {
 		return err
 	}

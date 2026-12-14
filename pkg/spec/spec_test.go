@@ -663,6 +663,7 @@ func TestModelWorkloadIdentity(t *testing.T) {
 		"identity with base_url":    {"anthropic", gateway, false},
 		"identity on google":        {"google", claude(nil), false},
 		"identity on groq":          {"groq", gpt(nil), false},
+		"identity on fireworks":     {"fireworks", gpt(nil), false},
 		"no source":                 {"anthropic", claude(func(w *WorkloadIdentity) { w.Source = "" }), false},
 		"an unknown source":         {"anthropic", claude(func(w *WorkloadIdentity) { w.Source = "aws" }), false},
 		"file with no path":         {"anthropic", claude(func(w *WorkloadIdentity) { w.Source = "file" }), false},

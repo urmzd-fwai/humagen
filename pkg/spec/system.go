@@ -51,7 +51,7 @@ var Builtin = map[string][]string{
 	SlotDeploy:     {"local", "compose", "kubernetes"},
 	SlotSandbox:    {"docker", "local", "unisolated"},
 	SlotEgress:     {"none", "gate"},
-	SlotModels:     {"anthropic", "openai", "google", "groq"},
+	SlotModels:     {"anthropic", "openai", "google", "groq", "fireworks"},
 	SlotTools:      {"mcp"},
 	SlotConnectors: {"bigquery", "snowflake", "gcs", "s3"},
 	SlotSpeech:     {"none", "groq", "openai"},
@@ -920,7 +920,7 @@ func builtinBlock(slot, kind string) (any, bool) {
 		return &OpenAIEmbedder{}, true
 	case "embedder.vertex":
 		return &VertexEmbedder{}, true
-	case "models.anthropic", "models.openai", "models.google", "models.groq":
+	case "models.anthropic", "models.openai", "models.google", "models.groq", "models.fireworks":
 		return &ModelBlock{}, true
 	case "speech.groq", "speech.openai":
 		return &GroqSpeech{}, true

@@ -548,7 +548,7 @@ export interface Marks {
 }
 
 /** A provider kind an administrator may set up. */
-export type ModelProviderKind = "anthropic" | "google" | "openai";
+export type ModelProviderKind = "anthropic" | "fireworks" | "google" | "openai";
 
 /** A provider agents may run on: the deployment's, or one the workspace set up. */
 export interface ModelProviderChoice {
