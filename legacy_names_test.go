@@ -41,7 +41,7 @@ var legacyAllowed = []legacyAllowance{
 	{path: "internal/runschema/legacy_names_test.go", why: "proves a ledger run recorded under fiber activity names still reads"},
 	{path: "legacy_names_test.go", why: "this guard names what it guards"},
 	{path: "docs/guides/upgrading.md", why: "upgrade steps off the old SDK import path, the fiber_* tables and the humagen/saige trace scope"},
-	{path: "docs/reference/spec.md", token: "saige/v1", why: "the apiVersion stored definitions carry, which Humagen still writes for one release"},
+	{path: "docs/reference/spec.md", token: "saige/v1", why: "the apiVersion older stored definitions carry"},
 	{path: "docs/rfcs/0006-replicas-and-durable-bus.md", why: "historical record of where orchestration moved"},
 	{path: "deploy/data-guard/testdata/review_request.json", why: "a recorded review request, kept byte for byte as the detector's regression input"},
 	{path: "api/openapi.yaml", token: "saige_accounting_id", why: "the SDK's UsageCall wire field; the contract mirrors what the server sends until the SDK renames it"},

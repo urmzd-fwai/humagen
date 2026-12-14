@@ -1439,9 +1439,9 @@ An agent is a `spec` inline, or a `file`. A file ending in `.agent.md` is a
 SDK definition: YAML frontmatter (`apiVersion: humagen/v1`, `name`,
 `version`, `model.use: provider/model`, `tools`, `subagents`,
 `approval.ask`), then the system prompt. A file with the earlier
-apiVersion, `saige/v1`, still reads. Humagen writes `saige/v1` for one more
-release, so a rollback can read new writes; every release from v0.280.0 reads
-`humagen/v1`. Any other file holds a spec as JSON or YAML.
+apiVersion, `saige/v1`, still reads. Humagen writes `humagen/v1`.
+For rollback, use v0.280.0 or later to read new definitions.
+Any other file holds a spec as JSON or YAML.
 
 ```markdown
 ---

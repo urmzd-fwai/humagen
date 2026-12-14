@@ -64,9 +64,11 @@ func (n rehashCounts) total() int {
 
 // rehash gives every stored version, and every head's latest version, the
 // policy hash definition.PolicyDomain gives its policy, the first time any
-// process opens the store after the domain changed. The resolver checks a
-// version's stored hash against the hash it computes, so a version written
-// before the change failed every pin check.
+// process opens the store after the domain changed. The resolver hashes the
+// policy again and does not trust the stored hash (humagen-sdk #273), so a
+// version with the legacy hash still passes its pin check. It is marked
+// stale (definition.Loaded.PolicyHashStale), and the runtime warns on every
+// run that pins it until the pass rewrites the hash.
 //
 // A process that opens the store at the same time makes the same pass: each
 // record is rewritten at the version it was read, so one writer rewrites it

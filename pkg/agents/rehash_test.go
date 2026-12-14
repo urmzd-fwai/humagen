@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -298,8 +297,11 @@ func TestRehashRewritesOldSDKRecords(t *testing.T) {
 	})
 }
 
-// A version stored with the legacy hash fails its pin check, and passes it
-// once the store has been opened again. Nothing but the hash changes.
+// A version stored with the legacy hash verifies against its pin before the
+// pass and after it: the resolver hashes the policy again and does not
+// trust the stored hash (humagen-sdk #273), which only marks the version
+// stale. The pass rewrites the stored hash under the current domain, so the
+// mark clears and the runtime stops warning. Nothing but the hash changes.
 func TestRehashMakesOldPinsHold(t *testing.T) {
 	ctx := context.Background()
 	statetest.Each(t, func(t *testing.T, open func(*testing.T) state.Store) {
@@ -316,13 +318,16 @@ func TestRehashMakesOldPinsHold(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := resolver.Verify(ctx, "acme", pin); !errors.Is(err, definition.ErrPin) || !strings.Contains(err.Error(), "the policy changed") {
-			t.Fatalf("verify before the pass = %v, want the policy changed", err)
+		stale := fiberHash(policies["docs-bot@2.0.0"])
+		if loaded, err := resolver.Verify(ctx, "acme", pin); err != nil || !loaded.PolicyHashStale || loaded.StoredPolicyHash != stale {
+			t.Fatalf("verify before the pass = stale %t, stored %s, %v; want it to hold, marked stale with %s", loaded.PolicyHashStale, loaded.StoredPolicyHash, err, stale)
 		}
+		// An import of the same version is the same definition: its policy
+		// is compared by hash, not by the stored hash. It writes nothing.
 		again := definitiontest.Record("acme", "docs-bot", "2.0.0", "Answer docs-bot@2.0.0.")
 		again.Policy, again.CreatedAt = policies["docs-bot@2.0.0"], put["docs-bot@2.0.0"].CreatedAt
-		if _, err := s.Import(ctx, []definition.Record{again}); !errors.Is(err, definition.ErrExists) {
-			t.Fatalf("import of a stored version before the pass = %v, want ErrExists", err)
+		if got, err := s.Import(ctx, []definition.Record{again}); err != nil || len(got) != 1 || got[0].PolicyHash != stale {
+			t.Fatalf("import of a stored version before the pass = %+v, %v; want the stored version as it is", got, err)
 		}
 
 		log, buf := capture()
@@ -331,11 +336,11 @@ func TestRehashMakesOldPinsHold(t *testing.T) {
 			t.Fatalf("log = %q, want 3 versions and 2 heads rewritten", buf.String())
 		}
 		resolver = definition.NewResolver(s, definition.Checks{})
-		if _, err := resolver.Verify(ctx, "acme", pin); err != nil {
-			t.Fatalf("verify after the pass: %v", err)
+		if loaded, err := resolver.Verify(ctx, "acme", pin); err != nil || loaded.PolicyHashStale || loaded.StoredPolicyHash != pin.PolicyHash {
+			t.Fatalf("verify after the pass = stale %t, stored %s, %v; want it to hold with %s", loaded.PolicyHashStale, loaded.StoredPolicyHash, err, pin.PolicyHash)
 		}
-		if _, err := s.Import(ctx, []definition.Record{again}); err != nil {
-			t.Fatalf("import of a stored version after the pass: %v", err)
+		if got, err := s.Import(ctx, []definition.Record{again}); err != nil || len(got) != 1 || got[0].PolicyHash != pin.PolicyHash {
+			t.Fatalf("import of a stored version after the pass = %+v, %v", got, err)
 		}
 		for id, want := range put {
 			name, version, _ := strings.Cut(id, "@")
@@ -441,7 +446,9 @@ func TestRehashIsIdempotent(t *testing.T) {
 }
 
 // A hash that is neither the current nor the legacy one is left as it is
-// and reported by name and version.
+// and reported by name and version. Its pin still holds, since the resolver
+// checks the policy and not the stored hash, and the version stays marked
+// stale.
 func TestRehashLeavesUnexplainedHashes(t *testing.T) {
 	ctx := context.Background()
 	tampered := "sha256:" + strings.Repeat("0", 64)
@@ -478,8 +485,8 @@ func TestRehashLeavesUnexplainedHashes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := resolver.Verify(ctx, "acme", pin); !errors.Is(err, definition.ErrPin) {
-			t.Fatalf("verify of an unexplained record = %v, want ErrPin", err)
+		if loaded, err := resolver.Verify(ctx, "acme", pin); err != nil || !loaded.PolicyHashStale || loaded.StoredPolicyHash != tampered {
+			t.Fatalf("verify of an unexplained record = stale %t, stored %s, %v; want it to hold, marked stale with %s", loaded.PolicyHashStale, loaded.StoredPolicyHash, err, tampered)
 		}
 	})
 }
