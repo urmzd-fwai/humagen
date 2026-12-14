@@ -202,7 +202,8 @@ func check(recs []state.Record) (map[string]map[string]*kept, error) {
 			}
 			k.msgs = append(k.msgs, m)
 		case strings.HasPrefix(key, keyActivity), strings.HasPrefix(key, keySurface), strings.HasPrefix(key, keyPosted),
-			strings.HasPrefix(key, keyWord), key == keyCounts:
+			strings.HasPrefix(key, keyWord), strings.HasPrefix(key, keyFollowup), strings.HasPrefix(key, keyMember),
+			key == keyCounts, key == keyMembersBuilt:
 			// What a conversion that stopped part way wrote.
 		default:
 			return nil, fmt.Errorf("%w: nothing is kept under %q", ErrInvalid, key)

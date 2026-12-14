@@ -848,35 +848,78 @@ func (p *Platform) summarizeSession(who auth.Principal, row sessionRow, rr []run
 // grants by exception until the caller discloses the rows it returns
 // (disclosedSessions), so a reader who reads by exception is recorded for
 // the sessions a response shows them and for no session that was only
-// examined (Seer.Holding states the rule). Nothing is read a
-// session: the records come in one bounded read (threads.MaxThreads), what
-// the run index keeps of them in one statement for every state.MaxList. A
-// row's turns are not read here, so its place is by when its record or any
-// run in it last changed.
+// examined (Seer.Holding states the rule). A query that keeps the reader's
+// own sessions, or one session's children, reads only the records the
+// membership index names for them (threads.Store.Members); any other reads
+// every record (threads.MaxThreads), which SessionsPage does not, paging by
+// activity instead (sessionsByActivity). What the run index keeps of them is
+// read in one statement for every state.MaxList. A row's turns are not read
+// here, so its place is by when its record or any run in it last changed.
 func (p *Platform) sessionRows(who auth.Principal, q SessionQuery) ([]sessionRow, *Seer, error) {
 	if q.Parent != "" && !p.seesParent(who, q.Parent) {
 		return nil, nil, threads.ErrNotFound
 	}
-	heads, _, err := p.Threads.Summaries(who.Tenant, func(th threads.Thread) bool {
-		return q.selects(th, who.Subject)
-	})
+	heads, err := p.sessionHeads(who, q)
 	if err != nil {
 		return nil, nil, err
 	}
 	seer := p.Seer(who).Snapshot().Holding()
+	ranks, err := p.sessionRanks(seer)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err := p.rowsOf(who.Tenant, heads, ranks, seer)
+	if err != nil {
+		return nil, nil, err
+	}
+	sortSessionRows(rows)
+	return rows, seer, nil
+}
+
+// membered reports whether a query's sessions are named by the membership
+// index: the reader's own, or one parent's.
+func (q SessionQuery) membered(subject string) bool {
+	return q.Parent != "" || q.Mine && subject != ""
+}
+
+// sessionHeads is the records of the sessions a query selects, in no order:
+// those the membership index names, when it names them, else every record.
+func (p *Platform) sessionHeads(who auth.Principal, q SessionQuery) ([]threads.Summary, error) {
+	selects := func(th threads.Thread) bool { return q.selects(th, who.Subject) }
+	if !q.membered(who.Subject) {
+		heads, _, err := p.Threads.Summaries(who.Tenant, selects)
+		return heads, err
+	}
+	member := threads.PersonMember(who.Subject)
+	if q.Parent != "" {
+		member = threads.ParentMember(q.Parent)
+	}
+	ids, err := p.Threads.Members(who.Tenant, member)
+	if err != nil {
+		return nil, err
+	}
+	recs, err := p.Threads.ManySummaries(who.Tenant, ids)
+	if err != nil {
+		return nil, err
+	}
+	// The index may name a record that no longer names the member: each is
+	// judged by what it says now.
+	return slices.DeleteFunc(recs, func(h threads.Summary) bool { return !selects(h.Thread) }), nil
+}
+
+// rowsOf is a row for each record, with what the run index keeps of it, its
+// place by its latest change, and how far the reader's alerts raise it, in
+// the records' order. The seer is given the records.
+func (p *Platform) rowsOf(tenant string, heads []threads.Summary, ranks map[string]int, seer *Seer) ([]sessionRow, error) {
 	rows := make([]sessionRow, len(heads))
 	ids := make([]string, len(heads))
 	for i, h := range heads {
 		seer.Hold(h.Thread)
 		rows[i], ids[i] = sessionRow{head: h, at: h.UpdatedAt}, h.ID
 	}
-	kept, err := p.Runs.ConversationSummaries(who.Tenant, ids)
+	kept, err := p.Runs.ConversationSummaries(tenant, ids)
 	if err != nil {
-		return nil, nil, err
-	}
-	ranks, err := p.sessionRanks(seer)
-	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	for i := range rows {
 		id := rows[i].head.ID
@@ -888,6 +931,12 @@ func (p *Platform) sessionRows(who auth.Principal, q SessionQuery) ([]sessionRow
 		}
 		rows[i].rank = ranks[id]
 	}
+	return rows, nil
+}
+
+// sortSessionRows puts rows in a listing's order: raised by alerts first,
+// then the latest changed, then by id.
+func sortSessionRows(rows []sessionRow) {
 	slices.SortFunc(rows, func(a, b sessionRow) int {
 		if a.rank != b.rank {
 			return b.rank - a.rank
@@ -897,7 +946,174 @@ func (p *Platform) sessionRows(who auth.Principal, q SessionQuery) ([]sessionRow
 		}
 		return strings.Compare(a.head.ID, b.head.ID)
 	})
-	return rows, seer, nil
+}
+
+// keptStatus reports whether what the run index keeps of a row could give
+// it a status: a session in flight has a run that has not ended, and a
+// failed one a run that failed. The rest are left out before their turns
+// are read.
+func keptStatus(r sessionRow, status string) bool {
+	switch status {
+	case "working", "waiting":
+		return r.kept.Active > 0
+	case "failed":
+		return r.kept.Failed > 0
+	}
+	return true
+}
+
+// sessionsByActivity is SessionsPage for a query the membership index does
+// not name: the rows the reader's alerts raise first, read by id, then the
+// rest in activity order (conversationsFrom), a batch at a time, until the
+// page and one more row are found. Only the rows read are examined, and only
+// the page is summarized and disclosed, as SessionsPage does.
+func (p *Platform) sessionsByActivity(who auth.Principal, q SessionQuery, limit int, after string) ([]SessionSummary, string, error) {
+	cursorRank, cursorAt, cursorID := 0, int64(0), ""
+	if after != "" {
+		var err error
+		if cursorRank, cursorAt, cursorID, err = decodeSessionListCursor(after); err != nil {
+			return nil, "", err
+		}
+	}
+	past := func(r sessionRow) bool {
+		return after == "" || afterSessionPlace(r.rank, r.at, r.head.ID, cursorRank, cursorAt, cursorID)
+	}
+	seer := p.Seer(who).Snapshot().Holding()
+	ranks, err := p.sessionRanks(seer)
+	if err != nil {
+		return nil, "", err
+	}
+	selects := func(th threads.Thread) bool { return q.selects(th, who.Subject) }
+	// rowsFor is the rows of the records of ids the query selects, in no
+	// order.
+	rowsFor := func(ids []string) ([]sessionRow, error) {
+		recs, err := p.Threads.ManySummaries(who.Tenant, ids)
+		if err != nil {
+			return nil, err
+		}
+		return p.rowsOf(who.Tenant, slices.DeleteFunc(recs, func(h threads.Summary) bool { return !selects(h.Thread) }), ranks, seer)
+	}
+	// The page is gathered from rows in order: those the reader may read,
+	// past the cursor, of the status asked for. A status is known from a
+	// session's turns, so rows that could have it are summarized a batch
+	// at a time; the rest are summarized once the page is known.
+	var page []sessionRow
+	var summarized []SessionSummary
+	more := false
+	take := func(rows []sessionRow) (bool, error) {
+		var batch []sessionRow
+		for _, r := range rows {
+			if !past(r) || q.Status != "" && !keptStatus(r, q.Status) || !seenSession(seer, r.head.ID) {
+				continue
+			}
+			batch = append(batch, r)
+		}
+		if q.Status == "" {
+			for _, r := range batch {
+				if len(page) == limit {
+					more = true
+					return true, nil
+				}
+				page = append(page, r)
+			}
+			return false, nil
+		}
+		all, err := p.summarizeSessions(who, batch, true)
+		if err != nil {
+			return false, err
+		}
+		for i, v := range all {
+			if v.Status != q.Status {
+				continue
+			}
+			if len(page) == limit {
+				more = true
+				return true, nil
+			}
+			page, summarized = append(page, batch[i]), append(summarized, v)
+		}
+		return false, nil
+	}
+	raised := make([]string, 0, len(ranks))
+	for id := range ranks {
+		raised = append(raised, id)
+	}
+	first, err := rowsFor(raised)
+	if err != nil {
+		return nil, "", err
+	}
+	sortSessionRows(first)
+	done, err := take(first)
+	if err != nil {
+		return nil, "", err
+	}
+	if !done {
+		from := placed{}
+		if after != "" && cursorRank == 0 {
+			from = placed{id: cursorID, at: time.Unix(0, cursorAt)}
+		}
+		conversations := p.conversationsFrom(who.Tenant, from)
+		for n := limit + 1; !done; n = min(n*4, state.MaxList) {
+			batch, cut, err := conversations.take(n)
+			if err != nil {
+				return nil, "", err
+			}
+			ids := make([]string, 0, len(batch))
+			for _, c := range batch {
+				if ranks[c.id] == 0 {
+					ids = append(ids, c.id)
+				}
+			}
+			rows, err := rowsFor(ids)
+			if err != nil {
+				return nil, "", err
+			}
+			// In the activity order, as the conversations came.
+			sortSessionRows(rows)
+			if done, err = take(rows); err != nil {
+				return nil, "", err
+			}
+			if cut && !done {
+				// Read as far as one page may: the next page goes on from
+				// the last conversation looked at.
+				more = true
+				out, err := p.pageOut(who, seer, page, summarized)
+				if err != nil {
+					return nil, "", err
+				}
+				return out, sessionListCursor(0, conversations.last.at, conversations.last.id), nil
+			}
+			if len(batch) < n {
+				break
+			}
+		}
+	}
+	out, err := p.pageOut(who, seer, page, summarized)
+	if err != nil {
+		return nil, "", err
+	}
+	next := ""
+	if more && len(page) > 0 {
+		last := page[len(page)-1]
+		next = sessionListCursor(last.rank, last.at, last.head.ID)
+	}
+	return out, next, nil
+}
+
+// pageOut summarizes a page's rows, unless they were summarized to know
+// their status, and discloses them.
+func (p *Platform) pageOut(who auth.Principal, seer *Seer, page []sessionRow, summarized []SessionSummary) ([]SessionSummary, error) {
+	out := summarized
+	if len(out) != len(page) {
+		var err error
+		if out, err = p.summarizeSessions(who, page, true); err != nil {
+			return nil, err
+		}
+	}
+	if out == nil {
+		out = []SessionSummary{}
+	}
+	return disclosedSessions(seer, out)
 }
 
 // seenSession reports whether the seer's reader may read a row's session,
@@ -1041,6 +1257,9 @@ func (p *Platform) SessionsByID(ctx context.Context, who auth.Principal, q Sessi
 // when one of those records cannot be written the page is refused whole,
 // with no rows and no cursor.
 func (p *Platform) SessionsPage(ctx context.Context, who auth.Principal, q SessionQuery, limit int, after string) ([]SessionSummary, string, error) {
+	if !q.membered(who.Subject) {
+		return p.sessionsByActivity(who, q, limit, after)
+	}
 	rows, seer, err := p.sessionRows(who, q)
 	if err != nil {
 		return nil, "", err
@@ -1049,15 +1268,7 @@ func (p *Platform) SessionsPage(ctx context.Context, who auth.Principal, q Sessi
 		// A session in flight has a run that has not ended, and a failed one
 		// a run that failed: what the index counts leaves the rest out
 		// before their turns are read.
-		rows = slices.DeleteFunc(rows, func(r sessionRow) bool {
-			switch q.Status {
-			case "working", "waiting":
-				return r.kept.Active == 0
-			case "failed":
-				return r.kept.Failed == 0
-			}
-			return false
-		})
+		rows = slices.DeleteFunc(rows, func(r sessionRow) bool { return !keptStatus(r, q.Status) })
 		all, err := p.summarizeSessions(who, seenSessions(seer, rows), true)
 		if err != nil {
 			return nil, "", err
