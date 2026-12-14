@@ -650,6 +650,13 @@ func writeLoadReport(w io.Writer, r loadResult) {
 		}
 		fmt.Fprintf(w, "| `%s` | %s | %d | %d | %d | %s | %s | %s | %s |\n", s.Route, s.Class, s.Requests, s.Errors, s.Refus, ms(s.P50), p95, ms(s.P99), ms(s.Max))
 	}
+	total := 0
+	for _, s := range r.routes {
+		total += s.Requests
+	}
+	if minutes := window.Minutes(); r.signedIn > 0 && minutes > 0 {
+		fmt.Fprintf(w, "\nEach person signed in sent %.1f requests a minute on average (%d requests in all). Compare it between runs: a rise with more people is traffic that other people's work causes.\n", float64(total)/float64(r.signedIn)/minutes, total)
+	}
 	if len(r.codes) > 0 {
 		fmt.Fprintf(w, "\n### Failures by route and code\n\n| Route | Status and code | Requests |\n|---|---|---:|\n")
 		for _, c := range r.codes {

@@ -377,6 +377,9 @@ func (d *driver) call(ctx context.Context, rec *recorder, r *loadReplica, p *per
 		raw, _ := json.Marshal(body)
 		reader = bytes.NewReader(raw)
 	}
+	// A request cut off because the run ended is not the server's doing,
+	// so it is not counted.
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, r.url+path, reader)
@@ -390,8 +393,8 @@ func (d *driver) call(ctx context.Context, rec *recorder, r *loadReplica, p *per
 	start := time.Now()
 	res, err := d.client.Do(req)
 	if err != nil {
-		if ctx.Err() == context.Canceled {
-			return 0 // the run ended; not the server's doing
+		if parent.Err() != nil {
+			return 0
 		}
 		rec.add(rt, time.Since(start), 0, "no answer")
 		return 0
@@ -400,7 +403,7 @@ func (d *driver) call(ctx context.Context, rec *recorder, r *loadReplica, p *per
 	_ = res.Body.Close()
 	took := time.Since(start)
 	if err != nil {
-		if ctx.Err() == context.Canceled {
+		if parent.Err() != nil {
 			return 0
 		}
 		rec.add(rt, took, 0, "answer cut off")
@@ -466,7 +469,14 @@ func (d *driver) run(t *testing.T, model *fakeModel) loadResult {
 
 	// The work the run left settles before the probe reads the background.
 	settle(model, 60*time.Second)
-	res.probes, res.probeNote = d.probe(people[0])
+	prober := people[0]
+	for _, p := range people {
+		if p.in.Load() {
+			prober = p
+			break
+		}
+	}
+	res.probes, res.probeNote = d.probe(prober)
 	res.verdicts = verdicts(d.cfg.Limits, res.routes)
 	return res
 }
@@ -538,6 +548,8 @@ type person struct {
 	login    string
 	name     string
 	personal string
+	// in is set once the person has signed in.
+	in atomic.Bool
 
 	mu sync.Mutex
 	// The console's list state (App.tsx runsRead).
@@ -602,6 +614,7 @@ func (p *person) live(ctx context.Context) {
 		}
 	}
 	p.d.signedIn.Add(1)
+	p.in.Store(true)
 	var wg sync.WaitGroup
 	// What the console reads as it opens on Home.
 	wg.Go(func() { p.get(ctx, rAgents, "/api/v1/agents", nil) })

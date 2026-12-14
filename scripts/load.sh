@@ -19,13 +19,23 @@ export HUMAGEN_LOAD_REPLICAS="${REPLICAS:-${HUMAGEN_LOAD_REPLICAS:-2}}"
 export HUMAGEN_LOAD_DURATION="${DURATION:-${HUMAGEN_LOAD_DURATION:-2m}}"
 export HUMAGEN_LOAD_REPORT="${REPORT:-${HUMAGEN_LOAD_REPORT:-$PWD/bin/load-report.md}}"
 
+# What this script starts or builds, it removes: the Postgres container
+# (with its volume) and the binary.
+container='' built=''
+cleanup() {
+	[ -z "$container" ] || docker rm -f -v "$container" >/dev/null 2>&1 || true
+	[ -z "$built" ] || rm -rf "$built"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
 if [ "${STATE:-postgres}" != memory ] && [ -z "${HUMAGEN_E2E_POSTGRES_URL:-}" ]; then
 	port=${PG_PORT:-55442}
 	name=humagen-load-pg-$port
+	container=$name
 	# --rm also removes the image's anonymous volume when the container goes.
 	docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=pg -p "127.0.0.1:$port:5432" \
 		pgvector/pgvector:pg17 -c max_connections=400 >/dev/null
-	trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT INT TERM
 	until docker exec "$name" pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
 	export HUMAGEN_E2E_POSTGRES_URL="postgres://postgres:pg@127.0.0.1:$port/postgres?sslmode=disable"
 fi
@@ -34,11 +44,12 @@ if [ "${STATE:-postgres}" = memory ]; then
 fi
 
 if [ -z "${HUMAGEN_E2E_BIN:-}" ]; then
-	bin=$(mktemp -d)/humagen
+	built=$(mktemp -d)
+	bin=$built/humagen
 	$GO build -o "$bin" ./cmd/humagenctl
 	export HUMAGEN_E2E_BIN="$bin"
 fi
 
-# Not exec: the trap above removes the Postgres container when the test ends.
+# Not exec: the trap above cleans up when the test ends.
 # No -race: the driver's own speed is part of what is measured.
 $GO test ./internal/e2e/ -run '^TestLoad$' -count=1 -v -timeout 3h
