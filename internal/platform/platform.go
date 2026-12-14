@@ -1512,9 +1512,7 @@ func (p *Platform) reconcile(ctx context.Context) {
 		}
 		p.ended(ctx, run)
 	}
-	for _, run := range p.Runs.Unfinished() {
-		p.settleFromLedger(ctx, run.Tenant, run.ID)
-	}
+	p.settleOpenRuns(ctx)
 }
 
 // settleFromLedger ends a run the ledger says is over, with the outcome the
