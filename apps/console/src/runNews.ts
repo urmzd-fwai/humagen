@@ -1,16 +1,9 @@
 import type { Run, RunEvent } from "./adapter.ts";
 import { reflects } from "./runsRead.ts";
 
-/**
- * How the console keeps its lists current from the workspace's run stream
- * without reading them whole on every event.
- *
- * An event names a run. The console reads again only the runs, sessions and
- * projects the events named (`GET /api/v1/runs?id=`, `GET /api/v1/sessions?id=`,
- * one project), and applies each to the list that holds it. A list is read
- * whole only when it may have missed events: on a reconnect, or when more
- * records changed at once than one read by id names.
- */
+// The console reads again only the records run events named, and applies
+// each to the list that holds it (App.tsx). A list is read whole only when
+// it may have missed events.
 
 /** The most records one read by id names, as the server allows (platform.MaxByID). */
 export const MAX_BY_ID = 50;
@@ -103,11 +96,9 @@ export class Pending {
 }
 
 /**
- * A list after some of its records were read again by id. A record read is
- * put in place of the one held, or ahead of the rest when none was held; one
- * asked for and not sent is no longer in the list (it ended up elsewhere,
- * was archived, or the reader may no longer read it). The rest are kept as
- * they are.
+ * A list after some of its records were read again by id: each read takes
+ * the place of the one held, or goes ahead of the rest; one asked for and
+ * not sent leaves the list (moved, archived, or no longer readable).
  */
 export function applyNamed<T extends { id: string }>(
   held: readonly T[],
@@ -162,11 +153,9 @@ export function threadsOf(
 }
 
 /**
- * The projects whose counts the runs read again changed, by name: "" is the
- * workspace's own. A run that started or ended changes how many runs its
- * project has in flight, and a new one may be its first conversation there.
- * A run that only parked or resumed changes neither, so its project is not
- * read again.
+ * The projects whose counts the runs read again changed, by name ("" is the
+ * workspace's own): those of runs that started or ended. A run that only
+ * parked or resumed changes no count.
  */
 export function countedProjects(runs: readonly Run[], counted: ReadonlySet<string>): string[] {
   return [...new Set(runs.filter((r) => counted.has(r.id)).map((r) => r.project ?? ""))];

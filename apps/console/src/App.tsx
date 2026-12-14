@@ -619,13 +619,10 @@ function Console({
         .then(setDay)
         .catch(() => {});
   }, [can]);
-  // The runs held, how many reads of the lists are in flight, and the run
-  // events that arrived since the lists were last brought up to date. The
-  // stream replays the bus each time it connects, and what the lists already
-  // show is not read again (runsRead.ts). An event is applied to what is held:
-  // only the runs, conversations and projects it named are read again
-  // (runNews.ts), and the lists are read whole only when one may have missed
-  // events.
+  // The runs held, the reads in flight, and the run events since the lists
+  // were brought up to date. What the lists show is not read again
+  // (runsRead.ts); an event's own records are read and put in place
+  // (runNews.ts).
   const runsRead = useRef<{
     held: Run[] | null;
     flying: number;

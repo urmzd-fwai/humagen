@@ -12,8 +12,8 @@ import (
 	"github.com/urmzd/humagen/pkg/runs"
 )
 
-// firstRun is the run a session's first message started.
-func firstRun(t *testing.T, v platform.SessionView) string {
+// byIDRun is the run a session's first message started.
+func byIDRun(t *testing.T, v platform.SessionView) string {
 	t.Helper()
 	for _, m := range v.Messages {
 		if m.Run != nil {
@@ -58,13 +58,13 @@ func TestARecordReadByIDIsTheRowItsListingShows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	await(t, p, firstRun(t, open), runs.Completed)
-	await(t, p, firstRun(t, vault), runs.Completed)
+	await(t, p, byIDRun(t, open), runs.Completed)
+	await(t, p, byIDRun(t, vault), runs.Completed)
 	child, err := p.StartSession(ctx, admin, platform.SessionInput{Parent: open.ID, Agent: "helper", Text: "Check one part"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	await(t, p, firstRun(t, child), runs.Completed)
+	await(t, p, byIDRun(t, child), runs.Completed)
 	asked := []string{vault.ID, open.ID, child.ID, "s_missing", open.ID, ""}
 
 	listed := func(who auth.Principal, q platform.SessionQuery) map[string]platform.SessionSummary {
