@@ -215,6 +215,63 @@ func TestTwoReplicas(t *testing.T) {
 		}
 	})
 
+	// A schedule's occurrence that falls due while no replica leads runs
+	// once: the leader is killed two seconds before a minute, the other
+	// replica leads some seconds after it, and fires the minute it missed
+	// from where the last leader kept its place in the schedule.
+	t.Run("a schedule due during a leader handover runs once", func(t *testing.T) {
+		leader, follower := a, b
+		if b.leading() > 0 {
+			leader, follower = b, a
+		}
+		if leader.leading() == 0 {
+			t.Fatal("no replica leads")
+		}
+		const name = "handover-watch"
+		created := time.Now()
+		leader.do(http.MethodPost, "/api/v1/schedules", `{"name":"`+name+`","expression":"* * * * *","agent":"streamer","text":"`+markStream+` on the minute","timezone":"UTC"}`, http.StatusCreated, nil)
+		// The leader reads the schedule and keeps where it starts within a
+		// few ticks; it is killed at :58 of a minute at least 5 s later.
+		kill := created.Add(5 * time.Second).Truncate(time.Minute).Add(58 * time.Second)
+		if kill.Before(created.Add(5 * time.Second)) {
+			kill = kill.Add(time.Minute)
+		}
+		time.Sleep(time.Until(kill))
+		missed := time.Now().Truncate(time.Minute).Add(time.Minute)
+		t.Logf("killing leader %s at %s; %s falls due before %s leads", leader.name, time.Now().Format(time.TimeOnly), missed.Format(time.TimeOnly), follower.name)
+		leader.signal(syscall.SIGKILL)
+		_ = leader.wait(30 * time.Second)
+		eventually(t, 60*time.Second, follower.name+" to take the lead", func() bool { return follower.leading() > 0 })
+		occurrence := fmt.Sprintf("%s@%d", name, missed.Unix())
+		count := func() int {
+			var listed struct {
+				Runs []struct {
+					TagID string `json:"tag_id"`
+				} `json:"runs"`
+			}
+			follower.do(http.MethodGet, "/api/runs", "", http.StatusOK, &listed)
+			n := 0
+			for _, r := range listed.Runs {
+				if r.TagID == occurrence {
+					n++
+				}
+			}
+			return n
+		}
+		eventually(t, 60*time.Second, "the missed occurrence "+occurrence+" to run", func() bool { return count() > 0 })
+		if !strings.Contains(follower.log.String(), "firing what schedules missed while no process led") {
+			t.Errorf("%s led before %s fell due: the handover did not exercise catch-up", follower.name, missed.Format(time.TimeOnly))
+		}
+		// A few more ticks: nothing fires it again.
+		time.Sleep(5 * time.Second)
+		if n := count(); n != 1 {
+			t.Fatalf("the missed occurrence ran %d times, want once", n)
+		}
+		follower.do(http.MethodDelete, "/api/v1/schedules/"+name, "", http.StatusNoContent, nil)
+		// Back to two replicas for what follows.
+		leader.start()
+	})
+
 	// A replica that is stopped mid-turn drains: it takes no new turn, waits
 	// out its grace, then hands the run back, and the other replica resumes
 	// it. A replica that crashes loses its claim when the lease runs out.

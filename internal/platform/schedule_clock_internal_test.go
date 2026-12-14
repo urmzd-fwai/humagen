@@ -14,6 +14,7 @@ import (
 
 	"github.com/urmzd/humagen/pkg/prefs"
 	"github.com/urmzd/humagen/pkg/state"
+	"github.com/urmzd/humagen/pkg/state/statetest"
 )
 
 // clockRig is the schedule clock on a time the test moves, driven one tick
@@ -291,10 +292,17 @@ func sameTimes(got []time.Time, want ...time.Time) bool {
 }
 
 // A schedule's occurrences that fall due while no process leads are fired by
-// the next leader, each once: not the one the last leader fired, and not
-// again after. The cursor kept moves with each.
+// the next leader, another process on the same stores, each once: not the
+// one the last leader fired, and not again after. The cursor kept moves
+// with each.
 func TestANewTermFiresWhatTheHandoverMissedOnce(t *testing.T) {
-	store, err := OpenSchedules(nil)
+	statetest.Processes(t, func(t *testing.T, a, b state.Store) {
+		testANewTermFiresWhatTheHandoverMissedOnce(t, a, b)
+	})
+}
+
+func testANewTermFiresWhatTheHandoverMissedOnce(t *testing.T, a, b state.Store) {
+	store, err := OpenSchedules(a)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,6 +320,11 @@ func TestANewTermFiresWhatTheHandoverMissedOnce(t *testing.T) {
 	first.end()
 
 	// No process leads from 09:00:30 to 09:25: 09:10 and 09:20 fall due.
+	// The other process leads next.
+	store, err = OpenSchedules(b)
+	if err != nil {
+		t.Fatal(err)
+	}
 	second := newClockTerm(t, store, at(9, 25, 0), time.Hour)
 	second.settle()
 	if got := second.fired(at(9, 25, 1)); !sameTimes(got["every-ten"], at(9, 10, 0), at(9, 20, 0)) || len(got) != 1 {
@@ -404,32 +417,44 @@ func TestAChangedScheduleIsNotCaughtUp(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, err := OpenSchedules(nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := store.Add(sc, About{}); err != nil {
-				t.Fatal(err)
-			}
-			if err := store.keepCursor("acme", sc.Name, scheduleCursor{At: at(9, 0), Version: 1}); err != nil {
-				t.Fatal(err)
-			}
-			if err := tc.change(store); err != nil {
-				t.Fatal(err)
-			}
-			// An edit is left out of the first read of a store opened
-			// before it; this store was, so the next leader reads it on
-			// its second tick.
-			term := newClockTerm(t, store, at(9, 25), time.Hour)
-			term.tick()
-			term.settle()
-			if got := term.fired(at(9, 25).Add(time.Second)); len(got) != 0 {
-				t.Fatalf("the changed schedule caught up %v", minutesOf(got[sc.Name]))
-			}
-			if got := term.fired(at(9, 30).Add(time.Second)); !sameTimes(got[sc.Name], at(9, 30)) {
-				t.Fatalf("at 09:30 the changed schedule fired %v", minutesOf(got[sc.Name]))
-			}
+			statetest.Processes(t, func(t *testing.T, a, b state.Store) {
+				changed, err := OpenSchedules(a)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := changed.Add(sc, About{}); err != nil {
+					t.Fatal(err)
+				}
+				if err := changed.keepCursor("acme", sc.Name, scheduleCursor{At: at(9, 0), Version: 1}); err != nil {
+					t.Fatal(err)
+				}
+				if err := tc.change(changed); err != nil {
+					t.Fatal(err)
+				}
+				// The next leader is the other process.
+				store, err := OpenSchedules(b)
+				if err != nil {
+					t.Fatal(err)
+				}
+				testAChangedScheduleIsNotCaughtUp(t, store, sc.Name)
+			})
 		})
+	}
+}
+
+func testAChangedScheduleIsNotCaughtUp(t *testing.T, store *Schedules, name string) {
+	t.Helper()
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 14, h, m, 0, 0, time.UTC) }
+	// An edit is left out of the first read of a store opened before it, so
+	// the next leader may read it on its second tick.
+	term := newClockTerm(t, store, at(9, 25), time.Hour)
+	term.tick()
+	term.settle()
+	if got := term.fired(at(9, 25).Add(time.Second)); len(got) != 0 {
+		t.Fatalf("the changed schedule caught up %v", minutesOf(got[name]))
+	}
+	if got := term.fired(at(9, 30).Add(time.Second)); !sameTimes(got[name], at(9, 30)) {
+		t.Fatalf("at 09:30 the changed schedule fired %v", minutesOf(got[name]))
 	}
 }
 

@@ -91,6 +91,27 @@ type Failures interface {
 	Save(deliverystate.Key, Refusal) (bool, error)
 }
 
+// Pauses keeps a client's rate-limit pause where every replica finds it, so
+// a pause the provider asked of one process holds the others' writes too.
+type Pauses interface {
+	// Load reads the pause kept: a zero Until when none is.
+	Load() (Pause, error)
+	// Save keeps a pause, unless one that ends later is kept.
+	Save(Pause) error
+}
+
+// Pause is a rate-limit pause: when it ends, and the refusal that asked for
+// it.
+type Pause struct {
+	Until   time.Time `json:"until"`
+	Refusal Refusal   `json:"refusal"`
+}
+
+// pauseRecheck is how long a guard believes what it last read of the shared
+// pause before it reads it again. A pause another replica was asked for
+// holds this one's writes within it.
+const pauseRecheck = 5 * time.Second
+
 // Config is what a guard is built from.
 type Config struct {
 	Policy Policy
@@ -101,6 +122,9 @@ type Config struct {
 	Attrs []any
 	// Failures keeps stopped messages. Nil keeps them in this guard only.
 	Failures Failures
+	// Pauses keeps the client's rate-limit pause. Nil keeps it in this
+	// guard only.
+	Pauses Pauses
 	// OnStopped is called once when a message's delivery stops, after it was
 	// recorded. An Acknowledgement is not reported here.
 	OnStopped func(context.Context, deliverystate.Key, Refusal)
@@ -142,6 +166,10 @@ type Guard struct {
 	pausedUntil time.Time
 	strikes     int
 	lastRate    *Refusal
+	// sharedAt is when the shared pause was last read, and sharing is set
+	// while a read is in flight.
+	sharedAt time.Time
+	sharing  bool
 	// consecutive counts refused writes since the last accepted one.
 	consecutive int
 	// open is set from the circuit opening until a write is accepted again.
@@ -237,6 +265,7 @@ func (g *Guard) health(now time.Time) Health {
 // Held reports whether no write of the client would be sent now, and until
 // when. A caller that only writes can skip its work.
 func (g *Guard) Held() (time.Time, bool) {
+	g.adopt()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.now()
@@ -251,6 +280,47 @@ func (g *Guard) Held() (time.Time, bool) {
 		return g.retryAt, true
 	}
 	return time.Time{}, false
+}
+
+// adopt reads the shared pause when what was last read of it is older than
+// pauseRecheck, and holds this guard's writes until a pause kept there
+// ends. A pause adopted so is another replica's: it adds no strike here and
+// says nothing to OnHealth, which that replica told. A store that cannot be
+// read holds nothing, and is read again after pauseRecheck.
+func (g *Guard) adopt() {
+	if g.cfg.Pauses == nil {
+		return
+	}
+	g.mu.Lock()
+	now := g.now()
+	if g.sharing || now.Before(g.sharedAt.Add(pauseRecheck)) {
+		g.mu.Unlock()
+		return
+	}
+	g.sharing = true
+	g.mu.Unlock()
+	p, err := g.cfg.Pauses.Load()
+	g.mu.Lock()
+	g.sharing, g.sharedAt = false, now
+	if err == nil && p.Until.After(g.pausedUntil) && now.Before(p.Until) {
+		g.pausedUntil = p.Until
+		r := p.Refusal
+		g.lastRate = &r
+	}
+	g.mu.Unlock()
+	if err != nil {
+		g.log.Warn("egress: the shared rate-limit pause could not be read", append(append([]any{}, g.cfg.Attrs...), "error", err)...)
+	}
+}
+
+// share keeps a rate-limit pause where every replica reads it.
+func (g *Guard) share(p Pause) {
+	if g.cfg.Pauses == nil {
+		return
+	}
+	if err := g.cfg.Pauses.Save(p); err != nil {
+		g.log.Warn("egress: a rate-limit pause could not be shared, so other replicas keep writing until they are refused", append(append([]any{}, g.cfg.Attrs...), "error", err)...)
+	}
 }
 
 func keyID(k deliverystate.Key) string { b, _ := json.Marshal(k); return string(b) }
@@ -366,6 +436,7 @@ func (g *Guard) record(write bool, key *deliverystate.Key, probe bool, r *Refusa
 	role := g.role(key)
 	var lines []func()
 	var changed *Health
+	var shared *Pause
 	note := func(h Health) { changed = &h }
 	if probe {
 		g.probing = false
@@ -420,6 +491,7 @@ func (g *Guard) record(write bool, key *deliverystate.Key, probe bool, r *Refusa
 			m.last = &kept
 		}
 		paused := g.pausedUntil
+		shared = &Pause{Until: paused, Refusal: kept}
 		lines = append(lines, func() {
 			g.log.Warn("egress: rate limited, every write of this client is paused", append(append([]any{}, g.cfg.Attrs...), append(kept.Attrs(), "until", paused.UTC().Format(time.RFC3339), "strikes", g.strikes)...)...)
 		})
@@ -489,6 +561,9 @@ func (g *Guard) record(write bool, key *deliverystate.Key, probe bool, r *Refusa
 	g.mu.Unlock()
 	for _, line := range lines {
 		line()
+	}
+	if shared != nil {
+		g.share(*shared)
 	}
 	if changed != nil && g.cfg.OnHealth != nil {
 		g.cfg.OnHealth(*changed)
@@ -614,6 +689,9 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	att := attemptFrom(req.Context())
 	key := att.current()
 	write := t.c.Write(req)
+	if write {
+		t.g.adopt()
+	}
 	blocked, probe := t.g.admit(t.c.Provider(), write, key)
 	if blocked != nil {
 		att.touch(key)

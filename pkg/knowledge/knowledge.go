@@ -185,9 +185,11 @@ type Store struct {
 	kept *state.Table[stored]
 	dir  *state.Tenants
 	read *readCache
-	mu   sync.RWMutex // guards dense
+	mu   sync.RWMutex // guards dense and shared
 	// dense is the embedder and its background indexer; nil is lexical only.
 	dense *denseIndex
+	// shared leaves the sweep of every tenant to Sweeps (ShareSweeps).
+	shared bool
 }
 
 // stored is one record: a source, a document, a document's passages or
@@ -849,7 +851,7 @@ func (s *Store) add(tenant, name, title, uri, text, by string, at time.Time, exp
 	if err != nil {
 		return Document{}, writeErr(err)
 	}
-	s.nudge()
+	s.nudge(tenant)
 	return *doc, nil
 }
 
@@ -1022,7 +1024,7 @@ func (s *Store) replace(tenant, name, id, title, text, digest string, at time.Ti
 		return Document{}, writeErr(err)
 	}
 	if !restored {
-		s.nudge()
+		s.nudge(tenant)
 	}
 	return out, nil
 }

@@ -12,7 +12,8 @@ a Slack message. The Humagen SDK's connector commits each event of the run to th
 message's delivery state, marks it pending, and writes it. When the write
 fails the message stays pending, and the connector's `Flush` writes every
 pending message again. The platform calls `Flush` for every client once a
-second, on every replica.
+second. It used to do so on every replica; the delivery state is shared, so
+the leader alone does it now.
 
 So a write the surface refuses for good was sent again every second for as
 long as its row was pending. The row is in the database (`orchestration_sink_state`,
@@ -91,8 +92,11 @@ from those fields, so the connector's own errors carry them and nothing more.
 ## Feedback polls and status reactions
 
 The platform reads the reactions on each delivered GitHub answer, one answer
-per client every 15 seconds, for feedback (`pollSurfaceFeedback`). The read
-runs under a guard attempt, so the platform learns GitHub's status:
+per client every 15 seconds across every replica, for feedback
+(`pollSurfaceFeedback`). The poll is claimed: a replica that finds the
+client's cursor due moves the cursor's time on at the version it read, and
+only the replica whose write lands reads GitHub. The read runs under a guard
+attempt, so the platform learns GitHub's status:
 
 - A failed read waits out a backoff on the answer's own poll row: 30 seconds,
   doubling up to 15 minutes. The cursor moves on, so one answer never holds
@@ -131,9 +135,15 @@ other runs and other clients are never taken for a delivery's own.
 
 ## Limits
 
-- The guard is per client and per process. Each replica learns of a rate
-  limit or opens its circuit from its own refused write. A stopped message is
-  shared: it is in the state store.
+- The guard is per client and per process, and shares what the provider
+  asked for. A rate-limit pause is kept in the state store (`egress_pauses`,
+  one record per client, the later end kept), and each replica's guard reads
+  it at most every 5 seconds, so a pause GitHub or Slack asked of one replica
+  holds every replica's writes of the client within 5 seconds. A pause a
+  replica adopts adds no strike there and is not reported to the connection
+  health again. A store that cannot be read holds nothing. The circuit is
+  still each replica's own: it opens from that replica's refused writes. A
+  stopped message is shared: it is in the state store.
 - Two replicas that hold the same pending message at the same moment may each
   send it once before either records the refusal.
 - A stopped message stays stopped. Granting the permission delivers the next

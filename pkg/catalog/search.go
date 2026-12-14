@@ -214,11 +214,25 @@ type denseIndex struct {
 	model    string
 	wake     chan struct{}
 	log      *slog.Logger
+	// shared is the store's ShareSweeps: the indexer sweeps only the
+	// tenants nudged, which dirty holds, or every tenant once more than
+	// maxNudged were.
+	shared bool
+	mu     sync.Mutex
+	dirty  map[string]struct{}
+	all    bool
 }
+
+// maxNudged bounds the tenants an indexer keeps between sweeps.
+const maxNudged = 1024
 
 // UseEmbedder turns on hybrid search. Entries without a vector from e are
 // embedded in the background until ctx is done. It is called once, at
 // start. A nil e leaves the store lexical.
+//
+// The indexer sweeps every tenant at start, every retryEvery and after each
+// crawl, unless ShareSweeps was called first: then it sweeps only the
+// tenants this process crawled, and Sweeps does the rest.
 func (s *Store) UseEmbedder(ctx context.Context, e Embedder, log *slog.Logger) {
 	if e == nil {
 		return
@@ -226,12 +240,48 @@ func (s *Store) UseEmbedder(ctx context.Context, e Embedder, log *slog.Logger) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	d := &denseIndex{embedder: e, model: e.Model(), wake: make(chan struct{}, 1), log: log}
+	d := &denseIndex{embedder: e, model: e.Model(), wake: make(chan struct{}, 1), log: log, dirty: map[string]struct{}{}}
 	s.mu.Lock()
+	d.shared = s.shared
 	s.dense = d
 	s.mu.Unlock()
 	go s.index(ctx, d)
-	d.nudge()
+	if !d.shared {
+		d.nudge("")
+	}
+}
+
+// ShareSweeps is for a store that more than one process shares: each
+// process's indexer embeds only what that process crawled, and the sweep of
+// every tenant, which finds what a missed nudge or a failed batch left and
+// what a new model must embed again, runs where Sweeps runs, once per
+// deployment. Call it before UseEmbedder.
+func (s *Store) ShareSweeps() {
+	s.mu.Lock()
+	s.shared = true
+	s.mu.Unlock()
+}
+
+// Sweeps sweeps every tenant now and every retryEvery until ctx is done. It
+// does nothing without an embedder. A sweep that fails is logged and left
+// for the next.
+func (s *Store) Sweeps(ctx context.Context) {
+	d := s.embedder()
+	if d == nil {
+		return
+	}
+	tick := time.NewTicker(retryEvery)
+	defer tick.Stop()
+	for {
+		if err := s.sweep(ctx, d); err != nil && ctx.Err() == nil {
+			d.log.Warn("catalog: entries not embedded; will retry", "model", d.model)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 func (s *Store) embedder() *denseIndex {
@@ -240,16 +290,42 @@ func (s *Store) embedder() *denseIndex {
 	return s.dense
 }
 
-func (s *Store) nudge() { s.embedder().nudge() }
+func (s *Store) nudge(tenant string) { s.embedder().nudge(tenant) }
 
-func (d *denseIndex) nudge() {
+// nudge asks the indexer to look for a tenant's entries without vectors, or
+// every tenant's for "". It never blocks: one pending nudge covers any
+// number of crawls.
+func (d *denseIndex) nudge(tenant string) {
 	if d == nil {
 		return
 	}
+	d.mu.Lock()
+	if d.dirty == nil {
+		d.dirty = map[string]struct{}{}
+	}
+	if _, kept := d.dirty[tenant]; tenant == "" || !kept && len(d.dirty) >= maxNudged {
+		d.all = true
+	} else {
+		d.dirty[tenant] = struct{}{}
+	}
+	d.mu.Unlock()
 	select {
 	case d.wake <- struct{}{}:
 	default:
 	}
+}
+
+// nudged is what the indexer was nudged for since it last looked: every
+// tenant, or these.
+func (d *denseIndex) nudged() (all bool, tenants []string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	all, d.all = d.all, false
+	for t := range d.dirty {
+		tenants = append(tenants, t)
+	}
+	clear(d.dirty)
+	return all, tenants
 }
 
 func (d *denseIndex) query(parent context.Context, text string) ([]float32, string) {
@@ -267,16 +343,31 @@ func (d *denseIndex) query(parent context.Context, text string) ([]float32, stri
 }
 
 func (s *Store) index(ctx context.Context, d *denseIndex) {
-	tick := time.NewTicker(retryEvery)
-	defer tick.Stop()
+	var retry <-chan time.Time
+	if !d.shared {
+		tick := time.NewTicker(retryEvery)
+		defer tick.Stop()
+		retry = tick.C
+	}
 	for {
+		all := true
+		var tenants []string
 		select {
 		case <-ctx.Done():
 			return
 		case <-d.wake:
-		case <-tick.C:
+			all, tenants = d.nudged()
+		case <-retry:
 		}
-		if err := s.sweep(ctx, d); err != nil && ctx.Err() == nil {
+		var err error
+		if all || !d.shared {
+			err = s.sweep(ctx, d)
+		} else {
+			for _, tenant := range tenants {
+				err = errors.Join(err, s.sweepTenant(ctx, d, tenant))
+			}
+		}
+		if err != nil && ctx.Err() == nil {
 			d.log.Warn("catalog: entries not embedded; will retry", "model", d.model)
 		}
 	}
@@ -292,6 +383,21 @@ var errStop = errors.New("catalog: sweep stopped")
 // same.
 func (s *Store) sweep(ctx context.Context, d *denseIndex) error {
 	err := s.dir.Each(func(tenant string) error {
+		if ctx.Err() != nil {
+			return errStop
+		}
+		return s.sweepTenant(ctx, d, tenant)
+	})
+	if errors.Is(err, errStop) {
+		return nil
+	}
+	return err
+}
+
+// sweepTenant embeds one tenant's entries without a vector from d's model,
+// connector by connector, as sweep does.
+func (s *Store) sweepTenant(ctx context.Context, d *denseIndex, tenant string) error {
+	err := func() error {
 		cs, err := s.Connectors(tenant)
 		if err != nil {
 			return err
@@ -360,7 +466,7 @@ func (s *Store) sweep(ctx context.Context, d *denseIndex) error {
 			}
 		}
 		return nil
-	})
+	}()
 	if errors.Is(err, errStop) {
 		return nil
 	}

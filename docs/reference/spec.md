@@ -863,8 +863,10 @@ humagenctl worker -f humagen.yaml              # as many as the queue needs
 
 Whatever its role, every process on one database campaigns for leadership,
 and only the leader runs the work done once per deployment: the reconciler,
-schedules, inbox retention, email notices, knowledge source refresh and
-catalog crawls. The leader holds a session advisory lock on its process's
+schedules, inbox retention, email notices, knowledge source refresh, catalog
+crawls, the flush of pending Slack and GitHub writes, and the sweep that
+embeds what each workspace's knowledge and catalog still lack. Each process
+embeds what it wrote itself. The leader holds a session advisory lock on its process's
 election connection, which every lease the process holds shares (Postgres
 connections); when that connection ends, the lock goes with it and another process
 takes over within about ten seconds: it waits out the old leader's last check, so two terms never overlap while the old leader can still reach the database. On memory stores the one process
