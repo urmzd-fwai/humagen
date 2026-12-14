@@ -125,6 +125,11 @@ func (p *Platform) retainHistory(ctx context.Context) {
 func (p *Platform) retainSessions(ctx context.Context, tenant string, rule spec.SessionRetention, before time.Time) {
 	after := p.history.cursor(tenant, p.now())
 	acted := 0
+	defer func() {
+		if acted > 0 {
+			p.log.Info("platform: session retention put sessions away", "tenant", tenant, "action", rule.Action, "sessions", acted)
+		}
+	}()
 	for acted < historyActions && ctx.Err() == nil {
 		page, next, err := p.Threads.Idle(tenant, before, after, historyPage)
 		if err != nil {
@@ -173,9 +178,6 @@ func (p *Platform) retainSessions(ctx context.Context, tenant string, rule spec.
 		if len(page) < historyPage {
 			break
 		}
-	}
-	if acted > 0 {
-		p.log.Info("platform: session retention put sessions away", "tenant", tenant, "action", rule.Action, "sessions", acted)
 	}
 }
 
@@ -265,6 +267,11 @@ func (p *Platform) putAway(tenant string, th threads.Thread, action string, befo
 // latest run changed before before and that has no run in flight.
 func (p *Platform) retainRuns(ctx context.Context, tenant, rule string, before time.Time) {
 	after, acted := "", 0
+	defer func() {
+		if acted > 0 {
+			p.log.Info("platform: run retention removed sessions' runs from the run index", "tenant", tenant, "sessions", acted)
+		}
+	}()
 	for acted < historyActions && ctx.Err() == nil {
 		page, next, err := p.Runs.IdleThreads(tenant, before, after, historyPage)
 		if err != nil {
@@ -294,9 +301,6 @@ func (p *Platform) retainRuns(ctx context.Context, tenant, rule string, before t
 		if len(page) < historyPage {
 			break
 		}
-	}
-	if acted > 0 {
-		p.log.Info("platform: run retention removed sessions' runs from the run index", "tenant", tenant, "sessions", acted)
 	}
 }
 
