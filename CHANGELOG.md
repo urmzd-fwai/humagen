@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.294.1 -->
+## 0.294.1 (2026-12-14)
+
+### Bug Fixes
+
+- **runtime**: resume approved tool calls with valid Anthropic inputs (#865) ([531f282](https://github.com/urmzd/humagen/commit/531f282e5037eaa31207c4a22fc7b400968d8863))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.294.0...v0.294.1)
+
+
 <!-- sr:release 0.294.0 -->
 ## 0.294.0 (2026-12-14)
 
