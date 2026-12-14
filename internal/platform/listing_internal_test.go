@@ -145,6 +145,9 @@ func refThreadPage(p *Platform, tenant string, q runs.ThreadQuery, seer *Seer) (
 // membership index and paging by activity: every record the query selects,
 // sorted, then cut.
 func refSessionsPage(p *Platform, who auth.Principal, q SessionQuery, limit int, after string) ([]SessionSummary, string, error) {
+	if q.Parent != "" && !p.seesParent(who, q.Parent) {
+		return nil, "", threads.ErrNotFound
+	}
 	heads, _, err := p.Threads.Summaries(who.Tenant, func(th threads.Thread) bool { return q.selects(th, who.Subject) })
 	if err != nil {
 		return nil, "", err
@@ -221,7 +224,8 @@ func walk[T any](t *testing.T, read func(after string) ([]T, string, error)) []s
 	for range 200 {
 		page, next, err := read(after)
 		if err != nil {
-			t.Fatal(err)
+			// A listing refused is refused alike.
+			return append(out, "refused: "+err.Error())
 		}
 		out = append(out, marshalled(t, page)+" next="+next)
 		if next == "" {
