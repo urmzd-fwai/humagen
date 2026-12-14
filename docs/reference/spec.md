@@ -185,6 +185,7 @@ spec:
     max_depth: 4            # 1 to 7: a deeper call would pass the bus's hop limit of 8
     max_fan_out: 16
     isolated_working_files: false
+    event_partitions: 1     # 1 to 64: parts each workspace's run events are split into, by run, so several servers fold them (same on every server)
     # There is no built-in model or offline stand-in. The platform's own agents
     # (writer, analyst, builder, reviewers) ship with a chain, anthropic then
     # openai then google, and run on the first one a declared or
@@ -860,6 +861,31 @@ stores' lock admits one process per database
 ([limits at scale](../architecture/overview.md#limits-at-scale)), so a
 deployment runs one process, with `role: all`, until the stores read the
 database per request. The roles and the election are in place for that step.
+
+### Folding a workspace's events
+
+The servers fold each workspace's run events into the run index, the journal
+and what runs spend, and then act on each run that ended. With
+`execution.event_partitions: 1`, the default, one server at a time folds a
+workspace's events. A larger number splits them into that many parts, by
+run: one run's events stay in order in one part, and the parts spread across
+the servers, so more servers fold one busy workspace faster. The System
+example above sets it under `execution`.
+
+- Give every server the same number. During a rollout that changes it, the
+  servers on the old number and those on the new one both fold the events;
+  each event is safe to fold twice.
+- Each server writes a record every 5 seconds, and reads only the parts it
+  owns by the live records, so a server that starts or stops moves only its
+  share. A server that stops hands its parts on within about 5 seconds; one
+  that dies, within about 20.
+- Each part holds a lease and a reader on the bus while its workspace is
+  watched, and each part's reader reads all of its workspace's run events
+  and passes over the other parts'. Pick the number from the servers you run
+  at most, not from the number of workspaces.
+- A run's ending (its answer, its surface reply, alerts, housekeeping) runs
+  on a pool of 32 workers in the server that folded it, so a slow one holds
+  up no other run.
 
 ### Links on GitHub
 

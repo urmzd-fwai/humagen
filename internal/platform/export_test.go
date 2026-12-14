@@ -100,7 +100,7 @@ func (p *Platform) Retry(ctx context.Context, who auth.Principal, runID string) 
 }
 
 // Ended acts on a run's ending again, as a second report of it would.
-func (p *Platform) Ended(ctx context.Context, run runs.Run) { p.ended(ctx, run) }
+func (p *Platform) Ended(ctx context.Context, run runs.Run) { p.endNow(ctx, run) }
 
 // CallApproval is callApproval, the decision the call tool will ask orchestration to
 // hold a call on.

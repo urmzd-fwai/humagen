@@ -81,8 +81,21 @@ const conversationMemoryPrompt = "Below is one exchange in a conversation, betwe
 	"about the people themselves. Reply NONE if there is nothing.\n\n" +
 	"Person: %s\n%s: %s"
 
-// ended resumes the durable completion actions for a terminal run.
+// ended acts on a run's ending: it hands the run to this process's endings
+// (endings.go), so a fold or a reconcile pass goes on at once, or acts on it
+// here when they are not running or are full.
 func (p *Platform) ended(ctx context.Context, run runs.Run) {
+	if p.endings.add(run) {
+		return
+	}
+	p.endNow(ctx, run)
+}
+
+// endNow resumes the durable completion actions for a terminal run.
+func (p *Platform) endNow(ctx context.Context, run runs.Run) {
+	if p.beforeEnding != nil {
+		p.beforeEnding(run)
+	}
 	completion, err := p.Runs.ClaimCompletion(ctx, run, p.now())
 	if err != nil {
 		p.log.Error("platform: completion could not be claimed", "run", run.ID, "error", err)

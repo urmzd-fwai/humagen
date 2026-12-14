@@ -558,7 +558,20 @@ tenants do not wait on each other. Egress, the observer and orchestration's disp
 read through consumer groups (RFC 0006): a cursor and a lease per group and
 tenant in `orchestration_consumers`, so one replica at a time handles a tenant's
 events for each, another takes over when its lease expires (15 seconds by
-default), and it resumes from the last cursor committed. the durable Postgres
+default), and it resumes from the last cursor committed. The observer's two
+groups may be split into parts by run (`execution.event_partitions`,
+`internal/platform/event_partitions.go`): part `fnv32a(run) mod n` of each is
+a consumer group of its own, so one run's events stay in order on one
+replica while a busy tenant's runs fold on several. Each process folding
+events writes a record in the shared store every 5 seconds
+(`event_members`), and joins only the parts it owns by rendezvous hashing
+over the live records, so a start or a stop moves only its share; a process
+that starts watching a tenant tells the others through `bus.Notices`. Until
+the bus can read one part in its query, each part's member reads the
+tenant's whole run stream and passes over the other parts' events. The run
+fold hands a run that ended to a pool of 32 workers in its process
+(`internal/platform/endings.go`), so its completion actions never hold the
+events behind it. The durable Postgres
 queue still has no delta log; the bus carries every event, so streaming does
 not need it.
 
@@ -1894,7 +1907,9 @@ routes too long for a table column. Each is followed by its state.
 - Readiness and graceful drain: `GET /readyz` (`internal/ready`: started, the database answers, not draining; `/healthz` stays liveness); on SIGTERM the server leaves rotation, refuses new turns with 503 and `Retry-After` (`platform.ErrDraining`), claims only runs its held runs called, waits up to `server.drain_grace` for runs in flight, gives open requests `server.shutdown_timeout`, then hands back what is left uncharged for another process to resume
   - Built, tested: the claim gate on the durable memory queue (`TestADrainStopsClaims`, `TestADrainStillClaimsWhatHeldWorkCalled`, `TestTheGateCountsWhatIsHeld`), refusal of new turns (`TestADrainingPlatformRefusesNewTurns`), the probe's states (`internal/ready`), and `serve` ready then stopping on SIGTERM (`TestServeIsReadyAndStopsOnSIGTERM`). Across two processes on Postgres by the two-replica end-to-end check below
 - Durable run completion
-  - Built: each terminal index transition atomically leaves pending completion work. The observer and leader reconciler claim fenced leases, persist per-action success, and retry failures after restart. Admission release, operation outcomes, usage settlement, alerts, open questions, attached-child stops, scheduled/delegated answers and title/memory housekeeping resume independently. Settlement receipts retain the original cost delta; alert receipts and one-shot inbox/announcement keys make interrupted delivery safe to retry. Pending scans rotate bounded pages across tenants. Tested on memory and Postgres with interrupted transitions, lease takeover, stale owners, storage failures and answer replay. Applies to runs ending after this release; historical completions are not replayed.
+  - Built: each terminal index transition atomically leaves pending completion work. The observer and leader reconciler hand it to the process's pool of ending workers (32 at once, 1,024 waiting; a caller acts on it itself when the pool is full), which claim fenced leases, persist per-action success, and retry failures after restart. Admission release, operation outcomes, usage settlement, alerts, open questions, attached-child stops, scheduled/delegated answers and title/memory housekeeping resume independently. Settlement receipts retain the original cost delta; alert receipts and one-shot inbox/announcement keys make interrupted delivery safe to retry. Pending scans rotate bounded pages across tenants. Tested on memory and Postgres with interrupted transitions, lease takeover, stale owners, storage failures and answer replay. Applies to runs ending after this release; historical completions are not replayed.
+- A workspace's events folded across replicas: `execution.event_partitions` (1 to 64, default 1) splits the observer groups into parts by run, each a consumer group with its own lease and cursor, placed on the live processes by rendezvous hashing over records each writes every 5 seconds (`event_members`); a part's first cursor is the unsplit group's, so turning it on does not fold again what that group folded; one run's events are folded in order by one process
+  - Built, tested: two processes on one store share a tenant's four parts, each event folded once and each run's in order by the process that owns its part (`TestTwoProcessesFoldOneTenantsPartsOnceAndInOrder`, memory, and Postgres in CI), a part passes over other parts' events and commits past them (`TestAPartReadsOnlyItsRuns`), a joining process takes parts only from no one (`TestPartsMoveOnlyToAProcessThatJoins`), and a held ending holds up no other run's fold or ending (`TestASlowEndingHoldsUpNoOtherRun`). Not yet: each part's member reads the tenant's whole run stream (the SDK's bus cannot yet read one part in its query), and egress and the system event groups are still one consumer per tenant
 - Two replicas end to end (`internal/e2e`, `scripts/two-replica.sh`): two `humagenctl serve` processes on one Postgres with a fake Anthropic model
   - Built, run locally. A run started on one replica streams live to a reader on the other, first event included, with the same events once each; a question asked through one is answered through the other; a replica stopped mid-turn (SIGTERM) leaves rotation, drains and hands the run back, and one killed (SIGKILL) loses it when its lease runs out, and either way the other replica finishes it, folds its events and takes the lead. The running-replica harness accepts `HUMAGEN_E2E_HOST` for public-host authentication through port forwards, with regression coverage for readiness, API calls and streams. Not yet run on GKE (the server's HPA holds one replica)
 - Call policies: each agent says which agents may call it (`anyone`, `listed`, `none`) and which calls wait for a person. `GET`/`PUT /api/v1/agents/{name}/call-policy` (`agents:read`/`agents:write`), enforced in the call path beside the caller's spawn allowlist, and the `call_agent` tool offers only callees that admit the caller

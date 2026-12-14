@@ -634,11 +634,23 @@ type Execution struct {
 	// IsolatedWorkingFiles enables durable file checkpoints in compatible
 	// isolated images when the platform has shared state and blobs.
 	IsolatedWorkingFiles bool `json:"isolated_working_files,omitempty"`
+	// EventPartitions is how many parts each workspace's run events are
+	// split into, by run, for the servers to fold: each part is read by
+	// one server at a time, and the parts spread across the servers, so
+	// more servers fold one busy workspace faster. Every server of a
+	// deployment must have the same value. Left out, 1: one server folds a
+	// workspace's events at a time. At most MaxEventPartitions.
+	EventPartitions int `json:"event_partitions,omitempty"`
 	// RetiredBuiltin is what execution.builtin held: the model the
 	// platform's agents once ran on. It is no longer read. A config that
 	// still has it loads with a note (Parse), and it is never written.
 	RetiredBuiltin json.RawMessage `json:"builtin,omitempty"`
 }
+
+// MaxEventPartitions is the most parts execution.event_partitions may split
+// a workspace's run events into. Each part holds a consumer lease and a
+// reader on the bus while its workspace is active.
+const MaxEventPartitions = 64
 
 // Rooms is how a conversation with many readers is read, and how fast runs
 // start in it (pkg/rooms). Each default is far above what an ordinary
@@ -744,6 +756,9 @@ func (s *System) Defaults() {
 	if sp.Execution.Concurrency == 0 {
 		sp.Execution.Concurrency = 4
 	}
+	if sp.Execution.EventPartitions == 0 {
+		sp.Execution.EventPartitions = 1
+	}
 	if sp.Server.DrainGrace == "" {
 		sp.Server.DrainGrace = DefaultDrainGrace.String()
 	}
@@ -818,6 +833,9 @@ func (s System) check(kinds Kinds) error {
 	// more, so the deepest child must stay within the bus's hop limit.
 	if d := sp.Execution.MaxDepth; d < 0 || d > bus.DefaultMaxHops-1 {
 		return fmt.Errorf("system: execution.max_depth: %d is outside 1 to %d, the bus's hop limit less one", d, bus.DefaultMaxHops-1)
+	}
+	if n := sp.Execution.EventPartitions; n < 0 || n > MaxEventPartitions {
+		return fmt.Errorf("system: execution.event_partitions: %d is outside 1 to %d", n, MaxEventPartitions)
 	}
 	if _, err := sp.Rooms.Config(); err != nil {
 		return fmt.Errorf("system: %w", err)
