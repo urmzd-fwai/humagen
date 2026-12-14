@@ -338,3 +338,72 @@ func TestOperationsPassesReadDueWorkFromTheIndexes(t *testing.T) {
 		t.Fatalf("an operations pass costs more with more assignments:\n10:  %v\n1200: %v", quiet[10], quiet[1200])
 	}
 }
+
+// A pass of workspace maintenance maintains workspaces at once, never more
+// than maintenance.workers of them, and still visits every one.
+func TestMaintenanceRunsWorkspacesAtOnceUpToItsWorkers(t *testing.T) {
+	for _, workers := range []int{1, 3} {
+		p, err := New(Config{Workspace: t.TempDir(), MaintenanceWorkers: workers})
+		if err != nil {
+			t.Fatal(err)
+		}
+		const n = 7
+		at := time.Now().UTC()
+		for i := range n {
+			if err := p.Projects.EnsureRoot(fmt.Sprintf("ws-%d", i), "test", at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var (
+			mu       sync.Mutex
+			in, most int
+			visited  = map[string]bool{}
+			release  = make(chan struct{})
+		)
+		p.maintenance.passing = func(tenant string) func() {
+			mu.Lock()
+			in++
+			most = max(most, in)
+			visited[tenant] = true
+			mu.Unlock()
+			<-release
+			return func() {
+				mu.Lock()
+				in--
+				mu.Unlock()
+			}
+		}
+		done := make(chan error, 1)
+		go func() { done <- p.MaintainWorkspace(t.Context()) }()
+		// The first workspaces wait until as many as the workers are in.
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			mu.Lock()
+			now := in
+			mu.Unlock()
+			if now == workers {
+				break
+			}
+			if time.Now().After(deadline) {
+				close(release)
+				t.Fatalf("%d workers: %d workspaces were maintained at once, want %d", workers, now, workers)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		close(release)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		if most != workers {
+			t.Fatalf("%d workers: at most %d workspaces at once", workers, most)
+		}
+		for i := range n {
+			if !visited[fmt.Sprintf("ws-%d", i)] {
+				t.Fatalf("%d workers: ws-%d was not maintained", workers, i)
+			}
+		}
+		mu.Unlock()
+		_ = p.Close()
+	}
+}

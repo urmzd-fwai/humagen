@@ -291,6 +291,10 @@ type Config struct {
 	// Concurrency is how many runs execute at once. Zero means
 	// defaultConcurrency.
 	Concurrency int
+	// MaintenanceWorkers is how many workspaces the leader's pass of
+	// workspace maintenance maintains at once (maintenance.workers). Zero
+	// means spec.DefaultMaintenanceWorkers.
+	MaintenanceWorkers int
 	// Role is which parts of the platform this process runs: all of them
 	// (the default), the API only, or the turns only. A role other than all
 	// shares the run queue with other processes, so it needs Backends'

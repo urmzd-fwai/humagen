@@ -660,7 +660,8 @@ Admission and spend are counted in the shared store on Postgres (see [Storage](#
   days, of the runs the recipient may read. It is for the agent's manager,
   else `role:admin`, and opens Agent > Evals. A pass runs in the background
   after a rating with a reason, a failed check and a decided candidate, and
-  on the leader every 15 minutes. It caps 3 open for each recipient and 20
+  on the leader every 15 minutes, `maintenance.workers` workspaces at once
+  (4 by default). It caps 3 open for each recipient and 20
   in a workspace, expires after 28 days, and resolves what has no cause.
   Dismissals are kept per key in `pkg/alerts`, at most 500 a workspace for
   90 days. Only recipients list, change and acknowledge a suggestion, and it

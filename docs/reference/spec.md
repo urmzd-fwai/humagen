@@ -218,6 +218,9 @@ spec:
     max_runs_per_minute: 600   # runs one conversation starts in any minute
     max_runs_per_person: 25    # runs one person has in flight at once
 
+  maintenance:              # the leader's pass of workspace maintenance, every 15 minutes
+    workers: 4              # workspaces one pass maintains at once: 1 to 64
+
   secret_env:               # variables a workspace's clients may reference, by tenant
     default: [HUMAGEN_SLACK_TOKEN]
 
@@ -666,6 +669,15 @@ message past them is refused in the message's `refused`. Only a run a person
 or a surface started counts: a call between agents is its root's work, and a
 schedule's or an eval's run is asked by nobody. With `stores.kind: postgres`
 the counts are shared by every replica.
+
+### Workspace maintenance
+
+The leader passes over every workspace every 15 minutes to raise and resolve
+[suggestions](#suggestions). `maintenance.workers` is how many workspaces one
+pass maintains at once, 4 when left out and at most 64. Each workspace is
+maintained under its own lock, so a pass over many workspaces takes about the
+time of the slowest few. More workers read the stores more at once: raise it
+with the database's connections in mind.
 
 ### OpenTelemetry
 
@@ -2226,6 +2238,7 @@ and each job's last 7 days, `naming` ("Session naming") first.
 | Concurrency, depth and fan-out | System | protects the process |
 | Where a run's tools execute (`sandbox`) | System | the isolation boundary is the host's |
 | A conversation's readers, run rate and runs per person (`rooms`) | System | protects the process |
+| Workspaces one pass of workspace maintenance maintains at once (`maintenance.workers`) | System | protects the process and the database |
 | Variables a workspace may reference | System | the environment is the process's |
 | Where people may keep their own tool credentials (`person_refs`) | System | a reference is read with the process's own access |
 | Whether people may store a tool credential's value (`workspace.person_credentials`) | Platform | it is the workspace's people's data |

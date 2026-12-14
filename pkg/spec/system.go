@@ -101,6 +101,8 @@ type SystemSpec struct {
 	// Rooms is how a conversation with many readers is read, and how fast
 	// runs start in it (RFC 0004).
 	Rooms Rooms `json:"rooms,omitzero"`
+	// Maintenance is how the leader's pass of workspace maintenance runs.
+	Maintenance Maintenance `json:"maintenance,omitzero"`
 	// PersonRefs is where each workspace's people may keep their own tool
 	// credentials, by tenant: how the references they give may start, each
 	// naming the person whose references it holds with {subject}
@@ -640,6 +642,30 @@ type Execution struct {
 	RetiredBuiltin json.RawMessage `json:"builtin,omitempty"`
 }
 
+// Maintenance is how the leader's pass of workspace maintenance runs: every
+// workspace every 15 minutes, raising and resolving suggestions (RFC 0019).
+type Maintenance struct {
+	// Workers is how many workspaces one pass maintains at once, each on its
+	// own. Left out, DefaultMaintenanceWorkers; at most
+	// MaxMaintenanceWorkers.
+	Workers int `json:"workers,omitempty"`
+}
+
+// The bounds of Maintenance.Workers.
+const (
+	DefaultMaintenanceWorkers = 4
+	MaxMaintenanceWorkers     = 64
+)
+
+// check refuses a worker count outside 1 to MaxMaintenanceWorkers. Zero is
+// the default.
+func (m Maintenance) check() error {
+	if m.Workers < 0 || m.Workers > MaxMaintenanceWorkers {
+		return fmt.Errorf("maintenance: workers: %d is outside 1 to %d", m.Workers, MaxMaintenanceWorkers)
+	}
+	return nil
+}
+
 // Rooms is how a conversation with many readers is read, and how fast runs
 // start in it (pkg/rooms). Each default is far above what an ordinary
 // conversation reaches, so leaving it out changes nothing for one.
@@ -762,6 +788,9 @@ func (s *System) Defaults() {
 	if sp.Rooms.MaxRunsPerPerson == 0 {
 		sp.Rooms.MaxRunsPerPerson = rooms.DefaultPersonRuns
 	}
+	if sp.Maintenance.Workers == 0 {
+		sp.Maintenance.Workers = DefaultMaintenanceWorkers
+	}
 }
 
 // Tenant is the fixed tenant, or empty when it comes from a claim.
@@ -820,6 +849,9 @@ func (s System) check(kinds Kinds) error {
 		return fmt.Errorf("system: execution.max_depth: %d is outside 1 to %d, the bus's hop limit less one", d, bus.DefaultMaxHops-1)
 	}
 	if _, err := sp.Rooms.Config(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if err := sp.Maintenance.check(); err != nil {
 		return fmt.Errorf("system: %w", err)
 	}
 	if err := sp.Server.check(); err != nil {
