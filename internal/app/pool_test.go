@@ -18,7 +18,8 @@ func TestTheSpecSizesThePoolAndTheMessageLimits(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "humagen.yaml")
 	body := "api_version: humagen/v1\nkind: System\nmetadata: {name: humagen}\nspec:\n" +
 		"  stores: {kind: postgres, postgres: {url: {ref: env:HUMAGEN_POSTGRES_URL}, max_conns: 40, min_conns: 4}}\n" +
-		"  rooms: {max_messages_per_person: 90, max_messages_per_project: 900}\n"
+		"  rooms: {max_messages_per_person: 90, max_messages_per_project: 900}\n" +
+		"  data_guard: {max_conns: 16}\n"
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +28,7 @@ func TestTheSpecSizesThePoolAndTheMessageLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"-postgres-max-conns=40", "-postgres-min-conns=4", "-room-max-messages-per-person=90", "-room-max-messages-per-project=900"} {
+	for _, want := range []string{"-postgres-max-conns=40", "-postgres-min-conns=4", "-room-max-messages-per-person=90", "-room-max-messages-per-project=900", "-data-guard-max-conns=16"} {
 		if !slices.Contains(l.args, want) {
 			t.Errorf("args %v lack %s", l.args, want)
 		}

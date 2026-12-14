@@ -498,8 +498,17 @@ func TestASessionPinsABranchTagOrCommitAndNeverAPullRequest(t *testing.T) {
 // out, and one that would take the run's repositories past run_bytes is
 // left out, while the rest are in the instance.
 func TestTheCheckoutLimitsAreTheDeploymentsSettings(t *testing.T) {
+	// The repositories are checked out when a tool first leases the run's
+	// instance.
+	lease := func(s *checkoutStage, req runtime.Request) {
+		t.Helper()
+		ctx, claim := s.p.Claim(t.Context(), req)
+		defer func() { _ = claim.Release(context.WithoutCancel(ctx)) }()
+		s.shell(t, ctx, req, "ls ../project/repos")
+	}
 	s := stageCheckoutsWithin(t, true, checkouts.Limits{RepoFiles: 1})
-	run, _ := s.sessionRun(t, "co-files", "acme/web", "acme/api@release/1.0")
+	run, req := s.sessionRun(t, "co-files", "acme/web", "acme/api@release/1.0")
+	lease(s, req)
 	if web := repoRecord(t, s.p, run.ID, "acme/web"); web.Status != runs.RepoFailed || !strings.Contains(web.Reason, "larger than a checkout may be") {
 		t.Fatalf("acme/web, 2 files past repo_files 1 = %+v", web)
 	}
@@ -509,7 +518,8 @@ func TestTheCheckoutLimitsAreTheDeploymentsSettings(t *testing.T) {
 
 	// acme/web holds 19 bytes and acme/api 12.
 	s = stageCheckoutsWithin(t, true, checkouts.Limits{RunBytes: 25})
-	run, _ = s.sessionRun(t, "co-run", "acme/web", "acme/api@release/1.0")
+	run, req = s.sessionRun(t, "co-run", "acme/web", "acme/api@release/1.0")
+	lease(s, req)
 	if web := repoRecord(t, s.p, run.ID, "acme/web"); web.Status != runs.RepoCheckedOut || web.Bytes != 19 {
 		t.Fatalf("acme/web, within run_bytes = %+v", web)
 	}
