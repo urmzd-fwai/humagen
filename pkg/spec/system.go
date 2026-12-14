@@ -390,11 +390,28 @@ type Mock struct {
 	Personas string `json:"personas,omitempty"`
 }
 
-// URLBlock is a backend reached at a URL kept as a secret: the postgres
-// store.
+// URLBlock is the postgres store's block: the database, at a URL kept as a
+// secret, and the size of each process's pool of connections to it.
+//
+// The URL must reach Postgres in session mode, directly or through a pooler
+// in session mode: the leader and leases hold session advisory locks, and
+// the bus and change notices LISTEN. A pooler in transaction mode breaks
+// both.
 type URLBlock struct {
 	URL *Ref `json:"url"`
+	// MaxConns is the most connections one process's pool holds. Each
+	// process holds three more of its own beside the pool: the bus's
+	// LISTEN, the change notices' LISTEN, and the one its leader election
+	// and every lease share. Left out, pool_max_conns in the URL, or else
+	// the larger of 4 and the process's CPUs.
+	MaxConns int `json:"max_conns,omitempty"`
+	// MinConns is how many connections the pool keeps open while idle.
+	// Left out, pool_min_conns in the URL, or else none.
+	MinConns int `json:"min_conns,omitempty"`
 }
+
+// MaxPostgresConns bounds stores.postgres.max_conns and min_conns.
+const MaxPostgresConns = 10_000
 
 // EgressGate is the gate egress kind's block: an HTTP forward proxy this
 // server runs, and every sandbox instance's only way out. A run reaches
@@ -657,11 +674,18 @@ type Rooms struct {
 	// MaxRunsPerPerson is how many runs one person has in flight at once.
 	// Left out, 25.
 	MaxRunsPerPerson int `json:"max_runs_per_person,omitempty"`
+	// MaxMessagesPerPerson is how many messages one person posts in a
+	// workspace's threads in any minute. Left out, 30.
+	MaxMessagesPerPerson int `json:"max_messages_per_person,omitempty"`
+	// MaxMessagesPerProject is how many messages one project, its root
+	// included, takes in any minute. Left out, 120.
+	MaxMessagesPerProject int `json:"max_messages_per_project,omitempty"`
 }
 
 // Config is the rooms block as pkg/rooms reads it, its defaults filled.
 func (r Rooms) Config() (rooms.Config, error) {
-	c := rooms.Config{CoalesceAbove: r.CoalesceAbove, RoomRunsPerMinute: r.MaxRunsPerMinute, PersonRuns: r.MaxRunsPerPerson}
+	c := rooms.Config{CoalesceAbove: r.CoalesceAbove, RoomRunsPerMinute: r.MaxRunsPerMinute, PersonRuns: r.MaxRunsPerPerson,
+		PersonPostsPerMinute: r.MaxMessagesPerPerson, ProjectPostsPerMinute: r.MaxMessagesPerProject}
 	if r.TailInterval != "" {
 		d, err := time.ParseDuration(r.TailInterval)
 		if err != nil {
@@ -761,6 +785,12 @@ func (s *System) Defaults() {
 	}
 	if sp.Rooms.MaxRunsPerPerson == 0 {
 		sp.Rooms.MaxRunsPerPerson = rooms.DefaultPersonRuns
+	}
+	if sp.Rooms.MaxMessagesPerPerson == 0 {
+		sp.Rooms.MaxMessagesPerPerson = rooms.DefaultPersonPostsPerMinute
+	}
+	if sp.Rooms.MaxMessagesPerProject == 0 {
+		sp.Rooms.MaxMessagesPerProject = rooms.DefaultProjectPostsPerMinute
 	}
 }
 
@@ -986,6 +1016,15 @@ func checkBlock(where string, blk any) error {
 	case *URLBlock:
 		if !b.URL.Set() {
 			return fmt.Errorf("%s: url is required, as {ref: env:NAME}", where)
+		}
+		if b.MaxConns < 0 || b.MaxConns > MaxPostgresConns {
+			return fmt.Errorf("%s: max_conns is 1 to %d, or left out", where, MaxPostgresConns)
+		}
+		if b.MinConns < 0 || b.MinConns > MaxPostgresConns {
+			return fmt.Errorf("%s: min_conns is 0 to %d", where, MaxPostgresConns)
+		}
+		if b.MaxConns > 0 && b.MinConns > b.MaxConns {
+			return fmt.Errorf("%s: min_conns %d is more than max_conns %d", where, b.MinConns, b.MaxConns)
 		}
 	case *DockerSandbox:
 		if b.Runtime != "" && !runtimeName.MatchString(b.Runtime) {

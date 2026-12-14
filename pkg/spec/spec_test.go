@@ -82,8 +82,12 @@ func TestTheReferenceExamplesLoad(t *testing.T) {
 	if g, err := Block[EgressGate](cfg.System.Spec.Egress); err != nil || cfg.System.Spec.Egress.Kind != "gate" || g.Network != "humagen-egress" || g.Address != "10.0.9.2:3128" || g.Listen != "10.0.9.2:3128" {
 		t.Fatalf("the example's egress = %+v %+v %v", cfg.System.Spec.Egress, g, err)
 	}
-	if r, err := cfg.System.Spec.Rooms.Config(); err != nil || r.CoalesceAbove != 200 || r.TailInterval != 3*time.Second || r.RoomRunsPerMinute != 600 || r.PersonRuns != 25 {
+	if r, err := cfg.System.Spec.Rooms.Config(); err != nil || r.CoalesceAbove != 200 || r.TailInterval != 3*time.Second || r.RoomRunsPerMinute != 600 || r.PersonRuns != 25 ||
+		r.PersonPostsPerMinute != 30 || r.ProjectPostsPerMinute != 120 {
 		t.Fatalf("rooms = %+v %v", r, err)
+	}
+	if pg, err := Block[URLBlock](cfg.System.Spec.Stores); err != nil || pg.URL.Ref != "env:HUMAGEN_POSTGRES_URL" || pg.MaxConns != 10 || pg.MinConns != 2 {
+		t.Fatalf("the example's postgres stores = %+v %v", pg, err)
 	}
 	if a := cfg.Platforms[0].Spec.Agents; !slices.ContainsFunc(a, func(a Agent) bool {
 		return a.Spec != nil && a.Spec.Name == "pr-reviewer" && a.Spec.Review == wire.Review{Approve: wire.ReviewApproveWhenClean, BlockOn: "warning"} && a.Spec.Validate() == nil
@@ -769,12 +773,50 @@ func TestAModelBlocksNativeToolsAreReadFromTheFile(t *testing.T) {
 }
 
 func TestRoomsAreBounded(t *testing.T) {
-	for _, bad := range []Rooms{{TailInterval: "soon"}, {TailInterval: "10ms"}, {CoalesceAbove: -1}, {MaxRunsPerPerson: 5000}} {
+	for _, bad := range []Rooms{{TailInterval: "soon"}, {TailInterval: "10ms"}, {CoalesceAbove: -1}, {MaxRunsPerPerson: 5000},
+		{MaxMessagesPerPerson: -1}, {MaxMessagesPerProject: 100_001}} {
 		if _, err := bad.Config(); err == nil {
 			t.Errorf("%+v was accepted", bad)
 		}
 	}
-	if c, err := (Rooms{}).Config(); err != nil || c.CoalesceAbove != 200 {
+	if c, err := (Rooms{}).Config(); err != nil || c.CoalesceAbove != 200 || c.PersonPostsPerMinute != 30 || c.ProjectPostsPerMinute != 120 {
 		t.Fatalf("left out = %+v %v", c, err)
+	}
+	if c, err := (Rooms{MaxMessagesPerPerson: 300, MaxMessagesPerProject: 5000}).Config(); err != nil || c.PersonPostsPerMinute != 300 || c.ProjectPostsPerMinute != 5000 {
+		t.Fatalf("raised = %+v %v", c, err)
+	}
+}
+
+// The postgres store's pool is sized within bounds, its minimum at most its
+// maximum.
+func TestThePostgresPoolIsBounded(t *testing.T) {
+	check := func(block string) error {
+		path := filepath.Join(t.TempDir(), "humagen.yaml")
+		writeFile(t, path, "api_version: humagen/v1\nkind: System\nmetadata: {name: humagen}\nspec:\n  stores:\n    kind: postgres\n    postgres: "+block+"\n")
+		cfg, err := Load(path)
+		if err != nil {
+			return err
+		}
+		return cfg.Check(Kinds{})
+	}
+	for _, ok := range []string{
+		"{url: {ref: env:U}}",
+		"{url: {ref: env:U}, max_conns: 40}",
+		"{url: {ref: env:U}, max_conns: 40, min_conns: 40}",
+		"{url: {ref: env:U}, min_conns: 2}",
+	} {
+		if err := check(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{
+		"{url: {ref: env:U}, max_conns: -1}",
+		"{url: {ref: env:U}, max_conns: 10001}",
+		"{url: {ref: env:U}, min_conns: -1}",
+		"{url: {ref: env:U}, max_conns: 4, min_conns: 5}",
+	} {
+		if err := check(bad); err == nil || !strings.Contains(err.Error(), "conns") {
+			t.Errorf("%s was accepted: %v", bad, err)
+		}
 	}
 }

@@ -10,9 +10,10 @@ system:
         issuer: https://idp.example.com
         client_id: humagen
         audience: humagen
+    # Each pod's pool: (4 servers + 8 workers) x (10 + 3) connections at most.
     stores:
       kind: postgres
-      postgres: {url: {ref: env:HUMAGEN_POSTGRES_URL}}
+      postgres: {url: {ref: env:HUMAGEN_POSTGRES_URL}, max_conns: 10, min_conns: 2}
     # Keyless through Workload Identity: see serviceAccount.annotations.
     blobs:
       kind: gcs

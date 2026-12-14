@@ -45,6 +45,12 @@ const (
 	DefaultRoomRunsPerMinute = 600
 	// DefaultPersonRuns is how many runs one person has in flight at once.
 	DefaultPersonRuns = 25
+	// DefaultPersonPostsPerMinute is how many messages one person posts in
+	// a workspace's threads in any minute.
+	DefaultPersonPostsPerMinute = 30
+	// DefaultProjectPostsPerMinute is how many messages one project, its
+	// root included, takes in any minute.
+	DefaultProjectPostsPerMinute = 120
 )
 
 // Bounds on what a deployment may set.
@@ -54,6 +60,7 @@ const (
 	MaxTailInterval      = time.Minute
 	MaxRoomRunsPerMinute = 100_000
 	MaxPersonRuns        = 1000
+	MaxPostsPerMinute    = 100_000
 	// ViewerBuffer is how many immediate events a viewer may fall behind by
 	// before it is ended, as the bus ends a slow consumer. Pages never fill
 	// it: a viewer that missed a page is sent the newest one.
@@ -80,6 +87,13 @@ type Config struct {
 	RoomRunsPerMinute int
 	// PersonRuns is how many runs one person has in flight at once.
 	PersonRuns int
+	// PersonPostsPerMinute is how many messages one person posts in a
+	// workspace's threads in any minute. A message starts no run of its
+	// own, so no limit on runs holds it: this one does.
+	PersonPostsPerMinute int
+	// ProjectPostsPerMinute is how many messages one project, its root
+	// included, takes in any minute.
+	ProjectPostsPerMinute int
 }
 
 // Defaults fills every zero field with its default.
@@ -96,6 +110,12 @@ func (c Config) Defaults() Config {
 	if c.PersonRuns == 0 {
 		c.PersonRuns = DefaultPersonRuns
 	}
+	if c.PersonPostsPerMinute == 0 {
+		c.PersonPostsPerMinute = DefaultPersonPostsPerMinute
+	}
+	if c.ProjectPostsPerMinute == 0 {
+		c.ProjectPostsPerMinute = DefaultProjectPostsPerMinute
+	}
 	return c
 }
 
@@ -111,6 +131,10 @@ func (c Config) Check() error {
 		return fmt.Errorf("rooms: max_runs_per_minute is 1 to %d", MaxRoomRunsPerMinute)
 	case c.PersonRuns < 0 || c.PersonRuns > MaxPersonRuns:
 		return fmt.Errorf("rooms: max_runs_per_person is 1 to %d", MaxPersonRuns)
+	case c.PersonPostsPerMinute < 0 || c.PersonPostsPerMinute > MaxPostsPerMinute:
+		return fmt.Errorf("rooms: max_messages_per_person is 1 to %d", MaxPostsPerMinute)
+	case c.ProjectPostsPerMinute < 0 || c.ProjectPostsPerMinute > MaxPostsPerMinute:
+		return fmt.Errorf("rooms: max_messages_per_project is 1 to %d", MaxPostsPerMinute)
 	}
 	return nil
 }

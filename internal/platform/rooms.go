@@ -29,6 +29,13 @@ func (p *Platform) openRooms() error {
 		counters = p.cfg.Backends.RoomCounters
 	}
 	p.roomGate = rooms.NewGate(p.cfg.Rooms, counters)
+	// Messages are counted where runs are: on the stores' database when it
+	// is Postgres, so the limits hold across replicas rather than in each.
+	limits := p.cfg.Rooms.Defaults()
+	p.posts.perPerson, p.posts.perProject = limits.PersonPostsPerMinute, limits.ProjectPostsPerMinute
+	if shared := p.cfg.Backends.RoomCounters; shared != nil {
+		p.posts.shared = shared
+	}
 	p.closers = append(p.closers, p.Rooms.Close)
 	return nil
 }

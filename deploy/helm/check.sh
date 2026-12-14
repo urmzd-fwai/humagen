@@ -354,6 +354,8 @@ assert data_volume(docs)["persistentVolumeClaim"]["claimName"] == "mine", "exist
 docs = render("--set", "system.spec.stores.kind=memory", "--set", "system.spec.stores.postgres=null")
 assert "bus" not in system(docs)["spec"], "memory stores: a bus was set"
 docs = render("-f", chart + "/ci/scale-values.yaml")
+pg = system(docs)["spec"]["stores"]["postgres"]
+assert (pg["max_conns"], pg["min_conns"]) == (10, 2), "the pool's size did not reach the spec: %r" % pg
 dep = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "humagen")
 assert "replicas" not in dep["spec"], "autoscaling: the Deployment sets replicas"
 worker = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "humagen-worker")

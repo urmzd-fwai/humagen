@@ -75,7 +75,12 @@ the chart from `oci://ghcr.io/urmzd/charts`), start with [Install](install.md).
   follows the stores: on Postgres it is `bus.kind: postgres`, events in a table
   on the same database with readers woken by LISTEN/NOTIFY, so there is no
   second service to run. `bus.kind: memory` keeps it in the process. See
-  [Storage](../architecture/overview.md#storage). **Published files** go to `blobs.kind: disk` (the workspace
+  [Storage](../architecture/overview.md#storage). The URL must reach
+  Postgres in session mode, never through a pooler in transaction mode, and
+  `stores.postgres.max_conns` sizes each process's pool; each process holds
+  three connections more (see
+  [Postgres connections](../reference/spec.md#postgres-connections)).
+  **Published files** go to `blobs.kind: disk` (the workspace
   volume), `s3`, any S3-compatible bucket, or `gcs`, Google Cloud Storage
   with Application Default Credentials.
 - **Tools need a sandbox driver.** A run's file tools, its shell and its

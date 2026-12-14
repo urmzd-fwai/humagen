@@ -276,6 +276,8 @@ func serve(o Options, args []string, d serveDefaults) error {
 	roomTail := fs.Duration("room-tail-interval", rooms.DefaultTailInterval, "how often a large conversation's page is sent")
 	roomRate := fs.Int("room-max-runs-per-minute", rooms.DefaultRoomRunsPerMinute, "most runs one conversation starts in any minute")
 	personRuns := fs.Int("room-max-runs-per-person", rooms.DefaultPersonRuns, "most runs one person has in flight at once")
+	personPosts := fs.Int("room-max-messages-per-person", rooms.DefaultPersonPostsPerMinute, "most messages one person posts in a workspace's threads in any minute; shared by every replica on Postgres stores")
+	projectPosts := fs.Int("room-max-messages-per-project", rooms.DefaultProjectPostsPerMinute, "most messages one project, its root included, takes in any minute; shared by every replica on Postgres stores")
 	drainGrace := fs.Duration("drain-grace", spec.DefaultDrainGrace, "after SIGTERM, how long runs in flight may finish before what is left is handed back for another process to resume")
 	shutdownTimeout := fs.Duration("shutdown-timeout", spec.DefaultShutdownTimeout, "once the drain is over, how long open requests and event streams may take to end")
 	busKind := fs.String("bus", "", `the event bus: "memory", for one process, or "postgres", on the stores' database. Empty means postgres with -state=postgres, and memory otherwise`)
@@ -565,10 +567,14 @@ func serve(o Options, args []string, d serveDefaults) error {
 		checks = append(checks, ready.Check{Name: "iap-keys", Probe: authn.SignInReady})
 	}
 	gate := ready.New(log, checks...)
-	elector, err := openLeader(stateKind, getenv, log)
+	// One connection holds this process's elections: the leadership and
+	// every Slack app's lease.
+	elections, err := openSession(stateKind, getenv)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = elections.Close() }()
+	elector := openLeader(elections, log)
 	connectionAuth, err := connectionAuthorization(ctx, file.cfg.System, keys, getenv, log)
 	if err != nil {
 		return err
@@ -641,8 +647,9 @@ func serve(o Options, args []string, d serveDefaults) error {
 		Role:                 role,
 		Leader:               elector,
 		// How a conversation with many readers is read and admitted.
-		Rooms: rooms.Config{CoalesceAbove: *roomCoalesce, TailInterval: *roomTail, RoomRunsPerMinute: *roomRate, PersonRuns: *personRuns},
-		Ext:   ext,
+		Rooms: rooms.Config{CoalesceAbove: *roomCoalesce, TailInterval: *roomTail, RoomRunsPerMinute: *roomRate, PersonRuns: *personRuns,
+			PersonPostsPerMinute: *personPosts, ProjectPostsPerMinute: *projectPosts},
+		Ext: ext,
 		// What a person a client's own connector maps holds: the roles
 		// the policy grants their subject, as for every other caller.
 		Policy: pol,
@@ -831,14 +838,12 @@ func serve(o Options, args []string, d serveDefaults) error {
 					appURL = "http://" + mln.Addr().String()
 				}
 				key := app.leaseKey()
-				lease, err := openLease(stateKind, getenv, log, key, func() time.Duration {
+				lease := openLease(elections, log, key, func() time.Duration {
 					return time.Duration(slackHeld.Load()) * slackLeaseDelay
 				})
-				if err == nil {
-					err = runLeased(ctx, lease, &slackHeld, log, key, func(ctx context.Context) error {
-						return app.run(ctx, appURL, *publicURL, log)
-					})
-				}
+				err := runLeased(ctx, lease, &slackHeld, log, key, func(ctx context.Context) error {
+					return app.run(ctx, appURL, *publicURL, log)
+				})
 				if err != nil {
 					log.Error("slack app is off", "tenant", app.tenant, "error", err)
 				}

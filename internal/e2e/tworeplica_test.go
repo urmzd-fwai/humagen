@@ -124,6 +124,74 @@ func TestTwoReplicas(t *testing.T) {
 		persisted(t, b, run.ID)
 	})
 
+	// Each replica's pool holds at most -postgres-max-conns, and the
+	// replica three connections beside it: the bus's and the notices'
+	// LISTEN, and the one its election and every lease share. A follower
+	// asks for the lock on that one connection, not on a new one each time.
+	t.Run("each replica keeps to its connection budget and asks for the lock on one connection", func(t *testing.T) {
+		admin, err := pgx.Connect(t.Context(), dbURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = admin.Close(context.Background()) }()
+		count := func(r *replica) int {
+			var n int
+			if err := admin.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE application_name = $1`, r.appName()).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		electing := func(r *replica) []int32 {
+			rows, err := admin.Query(t.Context(), `SELECT pid FROM pg_stat_activity WHERE application_name = $1 AND query LIKE '%pg_try_advisory_lock%'`, r.appName())
+			if err != nil {
+				t.Fatal(err)
+			}
+			pids, err := pgx.CollectRows(rows, pgx.RowTo[int32])
+			if err != nil {
+				t.Fatal(err)
+			}
+			return pids
+		}
+		follower := b
+		if b.leading() > 0 {
+			follower = a
+		}
+		var first []int32
+		eventually(t, 15*time.Second, follower.name+" to ask for the lock", func() bool { first = electing(follower); return len(first) == 1 })
+		for range 5 {
+			time.Sleep(time.Second)
+			for _, r := range []*replica{a, b} {
+				if n := count(r); n > e2ePoolMax+3 {
+					t.Errorf("replica %s holds %d connections, more than its pool's %d and 3", r.name, n, e2ePoolMax)
+				}
+			}
+		}
+		if now := electing(follower); len(now) != 1 || now[0] != first[0] {
+			t.Errorf("follower %s asked for the lock on backends %v, then %v: want one connection kept", follower.name, first, now)
+		}
+	})
+
+	// The message rate is kept on the database, so a person's limit holds
+	// across replicas rather than in each: posts alternate between A and B
+	// and the one past the limit is refused, wherever it lands.
+	t.Run("a person's message limit holds across replicas", func(t *testing.T) {
+		var started struct {
+			Thread struct {
+				ID string `json:"id"`
+			} `json:"thread"`
+		}
+		a.do(http.MethodPost, "/api/threads", `{"visibility":"private","text":"first","post_only":true}`, http.StatusCreated, &started)
+		th := started.Thread
+		if th.ID == "" {
+			t.Fatal("the new conversation has no id")
+		}
+		replicas := []*replica{b, a}
+		for i := 1; i < e2eMessages; i++ {
+			replicas[i%2].do(http.MethodPost, "/api/threads/"+th.ID+"/messages", fmt.Sprintf(`{"text":"message %d","post_only":true}`, i+1), http.StatusCreated, nil)
+		}
+		replicas[e2eMessages%2].do(http.MethodPost, "/api/threads/"+th.ID+"/messages", `{"text":"one too many","post_only":true}`, http.StatusTooManyRequests, nil)
+	})
+
 	t.Run("a question asked on one replica is answered on the other", func(t *testing.T) {
 		onA := a.stream(t)
 		var run runView
@@ -353,6 +421,28 @@ type replica struct {
 	env []string
 }
 
+// Each replica's pool size and a person's message limit, small enough that
+// the test reaches both.
+const (
+	e2ePoolMax  = 6
+	e2eMessages = 5
+)
+
+// appName is what the replica's connections call themselves to Postgres.
+func (r *replica) appName() string { return "humagen-e2e-" + r.name }
+
+// dbURL is the database URL the replica is given, naming its connections.
+func (r *replica) dbURL() string {
+	u, err := url.Parse(r.db)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("application_name", r.appName())
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
 func newReplica(t *testing.T, name, bin, dir, db, modelURL string) *replica {
 	r := &replica{t: t, name: name, bin: bin, dir: dir, db: db, modelURL: modelURL, port: freePort(t), header: http.Header{}, log: &lockedBuffer{}}
 	r.url = fmt.Sprintf("http://127.0.0.1:%d", r.port)
@@ -389,8 +479,9 @@ func (r *replica) start() {
 		"-auth", "dev", "-sandbox", "local",
 		// Blobs on one directory, as replicas share one bucket.
 		"-storage", "disk", "-storage-dir", filepath.Join(r.dir, "blobs"),
-		"-workspace", ws, "-drain-grace", "3s")
-	cmd.Env = append(append(os.Environ(), "HUMAGEN_POSTGRES_URL="+r.db, "E2E_FAKE_KEY=fake"), r.env...)
+		"-workspace", ws, "-drain-grace", "3s",
+		fmt.Sprintf("-postgres-max-conns=%d", e2ePoolMax), fmt.Sprintf("-room-max-messages-per-person=%d", e2eMessages))
+	cmd.Env = append(append(os.Environ(), "HUMAGEN_POSTGRES_URL="+r.dbURL(), "E2E_FAKE_KEY=fake"), r.env...)
 	fmt.Fprintf(r.log, "--- start %s\n", time.Now().Format(time.RFC3339Nano))
 	cmd.Stdout, cmd.Stderr = r.log, r.log
 	if err := cmd.Start(); err != nil {

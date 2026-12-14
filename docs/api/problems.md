@@ -88,7 +88,7 @@ with the same status, and it does not change.
 | <a id="person_invalid"></a>`person_invalid` | `400` | The person's details are not valid. `detail` says why. |
 | <a id="policy_limit"></a>`policy_limit` | `429` | A policy's count limit refused the run: runs or tokens in the period, or runs in flight. The body is a `Refusal`. |
 | <a id="policy_set_by_admin"></a>`policy_set_by_admin` | `409` | An admin set this policy. |
-| <a id="post_rate_limit"></a>`post_rate_limit` | `429` | Too many messages. A person posts at most 30 a minute, and a project takes at most 120. |
+| <a id="post_rate_limit"></a>`post_rate_limit` | `429` | Too many messages. A person posts at most 30 a minute, and a project takes at most 120, unless the deployment sets `rooms.max_messages_per_person` and `max_messages_per_project`. |
 | <a id="posted_by_person"></a>`posted_by_person` | `403` | A message is posted by a person. |
 | <a id="project_confinement"></a>`project_confinement` | `409` | A members-only project needs read confinement, which is not built. `detail` says what is missing. |
 | <a id="project_deleted"></a>`project_deleted` | `409` | The project was deleted. |

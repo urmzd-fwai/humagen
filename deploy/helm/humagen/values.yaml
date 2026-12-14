@@ -74,6 +74,21 @@ system:
       # policy_file: /etc/humagen/policy.authz
     # For memory, set kind: memory and postgres: null. Null store entries are
     # omitted from the spec, including when an upgrade reuses old values.
+    #
+    # HUMAGEN_POSTGRES_URL must reach Postgres in session mode: directly,
+    # through the Cloud SQL Auth Proxy, or through a pooler in session mode.
+    # The leader's and the Slack apps' advisory locks and the bus's LISTEN
+    # break behind a pooler in transaction mode.
+    #
+    # Each pod's connection pool, server and worker alike (docs/reference/
+    # spec.md#postgres-connections). Left out, pool_max_conns in the URL, or
+    # the larger of 4 and the node's CPUs. Each pod holds 3 connections more
+    # than max_conns: keep (server pods + worker pods) x (max_conns + 3),
+    # plus one for KEDA, under the database's max_connections.
+    #   postgres:
+    #     url: {ref: env:HUMAGEN_POSTGRES_URL}
+    #     max_conns: 10
+    #     min_conns: 2
     stores:
       kind: postgres
       postgres: {url: {ref: env:HUMAGEN_POSTGRES_URL}}
