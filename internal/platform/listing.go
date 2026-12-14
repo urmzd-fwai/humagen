@@ -69,7 +69,8 @@ type byActivity struct {
 	read, most int
 	// last is the last place met, where a list cut short by most goes on.
 	last placed
-	// page is how many entries one read of an order asks for.
+	// page is how many entries one read of an order asks for: as many as
+	// the largest batch taken so far.
 	page int
 }
 
@@ -99,12 +100,15 @@ func (p *Platform) conversationsFrom(tenant string, from placed) *byActivity {
 		}
 		return out, next, err
 	}}
-	return &byActivity{orders: [2]*order{recs, kept}, seen: map[string]bool{}, most: runs.MaxThreadScan, page: 64}
+	return &byActivity{orders: [2]*order{recs, kept}, seen: map[string]bool{}, most: runs.MaxThreadScan, page: 1}
 }
 
 // take returns up to n more conversations, in order. Fewer are returned at
 // the end, or once most entries were read (cut reports which).
 func (a *byActivity) take(n int) (out []placed, cut bool, err error) {
+	// A read of an order asks for as many as the batch takes, up to a full
+	// page, so a batch costs about one read of each order.
+	a.page = min(max(a.page, n), state.MaxList)
 	for len(out) < n {
 		if a.read >= a.most {
 			return out, true, nil
@@ -132,8 +136,6 @@ func (a *byActivity) take(n int) (out []placed, cut bool, err error) {
 		a.seen[head.id] = true
 		out = append(out, head)
 	}
-	// The next reads ask for as many as a batch takes, up to a full page.
-	a.page = min(max(a.page, n), state.MaxList)
 	return out, false, nil
 }
 

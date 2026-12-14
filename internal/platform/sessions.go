@@ -913,10 +913,17 @@ func (p *Platform) sessionHeads(who auth.Principal, q SessionQuery) ([]threads.S
 func (p *Platform) rowsOf(tenant string, heads []threads.Summary, ranks map[string]int, seer *Seer) ([]sessionRow, error) {
 	rows := make([]sessionRow, len(heads))
 	ids := make([]string, len(heads))
+	var parents []string
 	for i, h := range heads {
 		seer.Hold(h.Thread)
 		rows[i], ids[i] = sessionRow{head: h, at: h.UpdatedAt}, h.ID
+		if h.Session != nil && threads.SessionParent(h.Session.Parent) {
+			parents = append(parents, h.Session.Parent)
+		}
 	}
+	// Who reads a session is decided by the sessions above it too: their
+	// records are read together, not one a row.
+	seer.Read(parents...)
 	kept, err := p.Runs.ConversationSummaries(tenant, ids)
 	if err != nil {
 		return nil, err
