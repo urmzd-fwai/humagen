@@ -59,7 +59,7 @@ func TestALimitLeftOutIsItsDefault(t *testing.T) {
 // workspace.limits loads, and a limit below its default, above MaxLimit, or
 // a per-person limit above the workspace's fails the check with its path.
 func TestWorkspaceLimitsAreChecked(t *testing.T) {
-	plat := "kind: Platform\nmetadata: {name: default}\nspec:\n"
+	plat := "api_version: humagen/v1\nkind: Platform\nmetadata: {name: default}\nspec:\n"
 	cfg, err := loadBody(t, plat+"  workspace: {limits: {people: 20000, waiting: 500, projects: 2000, alerts: 4000, background_tasks: 2000}}\n")
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestWorkspaceLimitsAreChecked(t *testing.T) {
 // The file's own checks of its project tree follow its limits: more
 // projects, members and channel members pass once the limits allow them.
 func TestTheFilesProjectChecksFollowItsLimits(t *testing.T) {
-	plat := "kind: Platform\nmetadata: {name: default}\nspec:\n  workspace:\n"
+	plat := "api_version: humagen/v1\nkind: Platform\nmetadata: {name: default}\nspec:\n  workspace:\n"
 	many := make([]string, 501)
 	for i := range many {
 		many[i] = fmt.Sprintf("{name: P%d}", i)
@@ -137,7 +137,7 @@ func TestTheReferenceLimitsAreTheLanguages(t *testing.T) {
 	if example == nil {
 		t.Fatal("the Workspace limits section has no example")
 	}
-	body := "kind: Platform\nmetadata: {name: default}\nspec:\n" + regexp.MustCompile(`(?m)^`).ReplaceAllString(strings.TrimRight(example[1], "\n"), "  ") + "\n"
+	body := "api_version: humagen/v1\nkind: Platform\nmetadata: {name: default}\nspec:\n" + regexp.MustCompile(`(?m)^`).ReplaceAllString(strings.TrimRight(example[1], "\n"), "  ") + "\n"
 	cfg, err := loadBody(t, body)
 	if err != nil {
 		t.Fatalf("the example: %v\n%s", err, body)

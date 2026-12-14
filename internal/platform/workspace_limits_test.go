@@ -31,7 +31,13 @@ func TestAWorkspacesLimitsReachItsStores(t *testing.T) {
 	at := time.Now()
 	for tenant, l := range map[string]spec.Limits{"big": raised.Resolved(), "small": spec.DefaultLimits()} {
 		for i := range l.Projects {
-			if _, err := p.Projects.Create(tenant, projects.Project{Name: fmt.Sprintf("P%03d", i)}, projects.Writer{By: "ada"}, at); err != nil {
+			// Ten at the top and the rest under them, as a parent holds at
+			// most 100.
+			parent := ""
+			if i >= 10 {
+				parent = fmt.Sprintf("P%03d", i%10)
+			}
+			if _, err := p.Projects.Create(tenant, projects.Project{Name: fmt.Sprintf("P%03d", i), Parent: parent}, projects.Writer{By: "ada"}, at); err != nil {
 				t.Fatalf("%s: project %d: %v", tenant, i, err)
 			}
 		}
