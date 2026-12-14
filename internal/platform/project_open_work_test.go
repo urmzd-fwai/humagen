@@ -152,3 +152,45 @@ func TestProposedNextActionsAreActionItems(t *testing.T) {
 		t.Fatal("an item the run never recorded was started")
 	}
 }
+
+func TestProjectChangesSectionRespectsAssignmentAudience(t *testing.T) {
+	p := start(t, call.Limits{})
+	project(t, p, "Field")
+	project(t, p, "Other")
+	for _, tc := range []struct {
+		name, project string
+		visibility    threads.Visibility
+	}{
+		{"visible", "Field", threads.Shared}, {"private", "Field", threads.Private}, {"elsewhere", "Other", threads.Shared}, {"missing", "", threads.Shared},
+	} {
+		id := "missing-thread"
+		if tc.project != "" {
+			id = nextAction(t, p, tc.project, tc.name, tc.visibility, "action "+tc.name)
+		}
+		a := operations.Assignment{ID: tc.name, Project: "Field", Thread: id, Agent: "helper", Owner: "ada", Goal: "goal " + tc.name, DoneWhen: "Done", State: operations.Requested}
+		if _, err := p.Operations.SetAssignment(tenant, a, 0, "ada", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asking, _ := turn(t, p, "api-filter", "Field")
+	read := func(section any) (string, error) {
+		return use(t, p, as(asking, platform.BuiltinAnalyst), platform.ToolProjectChanges, map[string]any{"section": section})
+	}
+	out, err := read("open_work")
+	if err != nil || !strings.Contains(out, "goal visible") || !strings.Contains(out, "action visible") {
+		t.Fatalf("open work: %v %s", err, out)
+	}
+	for _, excluded := range []string{"goal private", "goal missing", "goal elsewhere", "action private", "action elsewhere", "\nRuns:", "\nNotes kept:"} {
+		if strings.Contains(out, excluded) {
+			t.Errorf("unexpected %q in %s", excluded, out)
+		}
+	}
+	if out, err := read("runs"); err != nil || !strings.Contains(out, "\nRuns:") || strings.Contains(out, "goal visible") {
+		t.Fatalf("runs: %v %s", err, out)
+	}
+	for _, bad := range []any{"other", 42, ""} {
+		if _, err := read(bad); err == nil {
+			t.Errorf("accepted section %v", bad)
+		}
+	}
+}

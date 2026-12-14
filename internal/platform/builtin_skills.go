@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/urmzd/humagen/pkg/library"
@@ -33,6 +34,33 @@ var verifyWorkInstructions string
 
 //go:embed builtin_skills/write-handoff.md
 var writeHandoffInstructions string
+
+//go:embed builtin_skills/compare-sources.md
+var compareSourcesInstructions string
+
+//go:embed builtin_skills/draft-plan.md
+var draftPlanInstructions string
+
+//go:embed builtin_skills/triage-prs.md
+var triagePrsInstructions string
+
+//go:embed builtin_skills/diagnose-failure.md
+var diagnoseFailureInstructions string
+
+//go:embed builtin_skills/check-release.md
+var checkReleaseInstructions string
+
+//go:embed builtin_skills/assess-agent.md
+var assessAgentInstructions string
+
+//go:embed builtin_skills/check-access.md
+var checkAccessInstructions string
+
+//go:embed builtin_skills/reconcile-receipts.md
+var reconcileReceiptsInstructions string
+
+//go:embed builtin_skills/plan-meeting.md
+var planMeetingInstructions string
 
 // builtinSkills are the skills every workspace starts with, in its workspace
 // scope. People can invoke them from the chat bar's / menu without installing
@@ -73,6 +101,79 @@ func builtinSkills() []library.Definition {
 			ArgumentHint: "work and intended recipient",
 			Instructions: strings.TrimSpace(writeHandoffInstructions),
 		},
+		Tools: []string{ToolProjectChanges, ToolGetContext},
+	}, {
+		Skill: projects.Skill{
+			Name:         "compare-sources",
+			Description:  "Compares proposals, files or research against the same criteria and cites the evidence.",
+			ArgumentHint: "sources and decision to make",
+			Instructions: strings.TrimSpace(compareSourcesInstructions),
+		},
+		Tools: []string{ToolFileRead, ToolSavedFileContext, ToolWebSearch, ToolWebFetch},
+	}, {
+		Skill: projects.Skill{
+			Name:         "draft-plan",
+			Description:  "Turns decisions and notes into a plan with owners, dependencies and acceptance checks.",
+			ArgumentHint: "goal and notes",
+			Instructions: strings.TrimSpace(draftPlanInstructions),
+		},
+		Tools: []string{ToolProjectChanges, ToolGetContext, ToolSavedFileContext, ToolFileRead},
+	}, {
+		Skill: projects.Skill{
+			Name:         "triage-prs",
+			Description:  "Finds pull requests and explains what blocks review or merge.",
+			ArgumentHint: "author, repository or review queue",
+			Instructions: strings.TrimSpace(triagePrsInstructions),
+		},
+		Tools: []string{ToolGitHubPersonalPulls, ToolGitHubRecentMerges, "github_workflow_status", ToolGetContext},
+	}, {
+		Skill: projects.Skill{
+			Name:         "diagnose-failure",
+			Description:  "Investigates a failed session, build or job and identifies the first supported cause.",
+			ArgumentHint: "failing session, check or error",
+			Instructions: strings.TrimSpace(diagnoseFailureInstructions),
+		},
+		Tools: []string{ToolRunsSummary, ToolListAlerts, ToolGetContext, ToolFileRead, "github_workflow_status"},
+	}, {
+		Skill: projects.Skill{
+			Name:         "check-release",
+			Description:  "Checks whether a specific release reached the intended environment and works there.",
+			ArgumentHint: "release and environment",
+			Instructions: strings.TrimSpace(checkReleaseInstructions),
+		},
+		Tools: []string{ToolWebFetch, "github_workflow_status", ToolGetContext},
+	}, {
+		Skill: projects.Skill{
+			Name:         "assess-agent",
+			Description:  "Compares an agent revision with its predecessor using permissions and evaluation results.",
+			ArgumentHint: "agent and intended behavior",
+			Instructions: strings.TrimSpace(assessAgentInstructions),
+		},
+		Tools: []string{ToolListAgents, ToolReadAgent, ToolReadEvals},
+	}, {
+		Skill: projects.Skill{
+			Name:         "check-access",
+			Description:  "Explains a denied action and identifies the smallest access change needed.",
+			ArgumentHint: "resource and denied action",
+			Instructions: strings.TrimSpace(checkAccessInstructions),
+		},
+		Tools: []string{ToolConnections, ToolReadAgent},
+	}, {
+		Skill: projects.Skill{
+			Name:         "reconcile-receipts",
+			Description:  "Matches receipts to a ledger and flags duplicates and missing records.",
+			ArgumentHint: "receipt sources, ledger and date range",
+			Instructions: strings.TrimSpace(reconcileReceiptsInstructions),
+		},
+		Tools: []string{ToolFileRead, ToolSavedFileContext},
+	}, {
+		Skill: projects.Skill{
+			Name:         "plan-meeting",
+			Description:  "Finds candidate meeting times and drafts an agenda without inviting anyone.",
+			ArgumentHint: "participants, duration and time window",
+			Instructions: strings.TrimSpace(planMeetingInstructions),
+		},
+		Tools: []string{ToolFileRead, ToolSavedFileContext},
 	}}
 }
 
@@ -98,13 +199,16 @@ func (p *Platform) ensureBuiltinSkills(tenant string) error {
 			if latest.By != builtinSkillOwner {
 				continue
 			}
-			if latest.Description == want.Description && latest.Instructions == want.Instructions && latest.ArgumentHint == want.ArgumentHint && !latest.PublishedAt.IsZero() {
+			// A nil tool limit inherits grants. An empty limit denies all.
+			same := latest.Description == want.Description && latest.Instructions == want.Instructions && latest.ArgumentHint == want.ArgumentHint &&
+				(latest.Tools == nil) == (want.Tools == nil) && slices.Equal(latest.Tools, want.Tools)
+			if same && !latest.PublishedAt.IsZero() {
 				continue
 			}
 			expected = latest.Version
 			// A revision written but not published (a start that stopped
 			// between the two) is published as it stands when it is current.
-			if latest.Description == want.Description && latest.Instructions == want.Instructions && latest.ArgumentHint == want.ArgumentHint {
+			if same {
 				if err := p.publishBuiltinSkill(tenant, scope, want.Name, latest.Version); err != nil {
 					return err
 				}

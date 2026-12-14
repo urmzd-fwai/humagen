@@ -887,6 +887,28 @@ moved head, and gives a patch instead. It is off until a connection sets
 
 - Built-in skills include `/recover-context`, `/verify-work` and
   `/write-handoff`. The entry agent carries decisions and scope forward.
+  The handoff skill can read the current context and project recap.
+  The following skills also limit runs to selected read tools.
+  Each tool still requires the running agent's own grant.
+
+  | Request | Skill | Evidence |
+  |---|---|---|
+  | Compare proposals | `/compare-sources` | Files and public sources |
+  | Turn decisions into a plan | `/draft-plan` | Project recap, origin and files |
+  | Find blocked pull requests | `/triage-prs` | Linked PRs, origin and workflow status |
+  | Investigate a failure | `/diagnose-failure` | Run summaries, alerts, files, origin and workflow status |
+  | Verify a deployment | `/check-release` | Readable web endpoints, origin and workflow status |
+  | Compare agent revisions | `/assess-agent` | Agent definitions and existing evaluations |
+  | Investigate denied access | `/check-access` | Connections and agent definitions |
+  | Match receipts to a ledger | `/reconcile-receipts` | Supplied records and authorized files |
+  | Propose meeting times | `/plan-meeting` | Supplied availability and authorized files |
+
+  Missing evidence stays unknown. Meeting proposals require supplied
+  availability. These skills cannot send invitations or publish a handoff.
+  To reuse a process, review the draft from `/skill-creator`, test it and
+  publish it through the skill library. Editing a built-in skill keeps
+  that workspace's revision in place on upgrade.
+
   Writer, analyst and reviewer instructions require evidence before reporting
   completion. [Personal work profiles](../rfcs/0018-personal-work-profiles.md)
   proposes scoped preference import and approved environment setup.
@@ -1755,7 +1777,12 @@ routes too long for a table column. Each is followed by its state.
   - Built: encrypted actor-bound OAuth with PKCE, public discovery, DCR or issuer-bound registered clients, rotating refresh leases and exact API audiences. Native Drive/Slack/BigQuery consent remains separate from MCP. Connections projects actual scopes, visible configured uses and persisted access observations. Confirmed credential rejection requires reconnect and raises owner attention. Offline boundary/race/DOM tests cover these paths; live provider consent remains unverified. See [Connections](../reference/connections.md).
 - Schedule delivery: where a scheduled run's answer goes, set as `deliver` on the schedule and pinned on each run it raises
   - Built for `deliver: inbox` and `deliver: project`. Inbox: a completed run's answer is sent to the schedule's creator as a result only they see, from the clock or a person's run now (`TestAScheduledAnswerReachesItsCreator`). Project: see the recaps row. An answer of NONE sends nothing. A run now that acted for the person who pressed it, and whose answer may hold what their own credentials reached, is delivered to them alone, never posted, held for the owners or sent to someone else who created the schedule (`TestAScheduledAnswerThatMayHoldAPersonsCredentialIsTheirsAlone`). Slack, email or another system: not built, needs connections
-- Scheduled agents in projects (recaps): a schedule with `deliver: project` posts each answer in its project as an announcement from the agent, the first line its subject and the run linked; `agent_posts` (`publish` or `review`, review by default at the workspace and in company projects) holds it instead as a draft addressed to the project's owners, who publish it (posted from the agent, recording who approved it) or discard it. `project_changes(days)` reads the run's own project and the projects below it (the work open now first, then runs by agent and project, threads started and settled, announcements, files published, notes kept, schedules created or changed, the projects' own record changes; 50 rows a section, 32 KB in all), and `runs_summary(project)` counts a subtree; both are granted to `humagen-analyst`. File-managed schedules (`projects[].schedules`, `agent_posts`), the project's Schedules tab and Add Weekly Recap
+- Scheduled agents in projects (recaps): a schedule with `deliver: project` posts each answer in its project as an announcement from the agent, the first line its subject and the run linked; `agent_posts` (`publish` or `review`, review by default at the workspace and in company projects) holds it instead as a draft addressed to the project's owners, who publish it (posted from the agent, recording who approved it) or discard it. `project_changes(days, section)` reads the run's own project and the projects below it (the work open now first, then runs by agent and project, threads started and settled, announcements, files published, notes kept, schedules created or changed, the projects' own record changes; 50 rows a section, 32 KB in all), and `runs_summary(project)` counts a subtree; both are granted to `humagen-analyst`. File-managed schedules (`projects[].schedules`, `agent_posts`), the project's Schedules tab and Add Weekly Recap
+  Omit the optional `section` for a full recap. Pass `open_work` to read
+  only current assignments and outstanding next actions, regardless of age.
+  Other sections are `runs`, `threads`, `announcements`, `files`, `notes`,
+  `schedules` and `projects`. A section never changes the project scope.
+
   - Built, tested: a team project's post reaches exactly its members, NONE posts nothing, a draft is shown only to an owner and a member cannot publish it, publishing twice posts once, a post past 20 a day or 20 open drafts goes to the schedule's creator saying why (`TestARecapIsPostedInItsProject`, `TestAReviewedPostWaitsForAnOwner`, `TestARecapPastTheDailyLimitReachesItsCreator`), `project_changes` reads only its subtree and names an agent whose home changed only when everyone the recap reaches may read it (`TestARecapNamesOnlyTheAgentsEveryoneItReachesMayRead`), and names each person by what the platform calls them, never by a subject that holds an address (`TestARecapNamesPeopleAndNeverAnAddress`), a file schedule is the file's (409 on a change or delete through the API, released when it leaves the file, its agent available in its project or the start fails). A schedule in the file cannot deliver to an inbox: it has no creator. A recap at the workspace has no `project_changes`, which needs a project
 - Call tool inside the sandbox
   - Not built. Calls are made through the API

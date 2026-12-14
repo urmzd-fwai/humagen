@@ -52,7 +52,15 @@ func (p *Platform) openWorkChanges(scope changesScope) []changeRow {
 	}
 	var out []changeRow
 	assigned, _, err := p.Operations.AssignmentPage(scope.tenant, "", operations.MaxResults, func(a operations.Assignment) bool {
-		return in[a.Project] && openState(a.State) && (a.Thread == "" || !p.privateThread(scope.tenant, a.Thread))
+		if !in[a.Project] || !openState(a.State) {
+			return false
+		}
+		if a.Thread == "" {
+			return true
+		}
+		// A missing or moved source cannot establish the audience of the goal.
+		th, err := p.Threads.Get(scope.tenant, a.Thread)
+		return err == nil && th.Project == a.Project && !p.confined(scope.tenant, th)
 	})
 	if err != nil {
 		p.log.Warn("platform: assignments could not be read for the open work", "tenant", scope.tenant, "error", err)

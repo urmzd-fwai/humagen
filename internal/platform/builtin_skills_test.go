@@ -35,7 +35,7 @@ func TestBuiltinSkillsShipOnceAndYieldToAPersonsRevision(t *testing.T) {
 		names = append(names, d.Name)
 	}
 	slices.Sort(names)
-	if want := []string{"agent-creator", "recover-context", "skill-creator", "verify-work", "write-handoff"}; err != nil || !slices.Equal(names, want) {
+	if want := []string{"agent-creator", "assess-agent", "check-access", "check-release", "compare-sources", "diagnose-failure", "draft-plan", "plan-meeting", "reconcile-receipts", "recover-context", "skill-creator", "triage-prs", "verify-work", "write-handoff"}; err != nil || !slices.Equal(names, want) {
 		t.Fatalf("published = %v, %v; want %v", names, err, want)
 	}
 
@@ -116,5 +116,56 @@ func TestBuiltinSkillsKeepASkillAtItsRevisionLimit(t *testing.T) {
 	}
 	if _, ok, err := p.SkillLibrary.Published(tenant, scope, "write-handoff"); err != nil || !ok {
 		t.Fatalf("later skill was not seeded: found=%v, err=%v", ok, err)
+	}
+}
+
+func TestTeamSkillsPinOnlyReadTools(t *testing.T) {
+	p, _ := configured(t, Config{ShipBuiltins: true})
+	if err := p.EnsureBuiltins(t.Context(), "acme"); err != nil {
+		t.Fatal(err)
+	}
+	for _, def := range builtinSkills() {
+		switch def.Name {
+		case "agent-creator", "skill-creator", "verify-work", "recover-context":
+			continue
+		}
+		for _, person := range []string{"ada", "ben"} {
+			skill, ok := p.librarySkill("acme", "", person, def.Name)
+			if !ok || skill.Tools == nil || len(*skill.Tools) == 0 {
+				t.Fatalf("%s has no limit for %s", def.Name, person)
+			}
+			for _, name := range *skill.Tools {
+				tool, ok := p.runTool(name)
+				if !ok || !tool.ReadOnly {
+					t.Errorf("%s allows %s", def.Name, name)
+				}
+			}
+		}
+	}
+}
+
+func TestBuiltinSkillUpgradeAppliesOnlyToolLimitChange(t *testing.T) {
+	p, _ := configured(t, Config{ShipBuiltins: true})
+	scope := library.Scope{Kind: "workspace"}
+	for _, def := range builtinSkills() {
+		if def.Name != "write-handoff" {
+			continue
+		}
+		def.Tools = nil
+		if _, err := p.SkillLibrary.Draft("acme", builtinSkillOwner, scope, def, 0, nil, p.now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.publishBuiltinSkill("acme", scope, def.Name, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := p.EnsureBuiltins(t.Context(), "acme"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, ok, err := p.SkillLibrary.Published("acme", scope, "write-handoff")
+	if err != nil || !ok || r.Version != 2 || !slices.Equal(r.Tools, []string{ToolProjectChanges, ToolGetContext}) {
+		t.Fatalf("handoff revision %d tools %v: %v", r.Version, r.Tools, err)
 	}
 }
