@@ -199,7 +199,13 @@ func TestAKubernetesSandboxWithoutAClusterFailsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := openSandboxWith(t, l, "", l.args...)
+	var args []string
+	for _, a := range l.args {
+		if strings.HasPrefix(a, "-sandbox") {
+			args = append(args, a)
+		}
+	}
+	s, err := openSandboxWith(t, l, "", args...)
 	if err != nil {
 		t.Fatal(err)
 	}

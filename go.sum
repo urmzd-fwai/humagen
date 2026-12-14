@@ -214,6 +214,8 @@ github.com/urmzd/humagen-sdk v0.81.2-0.20261214173833-d6188fbfad59 h1:hIU49jTBIX
 github.com/urmzd/humagen-sdk v0.81.2-0.20261214173833-d6188fbfad59/go.mod h1:PMVNKYXPJztpsmvMCRTj2qBPP+5yHgN+B7pXfTp/kwI=
 github.com/urmzd/humagen-sdk v0.81.3-0.20261214214910-19fb9bfed818 h1:ANPo0zdAVDIBef13uSHIQzXqUMqS0aTqroGGYG93yA8=
 github.com/urmzd/humagen-sdk v0.81.3-0.20261214214910-19fb9bfed818/go.mod h1:PMVNKYXPJztpsmvMCRTj2qBPP+5yHgN+B7pXfTp/kwI=
+github.com/urmzd/humagen-sdk v0.81.3-0.20261214220913-cc5cf158c9cc h1:ZQy1MW9Z9Ikwi5urVMKxXiH+OJTRG7NEADiVbXoeQjk=
+github.com/urmzd/humagen-sdk v0.81.3-0.20261214220913-cc5cf158c9cc/go.mod h1:PMVNKYXPJztpsmvMCRTj2qBPP+5yHgN+B7pXfTp/kwI=
 github.com/yosida95/uritemplate/v3 v3.0.2 h1:Ed3Oyj9yrmi9087+NczuL5BwkIc4wvTb5zIM+UJPGz4=
 github.com/yosida95/uritemplate/v3 v3.0.2/go.mod h1:ILOh0sOhIJR3+L/8afwt/kE++YT040gmv5BQTMR2HP4=
 github.com/zeebo/assert v1.3.0 h1:g7C04CbJuIDKNPFHmsk4hwZDO5O+kntRxzaUoNXj+IQ=
