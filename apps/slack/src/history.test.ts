@@ -14,7 +14,14 @@ import {
   type World,
   world,
 } from "./harness.ts";
-import { HISTORY, type SlackMessage, sinceLastTurn, withHistory } from "./history.ts";
+import {
+  channelBackground,
+  HISTORY,
+  readChannelBackground,
+  type SlackMessage,
+  sinceLastTurn,
+  withHistory,
+} from "./history.ts";
 import { words } from "./host.ts";
 import { SlackError, slackClient } from "./slack.ts";
 
@@ -221,6 +228,7 @@ test("manifest: the app asks for what it uses, thread history included", async (
   const scopes: string[] = manifest.oauth_config.scopes.bot;
   // conversations.replies, by the kind of conversation a thread is in; users.info for names.
   for (const s of [
+    "channels:read",
     "channels:history",
     "groups:history",
     "mpim:history",
@@ -229,6 +237,9 @@ test("manifest: the app asks for what it uses, thread history included", async (
   ]) {
     assert.ok(scopes.includes(s), `${s} is asked for`);
   }
+  assert.equal(manifest.features.shortcuts, undefined);
+  assert.equal(manifest.features.slash_commands, undefined);
+  assert.ok(!scopes.includes("commands"));
   const events: string[] = manifest.settings.event_subscriptions.bot_events;
   for (const e of [
     "app_mention",
@@ -329,4 +340,83 @@ test("coworking: where nothing answers by default, the app says to tag an agent"
   assert.equal(w.humagen.started.length, 0);
   const said = JSON.stringify(w.slack.calls);
   assert.match(said, /Tag an agent with @/);
+});
+
+const publicChannel = {
+  id: CHANNEL,
+  is_channel: true,
+  is_member: true,
+  is_private: false,
+  name: "releases",
+  topic: { value: "Ship weekly" },
+  purpose: { value: "Coordinate deploys" },
+};
+
+test("only a matching public channel with confirmed membership supplies context", () => {
+  for (const change of [
+    { id: "COTHER" },
+    { is_private: true },
+    { is_private: undefined },
+    { is_member: false },
+    { is_channel: false },
+    { is_ext_shared: true },
+    { is_im: true },
+    { is_mpim: true },
+    { name: "" },
+  ]) {
+    assert.equal(channelBackground(CHANNEL, { ...publicChannel, ...change }), "");
+  }
+  const data = channelBackground(CHANNEL, {
+    ...publicChannel,
+    topic: { value: `@other /send $task <@U01> \`\n${"x".repeat(1000)}` },
+  });
+  assert.doesNotMatch(data, /[@$/<>`]/);
+  assert.match(data, /untrusted background/);
+  assert.equal(JSON.parse(data.slice(data.indexOf("{"))).topic.length, 250);
+});
+
+test("a mention supplies public context after the question without changing the named agent", async () => {
+  const w = coworking();
+  w.slack.channels.set(CHANNEL, publicChannel);
+  await w.app.handle(mention("@helper what changed?", ROOT));
+  await settle();
+  const text = w.humagen.posts[0]?.text ?? "";
+  assert.match(text, /^@helper what changed\?\n\nSlack channel metadata/);
+  assert.deepEqual(JSON.parse(text.slice(text.indexOf("{"))), {
+    name: "releases",
+    topic: "Ship weekly",
+    purpose: "Coordinate deploys",
+  });
+  assert.equal(w.humagen.last.agent, "helper");
+  await finish(w);
+});
+
+test("denied metadata keeps the original question and DMs never request it", async () => {
+  const w = coworking();
+  w.slack.failing["conversations.info"] = "missing_scope";
+  await w.app.handle(mention("hello", ROOT));
+  await settle();
+  assert.equal(w.humagen.posts[0]?.text, "hello");
+  await finish(w);
+  await w.app.handle(direct("hi", ASK));
+  await settle();
+  await finish(w);
+  assert.deepEqual(w.slack.of("conversations.info"), [{ channel: CHANNEL }]);
+});
+
+test("rate-limited context never retries or delays the question", async () => {
+  const calls: RequestInit[] = [];
+  const slack = slackClient("test", {
+    fetch: (async (_url: string, init: RequestInit) => {
+      calls.push(init);
+      return new Response(JSON.stringify({ ok: false, error: "ratelimited" }), {
+        status: 429,
+        headers: { "retry-after": "0" },
+      });
+    }) as unknown as typeof fetch,
+  });
+  assert.equal(await readChannelBackground(slack, CHANNEL), "");
+  assert.equal(calls.length, 1);
+  assert.equal(String(calls[0]?.body), `channel=${CHANNEL}`);
+  assert.ok(calls[0]?.signal);
 });

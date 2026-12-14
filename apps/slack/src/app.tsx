@@ -70,7 +70,15 @@ import { CodeChannels } from "./codechannel.ts";
 import { CodeChannels as CodeChannelOpener } from "./codechannel-open.ts";
 import { actsForPeople, runDetailsReply } from "./details.tsx";
 import { withBlockFallback } from "./fallback.ts";
-import { inThread, Names, readThread, sinceLastTurn, withHistory } from "./history.ts";
+import {
+  channelBackground,
+  inThread,
+  Names,
+  readChannelBackground,
+  readThread,
+  sinceLastTurn,
+  withHistory,
+} from "./history.ts";
 import { homeModel } from "./home.ts";
 import {
   type AskCall,
@@ -166,6 +174,8 @@ export interface AppOptions {
 }
 
 interface Job {
+  /** Read only after queue deduplication, unless code-channel routing already needed it. */
+  channelBackground?: () => Promise<string>;
   files?: boolean;
   session: Session;
   /**
@@ -1049,14 +1059,31 @@ export class App {
       });
     await this.offerSkills(event.channel);
     // A mention in a code channel continues the conversation of the thread it was opened from.
-    const conversation =
-      this.code && event.type === "app_mention" ? await this.code.originOf(event.channel) : null;
+    let conversation: Session | null = null;
+    let background: Job["channelBackground"];
+    if (event.type === "app_mention") {
+      const channel = session.channel;
+      const eligible =
+        channel.startsWith("C") && (!event.channel_type || event.channel_type === "channel");
+      if (this.code) {
+        const place = await this.code.place(channel, (info) => {
+          if (eligible) {
+            const data = channelBackground(channel, info);
+            background = async () => data;
+          }
+        });
+        if (place.code) conversation = place.origin;
+      } else if (eligible) {
+        background = () => readChannelBackground(this.slack, channel);
+      }
+    }
     const team = senderTeam(event);
     this.enqueue({
       files: Boolean(event.files?.length),
       session,
       ...(team ? { team } : {}),
       ...(conversation ? { conversation } : {}),
+      ...(background ? { channelBackground: background } : {}),
       text: text || defaultCopy.attachedFilesPrompt,
       triggerTs: event.ts,
       user: event.user,
@@ -1454,7 +1481,7 @@ export class App {
           Boolean(await this.code?.offers(job.session.channel));
         // What people wrote on the channel's plan canvas since the last turn goes first.
         const remarks = await this.plans.comments(job.session.channel);
-        text = remarks.with(text);
+        text = remarks.with(text) + ((await job.channelBackground?.()) ?? "");
         // Stop was pressed before there was a run to stop: say so and settle the session.
         if (live.stopped) {
           await presenter.finish(
@@ -1614,7 +1641,7 @@ export class App {
         ? tagLeading(job.text, await this.agents().catch(() => [] as Agent[]))
         : job.text;
     return post({
-      text,
+      text: text + ((await job.channelBackground?.()) ?? ""),
       act_as: asking,
       surface: this.surfaceOf(job, job.triggerTs),
       ...(job.listen ? { listen: true } : {}),

@@ -596,6 +596,10 @@ Admission and spend are counted in the shared store on Postgres (see [Storage](#
 
 ## Status
 
+- Slack adds bounded, untrusted public channel details to explicit mentions.
+  It checks the channel identity and membership and continues without metadata on failure.
+  See `apps/slack/src/history.test.ts`.
+
 - A completed turn claims its pending summary extract and publishes `session.summary_due.v1` in the same Postgres transaction. Each session alert has a dedicated inbox notice consumer, with notification repair as a backstop. Event handlers can take ordinary work through the same grants as other agents.
 
 - A failed turn is one callout, retried in place and reported as a bug.

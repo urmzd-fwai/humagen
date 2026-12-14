@@ -17,7 +17,11 @@ export class SlackError extends Error {
 }
 
 export interface SlackApi {
-  call<T = Record<string, unknown>>(method: string, args?: Record<string, unknown>): Promise<T>;
+  call<T = Record<string, unknown>>(
+    method: string,
+    args?: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<T>;
   /** Answer a slash command or a shortcut through the address Slack gave for it. */
   respond(url: string, body: Record<string, unknown>): Promise<void>;
 }
@@ -35,7 +39,7 @@ function slackHook(url: string): boolean {
 }
 
 /** Read methods that take a form, not JSON. */
-const FORM = new Set(["conversations.replies", "users.info"]);
+const FORM = new Set(["conversations.info", "conversations.replies", "users.info"]);
 
 function formOf(args: Record<string, unknown>): URLSearchParams {
   const form = new URLSearchParams();
@@ -63,20 +67,21 @@ export function slackClient(
 ): SlackApi {
   const call = opts.fetch ?? fetch;
   return {
-    async call(method, args = {}) {
+    async call(method, args = {}, signal) {
       for (let attempt = 0; ; attempt++) {
         const authorization = `Bearer ${token}`;
         const res = await call(
           `https://slack.com/api/${method}`,
           FORM.has(method)
-            ? { method: "POST", headers: { authorization }, body: formOf(args) }
+            ? { method: "POST", headers: { authorization }, body: formOf(args), signal }
             : {
                 method: "POST",
+                signal,
                 headers: { "content-type": "application/json; charset=utf-8", authorization },
                 body: JSON.stringify(args),
               },
         );
-        if (res.status === 429 && attempt < (opts.retries ?? 3)) {
+        if (!signal && res.status === 429 && attempt < (opts.retries ?? 3)) {
           await wait(Number(res.headers.get("retry-after") ?? "1") * 1000);
           continue;
         }

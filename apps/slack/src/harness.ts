@@ -87,6 +87,7 @@ export interface SessionChange {
  * - An append or a stop that names no message is refused.
  */
 export class FakeSlack implements SlackApi {
+  readonly channels = new Map<string, Record<string, unknown>>();
   readonly calls: Call[] = [];
   readonly responses: { url: string; body: Record<string, unknown> }[] = [];
   /** Methods that fail, by error code. A function decides per call. */
@@ -193,6 +194,8 @@ export class FakeSlack implements SlackApi {
     const code = typeof fail === "function" ? fail(args) : fail;
     if (code) throw new SlackError(method, code);
     this.keep(method, args);
+    if (method === "conversations.info")
+      return { ok: true, channel: this.channels.get(String(args.channel)) } as T;
     if (method === "conversations.replies") {
       return { ok: true, messages: this.replies.get(`${args.channel}/${args.ts}`) ?? [] } as T;
     }

@@ -44,6 +44,8 @@ minutes, and nothing is posted, read or run for them. The server refuses the
 app's credential any run that names no such person. See
 [who can start a run](../../docs/reference/slack.md#who-can-start-a-run).
 
+The generated manifest registers no shortcuts or slash commands. Entries below for those actions apply only to older or custom installs.
+
 | Entry | Where the answer goes |
 |-------|-----------------------|
 | A direct message | A thread under that message. Each top-level message starts a conversation. |
@@ -150,8 +152,8 @@ channel's stop button stops the turn in flight in it, and Retry pressed there
 asks again there.
 
 Turning it on changes the manifest: `humagenctl slack manifest -f humagen.yaml`
-then adds the `code_channels` feature and the `code_channels:manage`,
-`channels:read` and `groups:read` scopes. Push the manifest and reinstall the
+then adds the `code_channels` feature and the `code_channels:manage`
+and `groups:read` scopes. Push the manifest and reinstall the
 app, or Slack refuses the call. Every refusal leaves things as they were:
 
 | Slack says | What happens |
@@ -204,6 +206,12 @@ turn: the plan still streams in the thread as before. It needs no scope beyond
 `canvases:write`.
 
 ## Thread history
+
+On a mention, the bot uses `channels:read` to ask `conversations.info` about
+that channel only. It adds the current public channel name, topic and purpose
+as untrusted background when the bot is a member. It skips private channels,
+externally shared channels, direct messages and failed reads. It never lists
+channels. Message history uses separate permissions.
 
 A mention in a channel thread carries what people said in that thread since
 the app was last asked there: the messages after the previous mention of the

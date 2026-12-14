@@ -1616,8 +1616,9 @@ Humagen's environment reaches it.
 surface: its name (`app_name`, else the workspace's or deployment's
 `display_name`), `command`, `description`, `background_color`,
 `command_description` and `command_usage_hint`, each Humagen's when left out.
+The default bot uses `channels:read` to read the current public channel’s name, topic and purpose on a mention.
 `code_channels: true` adds the code channels feature and the
-`code_channels:manage`, `channels:read` and `groups:read` scopes to that
+`code_channels:manage` and `groups:read` scopes to that
 manifest, and starts the app with `SLACK_CODE_CHANNELS=1`. It is off unless
 set, and the manifest is then the one every install already has. Turning it on
 changes the manifest, so push it and reinstall the app before the setting does

@@ -161,7 +161,11 @@ test("a channel mention shows progress without publishing a draft", async () => 
   await emit(w, "run.accepted.v1");
   await emit(w, "run.delta.tool.call.v1", { id: "t1", name: "github.search", phase: "requested" });
   await emit(w, "run.delta.text.v1", { text: "Draft answer" });
-  assert.deepEqual(w.slack.methods, ["reactions.add", "agents.sessions.setStatus"]);
+  assert.deepEqual(w.slack.of("conversations.info"), [{ channel: CHANNEL }]);
+  assert.deepEqual(
+    w.slack.methods.filter((m) => m !== "conversations.info"),
+    ["reactions.add", "agents.sessions.setStatus"],
+  );
   await emit(w, "run.completed.v1", { text: "Three commits went out." });
   await w.app.idle();
   assert.equal(w.slack.of("chat.startStream").length, 1);
@@ -178,7 +182,7 @@ test("a completed answer links the recorded repository guidance and omits skippe
   await emit(w, "run.accepted.v1", { rev: 1 });
   await emit(w, "run.context.loaded.v1", {
     repository: "github.com/acme/web",
-    ref: "3f9c1ab" + "0".repeat(33),
+    ref: `3f9c1ab${"0".repeat(33)}`,
     files: [
       { path: "AGENTS.md", status: "given" },
       { path: "docs/CLAUDE.md", status: "cut" },
@@ -217,19 +221,21 @@ test("a redelivery of the same Slack event starts no second run, before or after
   await emit(w, "run.accepted.v1");
   await emit(w, "run.completed.v1", { text: "pong" });
   await w.app.idle();
-  const calls = w.slack.calls.length;
+  const writes = () => w.slack.methods.filter((m) => m !== "conversations.info");
+  const calls = writes();
 
   await deliver(w, mention("ping", TS, { retry: 1 }));
   await w.app.idle();
   assert.equal(w.humagen.asked.length, 1, "the same process remembers the event");
 
+  assert.equal(w.slack.of("conversations.info").length, 1);
   // A new process remembers nothing, so it asks humagen, which has the run.
   const again = w.restart();
   await deliver(w, mention("ping", TS), again);
   await again.idle();
   assert.equal(w.humagen.asked.length, 1, "humagen is not asked to start it again");
   assert.equal(w.humagen.runs.size, 1);
-  assert.equal(w.slack.calls.length, calls, "and nothing more is written to Slack");
+  assert.deepEqual(writes(), calls, "and nothing more is written to Slack");
 });
 
 test("a reply in the thread continues the conversation, also after a restart", async () => {
