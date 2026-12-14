@@ -39,9 +39,11 @@ func TestTheMembershipIndexFollowsWhoAThreadNames(t *testing.T) {
 		}
 		root := shared("Globex", "general")
 		root.Session = &threads.SessionIdentity{Agent: "lead", Parent: "console:p"}
+		root.Default, root.Agents = "lead", []string{"lead"}
 		a, _ := start(t, s, "acme", root, msg("dana", "plan the renewal"))
 		child := shared("Globex", "general")
 		child.Session = &threads.SessionIdentity{Agent: "helper", Parent: a.ID}
+		child.Default, child.Agents = "helper", []string{"helper"}
 		b, _ := start(t, s, "acme", child, msg("dana", "check one part"))
 		c, _ := start(t, s, "acme", shared("Globex", "general"), msg("eli", "another thread"))
 		// Another workspace's thread is its own.
