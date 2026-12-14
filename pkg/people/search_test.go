@@ -274,7 +274,7 @@ func TestSearchKeysFollowThePerson(t *testing.T) {
 		for _, r := range left {
 			keys = append(keys, strings.ReplaceAll(r.Key, "\x1f", "|"))
 		}
-		if want := []string{"|s:dana mulder|dana", "|s:dana|dana", "|s:mulder|dana"}; !slices.Equal(keys, want) {
+		if want := []string{"|s:dana|dana", "|s:dana mulder|dana", "|s:mulder|dana"}; !slices.Equal(keys, want) {
 			t.Fatalf("keys %q, want %q", keys, want)
 		}
 		// An older process renamed her without moving her keys, and left

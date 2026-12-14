@@ -749,9 +749,6 @@ func (s *System) Defaults() {
 	if sp.Knowledge.Embedder.Kind == "" {
 		sp.Knowledge.Embedder.Kind = "none"
 	}
-	if sp.Memory.SearchCacheBytes == 0 {
-		sp.Memory.SearchCacheBytes = drive.DefaultSearchCache
-	}
 	if sp.Egress.Kind == "" {
 		sp.Egress.Kind = "none"
 	}

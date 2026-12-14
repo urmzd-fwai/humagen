@@ -71,7 +71,7 @@ type Event struct {
 // Store keeps every tenant's trees. It holds no tree in memory: every call
 // reads the head it needs, and the cache holds only what never changes once
 // written (a version of one generation of a tree, content by hash, and the
-// search index built from a version).
+// words search found in a content, by hash).
 type Store struct {
 	st       state.Store
 	blobs    blob.Store

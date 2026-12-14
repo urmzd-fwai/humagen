@@ -102,14 +102,15 @@ func TestASearchReadsOnlyTheFilesThatChanged(t *testing.T) {
 // Searches that read one cold tree at the same time read each content once.
 func TestSearchesAtOnceReadEachContentOnce(t *testing.T) {
 	ctx := context.Background()
-	blobs := &readCounting{Store: blob.NewMemory()}
-	d, _ := drive.Open(state.NewMemory(), blobs)
+	st, blobs := state.NewMemory(), &readCounting{Store: blob.NewMemory()}
+	d, _ := drive.Open(st, blobs)
+	w, _ := drive.Open(st, blobs)
 	tree := drive.Project("Field")
 	var changes []drive.Change
 	for i := range 50 {
 		changes = append(changes, put(fmt.Sprintf("%d.md", i), fmt.Sprintf("renewal %d", i)))
 	}
-	if _, err := d.Commit(ctx, "acme", drive.System, tree, drive.CommitInput{Base: drive.Head, Changes: changes}); err != nil {
+	if _, err := w.Commit(ctx, "acme", drive.System, tree, drive.CommitInput{Base: drive.Head, Changes: changes}); err != nil {
 		t.Fatal(err)
 	}
 	n := blobs.reads(func() {
@@ -181,8 +182,13 @@ func TestSearchAfterEditsMatchesAFreshStore(t *testing.T) {
 					changes = append(changes, drive.Change{Path: fmt.Sprintf("moved/%d.md", round), Data: data})
 				}
 			default:
+				paths := map[string]bool{}
 				for range 1 + rng.IntN(3) {
-					changes = append(changes, drive.Change{Path: fmt.Sprintf("%s/%d.md", vocabulary[rng.IntN(len(vocabulary))], rng.IntN(6)), Data: content()})
+					p := fmt.Sprintf("%s/%d.md", vocabulary[rng.IntN(len(vocabulary))], rng.IntN(6))
+					if !paths[p] {
+						paths[p] = true
+						changes = append(changes, drive.Change{Path: p, Data: content()})
+					}
 				}
 			}
 			if len(changes) > 0 {
