@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.300.0 -->
+## 0.300.0 (2026-12-15)
+
+### Features
+
+- **connectors**: answer Slack reactions and report failed PR workflows (#913) ([36ec272](https://github.com/urmzd/humagen/commit/36ec272e6d7084b7f84a8f2bc069968924b5b7f3))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.299.2...v0.300.0)
+
+
 <!-- sr:release 0.299.2 -->
 ## 0.299.2 (2026-12-15)
 
