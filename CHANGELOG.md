@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.301.0 -->
+## 0.301.0 (2026-12-15)
+
+### Features
+
+- **models**: authenticate Fireworks with workload identity (#914) ([3a602c7](https://github.com/urmzd/humagen/commit/3a602c77e9e1501eb8d24f6ac3d5245dd8f0c4d5))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.300.0...v0.301.0)
+
+
 <!-- sr:release 0.300.0 -->
 ## 0.300.0 (2026-12-15)
 
