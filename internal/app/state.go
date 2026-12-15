@@ -45,7 +45,7 @@ func addStateFlags(fs *flag.FlagSet, getenv func(string) string) stateFlags {
 	}
 	return stateFlags{
 		kind:     fs.String("state", def, `where agents, runs, settings, clients and every other store are kept: "memory", lost on exit, or "postgres", the database $`+postgresURLEnv+` names. The default is postgres when that is set. One process per database`),
-		maxConns: fs.Int("postgres-max-conns", 0, "with -state=postgres, the most connections this process's pool holds (stores.postgres.max_conns). 0 leaves pool_max_conns in $"+postgresURLEnv+", or the larger of 4 and the CPUs. The process holds three more of its own: two that listen and one for elections"),
+		maxConns: fs.Int("postgres-max-conns", 0, "with -state=postgres, the most connections this process's pool holds (stores.postgres.max_conns). 0 leaves pool_max_conns in $"+postgresURLEnv+", or the larger of 4 and the CPUs. Allow for a separate lock pool of max(4, max_conns), two listeners and one election connection"),
 		minConns: fs.Int("postgres-min-conns", 0, "with -state=postgres, the connections the pool keeps open while idle (stores.postgres.min_conns). 0 leaves pool_min_conns in $"+postgresURLEnv+", or none"),
 	}
 }

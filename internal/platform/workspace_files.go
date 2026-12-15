@@ -16,6 +16,7 @@ import (
 	"github.com/urmzd/humagen/pkg/artifacts"
 	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/drive"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/runs"
 	"github.com/urmzd/humagen/pkg/threads"
 )
@@ -181,9 +182,11 @@ func (p *Platform) WorkspaceFiles(ctx context.Context, who auth.Principal, id st
 	if !who.Can(auth.RunsRead) {
 		return WorkspaceFileList{}, auth.ErrForbidden
 	}
-	mu := p.moves.of(who.Tenant, id)
-	mu.RLock()
-	defer mu.RUnlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, id, locks.Shared)
+	if err != nil {
+		return WorkspaceFileList{}, err
+	}
+	defer unlockThread()
 	th, err := p.workspaceThread(who, id)
 	if err != nil {
 		return WorkspaceFileList{}, err
@@ -211,8 +214,7 @@ func (p *Platform) workspaceSnapshot(ctx context.Context, tenant, id string) ([]
 		}
 		return files, nil
 	}
-	p.workspaceMu.Lock()
-	defer p.workspaceMu.Unlock()
+	defer p.workspaceLock(tenant, id)()
 	out := []WorkspaceFile{}
 	root, err := p.openSandbox(tenant, id)
 	if err != nil {
@@ -297,9 +299,11 @@ func (p *Platform) readWorkspace(ctx context.Context, who auth.Principal, id, na
 	if !who.Can(auth.RunsRead) {
 		return "", nil, auth.ErrForbidden
 	}
-	mu := p.moves.of(who.Tenant, id)
-	mu.RLock()
-	defer mu.RUnlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, id, locks.Shared)
+	if err != nil {
+		return "", nil, err
+	}
+	defer unlockThread()
 	if _, err := p.workspaceThread(who, id); err != nil {
 		return "", nil, err
 	}
@@ -315,8 +319,7 @@ func (p *Platform) readWorkspace(ctx context.Context, who auth.Principal, id, na
 		data, err := area.read(ctx, clean)
 		return clean, data, err
 	}
-	p.workspaceMu.Lock()
-	defer p.workspaceMu.Unlock()
+	defer p.workspaceLock(who.Tenant, id)()
 	root, err := p.openSandbox(who.Tenant, id)
 	if err != nil {
 		return "", nil, err
@@ -336,9 +339,11 @@ func (p *Platform) readWorkspace(ctx context.Context, who auth.Principal, id, na
 // changeWorkspace holds the same admission lock that starts runs, and the
 // file lock used by run copyback. A stale content hash never overwrites data.
 func (p *Platform) changeWorkspace(ctx context.Context, who auth.Principal, id, name, revision string, change func(threads.Thread, workspaceFileArea, string) error) error {
-	mu := p.moves.of(who.Tenant, id)
-	mu.Lock()
-	defer mu.Unlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, id, locks.Exclusive)
+	if err != nil {
+		return err
+	}
+	defer unlockThread()
 	p.admission.Lock()
 	defer p.admission.Unlock()
 	th, err := p.workspaceThread(who, id)
@@ -366,8 +371,7 @@ func (p *Platform) changeWorkspace(ctx context.Context, who auth.Principal, id, 
 		}
 		return change(th, area, clean)
 	}
-	p.workspaceMu.Lock()
-	defer p.workspaceMu.Unlock()
+	defer p.workspaceLock(who.Tenant, id)()
 	root, err := p.openSandbox(who.Tenant, id)
 	if err != nil {
 		return err

@@ -1092,6 +1092,9 @@ type admitted struct {
 	tenant, client string
 	origin         string
 	place          Place
+	// settled is closed once the run's admission is over: its record
+	// written, or the run refused (awaitAdmitted).
+	settled chan struct{}
 }
 
 func (p *Platform) flushConnections(ctx context.Context) error {

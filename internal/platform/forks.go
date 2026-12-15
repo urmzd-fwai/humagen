@@ -9,6 +9,7 @@ import (
 
 	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/auth"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/runs"
 	"github.com/urmzd/humagen/pkg/threads"
 )
@@ -24,9 +25,11 @@ type ForkInput struct {
 
 // ForkThread saves passive history. It does not invoke any agent or copy actions.
 func (p *Platform) ForkThread(ctx context.Context, who auth.Principal, id string, in ForkInput) (threads.Thread, error) {
-	mu := p.moves.of(who.Tenant, id)
-	mu.RLock()
-	defer mu.RUnlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, id, locks.Shared)
+	if err != nil {
+		return threads.Thread{}, err
+	}
+	defer unlockThread()
 	source, err := p.ThreadRecord(who.Tenant, id)
 	if err != nil || !p.SeesThread(who, id) {
 		return threads.Thread{}, threads.ErrNotFound
@@ -152,9 +155,11 @@ func (p *Platform) BringBackResult(ctx context.Context, who auth.Principal, id s
 	if err != nil || run.Thread != id || run.Status != runs.Completed || !p.Seer(who).Run(run) {
 		return threads.Message{}, threads.ErrNotFound
 	}
-	mu := p.moves.of(who.Tenant, fork.Fork.SourceThread)
-	mu.RLock()
-	defer mu.RUnlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, fork.Fork.SourceThread, locks.Shared)
+	if err != nil {
+		return threads.Message{}, err
+	}
+	defer unlockThread()
 	parent, err := p.ThreadRecord(who.Tenant, fork.Fork.SourceThread)
 	if err != nil || !p.SeesThread(who, parent.ID) {
 		return threads.Message{}, threads.ErrNotFound

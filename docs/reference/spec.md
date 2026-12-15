@@ -119,7 +119,7 @@ spec:
     kind: postgres
     postgres:
       url: {ref: env:HUMAGEN_POSTGRES_URL}   # in session mode, never a pooler in transaction mode (Postgres connections)
-      max_conns: 10         # the most connections one process's pool holds; it holds 3 more of its own. Left out: pool_max_conns in the URL, or the larger of 4 and the CPUs
+      max_conns: 10         # the most connections one process's pool holds; budget separately for locks and three dedicated connections. Left out: pool_max_conns in the URL, or the larger of 4 and the CPUs
       min_conns: 2          # connections the pool keeps open while idle. Left out: pool_min_conns in the URL, or none
 
   bus:                      # slot: memory | postgres. Leave it out and it
@@ -189,6 +189,7 @@ spec:
     max_fan_out: 16
     isolated_working_files: false
     schedule_catch_up: 1h   # how far back a new leader fires the schedule occurrences missed while no process led; the default, 0 for none, at most 24h
+    event_partitions: 1     # 1 to 64: parts each workspace's run events are split into, by run, so several servers fold them (same on every server)
     # There is no built-in model or offline stand-in. The platform's own agents
     # (writer, analyst, builder, reviewers) ship with a chain, anthropic then
     # openai then google, and run on the first one a declared or
@@ -1036,7 +1037,12 @@ takes `pool_max_conns` and `pool_min_conns` from the URL when it has them,
 and otherwise pgx's defaults: the larger of 4 and the process's CPUs, and
 none kept open. The stores, the run queue and the bus share the pool.
 
-Each process holds three connections beside its pool:
+Each process uses a second pool for transaction locks. Its limit is
+`max(4, max_conns)`. It opens connections on demand and marks them with
+the prefix `locks:` in `pg_stat_activity`. The separate pool lets a lock
+holder use the stores while other requests wait for locks.
+
+Each process also uses up to three dedicated connections.
 
 | Connection | Held |
 |------------|------|
@@ -1044,12 +1050,12 @@ Each process holds three connections beside its pool:
 | The change notices' LISTEN | while anything watches a store |
 | Elections: the leader's lock and every lease (a Slack app's Socket Mode connection) | for as long as the process campaigns, one however many leases it holds |
 
-So one process opens at most `max_conns + 3` connections, and a deployment
+So one process opens at most `max_conns + max(4, max_conns) + 3` connections, and a deployment
 the sum over its server and worker processes, plus what runs beside them:
 KEDA's scaler, when the chart's `worker.keda` is on, and a scheduled
 directory sync while it runs. Keep that sum under the database's
 `max_connections` less its reserved connections. Four server replicas and
-three workers at `max_conns: 10` open at most 7 x 13 = 91.
+three workers at `max_conns: 10` open at most 7 × 23 = 161.
 
 `HUMAGEN_POSTGRES_URL` must reach Postgres in session mode: directly,
 through the Cloud SQL Auth Proxy, or through a pooler in session mode, such
@@ -1080,6 +1086,35 @@ hour rather than one a checkout. Reuse widens nothing: whether the
 repository may be read is decided before each checkout, the token reads
 that one repository only, and a token GitHub refuses is dropped and minted
 again.
+
+### Folding a workspace's events
+
+The servers fold each workspace's run events into the run index, the journal
+and what runs spend, and then act on each run that ended. With
+`execution.event_partitions: 1`, the default, one server at a time folds a
+workspace's events. A larger number splits them into that many parts, by
+run: one run's events stay in order in one part, and the parts spread across
+the servers, so more servers fold one busy workspace faster. The System
+example above sets it under `execution`.
+
+- Give every server the same number. During a rollout that changes it, the
+  servers on the old number and those on the new one both fold the events;
+  each event is safe to fold twice.
+- Each server writes a record every 5 seconds, and reads only the parts it
+  owns by the live records, so a server that starts or stops moves only its
+  share. A server that stops hands its parts on within about 5 seconds; one
+  that dies, within about 20.
+- Each part holds a lease and a reader on the bus while its workspace is
+  watched, and each part's reader reads all of its workspace's run events
+  and passes over the other parts'. Pick the number from the servers you run
+  at most, not from the number of workspaces.
+- A run's ending (its answer, its surface reply, alerts, housekeeping) runs
+  on a pool of 32 workers in the server that folded it, so a slow one holds
+  up no other run.
+- A server stops watching a workspace whose events have not moved for 10
+  minutes and that has no run unfinished, so idle workspaces hold no reader
+  or lease on the bus. Its next run, or anything published for it, has it
+  watched again, and it reads on from where it stopped.
 
 ### Links on GitHub
 

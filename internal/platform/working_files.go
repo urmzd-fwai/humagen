@@ -26,9 +26,12 @@ func (p *Platform) sharedWorkingFiles() bool {
 	return p.cfg.Backends.Shared != nil && !localBlobs && (!p.cfg.Sandbox.Isolated() || p.cfg.IsolatedWorkingFiles)
 }
 
+// importScratch moves a conversation's scratch directory on this host into
+// its working files, once. It holds the conversation's lock while it reads
+// and uploads, so the directory stays as it was read; no other
+// conversation waits on it.
 func (p *Platform) importScratch(ctx context.Context, tenant, thread string) error {
-	p.workspaceMu.Lock()
-	defer p.workspaceMu.Unlock()
+	defer p.workspaceLock(tenant, thread)()
 	root, err := os.OpenRoot(p.sandboxDir(tenant, thread))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil

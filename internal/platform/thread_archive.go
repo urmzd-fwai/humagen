@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/urmzd/humagen/pkg/auth"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/runs"
 	"github.com/urmzd/humagen/pkg/threads"
 )
@@ -16,9 +17,11 @@ import (
 // takes what changing the thread takes (mayChangeThread). Nothing is deleted
 // until an admin approves it (ApproveDeletion).
 func (p *Platform) ArchiveThread(who auth.Principal, id string, deleteNow bool) (threads.Thread, error) {
-	mu := p.moves.of(who.Tenant, id)
-	mu.Lock()
-	defer mu.Unlock()
+	_, unlockThread, err := p.lockThreadFor(context.Background(), who.Tenant, id, locks.Exclusive)
+	if err != nil {
+		return threads.Thread{}, err
+	}
+	defer unlockThread()
 	th, err := p.ThreadRecord(who.Tenant, id)
 	if err != nil {
 		return threads.Thread{}, err
@@ -41,9 +44,11 @@ func (p *Platform) ArchiveThread(who auth.Principal, id string, deleteNow bool) 
 
 // UnarchiveThread brings a conversation back and cancels its deletion.
 func (p *Platform) UnarchiveThread(who auth.Principal, id string) (threads.Thread, error) {
-	mu := p.moves.of(who.Tenant, id)
-	mu.Lock()
-	defer mu.Unlock()
+	_, unlockThread, err := p.lockThreadFor(context.Background(), who.Tenant, id, locks.Exclusive)
+	if err != nil {
+		return threads.Thread{}, err
+	}
+	defer unlockThread()
 	th, err := p.Threads.Get(who.Tenant, id)
 	if err != nil {
 		return threads.Thread{}, err
@@ -136,9 +141,11 @@ func (p *Platform) ApproveDeletion(who auth.Principal, id string) error {
 	if !who.Can(auth.ProjectsGovern) {
 		return fmt.Errorf("%w: only an admin approves a deletion", ErrForbidden)
 	}
-	mu := p.moves.of(who.Tenant, id)
-	mu.Lock()
-	defer mu.Unlock()
+	_, unlockThread, err := p.lockThreadFor(context.Background(), who.Tenant, id, locks.Exclusive)
+	if err != nil {
+		return err
+	}
+	defer unlockThread()
 	th, err := p.queued(who, id)
 	if err != nil {
 		return err

@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -19,6 +20,7 @@ import (
 	"github.com/urmzd/humagen/pkg/call"
 	"github.com/urmzd/humagen/pkg/clients"
 	"github.com/urmzd/humagen/pkg/inbox"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/runs"
 )
 
@@ -295,9 +297,11 @@ func (f stopFunc) Stop(ctx context.Context, req runtime.StopRequest) error { ret
 //
 // Each run is first marked stopping in the index, which is what refuses its
 // further calls, and then asked through the runtime, which is what interrupts
-// it. Marking is done under the call lock, so a call either lands before the
-// request and is stopped with the rest, or after it and is refused. Asking the
-// runtime reads and writes the ledger, so it is done after the lock is
+// it. Each run is marked, and the runs attached to it read, under that run's
+// call lock (lockCall), which its calls hold from their checks to their
+// records in every process: a call either lands before the request, and its
+// run is found and stopped with the rest, or after it and is refused. Asking
+// the runtime reads and writes the ledger, so it is done after the locks are
 // released.
 //
 // A run that has answered and is only held open by what it attached has no
@@ -314,29 +318,39 @@ func (p *Platform) requestStop(ctx context.Context, tenant, runID, cause, by str
 		cause string
 	}
 	var asks []ask
-	p.calls.Lock()
-	for queue := []ask{{runs.Run{ID: runID}, cause}}; len(queue) > 0; queue = queue[1:] {
-		next := queue[0]
+	var failed error
+	// mark marks one run stopping, under its call lock, and returns what is
+	// attached to it.
+	mark := func(next ask) []ask {
+		_, unlock, err := p.lock(ctx, lockCall, tenant, next.run.ID, locks.Exclusive)
+		if err != nil {
+			failed = cmp.Or(failed, err)
+			return nil
+		}
+		defer unlock()
 		// The tenant is checked before anything is marked.
 		if _, err := p.Runs.Get(tenant, next.run.ID); err != nil {
-			continue
+			return nil
 		}
 		run, ok := p.Runs.AskStop(tenant, next.run.ID, p.now())
 		if !ok {
-			continue
+			return nil
 		}
 		p.log.Info("platform: run asked to stop", "tenant", run.Tenant, "run", run.ID, "agent", run.Agent, "cause", next.cause, "by", by,
 			"root", run.Root, "parent", run.Parent, "lifecycle", run.Lifecycle, "finishing", run.Finishing)
 		if !run.Finishing {
 			asks = append(asks, ask{run, next.cause})
 		}
+		var attached []ask
 		for _, child := range p.Runs.AttachedTo(tenant, run.ID) {
-			queue = append(queue, ask{child, attachedCause("stopped", run)})
+			attached = append(attached, ask{child, attachedCause("stopped", run)})
 		}
+		return attached
 	}
-	p.calls.Unlock()
+	for queue := []ask{{runs.Run{ID: runID}, cause}}; len(queue) > 0; queue = queue[1:] {
+		queue = append(queue, mark(queue[0])...)
+	}
 
-	var failed error
 	for _, a := range asks {
 		err := p.stops.Stop(ctx, runtime.StopRequest{Tenant: a.run.Tenant, RunID: a.run.ID, Reason: a.cause, By: by})
 		if errors.Is(err, runtime.ErrStopUnavailable) {

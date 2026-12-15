@@ -414,7 +414,7 @@ type Mock struct {
 type URLBlock struct {
 	URL *Ref `json:"url"`
 	// MaxConns is the most connections one process's pool holds. Each
-	// process holds three more of its own beside the pool: the bus's
+	// process also uses up to max(4, MaxConns) lock connections, the bus's
 	// LISTEN, the change notices' LISTEN, and the one its leader election
 	// and every lease share. Left out, pool_max_conns in the URL, or else
 	// the larger of 4 and the process's CPUs.
@@ -755,6 +755,13 @@ type Execution struct {
 	// such as during a handover, each once: a Go duration from 0 to 24h. 0
 	// fires none of them. Left out, 1h.
 	ScheduleCatchUp string `json:"schedule_catch_up,omitempty"`
+	// EventPartitions is how many parts each workspace's run events are
+	// split into, by run, for the servers to fold: each part is read by
+	// one server at a time, and the parts spread across the servers, so
+	// more servers fold one busy workspace faster. Every server of a
+	// deployment must have the same value. Left out, 1: one server folds a
+	// workspace's events at a time. At most MaxEventPartitions.
+	EventPartitions int `json:"event_partitions,omitempty"`
 	// RetiredBuiltin is what execution.builtin held: the model the
 	// platform's agents once ran on. It is no longer read. A config that
 	// still has it loads with a note (Parse), and it is never written.
@@ -779,6 +786,11 @@ func (e Execution) CatchUp() (time.Duration, error) {
 	}
 	return d, nil
 }
+
+// MaxEventPartitions is the most parts execution.event_partitions may split
+// a workspace's run events into. Each part holds a consumer lease and a
+// reader on the bus while its workspace is active.
+const MaxEventPartitions = 64
 
 // Maintenance is how the leader's pass of workspace maintenance runs: every
 // workspace every 15 minutes, raising and resolving suggestions (RFC 0019).
@@ -1020,6 +1032,9 @@ func (s *System) Defaults() {
 	if sp.Execution.ScheduleCatchUp == "" {
 		sp.Execution.ScheduleCatchUp = DefaultScheduleCatchUp.String()
 	}
+	if sp.Execution.EventPartitions == 0 {
+		sp.Execution.EventPartitions = 1
+	}
 	if sp.Server.DrainGrace == "" {
 		sp.Server.DrainGrace = DefaultDrainGrace.String()
 	}
@@ -1112,6 +1127,9 @@ func (s System) check(kinds Kinds) error {
 	// more, so the deepest child must stay within the bus's hop limit.
 	if d := sp.Execution.MaxDepth; d < 0 || d > bus.DefaultMaxHops-1 {
 		return fmt.Errorf("system: execution.max_depth: %d is outside 1 to %d, the bus's hop limit less one", d, bus.DefaultMaxHops-1)
+	}
+	if n := sp.Execution.EventPartitions; n < 0 || n > MaxEventPartitions {
+		return fmt.Errorf("system: execution.event_partitions: %d is outside 1 to %d", n, MaxEventPartitions)
 	}
 	if _, err := sp.Rooms.Config(); err != nil {
 		return fmt.Errorf("system: %w", err)

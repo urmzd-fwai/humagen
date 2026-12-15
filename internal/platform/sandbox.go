@@ -32,6 +32,7 @@ import (
 	"github.com/urmzd/humagen/pkg/artifacts"
 	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/drive"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/nativefiles"
 	"github.com/urmzd/humagen/pkg/policy"
 	"github.com/urmzd/humagen/pkg/projects"
@@ -336,8 +337,7 @@ func (p *Platform) PutFile(tenant, thread, name, content string) error {
 		_, err = writeSandbox(ctx, area, name, content)
 		return err
 	}
-	p.workspaceMu.Lock()
-	defer p.workspaceMu.Unlock()
+	defer p.workspaceLock(tenant, thread)()
 	root, err := p.openSandbox(tenant, thread)
 	if err != nil {
 		return err
@@ -376,15 +376,25 @@ func (p *Platform) Publish(ctx context.Context, pub Publication) (artifacts.Arti
 		}
 		return p.publishFrom(ctx, area, pub)
 	}
-	p.workspaceMu.Lock()
-	defer p.workspaceMu.Unlock()
-	root, err := p.openSandbox(pub.Tenant, pub.Thread)
+	// The file is read under the conversation's lock; storing it is not.
+	b, clean, err := p.readScratch(ctx, pub.Tenant, pub.Thread, pub.Path)
 	if err != nil {
 		return artifacts.Artifact{}, err
 	}
+	return p.publishFrom(ctx, memArea{name: clean, data: b}, pub)
+}
+
+// readScratch reads one file of a conversation's scratch directory on this
+// host, under the conversation's lock.
+func (p *Platform) readScratch(ctx context.Context, tenant, thread, name string) ([]byte, string, error) {
+	defer p.workspaceLock(tenant, thread)()
+	root, err := p.openSandbox(tenant, thread)
+	if err != nil {
+		return nil, "", err
+	}
 	area := rootArea{root}
 	defer func() { _ = area.close() }()
-	return p.publishFrom(ctx, area, pub)
+	return readSandbox(ctx, area, name)
 }
 
 // titled gives a heading the extension of the file it was published from. The
@@ -465,10 +475,37 @@ func (p *Platform) publishFrom(ctx context.Context, area fileArea, pub Publicati
 		return artifacts.Artifact{}, fmt.Errorf("%w: kind %q is not one of %v", artifacts.ErrInvalid, kind, artifacts.Kinds())
 	}
 
-	// Serialize the check and write in this process. Another replica can
-	// publish a saved identity while this process checks its storage limits.
-	p.publishing.Lock()
-	defer p.publishing.Unlock()
+	if pub.saveIdentity != "" {
+		if saved, err := p.Artifacts.Saved(pub.Tenant, pub.saveIdentity); err == nil {
+			return saved, nil
+		} else if !errors.Is(err, artifacts.ErrNotFound) {
+			return artifacts.Artifact{}, err
+		}
+	}
+	// The bytes are stored first, under a new key nothing names yet, so the
+	// tenant's storage lock below is not held while they are sent. They
+	// are removed again unless the record that names them is written.
+	id := p.Artifacts.NextID(pub.Tenant)
+	key := "artifacts/" + id
+	info, err := p.Blobs.Put(ctx, dirName(pub.Tenant), key, bytes.NewReader(b), MaxFileBytes)
+	if err != nil {
+		return artifacts.Artifact{}, err
+	}
+	kept := false
+	defer func() {
+		if !kept {
+			_ = p.Blobs.Delete(context.WithoutCancel(ctx), dirName(pub.Tenant), key)
+		}
+	}()
+	// The storage check and the write it allows are one step in every
+	// process: another publication in the tenant is judged with this one
+	// counted, and a saved identity another replica publishes meanwhile is
+	// found (lockPublish).
+	_, unlockPublish, err := p.lock(ctx, lockPublish, pub.Tenant, "", locks.Exclusive)
+	if err != nil {
+		return artifacts.Artifact{}, err
+	}
+	defer unlockPublish()
 	if pub.saveIdentity != "" {
 		if saved, err := p.Artifacts.Saved(pub.Tenant, pub.saveIdentity); err == nil {
 			return saved, nil
@@ -489,12 +526,6 @@ func (p *Platform) publishFrom(ctx context.Context, area fileArea, pub Publicati
 	}
 	if existing != nil {
 		return *existing, nil
-	}
-	id := p.Artifacts.NextID(pub.Tenant)
-	key := "artifacts/" + id
-	info, err := p.Blobs.Put(ctx, dirName(pub.Tenant), key, bytes.NewReader(b), MaxFileBytes)
-	if err != nil {
-		return artifacts.Artifact{}, err
 	}
 	a := artifacts.Artifact{
 		ID: id, Key: key, Title: title, Kind: kind, Mime: mime, Size: info.Size, SHA256: info.SHA256,
@@ -520,13 +551,12 @@ func (p *Platform) publishFrom(ctx context.Context, area fileArea, pub Publicati
 		saved, err = p.Artifacts.Publish(pub.Tenant, a)
 	}
 	if err != nil {
-		_ = p.Blobs.Delete(ctx, dirName(pub.Tenant), key)
 		return artifacts.Artifact{}, err
 	}
 	if saved.ID != a.ID {
-		_ = p.Blobs.Delete(ctx, dirName(pub.Tenant), key)
 		return saved, nil
 	}
+	kept = true
 	p.log.Info("platform: artifact published", "tenant", pub.Tenant, "artifact", saved.ID, "title", saved.Title, "version", saved.Version,
 		"size", saved.Size, "sha256", saved.SHA256, "run", saved.Run, "agent", saved.Agent, "by", saved.CreatedBy)
 	p.inboxArtifact(pub.Tenant, saved, pub.To)
@@ -647,22 +677,30 @@ func (p *Platform) DeleteArtifact(ctx context.Context, who auth.Principal, id st
 // sweepSandboxes removes scratch directories nothing has touched for the
 // retention period. Published files are in storage and are not affected.
 func (p *Platform) sweepSandboxes() {
-	p.workspaceMu.Lock()
-	defer p.workspaceMu.Unlock()
 	base := filepath.Join(p.dir, "sandboxes")
 	tenants, _ := os.ReadDir(base)
 	cutoff := p.now().Add(-SandboxRetention)
 	for _, t := range tenants {
 		threads, _ := os.ReadDir(filepath.Join(base, t.Name()))
 		for _, th := range threads {
-			info, err := th.Info()
-			if err != nil || !th.IsDir() || info.ModTime().After(cutoff) {
+			if info, err := th.Info(); err != nil || !th.IsDir() || info.ModTime().After(cutoff) {
 				continue
 			}
-			if err := os.RemoveAll(filepath.Join(base, t.Name(), th.Name())); err != nil {
-				p.log.Warn("platform: a sandbox could not be removed", "error", err)
-			}
+			p.sweepSandbox(filepath.Join(base, t.Name(), th.Name()), cutoff)
 		}
+	}
+}
+
+// sweepSandbox removes one scratch directory, under its conversation's
+// lock, if nothing touched it since it was listed. Opening a directory
+// touches it under the same lock, so a directory in use is never removed.
+func (p *Platform) sweepSandbox(dir string, cutoff time.Time) {
+	defer p.dirLock(dir)()
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() || info.ModTime().After(cutoff) {
+		return
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		p.log.Warn("platform: a sandbox could not be removed", "error", err)
 	}
 }
 
@@ -921,13 +959,13 @@ func (p *Platform) fileTool(name string, req runtime.Request, action func(event.
 			area, err := value.(*workingRunArea).files()
 			return thread, run.Project, area, err
 		}
-		p.workspaceMu.Lock()
+		unlock := p.workspaceLock(req.Tenant, thread)
 		root, err := p.openSandbox(req.Tenant, thread)
 		if err != nil {
-			p.workspaceMu.Unlock()
+			unlock()
 			return "", "", nil, err
 		}
-		return thread, run.Project, lockedWorkspaceArea{fileArea: rootArea{root}, unlock: p.workspaceMu.Unlock}, nil
+		return thread, run.Project, lockedWorkspaceArea{fileArea: rootArea{root}, unlock: unlock}, nil
 	}
 	tool := func(name, desc string, params sdktypes.ParameterSchema, fn func(ctx context.Context, args map[string]any) (string, error)) sdktypes.Tool {
 		return &sdktypes.ToolFunc{Def: sdktypes.ToolDef{Name: name, Description: desc, Parameters: params}, Fn: fn}

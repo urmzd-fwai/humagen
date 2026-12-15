@@ -14,6 +14,7 @@ import (
 	"github.com/urmzd/humagen/internal/wire"
 	"github.com/urmzd/humagen/pkg/alerts"
 	"github.com/urmzd/humagen/pkg/auth"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/runs"
 	"github.com/urmzd/humagen/pkg/threads"
 )
@@ -83,9 +84,11 @@ func (p *Platform) ReviewAlert(ctx context.Context, who auth.Principal, id strin
 	}
 	// One alert's review is opened and started by one call at a time, so a
 	// double click finds the first call's session and starts nothing more.
-	lock := p.reviews.of(who.Tenant, a.ID)
-	lock.Lock()
-	defer lock.Unlock()
+	ctx, unlockReview, err := p.lock(ctx, lockReview, who.Tenant, a.ID, locks.Exclusive)
+	if err != nil {
+		return SessionView{}, false, err
+	}
+	defer unlockReview()
 	agent := p.cfg.EntryAgent
 	rec, err := p.Sessions.Open(ctx, who.Tenant, session.Open{Parent: source.ID, Agent: agent, Label: reviewLabel(a.ID), Channel: wire.Channel(who.Tenant)})
 	if err != nil {

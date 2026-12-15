@@ -95,6 +95,7 @@ import (
 	"github.com/urmzd/humagen/pkg/knowledge"
 	"github.com/urmzd/humagen/pkg/leader"
 	"github.com/urmzd/humagen/pkg/library"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/marks"
 	"github.com/urmzd/humagen/pkg/memory"
 	"github.com/urmzd/humagen/pkg/notifications"
@@ -388,6 +389,10 @@ type Config struct {
 	// (system_event_groups.go). A test shortens the backoff with them; a
 	// server leaves them out.
 	EventGroupOptions []bus.HandleOption
+	// EventPartitions is how many parts each tenant's run events are folded
+	// in, by run, as execution.event_partitions sets it (event_partitions.go).
+	// Every process on one bus must have the same. Zero is one.
+	EventPartitions int
 	// Ext is what a program built on humagen adds: model providers, tool
 	// sources and MCP tool providers. The zero value adds nothing.
 	Ext Extensions
@@ -628,10 +633,10 @@ type Platform struct {
 	checkoutsState
 	// waiting counts runs that are waiting on a run attached to them.
 	waiting atomic.Int64
-	// publishing makes a storage check and the write it allows one step.
-	publishing sync.Mutex
-	// workspaceMu serializes host scratch writes with isolated-run copyback.
-	workspaceMu sync.Mutex
+	// workspaces serializes a conversation's scratch directory on this
+	// host: writes, a run's copy back, and the sweep (workspaceLock). The
+	// directory is on this host's disk, so the lock is this process's.
+	workspaces *locks.Memory
 	// personCommands counts the commands people are running by hand.
 	personCommands personCommands
 
@@ -653,6 +658,16 @@ type Platform struct {
 
 	settings settings
 
+	// observers reads the parts of each watched tenant's observer groups
+	// this process owns (observers.go).
+	observers observers
+	// endings acts on runs' endings beside the fold (endings.go).
+	endings endings
+	// beforeEnding and afterFold, when set, run before a run's ending is
+	// acted on and after an event is folded. Only tests set them.
+	beforeEnding func(runs.Run)
+	afterFold    func(event.Envelope)
+
 	// surfaces is one per client surface, by address scheme. The map is
 	// filled by New and never changes; what is seated on each does.
 	surfaces map[string]*surface
@@ -667,13 +682,11 @@ type Platform struct {
 	// admitting holds runs between admission and their record, by run id.
 	admitting         sync.Map
 	publicationGuards []ConversationPublicationGuard
-	// moves serialize starting a thread's runs with moving the thread.
-	moves threadLocks
-	// reviews serialize opening and starting one alert's review session.
-	reviews threadLocks
-	// projectForkLocks serialize destination copies independently of the
-	// conversation placement locks acquired while capturing archives.
-	projectForkLocks threadLocks
+	// locks keeps a check and the write it allows one step across records,
+	// in every process on the database (locks.go): a thread's moves and the
+	// runs filed in it, a run's calls and its stop, an alert's review, a
+	// project fork's copy, a run's answers and a tenant's storage.
+	locks locks.Locker
 	// afterAccept, when set, runs between a run's acceptance and its record.
 	// Only tests set it, to stand for a loaded machine.
 	afterAccept func(event.Envelope)
@@ -711,8 +724,9 @@ type Platform struct {
 	wakerSet   map[*time.Timer]struct{}
 	wakersDone bool
 
-	// admission serializes letting a run in. It is taken inside calls, never
-	// the other way round.
+	// admission serializes letting a run in with the writes, in this
+	// process, to what admission reads. It is taken after every lock in
+	// p.locks, never before one (locks.go).
 	admission sync.Mutex
 	// jobRecords keeps what each default handler did, for Automations ›
 	// Housekeeping (housekeeping_records.go), and the naming records.
@@ -736,18 +750,11 @@ type Platform struct {
 	// (workspace_maintenance.go).
 	maintenance workspaceMaintenance
 
-	// calls serializes Call, so two calls from one run cannot both pass a
-	// fan-out or budget check that only one of them fits under.
-	calls sync.Mutex
-
 	// approved notes the calls to agents a person approved, until their run
 	// ends, so the call path can tell an approved call from one nobody was
 	// asked about, on whichever process resumes the run (answer_notes.go).
 	approved approvedCalls
 
-	// answers keeps a recorded decision and its surface provenance together
-	// before resumed or terminal events can settle the inbox question.
-	answers sync.Mutex
 	// breakAnswerView makes an answer's message fail to be read back once
 	// the answer is recorded. Only tests set it (BreakAnswerViews).
 	breakAnswerView bool
@@ -832,6 +839,12 @@ func New(cfg Config) (*Platform, error) {
 		sinks:  connector.NewRegistry(),
 		ledger: cfg.Backends.Ledger,
 		queue:  cfg.Backends.Queue,
+		locks:  cfg.Backends.Locks,
+
+		workspaces: locks.NewMemory(),
+	}
+	if p.locks == nil {
+		p.locks = locks.NewMemory()
 	}
 	if len(cfg.A2APeers) != 0 {
 		p.a2a = a2apeer.New(cfg.Backends.State)
@@ -1127,6 +1140,26 @@ func (p *Platform) invoke(ctx context.Context, tag event.Envelope) (runs.Run, bo
 		}
 	}
 
+	// A root run filed in a thread holds the thread's place, in every
+	// process, until it is recorded: no share moves the thread meanwhile, so
+	// the run is filed where the thread is (lockThread). A run filed by
+	// carryOut holds it already.
+	if edge.IsRoot() && wire.Origin(tag) == runs.OriginAPI {
+		if thread := wire.Meta(tag)[runs.MetaThread]; thread != "" {
+			var unlockThread func()
+			if ctx, unlockThread, err = p.lockThreadFor(ctx, tag.Tenant, thread, locks.Shared); err != nil {
+				return runs.Run{}, false, err
+			}
+			defer unlockThread()
+		}
+	}
+	// Of two calls with this tag, in any process, one starts the run and the
+	// other waits for it and joins it (lockRun).
+	ctx, unlockRun, err := p.lock(ctx, lockRun, tag.Tenant, runID, locks.Exclusive)
+	if err != nil {
+		return runs.Run{}, false, err
+	}
+	defer unlockRun()
 	// Admission and acceptance are one step, so the count a policy is judged
 	// on always includes every run already let in.
 	p.admission.Lock()
@@ -1196,8 +1229,12 @@ func (p *Platform) invoke(ctx context.Context, tag event.Envelope) (runs.Run, bo
 	}
 	// Accepting publishes the run's first event before the run is recorded,
 	// and delivering that event needs to know which client raised it.
-	p.admitting.Store(runID, admitted{tenant: tag.Tenant, client: client, origin: wire.Origin(tag), actor: wire.ActorOf(tag), person: p.operationTagPerson(tag, edge), operationMeta: operationMetaOf(wire.Meta(tag)), place: p.placeAdmitted(tag, edge, runID, project)})
-	defer p.admitting.Delete(runID)
+	settled := make(chan struct{})
+	p.admitting.Store(runID, admitted{tenant: tag.Tenant, client: client, origin: wire.Origin(tag), actor: wire.ActorOf(tag), person: p.operationTagPerson(tag, edge), operationMeta: operationMetaOf(wire.Meta(tag)), place: p.placeAdmitted(tag, edge, runID, project), settled: settled})
+	defer func() {
+		p.admitting.Delete(runID)
+		close(settled)
+	}()
 	p.watch(tag.Tenant)
 	// The run id is RunID(tenant, event id): Humagen raises one event per
 	// agent, so the event id already names the subscriber.
@@ -1388,8 +1425,16 @@ func (p *Platform) CallAs(ctx context.Context, who auth.Principal, runID string,
 // left is refused. sees, when set, is the agents whoever asks may read (see
 // CallAs).
 func (p *Platform) call(ctx context.Context, tenant, runID string, req call.Request, grant bool, sees func(string) bool) (runs.Run, error) {
-	p.calls.Lock()
-	defer p.calls.Unlock()
+	// The caller's calls are judged one at a time, from the read of what it
+	// has used to the count of this call, in every process: two calls
+	// cannot both fit under a fan-out or a budget only one of them fits
+	// under, and a stop finds this call's run or refuses the call
+	// (lockCall).
+	ctx, unlockCall, err := p.lock(ctx, lockCall, tenant, runID, locks.Exclusive)
+	if err != nil {
+		return runs.Run{}, err
+	}
+	defer unlockCall()
 
 	parent, err := p.runRecordOf(tenant, runID)
 	if err != nil {
@@ -1530,14 +1575,24 @@ func (p *Platform) call(ctx context.Context, tenant, runID string, req call.Requ
 // being admitted is waited for, rather than refused as a run that does not
 // exist.
 func (p *Platform) runRecordOf(tenant, runID string) (runs.Run, error) {
-	if _, admitting := p.admitting.Load(runID); admitting {
-		p.admission.Lock()
-		defer p.admission.Unlock()
-		return p.Runs.Get(tenant, runID)
-	}
+	p.awaitAdmitted(runID)
 	// A run admitted on another process, its turn claimed here before its
 	// record was written there, is waited for (heard_runs.go).
 	return p.recordHeard(tenant, runID)
+}
+
+// awaitAdmitted waits while this process is admitting a run: from before
+// the run is accepted, which publishes its first event, until its record is
+// written. What the run does or says at once then finds its record. Only
+// that run's admission is waited for, not every admission in the process.
+// A run another process admits is not waited for: its record is read when
+// it is there, and the reconciler folds what came before it.
+func (p *Platform) awaitAdmitted(runID string) {
+	if v, ok := p.admitting.Load(runID); ok {
+		if settled := v.(admitted).settled; settled != nil {
+			<-settled
+		}
+	}
 }
 
 // reserved reports whether an origin is one only the platform may use.
@@ -1663,23 +1718,45 @@ func (p *Platform) observe(ctx context.Context, e event.Envelope) {
 }
 
 // foldRunEvent applies one canonical lifecycle record or side effect.
+//
+// An event of a run this process is still admitting waits for that run's
+// record (awaitAdmitted), so it is not folded into nothing. Only an event
+// that can end its run takes the admission lock (over): marking the run
+// ended and giving back its place are one step for this process's
+// admissions, so none is refused for a place a run that has ended still
+// holds. Every other event is folded without it, so the fold does not wait
+// on admissions, nor they on it.
 func (p *Platform) foldRunEvent(ctx context.Context, e event.Envelope) {
-	p.admission.Lock()
+	p.awaitAdmitted(e.Run)
 	if e.Type == event.TypeCitation {
 		metadata, _, _ := p.trustedCitation(e)
 		if err := p.Runs.RecordCitation(e, metadata); err != nil {
 			p.log.Error("citation could not be retained", "error", err)
 		}
 	}
-	run, ended := p.Runs.Observe(e)
-	if ended {
+	var run runs.Run
+	var ended bool
+	if endsRun(e) {
+		run, ended = p.over(func() (runs.Run, bool) { return p.Runs.Observe(e) })
+	} else if run, ended = p.Runs.Observe(e); ended {
+		// Observe ends a run only on the types endsRun names; this is
+		// never taken, and frees the place all the same if it were.
 		p.free(run)
 	}
-	p.admission.Unlock()
 	p.observeQuestion(ctx, e)
 	if ended {
 		p.ended(ctx, run)
 	}
+}
+
+// endsRun reports whether an event is of a kind that can end its run: the
+// run index ends a run on these alone (runs.Index.Observe).
+func endsRun(e event.Envelope) bool {
+	switch e.Data.(type) {
+	case event.Completed, event.Failed, event.Stopped:
+		return true
+	}
+	return false
 }
 
 func (p *Platform) appendRunJournal(e event.Envelope) {
@@ -1878,37 +1955,32 @@ func (p *Platform) Run(ctx context.Context) error {
 		})
 	}
 
+	// A run's ending is acted on beside the fold (endings.go).
+	endingsDone := p.endings.start(ctx, endingWorkers, p.endNow)
+	loop("endings", func() error { endingsDone(); return nil })
+
 	// Each tenant's events are observed and delivered on their own: the bus
 	// has no subscription across tenants. A tenant is watched from the first
 	// run accepted for it, and at start from every run that had not ended.
-	// Its observer subscribes before the watch returns, so the journal and
-	// the index never miss a run's first event.
+	// Its observer groups read from their committed cursors, so the journal
+	// and the index never miss a run's first event; this process reads the
+	// parts of them it owns (observers.go).
+	p.observers.begin(ctx, p, loop)
 	for _, run := range p.Runs.Unfinished() {
 		p.watch(run.Tenant)
 	}
-	p.watching.begin(func(tenant string) {
-		for _, group := range []string{ObserverGroup, journalMessageObserverGroup} {
-			sub := p.observerSubscription(group, tenant)
-			observed, err := p.broker.Consume(ctx, group, sub)
-			if err != nil {
-				if ctx.Err() == nil {
-					select {
-					case errc <- fmt.Errorf("platform: %s %s: %w", group, tenant, err):
-					default:
-					}
-					cancel()
-				}
-				return
-			}
-			loop(group+" "+tenant, func() error { return p.observeTenant(ctx, group, sub, observed) })
-		}
-		loop("egress "+tenant, func() error { return p.deliver.Run(ctx, tenant) })
+	// A tenant's loops run on a context of its own, which ends when it goes
+	// idle here (idle_tenants.go).
+	p.watching.begin(ctx, func(ctx context.Context, tenant string) {
+		p.observers.watch(tenant)
+		loop("egress "+tenant, func() error { return p.deliverTenant(ctx, tenant) })
 		// Each system event's job reads through a group of its own
 		// (system_event_groups.go).
 		for _, g := range p.systemGroups() {
 			loop(g.name+" "+tenant, func() error { return p.runSystemGroup(ctx, tenant, g) })
 		}
 	})
+	loop("idle tenants", func() error { return p.unwatchIdle(ctx) })
 	// A run another replica admitted is not watched here, and when that
 	// replica stops, its tenant's observer and egress would have no member
 	// left until a run is admitted again: the run goes on here (the queue
@@ -2174,10 +2246,10 @@ func (p *Platform) observerSubscription(group, tenant string) bus.Subscription {
 const observeCommitEvery = 250 * time.Millisecond
 
 // observeTenant folds one tenant's run events into the platform until ctx is
-// done. It reads through a consumer group: while another
-// replica holds the tenant it waits, and after falling behind or losing the
-// lease it rejoins and resumes from the committed cursor.
-func (p *Platform) observeTenant(ctx context.Context, group string, sub bus.Subscription, observed bus.GroupStream) error {
+// done. It reads through a consumer group, or one part of it, that join
+// joins: while another replica holds it it waits, and after falling behind
+// or losing the lease it joins again and resumes from the committed cursor.
+func (p *Platform) observeTenant(ctx context.Context, group, tenant string, observed bus.GroupStream, join func(context.Context) (bus.GroupStream, error)) error {
 	var handled, committed uint64
 	last := time.Now()
 	commit := func(ctx context.Context) {
@@ -2187,7 +2259,7 @@ func (p *Platform) observeTenant(ctx context.Context, group string, sub bus.Subs
 		if err := observed.Commit(ctx, handled); err == nil {
 			committed = handled
 		} else if ctx.Err() == nil && !errors.Is(err, bus.ErrLeaseLost) {
-			p.log.Warn("platform: observer cursor not committed", "tenant", sub.Tenant, "error", err)
+			p.log.Warn("platform: observer cursor not committed", "tenant", tenant, "error", err)
 		}
 		last = time.Now()
 	}
@@ -2198,7 +2270,7 @@ func (p *Platform) observeTenant(ctx context.Context, group string, sub bus.Subs
 		_ = observed.Close()
 		handled, committed = 0, 0
 		var err error
-		observed, err = p.broker.Consume(ctx, group, sub)
+		observed, err = join(ctx)
 		return err
 	}
 	defer func() {
@@ -2213,13 +2285,13 @@ func (p *Platform) observeTenant(ctx context.Context, group string, sub bus.Subs
 		case ctx.Err() != nil:
 			return nil
 		case errors.Is(err, bus.ErrSlowConsumer):
-			p.log.Warn("platform: observer fell behind, resuming from its cursor", "tenant", sub.Tenant)
+			p.log.Warn("platform: observer fell behind, resuming from its cursor", "tenant", tenant, "group", group)
 			if err := rejoin(); err != nil {
 				return err
 			}
 			continue
 		case errors.Is(err, bus.ErrLeaseLost):
-			p.log.Info("platform: another replica took over observing", "tenant", sub.Tenant)
+			p.log.Info("platform: another replica took over observing", "tenant", tenant, "group", group)
 			if err := rejoin(); err != nil {
 				return err
 			}
@@ -2236,6 +2308,9 @@ func (p *Platform) observeTenant(ctx context.Context, group string, sub bus.Subs
 			p.appendRunJournal(d.Event)
 		} else {
 			p.observe(ctx, d.Event)
+			if p.afterFold != nil {
+				p.afterFold(d.Event)
+			}
 		}
 		handled = d.Pos
 		if time.Since(last) >= observeCommitEvery {
@@ -2246,25 +2321,39 @@ func (p *Platform) observeTenant(ctx context.Context, group string, sub bus.Subs
 
 // tenants is the set of tenants whose events the platform watches.
 type tenants struct {
-	mu      sync.Mutex
-	seen    map[string]bool
+	mu   sync.Mutex
+	seen map[string]bool
+	// stops ends each started tenant's loops.
+	stops   map[string]context.CancelFunc
 	pending []string
-	start   func(tenant string)
-	ended   bool
+	// ctx is what a started tenant's loops run on, each on a context of
+	// its own under it.
+	ctx   context.Context
+	start func(ctx context.Context, tenant string)
+	ended bool
 }
 
 // unfinishedScan is how often a process looks for tenants with runs not yet
 // ended that it does not watch yet.
 var unfinishedScan = 5 * time.Second
 
-// watch has the platform observe and deliver a tenant's events, once. Before
-// Run it is remembered and started when Run begins.
+// watch has the platform observe and deliver a tenant's events, once, and
+// tells the other processes to (observers.announce). Before Run it is
+// remembered and started when Run begins.
 func (p *Platform) watch(tenant string) {
+	if p.watchHere(tenant) {
+		p.observers.announce(tenant)
+	}
+}
+
+// watchHere is watch in this process alone. It reports whether the tenant
+// was not watched here before.
+func (p *Platform) watchHere(tenant string) bool {
 	w := &p.watching
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if tenant == "" || w.seen[tenant] || w.ended {
-		return
+		return false
 	}
 	if w.seen == nil {
 		w.seen = map[string]bool{}
@@ -2272,18 +2361,54 @@ func (p *Platform) watch(tenant string) {
 	w.seen[tenant] = true
 	if w.start == nil {
 		w.pending = append(w.pending, tenant)
+		return true
+	}
+	w.startLocked(tenant)
+	return true
+}
+
+// unwatch stops observing and delivering a tenant's events in this process
+// until it is watched again. Its groups keep their cursors on the bus.
+func (p *Platform) unwatch(tenant string) {
+	w := &p.watching
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	stop, ok := w.stops[tenant]
+	if !ok {
 		return
 	}
-	w.start(tenant)
+	stop()
+	delete(w.stops, tenant)
+	delete(w.seen, tenant)
+	p.observers.unwatch(tenant)
+}
+
+// watched is the tenants started in this process.
+func (p *Platform) watched() []string {
+	w := &p.watching
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Collect(maps.Keys(w.stops))
+}
+
+// startLocked starts tenant's loops on a context of its own. The caller
+// holds w.mu.
+func (w *tenants) startLocked(tenant string) {
+	ctx, stop := context.WithCancel(w.ctx)
+	if w.stops == nil {
+		w.stops = map[string]context.CancelFunc{}
+	}
+	w.stops[tenant] = stop
+	w.start(ctx, tenant)
 }
 
 // begin starts every tenant remembered so far, and every one after.
-func (w *tenants) begin(start func(tenant string)) {
+func (w *tenants) begin(ctx context.Context, start func(ctx context.Context, tenant string)) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.start = start
+	w.ctx, w.start = ctx, start
 	for _, t := range w.pending {
-		start(t)
+		w.startLocked(t)
 	}
 	w.pending = nil
 }

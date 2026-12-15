@@ -19,6 +19,7 @@ import (
 	"github.com/urmzd/humagen/pkg/authz"
 	"github.com/urmzd/humagen/pkg/clients"
 	"github.com/urmzd/humagen/pkg/inbox"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/projects"
 	"github.com/urmzd/humagen/pkg/runctx"
 	"github.com/urmzd/humagen/pkg/runs"
@@ -705,8 +706,15 @@ func (p *Platform) observeQuestion(ctx context.Context, e event.Envelope) {
 			_, _ = p.raiseQuestion(ctx, child, cq.Question, e.Run)
 		}
 	case event.TypeResumed:
-		p.answers.Lock()
-		defer p.answers.Unlock()
+		// An answer recorded through any process says where it came from
+		// before this settles its question (lockAnswer). Without the lock
+		// it is settled anyway: a question left open is worse than its
+		// surface left out of the note.
+		if _, unlock, err := p.lock(ctx, lockAnswer, e.Tenant, e.Run, locks.Exclusive); err != nil {
+			p.log.Warn("platform: a run's answers are settled without their lock", "tenant", e.Tenant, "run", e.Run, "error", err)
+		} else {
+			defer unlock()
+		}
 		body, err := wire.LifecycleOf(e)
 		if err != nil || len(body.Answers) == 0 {
 			return
@@ -785,8 +793,11 @@ func (p *Platform) settleQuestion(tenant, runID, questionID string, o inbox.Outc
 // settleQuestionsOf settles every question still open on a run that ended:
 // stopped while it waited, or ended without an answer to it.
 func (p *Platform) settleQuestionsOf(run runs.Run) error {
-	p.answers.Lock()
-	defer p.answers.Unlock()
+	_, unlock, err := p.lock(context.Background(), lockAnswer, run.Tenant, run.ID, locks.Exclusive)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	for _, kind := range []inbox.Kind{inbox.KindApproval, inbox.KindClarification} {
 		messages, err := p.Inbox.ReadOpen(run.Tenant, kind)
 		if err != nil {
@@ -1240,9 +1251,13 @@ func (p *Platform) answerFirst(ctx context.Context, who auth.Principal, m inbox.
 		Tenant: who.Tenant, RunID: q.Run, QuestionID: q.ID, Answer: ans, By: reader.Subject, Via: who.Subject,
 	}
 	// Answer wakes the run before returning. Its resumed or terminal event
-	// must not settle the message ahead of the surface attribution below.
-	p.answers.Lock()
-	defer p.answers.Unlock()
+	// must not settle the message ahead of the surface attribution below,
+	// whichever process folds it (lockAnswer).
+	_, unlockAnswer, err := p.lock(ctx, lockAnswer, who.Tenant, q.Run, locks.Exclusive)
+	if err != nil {
+		return inbox.Message{}, false, err
+	}
+	defer unlockAnswer()
 	// An approved call to an agent is noted before the runtime is told,
 	// because the runtime wakes the run, and the call it lets through checks
 	// for the note, on whichever process resumes it. It is dropped again

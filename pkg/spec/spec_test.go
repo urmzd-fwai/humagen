@@ -189,6 +189,7 @@ func TestMistakesAreRefusedWithTheirPlace(t *testing.T) {
 			"could name one reference for two people"},
 		"an inbox kept less than a week":                  {plat + "  workspace: {inbox_retention: 6d}\n", "workspace.inbox_retention: \"6d\" is less than the least retention, 7d"},
 		"a call depth past the hop limit":                 {sys + "  execution: {max_depth: 8}\n", "execution.max_depth: 8"},
+		"more event partitions than the cap":              {sys + "  execution: {event_partitions: 65}\n", "execution.event_partitions: 65"},
 		"an inbox kept for no time":                       {plat + "  workspace: {inbox_retention: forever}\n", "workspace.inbox_retention: \"forever\" is whole days"},
 		"a suggestion kind there is not":                  {plat + "  workspace: {suggestions: {off: [agent.bored]}}\n", "workspace.suggestions.off: \"agent.bored\" is not a kind of suggestion"},
 		"a suggestion kind turned off twice":              {plat + "  workspace: {suggestions: {off: [agent.flagged, agent.flagged]}}\n", "workspace.suggestions.off: \"agent.flagged\" is named twice"},

@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/library"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/memory"
 	"github.com/urmzd/humagen/pkg/projects"
 	"github.com/urmzd/humagen/pkg/runs"
@@ -136,9 +138,11 @@ func (p *Platform) OutcomeLearning(who auth.Principal, id string, scope library.
 	if err != nil {
 		return OutcomeLearningPreview{}, runs.ErrNotFound
 	}
-	mu := p.moves.of(who.Tenant, run.Thread)
-	mu.RLock()
-	defer mu.RUnlock()
+	_, unlockThread, err := p.lockThreadFor(context.Background(), who.Tenant, run.Thread, locks.Shared)
+	if err != nil {
+		return OutcomeLearningPreview{}, err
+	}
+	defer unlockThread()
 	p.admission.Lock()
 	defer p.admission.Unlock()
 	state, err := p.learningState(who, id, scope)
@@ -169,9 +173,11 @@ func (p *Platform) DraftOutcomeSkill(who auth.Principal, id string, in OutcomeSk
 	if err != nil {
 		return library.Revision{}, runs.ErrNotFound
 	}
-	mu := p.moves.of(who.Tenant, run.Thread)
-	mu.RLock()
-	defer mu.RUnlock()
+	_, unlockThread, err := p.lockThreadFor(context.Background(), who.Tenant, run.Thread, locks.Shared)
+	if err != nil {
+		return library.Revision{}, err
+	}
+	defer unlockThread()
 	p.admission.Lock()
 	defer p.admission.Unlock()
 	state, err := p.learningState(who, id, in.Scope)
@@ -219,9 +225,11 @@ func (p *Platform) RememberOutcomeDecision(who auth.Principal, id string, in Out
 	if err != nil {
 		return memory.Note{}, runs.ErrNotFound
 	}
-	mu := p.moves.of(who.Tenant, run.Thread)
-	mu.RLock()
-	defer mu.RUnlock()
+	_, unlockThread, err := p.lockThreadFor(context.Background(), who.Tenant, run.Thread, locks.Shared)
+	if err != nil {
+		return memory.Note{}, err
+	}
+	defer unlockThread()
 	p.admission.Lock()
 	defer p.admission.Unlock()
 	state, err := p.learningState(who, id, in.Scope)

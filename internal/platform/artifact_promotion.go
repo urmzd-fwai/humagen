@@ -11,6 +11,7 @@ import (
 	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/knowledge"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/memory"
 	"github.com/urmzd/humagen/pkg/nativefiles"
 	"github.com/urmzd/humagen/pkg/threads"
@@ -64,9 +65,11 @@ func (p *Platform) PromoteArtifactKnowledge(ctx context.Context, who auth.Princi
 	if err != nil {
 		return knowledge.Document{}, artifacts.ErrNotFound
 	}
-	lock := p.moves.of(who.Tenant, found.Thread)
-	lock.Lock()
-	defer lock.Unlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, found.Thread, locks.Exclusive)
+	if err != nil {
+		return knowledge.Document{}, err
+	}
+	defer unlockThread()
 	artifact, project, text, err := p.acceptedArtifact(ctx, who, id, version)
 	if err != nil {
 		return knowledge.Document{}, err
@@ -112,9 +115,11 @@ func (p *Platform) PromoteArtifactMemory(ctx context.Context, who auth.Principal
 	if err != nil {
 		return memory.Note{}, artifacts.ErrNotFound
 	}
-	lock := p.moves.of(who.Tenant, found.Thread)
-	lock.Lock()
-	defer lock.Unlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, found.Thread, locks.Exclusive)
+	if err != nil {
+		return memory.Note{}, err
+	}
+	defer unlockThread()
 	_, project, text, err := p.acceptedArtifact(ctx, who, id, version)
 	if err != nil {
 		return memory.Note{}, err

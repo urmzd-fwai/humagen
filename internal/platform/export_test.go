@@ -100,7 +100,7 @@ func (p *Platform) Retry(ctx context.Context, who auth.Principal, runID string) 
 }
 
 // Ended acts on a run's ending again, as a second report of it would.
-func (p *Platform) Ended(ctx context.Context, run runs.Run) { p.ended(ctx, run) }
+func (p *Platform) Ended(ctx context.Context, run runs.Run) { p.endNow(ctx, run) }
 
 // CallApproval is callApproval, the decision the call tool will ask orchestration to
 // hold a call on.
@@ -137,6 +137,10 @@ func (p *Platform) LandFor(ctx context.Context, c clients.Client, text string) (
 func (p *Platform) DelayRecord(d time.Duration) {
 	p.afterAccept = func(event.Envelope) { time.Sleep(d) }
 }
+
+// AfterAccept runs fn between each run's acceptance and its record, with
+// the run's locks and this process's admission held, as a slow record would.
+func (p *Platform) AfterAccept(fn func(event.Envelope)) { p.afterAccept = fn }
 
 // Untagged is the agent of a message a client's in-process connector raises
 // naming no agent: none, which stamp resolves where the run is filed.

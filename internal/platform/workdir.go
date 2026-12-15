@@ -168,16 +168,16 @@ func (p *Platform) runWorkdir(tenant, runID string) (string, error) {
 }
 
 // openWorkdir is the file tools' area for a session's workdir. It holds
-// the platform's working files lock until it is closed, as the
-// conversation's own directory does.
+// the directory's lock until it is closed, as the conversation's own
+// directory does.
 func (p *Platform) openWorkdir(dir string) (fileArea, error) {
-	p.workspaceMu.Lock()
+	unlock := p.dirLock(dir)
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		p.workspaceMu.Unlock()
+		unlock()
 		return nil, fmt.Errorf("%w: this session's directory %s cannot be opened", ErrSandbox, dir)
 	}
-	return workdirArea{rootArea: rootArea{root}, unlock: p.workspaceMu.Unlock}, nil
+	return workdirArea{rootArea: rootArea{root}, unlock: unlock}, nil
 }
 
 // workdirArea is a session's workdir. It is the person's own directory, so

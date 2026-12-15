@@ -652,6 +652,7 @@ func serve(o Options, args []string, d serveDefaults) error {
 		Workspace:            *workspaceDir,
 		Sandbox:              sbx,
 		IsolatedWorkingFiles: file.cfg.System.Spec.Execution.IsolatedWorkingFiles,
+		EventPartitions:      file.cfg.System.Spec.Execution.EventPartitions,
 		SandboxContained:     sandboxing.contained(),
 		HostWorkdirs:         workdirs,
 		SandboxOnHost:        sandboxing.onHost(),

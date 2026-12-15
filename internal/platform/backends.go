@@ -42,6 +42,7 @@ import (
 	"github.com/urmzd/humagen/pkg/journal"
 	"github.com/urmzd/humagen/pkg/knowledge"
 	"github.com/urmzd/humagen/pkg/library"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/marks"
 	"github.com/urmzd/humagen/pkg/memory"
 	"github.com/urmzd/humagen/pkg/notice"
@@ -122,6 +123,12 @@ type Backends struct {
 	// watcher on one replica hears a change made on another. Nil keeps
 	// them in this process.
 	Notices notice.Relay
+	// Locks holds the locks that keep a check and the write it allows one
+	// step across records (locks.go): a thread's moves and the runs filed
+	// in it, a run's calls, an alert's review. On Postgres every process
+	// on the database holds the same locks. Nil holds them in this
+	// process, which is right for one process only.
+	Locks locks.Locker
 }
 
 // OpenPostgres puts every backend on one Postgres database: humagen's state
@@ -180,7 +187,15 @@ func OpenPostgresLogged(ctx context.Context, pool *pgxpool.Pool, log *slog.Logge
 	if err != nil {
 		return Backends{}, nil, err
 	}
-	return Backends{State: st, Shared: shared, Agents: defs, Ledger: runschema.WithStatuses(l, pool), Queue: q, Bus: events, Outbox: runschema.NewOutbox(pool, l, events), DeliveryState: delivery, Counters: counters, RoomCounters: roomCounters, Notices: bus.NewNotices(pool)}, st.Close, nil
+	held, err := locks.OpenPostgres(ctx, pool)
+	if err != nil {
+		return Backends{}, nil, err
+	}
+	release = func() error {
+		held.Close()
+		return st.Close()
+	}
+	return Backends{State: st, Shared: shared, Agents: defs, Ledger: runschema.WithStatuses(l, pool), Queue: q, Bus: events, Outbox: runschema.NewOutbox(pool, l, events), DeliveryState: delivery, Counters: counters, RoomCounters: roomCounters, Notices: bus.NewNotices(pool), Locks: held}, release, nil
 }
 
 func (b Backends) check() error {

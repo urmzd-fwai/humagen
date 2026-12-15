@@ -7,6 +7,7 @@ import (
 
 	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/drive"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/threads"
 )
 
@@ -16,9 +17,11 @@ func (p *Platform) WorkspaceConflictBytes(ctx context.Context, who auth.Principa
 	if !who.Can(auth.RunsRead) {
 		return WorkspaceFileBytes{}, auth.ErrForbidden
 	}
-	mu := p.moves.of(who.Tenant, thread)
-	mu.RLock()
-	defer mu.RUnlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, thread, locks.Shared)
+	if err != nil {
+		return WorkspaceFileBytes{}, err
+	}
+	defer unlockThread()
 	th, err := p.workspaceThread(who, thread)
 	if err != nil {
 		return WorkspaceFileBytes{}, err
