@@ -115,6 +115,10 @@ func TestTheMembershipIndexIsBuiltForThreadsFromBefore(t *testing.T) {
 		if err := st.Write(ctx, "threads", ops...); err != nil {
 			t.Fatal(err)
 		}
+		// A new process must repair even if another pod marked the index built.
+		if err := st.Write(ctx, "threads", state.Put("acme", "o!built", []byte(`{"at":"2026-01-01T00:00:00Z"}`))); err != nil {
+			t.Fatal(err)
+		}
 		// A process of this release opens the store, and reads.
 		again, err := threads.Open(st)
 		if err != nil {

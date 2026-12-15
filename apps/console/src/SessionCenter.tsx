@@ -12,21 +12,11 @@ import {
 const HomeDecisions = lazy(() => import("./HomeDecisions.tsx"));
 const failure = (error: unknown) =>
   error instanceof Error ? error.message : "This could not be loaded. Try again.";
-/** How often the alerts are read while the workspace's stream is connected and says when they change. */
-export const ATTENTION_LIVE_MS = 5 * 60_000;
-/** How often the alerts are read while the stream is away and says nothing. */
-export const ATTENTION_AWAY_MS = 30_000;
+const ATTENTION_LIVE_MS = 5 * 60_000;
+const ATTENTION_AWAY_MS = 30_000;
 
-/**
- * The alerts that wait on the reader, and how many. The count is asked for on
- * its own first, a small bounded read, so Home's line and the badge show it
- * without waiting for the alerts; once they are read the count is theirs.
- *
- * An alert that opens reaches the reader's inbox, and the stream says when
- * the inbox changes, which reads the alerts again (`refresh`). So while the
- * stream is `live` they are read again only now and then, for a snooze that
- * ends by itself; while it is away, every 30 seconds.
- */
+// Load the badge count first. Inbox events refresh alerts while connected.
+// Poll for expired snoozes and switch to faster polling when disconnected.
 export function useSessionAttention(canRead: boolean, tick: unknown, live = false) {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [count, setCount] = useState(0);

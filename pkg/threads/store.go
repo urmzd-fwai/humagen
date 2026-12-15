@@ -166,8 +166,7 @@ type Store struct {
 	announce atomic.Pointer[func(tenant string, t Thread) state.Join]
 	// limit says each tenant's limits (Limit).
 	limit atomic.Pointer[func(tenant string) Limits]
-	// built holds the tenants whose membership index this process saw
-	// built (Members), so it asks once.
+	// built holds the time of each tenant’s last membership repair.
 	built sync.Map
 }
 

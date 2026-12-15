@@ -2294,7 +2294,7 @@ export function subscribe(
       });
       // With no connection to spare, the caller reads again as it would on a reconnect.
     },
-    { poll: () => handlers.onOpen?.(true) },
+    { poll: () => handlers.onOpen?.(true), onPause: () => handlers.onState?.(false) },
   );
 }
 

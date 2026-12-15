@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -22,8 +21,7 @@ import (
 //     person who started it, a person taking part, or the session (or other
 //     place) it was opened under. The member is hashed, since a subject may
 //     hold a ":".
-//   - "o!built" that every record written before the index was kept has
-//     its entries.
+//   - "o!built" is a legacy marker. It cannot certify later writes.
 //
 // An entry is written in the write that changes what its record names, so
 // it is never behind a record that a process of this release wrote. A
@@ -99,7 +97,7 @@ func (w *write) listed(tenantName string, was *head, now head) {
 // at most as many as the tenant holds (bound): one statement for every
 // state.MaxList of them. The
 // first read of a tenant whose index is not yet built builds it from every
-// record once. A record named here may no longer name m; the caller checks
+// record. A record named here may no longer name m; the caller checks
 // each record it reads.
 func (s *Store) Members(tenantName string, m Member) ([]string, error) {
 	if err := s.buildMembers(tenantName); err != nil {
@@ -138,50 +136,49 @@ func (s *Store) Members(tenantName string, m Member) ([]string, error) {
 	return out[:min(len(out), most)], nil
 }
 
-// buildMembers writes the index entries of every record a tenant has, once,
-// then marks the index built. Every process that builds at once writes the
-// same entries, and the mark is created once.
+// Reconcile at first use in this process and periodically during a mixed
+// rollout. A previous binary may write heads without maintaining o: entries,
+// even when another pod has already written o!built. Only add missing keys.
+// Callers still recheck the live head before displaying an entry.
 func (s *Store) buildMembers(tenantName string) error {
-	if _, ok := s.built.Load(tenantName); ok {
+	now := time.Now()
+	if last, ok := s.built.Load(tenantName); ok && now.Sub(last.(time.Time)) < 5*time.Minute {
 		return nil
 	}
-	if _, err := s.kept.Lookup(tenantName, keyMembersBuilt); err == nil {
-		s.built.Store(tenantName, true)
-		return nil
-	} else if !errors.Is(err, state.ErrNotFound) {
-		return readErr(err)
-	}
-	var ops []func(w *write)
+	var keys []string
 	err := s.heads(tenantName, func(h head) {
 		for _, m := range membersOf(h.Thread) {
-			key := memberKey(m, h.ID)
-			ops = append(ops, func(w *write) { w.put(tenantName, key, struct{}{}) })
+			keys = append(keys, memberKey(m, h.ID))
 		}
 	})
 	if err != nil {
 		return err
 	}
-	for chunk := range slices.Chunk(ops, state.MaxList) {
+	for chunk := range slices.Chunk(keys, state.MaxList) {
+		existing, err := s.kept.LookupMany(tenantName, chunk)
+		if err != nil {
+			return readErr(err)
+		}
+		missing := make(map[string]bool, len(chunk))
+		for _, key := range chunk {
+			missing[key] = true
+		}
+		for _, item := range existing {
+			delete(missing, item.Key)
+		}
+		if len(missing) == 0 {
+			continue
+		}
 		w := s.write()
-		for _, op := range chunk {
-			op(w)
+		for key := range missing {
+			w.put(tenantName, key, struct{}{})
 		}
 		if err := w.commit(s); err != nil {
-			return fmt.Errorf("threads: build the membership index: %w", err)
+			return fmt.Errorf("threads: repair membership index: %w", err)
 		}
 	}
-	w := s.write()
-	w.at(tenantName, keyMembersBuilt, builtMark{At: time.Now().UTC()}, 0)
-	if err := w.commit(s); err != nil && !errors.Is(err, state.ErrConflict) {
-		return fmt.Errorf("threads: mark the membership index built: %w", err)
-	}
-	s.built.Store(tenantName, true)
+	s.built.Store(tenantName, now)
 	return nil
-}
-
-// builtMark is what marks a tenant's index built: when it was.
-type builtMark struct {
-	At time.Time `json:"at"`
 }
 
 // Active is a thread's place in a tenant's activity index: when its record

@@ -63,19 +63,25 @@ test("a stream gives its connection back once its tab has been hidden, and takes
   const { sources, restore } = fakeSources();
   try {
     const page = fakePage();
+    let pauses = 0;
     const wired: boolean[] = [];
     const stop = openStream("/api/v1/events", (_, resumed) => wired.push(resumed), {
       page,
       graceMs: 1000,
+      onPause: () => {
+        pauses++;
+      },
     });
     assert.equal(sources.length, 1);
     assert.deepEqual(wired, [false]);
 
     page.hide();
     mock.timers.tick(999);
+    assert.equal(pauses, 0);
     assert.equal(sources[0]?.closed, false, "a tab hidden for a moment keeps its stream");
     mock.timers.tick(1);
     assert.equal(sources[0]?.closed, true);
+    assert.equal(pauses, 1);
 
     page.show();
     assert.equal(sources.length, 2, "a shown tab opens its stream again");
