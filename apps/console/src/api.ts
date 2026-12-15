@@ -1491,6 +1491,9 @@ export const api = {
       restore_from_rev: restoreFromRev,
     }),
   runs: () => call<{ runs: Run[] }>("GET", "/api/v1/runs").then((r) => r.runs),
+  /** Only the runs named, at most 50, that the reader may see: what an event named, read again. */
+  runsNamed: (ids: readonly string[]) =>
+    call<{ runs: Run[] }>("GET", `/api/v1/runs?${named(ids)}`).then((r) => r.runs),
   run: (id: string) => call<Run>("GET", `/api/v1/runs/${encodeURIComponent(id)}`),
   tree: (id: string) =>
     call<{ runs: Run[] }>("GET", `/api/v1/runs/${encodeURIComponent(id)}/tree`).then((r) => r.runs),
@@ -1501,6 +1504,12 @@ export const api = {
     call<{ threads: ThreadSummary[] }>("GET", "/api/v1/sessions?view=thread").then(
       (r) => r.threads,
     ),
+  /** Only the conversations named, at most 50, as the list shows them: what an event named, read again. */
+  threadsNamed: (ids: readonly string[]) =>
+    call<{ threads: ThreadSummary[] }>(
+      "GET",
+      `/api/v1/sessions?${named(ids, { view: "thread" })}`,
+    ).then((r) => r.threads),
   /**
    * One page of conversations, newest first. `next` is the cursor for the page after it, null at the end, and absent from a server that does not page.
    * `project` keeps one project's own (`~` for the workspace's), and `within` a project and everything below it.
@@ -2205,6 +2214,16 @@ export const api = {
   logout: () => call<void>("POST", "/auth/logout"),
 };
 
+/** A query naming records by id, as a read of only those takes them: `id` once for each. */
+export function named(
+  ids: readonly string[],
+  params: Record<string, string> = {},
+): URLSearchParams {
+  const q = new URLSearchParams(params);
+  for (const id of ids) q.append("id", id);
+  return q;
+}
+
 /** The types that change a run's state. Its text, tools, usage and actions do not. */
 export const runStateTypes = [
   "run.accepted.v1",
@@ -2240,8 +2259,8 @@ export function subscribe(
     onState?: (live: boolean) => void;
     /** The inbox changed. It arrives as a named event, apart from run events. */
     onInbox?: () => void;
-    /** Something happened in a shared thread: a message was posted, or its record changed. */
-    onThread?: () => void;
+    /** Something happened in a shared thread, named by id: a message was posted, or its record changed. */
+    onThread?: (id: string) => void;
     /** A large conversation's tail: how much happened, to be read from the conversation. */
     onPage?: (page: RoomPage) => void;
   },
@@ -2270,7 +2289,14 @@ export function subscribe(
         }
       };
       source.addEventListener("inbox", () => handlers.onInbox?.());
-      source.addEventListener("thread", () => handlers.onThread?.());
+      source.addEventListener("thread", (m) => {
+        try {
+          const notice = JSON.parse((m as MessageEvent).data as string) as { id?: unknown };
+          handlers.onThread?.(typeof notice.id === "string" ? notice.id : "");
+        } catch {
+          handlers.onThread?.("");
+        }
+      });
       source.addEventListener("page", (m) => {
         try {
           handlers.onPage?.(JSON.parse((m as MessageEvent).data as string) as RoomPage);
@@ -2280,7 +2306,7 @@ export function subscribe(
       });
       // With no connection to spare, the caller reads again as it would on a reconnect.
     },
-    { poll: () => handlers.onOpen?.(true) },
+    { poll: () => handlers.onOpen?.(true), onPause: () => handlers.onState?.(false) },
   );
 }
 

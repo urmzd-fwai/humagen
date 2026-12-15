@@ -7,6 +7,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1004,11 +1005,53 @@ func (s *Server) removeMemory(w http.ResponseWriter, r *http.Request, who auth.P
 	s.forgetOwnedMemory(w, r, who, owner, "DELETE /api/agents/{name}/memory/{id}", string(auth.AgentsWrite))
 }
 
-func (s *Server) listRuns(w http.ResponseWriter, _ *http.Request, who auth.Principal) {
+// namedIDs reads the ids a list request names by repeating id, for a
+// console reading again only the records an event named. Absent, it is nil
+// and the request lists as it would without it. It answers 400 itself for
+// more than platform.MaxByID, a blank one, or one too long to be an id.
+func namedIDs(w http.ResponseWriter, r *http.Request) ([]string, bool) {
+	q := r.URL.Query()
+	if !q.Has("id") {
+		return nil, true
+	}
+	ids := q["id"]
+	if len(ids) > platform.MaxByID {
+		fail(w, http.StatusBadRequest, fmt.Sprintf("id is named at most %d times", platform.MaxByID))
+		return nil, false
+	}
+	for _, id := range ids {
+		if id == "" || len(id) > maxNamedID {
+			fail(w, http.StatusBadRequest, fmt.Sprintf("id is an id, at most %d bytes", maxNamedID))
+			return nil, false
+		}
+	}
+	return ids, true
+}
+
+// maxNamedID bounds one id a list request names.
+const maxNamedID = 200
+
+func (s *Server) listRuns(w http.ResponseWriter, r *http.Request, who auth.Principal) {
+	ids, named := namedIDs(w, r)
+	if !named {
+		return
+	}
 	// One snapshot answers for every run: the tree and each run's thread
 	// are read once, not once a run.
 	seer := s.P.Seer(who).Snapshot()
-	list := s.P.Runs.List(who.Tenant, 200)
+	var list []runs.Run
+	if ids == nil {
+		list = s.P.Runs.List(who.Tenant, 200)
+	} else {
+		found, err := s.P.Runs.Many(who.Tenant, ids)
+		if err != nil {
+			s.problem(w, err)
+			return
+		}
+		list = slices.SortedFunc(maps.Values(found), func(a, b runs.Run) int {
+			return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.ID, b.ID))
+		})
+	}
 	threads := make([]string, len(list))
 	for i, r := range list {
 		threads[i] = r.Thread
@@ -1152,6 +1195,27 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request, who auth.Prin
 // carries next, the cursor for the page after this one, or null at the end.
 func (s *Server) listThreads(w http.ResponseWriter, r *http.Request, who auth.Principal) {
 	q := r.URL.Query()
+	ids, named := namedIDs(w, r)
+	if !named {
+		return
+	}
+	if ids != nil {
+		// The conversations named, as a page shows them: the rest of the
+		// query does not apply, and there is no next page.
+		for _, k := range []string{"limit", "before", "origin", "agent", "standing", "project", "within", "channel"} {
+			if q.Has(k) {
+				fail(w, http.StatusBadRequest, "id takes no other filter or cursor")
+				return
+			}
+		}
+		page, err := s.P.ThreadSummariesAs(who, ids)
+		if err != nil {
+			s.problem(w, err)
+			return
+		}
+		ok(w, http.StatusOK, map[string]any{"threads": s.P.ShowSummaries(who.Tenant, page), "next": nil})
+		return
+	}
 	query := runs.ThreadQuery{
 		Origin: q.Get("origin"), Agent: q.Get("agent"), Before: q.Get("before"),
 		Standing: runs.Standing(q.Get("standing")), Channel: q.Get("channel"),

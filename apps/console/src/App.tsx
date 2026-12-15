@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Run, RunEvent } from "./adapter.ts";
+import type { Run } from "./adapter.ts";
 import { agentHuePath, configureAgentHues, setAgentLooks } from "./agentHues.ts";
 import { keepCrew } from "./agentJobs.ts";
 import { drawAgentLooks } from "./agentLooks.ts";
@@ -105,7 +105,16 @@ import {
   type SettingsSection,
   useRoute,
 } from "./route.ts";
-import { reflects } from "./runsRead.ts";
+import {
+  countedProjects,
+  MAX_BY_ID,
+  MAX_PROJECTS,
+  mergeRuns,
+  mergeThreads,
+  Pending,
+  type SessionNews,
+  threadsOf,
+} from "./runNews.ts";
 import { HomeStarted, useSessionAttention } from "./SessionCenter.tsx";
 import { DrawerButton, PhoneBarActions, Sidebar, useEdgeSwipe } from "./Sidebar.tsx";
 import { setupLeft } from "./settingsLinks.tsx";
@@ -375,7 +384,10 @@ function Console({
   // counter that tells the page to look again, and a message to open first.
   const [, setInboxCounts] = useState({ open: 0, unread: 0, updates: 0 });
   // One count: open Urgent and Normal session alerts addressed to this person.
-  const attention = useSessionAttention(can("alerts:read"), thread);
+  // Whether the workspace's stream is connected. It starts true: a stream that
+  // has not opened yet has lost nothing, so nothing is said until one fails.
+  const [live, setLive] = useState(true);
+  const attention = useSessionAttention(can("alerts:read"), thread, live);
   const badge = attention.count;
   const [inboxTick, setInboxTick] = useState(0);
   // Read again whenever the inbox changes, as the Approvals page is.
@@ -432,9 +444,6 @@ function Console({
       ? { pinned, toggle: () => pin(thread, !pinned) }
       : undefined;
   const [day, setDay] = useState<Summary | null>(null);
-  // Whether the workspace's stream is connected. It starts true: a stream that
-  // has not opened yet has lost nothing, so nothing is said until one fails.
-  const [live, setLive] = useState(true);
   // Bumped whenever a run starts or ends, so pages that aggregate refetch.
   const [tick, setTick] = useState(0);
   // The first screen is drawn hidden until its reads land (or FIRST_HOLD_MS
@@ -610,18 +619,50 @@ function Console({
         .then(setDay)
         .catch(() => {});
   }, [can]);
-  // The list of runs last read, how many reads are in flight, and the run
-  // events that arrived during one. The stream replays the bus each time it
-  // connects, and what the list already shows is not read again (runsRead.ts).
+  // The runs held, the reads in flight, and the run events since the lists
+  // were brought up to date. What the lists show is not read again
+  // (runsRead.ts); an event's own records are read and put in place
+  // (runNews.ts).
   const runsRead = useRef<{
     held: Run[] | null;
     flying: number;
-    waiting: RunEvent[];
+    pending: Pending;
     again: () => void;
     /** The first read, made on arrival, has been made. */
     arrived: boolean;
-  }>({ held: null, flying: 0, waiting: [], again: () => {}, arrived: false });
-  // Everything a run starting or ending can change.
+  }>({ held: null, flying: 0, pending: new Pending(), again: () => {}, arrived: false });
+  // Which sessions changed, for the lists of sessions to read again by id.
+  const [sessionNews, setSessionNews] = useState<SessionNews>({
+    seq: 0,
+    sessions: [],
+    whole: false,
+  });
+  const told = useCallback(
+    (sessions: readonly string[], whole: boolean) =>
+      setSessionNews((was) => ({ seq: was.seq + 1, sessions, whole })),
+    [],
+  );
+  // What a page that aggregates reads again after any change: its own list.
+  const pagesChanged = useCallback(() => {
+    setTick((t) => t + 1);
+    if (lists.current.has("analytics")) loadAnalytics();
+    if (lists.current.has("alerts"))
+      api
+        .alertRules()
+        .then(setRules)
+        .catch(() => {});
+    if (lists.current.has("suites")) loadSuites();
+  }, [loadAnalytics, loadSuites]);
+  // A read is over: what arrived during it is judged against what it returned.
+  const landed = useCallback(() => {
+    const read = runsRead.current;
+    read.flying--;
+    if (read.flying > 0) return;
+    read.pending.prune(read.held);
+    if (read.pending.waiting) read.again();
+  }, []);
+  // Every list a run starting or ending can change, read whole: on arrival,
+  // and when the lists may have missed events.
   const loadRuns = useCallback(() => {
     if (!can("runs:read")) return;
     const read = runsRead.current;
@@ -636,13 +677,7 @@ function Console({
         // A read that failed holds nothing, so whatever arrives next is news.
         read.held = null;
       })
-      .finally(() => {
-        read.flying--;
-        if (read.flying > 0) return;
-        // Events that arrived during the read are judged against what it returned.
-        const news = read.waiting.splice(0).some((e) => !reflects(read.held, e));
-        if (news) read.again();
-      });
+      .finally(landed);
     api
       .threads()
       .then(setThreads)
@@ -653,19 +688,73 @@ function Console({
     // Its lists read themselves as it opens, and the alerts that need the
     // reader read theirs (useSessionAttention).
     if (read.arrived) {
-      setTick((t) => t + 1);
-      if (lists.current.has("analytics")) loadAnalytics();
-      if (lists.current.has("alerts"))
-        api
-          .alertRules()
-          .then(setRules)
-          .catch(() => {});
-      if (lists.current.has("suites")) loadSuites();
+      told([], true);
+      pagesChanged();
+      // What the inbox said while the stream was away was missed too.
       loadInbox();
     }
     read.arrived = true;
-  }, [can, loadAnalytics, loadSuites, loadInbox, loadProjects]);
+  }, [can, landed, pagesChanged, loadInbox, loadProjects, told]);
+  // One project read again, its counts changed by a run starting or ending,
+  // in place of the whole tree.
+  const readProject = useCallback(
+    (name: string) => {
+      if (!can("projects:read")) return;
+      api
+        .project(name)
+        .then((d) => {
+          if (!name) setRoot(d.project);
+          else
+            setProjects(
+              (was) => was?.map((p) => (p.name === d.project.name ? d.project : p)) ?? null,
+            );
+        })
+        .catch(() => {});
+    },
+    [can],
+  );
 
+  // The runs, conversations and projects the events since the last read
+  // named, read again and applied to the lists that hold them. The inbox is
+  // not read: it says what changed in it on the stream by itself.
+  const applyNews = useCallback(() => {
+    const read = runsRead.current;
+    if (read.flying > 0 || !read.pending.waiting) return;
+    const work = read.pending.take();
+    if (work.whole || read.held === null) {
+      loadRuns();
+      return;
+    }
+    read.flying++;
+    void (async () => {
+      const found = work.runs.length ? await api.runsNamed(work.runs) : [];
+      if (work.runs.length) {
+        const held = mergeRuns(read.held ?? [], work.runs, found);
+        read.held = held;
+        setRuns(held);
+      }
+      const named = threadsOf(found, work.threads);
+      if (named.length > MAX_BY_ID) {
+        loadRuns();
+        return;
+      }
+      if (named.length) {
+        const summaries = await api.threadsNamed(named);
+        setThreads((held) => mergeThreads(held, named, summaries));
+        told(named, false);
+      }
+      const counted = countedProjects(found, work.counted);
+      if (counted.length > MAX_PROJECTS) loadProjects();
+      else for (const name of counted) readProject(name);
+      pagesChanged();
+    })()
+      .catch(() => {
+        // What could not be read is read whole next time, since it is not
+        // known which of it the lists show.
+        read.pending.all();
+      })
+      .finally(landed);
+  }, [landed, loadRuns, loadProjects, pagesChanged, readProject, told]);
   useEffect(() => {
     loadRuns();
     loadAgents();
@@ -682,16 +771,16 @@ function Console({
   }, [listKey]);
 
   // One stream of the tenant's run state changes keeps every list current.
-  // The reload is coalesced rather than run per event. Agents change only
-  // through the agents API, so they are read again on every (re)connect, and
-  // by whatever changed them.
+  // What it says is gathered for a moment and applied together, rather than
+  // read per event. Agents change only through the agents API, so they are
+  // read again on every (re)connect, and by whatever changed them.
   const pending = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!can("runs:read")) return;
     const read = runsRead.current;
     const soon = () => {
       window.clearTimeout(pending.current);
-      pending.current = window.setTimeout(loadRuns, 150);
+      pending.current = window.setTimeout(applyNews, 150);
     };
     read.again = soon;
     const close = subscribe(
@@ -714,10 +803,14 @@ function Console({
           deliveryNews.tell("inbox");
         },
         // A person's message starts no run, so the stream says so by name.
-        onThread: soon,
+        onThread: (id) => {
+          // A notice that does not say which thread could be any of them.
+          if (id) read.pending.thread(id);
+          else read.pending.all();
+          if (read.flying === 0) soon();
+        },
         onEvent: (e) => {
-          if (read.flying > 0) read.waiting.push(e);
-          else if (!reflects(read.held, e)) soon();
+          if (read.pending.run(e, read.held) && read.flying === 0) soon();
         },
       },
     );
@@ -726,7 +819,7 @@ function Console({
       read.again = () => {};
       close();
     };
-  }, [can, loadRuns, loadAgents, loadInbox, loadProjects, deliveryNews]);
+  }, [can, applyNews, loadRuns, loadAgents, loadInbox, loadProjects, deliveryNews]);
 
   // An eval in flight reports progress on its own record, not on the bus.
   const evalRunning = suites.some((s) => s.runs[0]?.status === "running");
@@ -857,7 +950,7 @@ function Console({
       <div className="humagen-shell flex h-full min-h-0 overflow-hidden text-aui-fg">
         <Sidebar
           sessionMode
-          changes={tick}
+          changes={sessionNews}
           sessionAlerts={attention.alerts}
           open={open}
           drawer={drawer}
@@ -1039,7 +1132,7 @@ function Console({
                         projects={projects ?? []}
                         workspaceName={workspaceName}
                         alerts={attention.alerts}
-                        tick={tick}
+                        news={sessionNews}
                         canWrite={can("runs:write")}
                         onPin={pin}
                       />
@@ -1097,7 +1190,7 @@ function Console({
                       projects={projects ?? []}
                       workspaceName={workspaceName}
                       alerts={attention.alerts}
-                      tick={tick}
+                      news={sessionNews}
                       canWrite={can("runs:write")}
                       onPin={pin}
                     />
@@ -1431,7 +1524,7 @@ function Console({
                       defaultApproval={defaultApproval}
                       suggestSkills={prefs.personal?.suggest_skills === true}
                       findHelp={can("projects:read") ? api.findHelp : undefined}
-                      home={<HomeStarted onHasSessions={setHasSessions} tick={tick} />}
+                      home={<HomeStarted onHasSessions={setHasSessions} news={sessionNews} />}
                       onProjectCreated={(project) => {
                         setProjects((current) => [
                           ...(current ?? []).filter((p) => p.name !== project.name),

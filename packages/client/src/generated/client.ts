@@ -734,7 +734,7 @@ left out, sessions; `thread`, the thread listing, which takes
 `before`, `origin`, `standing`, `within` and `channel`; `message`,
 the roots as their first messages, which takes `roots=true`.
  */
-  async listSessions(roots?: boolean, mine?: boolean, status?: string, agent?: string, project?: string, parent?: string, after?: string, limit?: number, before?: string, origin?: string, standing?: "running" | "failed", within?: string, channel?: string, view?: "thread" | "message", options?: RequestOptions): Promise<AgentSessionPage | ThreadSummaryPage | RootMessagePage> {
+  async listSessions(roots?: boolean, mine?: boolean, status?: string, agent?: string, project?: string, parent?: string, after?: string, limit?: number, before?: string, origin?: string, standing?: "running" | "failed", within?: string, channel?: string, view?: "thread" | "message", id?: string[], options?: RequestOptions): Promise<AgentSessionPage | ThreadSummaryPage | RootMessagePage> {
     let path = "/api/v1/sessions";
     const _q = new URLSearchParams();
     if (roots !== undefined && roots !== null) _q.set("roots", String(roots));
@@ -751,6 +751,7 @@ the roots as their first messages, which takes `roots=true`.
     if (within !== undefined && within !== null) _q.set("within", String(within));
     if (channel !== undefined && channel !== null) _q.set("channel", String(channel));
     if (view !== undefined && view !== null) _q.set("view", String(view));
+    if (id !== undefined && id !== null) { for (const _v of id) _q.append("id", String(_v)); }
     const _qs = _q.toString();
     if (_qs) path += `?${_qs}`;
     return this.request<AgentSessionPage | ThreadSummaryPage | RootMessagePage>("GET", path, {
@@ -758,7 +759,7 @@ the roots as their first messages, which takes `roots=true`.
     });
   }
 
-  async listSessionsRaw(roots?: boolean, mine?: boolean, status?: string, agent?: string, project?: string, parent?: string, after?: string, limit?: number, before?: string, origin?: string, standing?: "running" | "failed", within?: string, channel?: string, view?: "thread" | "message", options?: RequestOptions): Promise<ApiResponse<AgentSessionPage | ThreadSummaryPage | RootMessagePage>> {
+  async listSessionsRaw(roots?: boolean, mine?: boolean, status?: string, agent?: string, project?: string, parent?: string, after?: string, limit?: number, before?: string, origin?: string, standing?: "running" | "failed", within?: string, channel?: string, view?: "thread" | "message", id?: string[], options?: RequestOptions): Promise<ApiResponse<AgentSessionPage | ThreadSummaryPage | RootMessagePage>> {
     let path = "/api/v1/sessions";
     const _q = new URLSearchParams();
     if (roots !== undefined && roots !== null) _q.set("roots", String(roots));
@@ -775,6 +776,7 @@ the roots as their first messages, which takes `roots=true`.
     if (within !== undefined && within !== null) _q.set("within", String(within));
     if (channel !== undefined && channel !== null) _q.set("channel", String(channel));
     if (view !== undefined && view !== null) _q.set("view", String(view));
+    if (id !== undefined && id !== null) { for (const _v of id) _q.append("id", String(_v)); }
     const _qs = _q.toString();
     if (_qs) path += `?${_qs}`;
     return this.rawRequest<AgentSessionPage | ThreadSummaryPage | RootMessagePage>("GET", path, {
@@ -4763,16 +4765,28 @@ asked. Agents the caller may not read are left out.
     });
   }
 
-  /** The 200 most recent runs in the workspace, newest first. Not paged. */
-  async listRuns(options?: RequestOptions): Promise<RunList> {
-    const path = "/api/v1/runs";
+  /** The 200 most recent runs in the workspace, newest first. Not paged.
+With `id`, only the runs named, so a client reads again only what an
+event named: one the reader may not see, an evaluation's, or not
+there is left out.
+ */
+  async listRuns(id?: string[], options?: RequestOptions): Promise<RunList> {
+    let path = "/api/v1/runs";
+    const _q = new URLSearchParams();
+    if (id !== undefined && id !== null) { for (const _v of id) _q.append("id", String(_v)); }
+    const _qs = _q.toString();
+    if (_qs) path += `?${_qs}`;
     return this.request<RunList>("GET", path, {
       ...options,
     });
   }
 
-  async listRunsRaw(options?: RequestOptions): Promise<ApiResponse<RunList>> {
-    const path = "/api/v1/runs";
+  async listRunsRaw(id?: string[], options?: RequestOptions): Promise<ApiResponse<RunList>> {
+    let path = "/api/v1/runs";
+    const _q = new URLSearchParams();
+    if (id !== undefined && id !== null) { for (const _v of id) _q.append("id", String(_v)); }
+    const _qs = _q.toString();
+    if (_qs) path += `?${_qs}`;
     return this.rawRequest<RunList>("GET", path, {
       ...options,
     });

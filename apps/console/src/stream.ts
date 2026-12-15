@@ -1,24 +1,6 @@
-/*
- * Event streams that never starve the page of connections.
- *
- * A browser allows six HTTP/1.1 connections to one origin, shared by every
- * tab on it, and an event stream holds one for as long as it is open. A few
- * console tabs, each with the workspace's stream and a session's, used them
- * all: every other request, in every tab, then waited behind them, so pages
- * drew blank and navigation hung while the server was idle. A stream opened
- * here keeps to two rules:
- *
- * - It is closed once its tab has been hidden for `HIDDEN_GRACE_MS` and
- *   opened again when the tab is shown, so a tab nobody is looking at holds
- *   no connection.
- * - It first takes one of `STREAM_SLOTS` slots, which every tab on the
- *   origin shares (Web Locks), so streams never hold more than that many
- *   connections between them. A stream with no slot calls `poll` every
- *   `SLOTLESS_POLL_MS` instead and tries again, so its tab stays current,
- *   only less promptly. Where there are no Web Locks it opens as before.
- */
-
-/** How long a tab may be hidden before its streams are closed. */
+// Share four stream slots across tabs with Web Locks. Leave two HTTP/1.1
+// connections for ordinary requests. Hidden tabs release their slots after
+// a grace period. Tabs without a slot poll while they wait.
 export const HIDDEN_GRACE_MS = 15_000;
 
 /** How many event streams every tab on the origin may hold between them: two short of the browser's six. */
@@ -46,6 +28,8 @@ export type Locks = {
 export type StreamOptions = {
   /** Read the state again: called while the stream waits for a slot. */
   poll?: () => void;
+  /** A hidden tab closed its stream without an EventSource error. */
+  onPause?: () => void;
   page?: Visibility;
   locks?: Locks;
   graceMs?: number;
@@ -146,6 +130,7 @@ export function openStream(
     grace = undefined;
     if (stopped || page?.visibilityState !== "hidden") return;
     close();
+    options.onPause?.();
     missed = true;
   };
   const changed = () => {

@@ -461,3 +461,81 @@ test("an open session is marked read when it is first listed with a newer answer
   view.unmount();
   await new Promise((done) => setTimeout(done, 600));
 });
+
+test("Recents reads again only the sessions the news names, and its first page only when it may have missed some", async () => {
+  const row = (id: string, title: string, updated_at: string, status = "done") => ({
+    id,
+    parent: "console:p",
+    agent: "lead",
+    project: "",
+    title,
+    status,
+    updated_at,
+    conversation: session(id, title, updated_at),
+  });
+  const pages: string[] = [];
+  const named: string[][] = [];
+  net = stubFetch({
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions": (_body, q) => {
+      if (q.has("id")) {
+        named.push(q.getAll("id"));
+        assert.equal(q.get("roots"), "true", "read with the list's own filters");
+        assert.equal(q.get("mine"), "true", "read with the list's own filters");
+        // s_gone is no longer the reader's: it is not sent.
+        return {
+          sessions: [
+            row("s_kept", "Kept, renamed", newest, "working"),
+            row("s_new", "Newly started", newest, "working"),
+          ],
+          next: "",
+        };
+      }
+      pages.push(q.toString());
+      return {
+        sessions: [
+          row("s_kept", "Kept", earlierToday),
+          row("s_gone", "Gone", earlierToday),
+          row("s_other", "Untouched", yesterday),
+        ],
+        next: "",
+      };
+    },
+  });
+  const sidebar = (news: { seq: number; sessions: string[]; whole: boolean }) => (
+    <Sidebar
+      open
+      sessionMode
+      changes={news}
+      onToggle={() => {}}
+      route={{ page: "sessions" }}
+      go={() => {}}
+      me={me}
+      prefs={prefs}
+      can={(p) => me.permissions.includes(p)}
+      threads={[]}
+      projects={[]}
+      pinned={[]}
+      onPin={async () => {}}
+      inboxCount={0}
+      live
+      onSignOut={() => {}}
+      sessionAlerts={[]}
+    />
+  );
+  const view = render(sidebar({ seq: 0, sessions: [], whole: false }));
+  await screen.findByRole("link", { name: /Gone/ });
+  assert.equal(pages.length, 1);
+  view.rerender(sidebar({ seq: 1, sessions: ["s_kept", "s_gone", "s_new"], whole: false }));
+  await screen.findByRole("link", { name: /Newly started/ });
+  await screen.findByRole("link", { name: /Kept, renamed/ });
+  assert.equal(screen.queryByRole("link", { name: /Gone/ }), null, "a session not sent leaves");
+  assert.ok(screen.getByRole("link", { name: /Untouched/ }), "a session not named stays");
+  assert.deepEqual(named, [["s_kept", "s_gone", "s_new"]]);
+  assert.equal(pages.length, 1, "the first page is not read again for named sessions");
+  // News that the list may have missed some reads its first page again.
+  view.rerender(sidebar({ seq: 2, sessions: [], whole: true }));
+  await waitFor(() => assert.equal(pages.length, 2));
+  assert.equal(named.length, 1);
+  view.unmount();
+});

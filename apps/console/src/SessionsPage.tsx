@@ -8,6 +8,7 @@ import { age } from "./format.ts";
 import { useMarks } from "./marks.ts";
 import { type ProjectRef, readableProject } from "./projects.ts";
 import { href, type Route, SESSION_PLACES, type SessionPlaceFilter } from "./route.ts";
+import { applyNamed, type SessionNews } from "./runNews.ts";
 import { type BulkSessionAction, SessionBulkControls } from "./SessionBulkControls.tsx";
 import { AlertMark } from "./SessionRow.tsx";
 import {
@@ -156,6 +157,7 @@ export function SessionsPage({
   workspaceName,
   alerts = [],
   tick,
+  news,
   canWrite = false,
   onPin,
 }: {
@@ -164,7 +166,14 @@ export function SessionsPage({
   projects?: ProjectView[];
   workspaceName?: string;
   alerts?: Alert[];
-  tick: unknown;
+  /** Changes when the list should be read again from its first page. */
+  tick?: unknown;
+  /**
+   * Which sessions changed: only those are read again, by id with the
+   * page's filters, and put in place. The first page is read again only
+   * when the news says the list may have missed some.
+   */
+  news?: SessionNews;
   canWrite?: boolean;
   onPin?: (id: string, pin: boolean) => Promise<void>;
 }) {
@@ -198,6 +207,24 @@ export function SessionsPage({
   const loadedKey = useRef("");
   const currentKey = useRef(key);
   currentKey.current = key;
+  const lastWhole = useRef(0);
+  if (news?.whole) lastWhole.current = news.seq;
+  const reread = lastWhole.current;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the news is read once per seq
+  useEffect(() => {
+    if (!news || news.whole || news.sessions.length === 0) return;
+    const asked = news.sessions;
+    const forKey = key;
+    sessionCenter
+      .named(JSON.parse(forKey), asked)
+      .then((found) => {
+        if (currentKey.current !== forKey) return;
+        setSessions((old) => old && applyNamed(old, asked, found.filter(isRootSession)));
+      })
+      // A read that failed leaves what is on screen until the next news.
+      .catch(() => {});
+  }, [news?.seq]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tick and the last whole news are reasons to read again
   useEffect(() => {
     let live = true;
     if (loadedKey.current !== key) {
@@ -220,7 +247,7 @@ export function SessionsPage({
     return () => {
       live = false;
     };
-  }, [key, tick, retry]);
+  }, [key, tick, reread, retry]);
   const more = async () => {
     setBusy(true);
     try {

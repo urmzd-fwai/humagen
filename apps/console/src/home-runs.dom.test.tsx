@@ -95,13 +95,13 @@ const runsRead = () => (net?.seen ?? []).filter((s) => s.path === "/api/v1/runs"
 const workspaceStream = () =>
   sources?.open.find((s) => s.url.includes("run.accepted.v1") && !s.url.includes("thread="));
 
-async function openHome() {
+async function openHome(permissions = ["runs:read", "runs:write"]) {
   window.history.replaceState(null, "", "/");
   sources = handSources();
   net = stubFetch({
     "GET /api/v1/me": () => ({
       principal: { subject: "ada", tenant: "acme", kind: "user", name: "Ada", roles: ["member"] },
-      permissions: ["runs:read", "runs:write"],
+      permissions,
     }),
     "GET /api/v1/branding": () => ({ name: "Humagen", title: "Humagen" }),
     "GET /api/v1/runs": () => ({ runs: [run] }),
@@ -134,23 +134,77 @@ test("the console reads the reader's marks once, for Home and the sidebar togeth
   assert.equal(marksRead.length, 1);
 });
 
-test("a run event the list does not show yet, and a reconnect, each read the list again", async () => {
-  const stream = await openHome();
+test("a run event reads again only the runs and conversations it named, and a reconnect reads the lists whole", async () => {
+  const stream = await openHome(["runs:read", "runs:write", "projects:read"]);
   await act(async () => {
     stream.onopen?.();
+  });
+  const started = { ...run, status: "running", updated_at: "2026-10-01T09:02:00Z" };
+  const accepted = {
+    ...run,
+    id: "r2",
+    thread: "s_r2",
+    project: "Field",
+    status: "accepted",
+    created_at: "2026-10-01T09:01:00Z",
+    updated_at: "2026-10-01T09:01:00Z",
+  };
+  const asked: string[] = [];
+  // The server from here on says which records each read named.
+  net?.restore();
+  net = stubFetch({
+    "GET /api/v1/me": () => ({
+      principal: { subject: "ada", tenant: "acme", kind: "user", name: "Ada", roles: ["member"] },
+      permissions: ["runs:read", "runs:write", "projects:read"],
+    }),
+    "GET /api/v1/runs": (_body, q) => {
+      asked.push(`runs ${q.getAll("id").join(",")}`);
+      return { runs: q.has("id") ? [accepted, started] : [run] };
+    },
+    "GET /api/v1/sessions?view=thread": (_body, q) => {
+      asked.push(`threads ${q.getAll("id").join(",")}`);
+      return { threads: [], next: null };
+    },
+    "GET /api/v1/sessions": (_body, q) => {
+      asked.push(`sessions ${q.getAll("id").join(",")}`);
+      return { sessions: [], next: "" };
+    },
+    "GET /api/v1/projects": () => {
+      asked.push("projects");
+      return { projects: [], next: null };
+    },
+    "GET /api/v1/projects/Field": () => {
+      asked.push("project Field");
+      return { project: { name: "Field" }, ancestors: [], children: [], limits: [] };
+    },
   });
   await act(async () => {
     stream.onmessage?.(event("r2", "run.accepted.v1", "2026-10-01T09:01:00Z"));
     stream.onmessage?.(event("r1", "run.started.v1", "2026-10-01T09:02:00Z"));
   });
-  await waitFor(() => assert.equal(runsRead(), 2));
+  await waitFor(() => assert.ok(asked.includes("threads s_r2,r1"), asked.join("; ")));
   await settle(400);
-  assert.equal(runsRead(), 2);
+  // The runs the events named, and their conversations, by id. A list is
+  // not read whole, and the project tree is not read: only the project a
+  // new run is filed in, whose counts changed.
+  assert.ok(asked.includes("runs r2,r1"), asked.join("; "));
+  assert.ok(!asked.includes("runs "), `a list of runs was read: ${asked.join("; ")}`);
+  assert.ok(!asked.includes("threads "), `a list of conversations was read: ${asked.join("; ")}`);
+  assert.ok(!asked.includes("projects"), `the project tree was read: ${asked.join("; ")}`);
+  await waitFor(() => assert.ok(asked.includes("project Field"), asked.join("; ")));
+  // The same events again, as a replay sends them, are old news.
+  asked.length = 0;
+  await act(async () => {
+    stream.onmessage?.(event("r1", "run.started.v1", "2026-10-01T09:02:00Z"));
+  });
+  await settle(400);
+  assert.equal(asked.length, 0, asked.join("; "));
   // The source reconnected by itself: what was sent meanwhile was missed.
   await act(async () => {
     stream.onopen?.();
   });
-  await waitFor(() => assert.equal(runsRead(), 3));
+  await waitFor(() => assert.ok(asked.includes("runs "), asked.join("; ")));
+  await waitFor(() => assert.ok(asked.includes("threads "), asked.join("; ")));
 });
 
 test("a coordinator recommendation opens an unsent draft in its source session", async () => {

@@ -1672,6 +1672,31 @@ func (s *Store) Many(tenantName string, ids []string) ([]Thread, error) {
 	return out, nil
 }
 
+// ManySummaries reads the summaries of several threads at once, by id, as
+// Summaries returns them: one statement for every state.MaxList of them. An
+// id with no record is left out, and the rest are in no order.
+func (s *Store) ManySummaries(tenantName string, ids []string) ([]Summary, error) {
+	keys := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if ValidID(id) {
+			keys = append(keys, threadKey(id))
+		}
+	}
+	items, err := s.kept.LookupMany(tenantName, keys)
+	if err != nil {
+		return nil, readErr(err)
+	}
+	out := make([]Summary, 0, len(items))
+	for _, it := range items {
+		h, err := decodeHead(it.Value)
+		if err != nil {
+			return nil, readErr(fmt.Errorf("%q: %w", it.Key, err))
+		}
+		out = append(out, Summary{Thread: h.Thread, Messages: h.Head, First: h.First})
+	}
+	return out, nil
+}
+
 // LastMessages reads the latest message of each of several threads at once,
 // by thread id, from summaries just read: one statement for every
 // state.MaxList of them. A thread with no message is left out.

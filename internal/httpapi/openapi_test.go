@@ -1637,6 +1637,14 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	}
 	c.settled(acme, next.str("id"))
 	c.call(acme, "GET", "/api/v1/runs/{id}/tree", "/api/v1/runs/"+id+"/tree", "", http.StatusOK)
+	// A console reads again only the records an event named.
+	if named := c.call(acme, "GET", "/api/v1/runs", "/api/v1/runs?id="+id+"&id=missing", "", http.StatusOK); len(sliceOf(named.field("runs"))) != 1 {
+		t.Errorf("the runs named = %s", named.raw)
+	}
+	c.call(acme, "GET", "/api/v1/runs", "/api/v1/runs?id=", "", http.StatusBadRequest)
+	c.call(acme, "GET", "/api/v1/sessions", "/api/v1/sessions?view=thread&id="+first.str("thread"), "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/sessions", "/api/v1/sessions?id="+first.str("thread"), "", http.StatusOK)
+	c.call(acme, "GET", "/api/v1/sessions", "/api/v1/sessions?id="+first.str("thread")+"&after=x", "", http.StatusBadRequest)
 	c.call(acme, "GET", "/api/v1/runs/{id}/trace", "/api/v1/runs/"+id+"/trace", "", http.StatusOK)
 	c.call(acme, "GET", "/api/v1/runs/{id}/events", "/api/v1/runs/"+id+"/events", "", http.StatusOK)
 	if result := c.call(acme, "GET", "/api/v1/runs/{id}/ag-ui", "/api/v1/runs/"+id+"/ag-ui", "", http.StatusOK); result.header.Get("Content-Type") != "text/event-stream" {
