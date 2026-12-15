@@ -72,12 +72,12 @@ func TestAPersonsStdioServerInAGatedRunUsesTheRunsEgressPolicy(t *testing.T) {
 	var got []string
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	go decisions.run(ctx, func(req isolation.Request, d egress.Decision) error {
+	go decisions.run(ctx, decisionsOnly(func(req isolation.Request, d egress.Decision) error {
 		mu.Lock()
 		got = append(got, fmt.Sprintf("%s %s %v", req.Run, d.Host, d.Allowed))
 		mu.Unlock()
 		return nil
-	})
+	}))
 	wait := func(want string) {
 		t.Helper()
 		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {

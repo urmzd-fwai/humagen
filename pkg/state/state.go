@@ -23,6 +23,8 @@
 // by compare-and-set, Retry runs a change over several records again when it
 // conflicts, All reads a capped collection, and Tenants is the directory a
 // background loop pages instead of reading a namespace across tenants.
+// Capacity counts what a tenant holds against a cap in shards, so writers
+// adding at once rarely change one record.
 //
 // # Shard keys
 //

@@ -16,7 +16,9 @@ import (
 
 	"github.com/urmzd/humagen-sdk/orchestration/bus"
 	"github.com/urmzd/humagen/internal/legacy"
+	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/credentials"
+	"github.com/urmzd/humagen/pkg/readaudit"
 	"github.com/urmzd/humagen/pkg/rooms"
 	"github.com/urmzd/humagen/pkg/speech"
 )
@@ -77,6 +79,7 @@ type SystemSpec struct {
 	Stores        Slot                 `json:"stores,omitzero"`
 	Bus           Slot                 `json:"bus,omitzero"`
 	Blobs         Slot                 `json:"blobs,omitzero"`
+	Audit         AuditLimits          `json:"audit,omitzero"`
 	// Knowledge is how knowledge sources are searched (RFC 0005).
 	Knowledge Knowledge `json:"knowledge,omitzero"`
 	// Speech turns voice notes into text before a run starts: none (the
@@ -666,6 +669,40 @@ func (m Maintenance) check() error {
 	return nil
 }
 
+// AuditLimits is how many records each workspace's audit logs keep
+// (docs/reference/spec.md, Audit log capacity). A log at its cap first
+// removes records older than the workspace's retention
+// (workspace.inbox_retention), and refuses what it cannot record only when
+// every record it holds is younger: an audited change, or a read by
+// exception, is then refused, never made unrecorded.
+type AuditLimits struct {
+	ShardCounts bool `json:"shard_counts,omitempty"`
+	// MaxRecords is how many records of changes, a run's egress among
+	// them, one workspace's audit log keeps. Left out, 100000.
+	MaxRecords int `json:"max_records,omitempty"`
+	// MaxReadRecords is how many reads by exception (projects:govern) one
+	// workspace's read audit keeps. Left out, 100000.
+	MaxReadRecords int `json:"max_read_records,omitempty"`
+}
+
+// The bounds of an audit log's cap.
+const (
+	MinAuditRecords = 1000
+	MaxAuditRecords = 100_000_000
+)
+
+func (a AuditLimits) check() error {
+	for _, f := range []struct {
+		name string
+		n    int
+	}{{"max_records", a.MaxRecords}, {"max_read_records", a.MaxReadRecords}} {
+		if f.n != 0 && (f.n < MinAuditRecords || f.n > MaxAuditRecords) {
+			return fmt.Errorf("audit: %s: %d is outside %d to %d", f.name, f.n, MinAuditRecords, MaxAuditRecords)
+		}
+	}
+	return nil
+}
+
 // Rooms is how a conversation with many readers is read, and how fast runs
 // start in it (pkg/rooms). Each default is far above what an ordinary
 // conversation reaches, so leaving it out changes nothing for one.
@@ -791,6 +828,12 @@ func (s *System) Defaults() {
 	if sp.Maintenance.Workers == 0 {
 		sp.Maintenance.Workers = DefaultMaintenanceWorkers
 	}
+	if sp.Audit.MaxRecords == 0 {
+		sp.Audit.MaxRecords = audit.DefaultMaxRecords
+	}
+	if sp.Audit.MaxReadRecords == 0 {
+		sp.Audit.MaxReadRecords = readaudit.DefaultMaxRecords
+	}
 }
 
 // Tenant is the fixed tenant, or empty when it comes from a claim.
@@ -852,6 +895,9 @@ func (s System) check(kinds Kinds) error {
 		return fmt.Errorf("system: %w", err)
 	}
 	if err := sp.Maintenance.check(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if err := sp.Audit.check(); err != nil {
 		return fmt.Errorf("system: %w", err)
 	}
 	if err := sp.Server.check(); err != nil {

@@ -212,6 +212,10 @@ spec:
       network: humagen-egress  # docker: the --internal network instances join
       allow_non_public: false  # true lets an allowed host resolve to a private address
 
+  audit:                    # how many records each workspace's audit logs keep (Audit log capacity)
+    max_records: 500000     # changes, a run's egress among them. Left out: 100000. 1000 to 100000000
+    max_read_records: 200000   # reads by exception (projects:govern). Left out: 100000. 1000 to 100000000
+
   rooms:                    # a conversation with many readers (RFC 0004); each default is far above an ordinary one
     coalesce_above: 200     # readers on one server above which each is sent at once only what involves them, the rest as a page
     tail_interval: 3s       # how often a large conversation's page is sent: 500ms to 1m
@@ -434,10 +438,21 @@ run's instance is destroyed. Addresses that are loopback, private or
 link-local are refused whatever name led to them, unless
 `allow_non_public` is set.
 
-Every decision, allowed or denied, is written to the workspace's audit log as
-`sandbox.egress` on resource `egress_host`, with the run, its agent and
-conversation, the method, host and port, and why a request was refused. A
-denied request is a failed record.
+Every decision, allowed or denied, reaches the workspace's audit log as
+`sandbox.egress` on resource `egress_host`, counted per run, destination and
+outcome rather than one record a request. One record holds a run's requests
+to one host and port with one outcome: how many (`requests`), the methods,
+why they were refused, the run, its agent and conversation, and the first and
+last request as the record's start and finish. Refused requests are a failed
+record. A record is written when the run's instance is destroyed, or once its
+window passes in a longer run: one minute for refused requests, so an
+administrator sees a refusal within a minute, and ten for allowed ones. Past
+32 destinations with one outcome in a window, a run's requests to any other
+host are one record, `other hosts`, which names the first few. So the records
+a run writes are bounded by its destinations and its length, never by how
+many requests it makes. Requests counted but not yet written when the server
+stops are written as it stops; a server that crashes loses at most one
+window of them, and its log says so for any it could not write.
 
 | Sandbox | What forces the gate |
 |---------|----------------------|
@@ -448,6 +463,35 @@ denied request is a failed record.
 Credential injection, where the sandbox holds a placeholder and the gate
 swaps in the real value for an allowed host, is sandbox's and not wired
 here yet.
+
+### Audit log capacity
+
+`audit` bounds the two audit logs each workspace keeps: `max_records` the log
+of changes, a run's egress among them, and `max_read_records` the reads made
+only by exception (`projects:govern`). Each is 100000 when left out, and 1000
+to 100000000.
+
+Both logs keep a record for the workspace's `workspace.inbox_retention`, 90
+days when left out ([Inbox retention](#inbox-retention)), and drop older ones
+at start and every hour. When a log holds its cap, the next record first
+removes the oldest records already past that retention, up to a batch at a
+time, and is then written. A record still within the retention is never
+removed to make room. Only when every record the log holds is younger than
+the retention does it refuse: the change the record was for is refused, and
+a read by exception is refused as something that is not there. Nothing
+audited happens unrecorded.
+
+After each hourly pass, a log past nine tenths of its cap writes a warning to
+the server's log. Raise the cap, or shorten the retention, before it fills.
+Keep `audit.shard_counts` off during upgrades. The default writes one count
+that older releases can read. Enable it only after every server, worker and
+rollback target supports shards. Once a tenant has shards, compatible
+releases continue using them even with the setting off. Earlier binaries
+cannot count or expire those records correctly.
+
+With sharding enabled, a record adds to a shard picked at
+random, so records written at once by many server processes rarely wait on
+one another, and the cap still holds exactly.
 
 ### Web search and fetch
 
@@ -2299,6 +2343,7 @@ first, with `total`, how many wait in all.
 | Where a run's tools execute (`sandbox`) | System | the isolation boundary is the host's |
 | A conversation's readers, run rate and runs per person (`rooms`) | System | protects the process |
 | Workspaces one pass of workspace maintenance maintains at once (`maintenance.workers`) | System | protects the process and the database |
+| How many records each workspace's audit logs keep (`audit`) | System | protects the database |
 | Variables a workspace may reference | System | the environment is the process's |
 | Where people may keep their own tool credentials (`person_refs`) | System | a reference is read with the process's own access |
 | Whether people may store a tool credential's value (`workspace.person_credentials`) | Platform | it is the workspace's people's data |
