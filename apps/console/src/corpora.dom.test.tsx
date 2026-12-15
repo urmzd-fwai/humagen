@@ -88,6 +88,18 @@ const directory = {
   "GET /api/v1/projects": () => ({ projects: [], next: null }),
 };
 
+/** Types into a searched person field and picks the person the directory finds. */
+async function pickPerson(within_: HTMLElement, label: string, typed: string, name: string) {
+  const field = within(within_).getByRole("combobox", { name: label });
+  fireEvent.focus(field);
+  fireEvent.change(field, { target: { value: typed } });
+  const option = await within(within_).findByRole("option", { name: new RegExp(`^${name}`) });
+  // A press is a mouse down and a mouse up: React holds back select events between the two.
+  // The pick closes the list, so the mouse up lands on the field.
+  fireEvent.mouseDown(option);
+  fireEvent.mouseUp(field);
+}
+
 /** Every card's ⋯ is the shared More menu; a card is found by its list item's name. */
 const more = defaultCopy.more;
 async function openMenu(name: string) {
@@ -512,7 +524,7 @@ test("a member a reader cannot see is listed without its name, and they cannot a
 test("a reader who does not own a corpus sees it read-only", async () => {
   net = stubFetch({
     "GET /api/v1/corpora/hr-policies": () =>
-      corpus({ mine: false, readers: [{ kind: "workspace" }] }),
+      corpus({ mine: false, owner_name: "Ada", readers: [{ kind: "workspace" }] }),
     ...directory,
   });
   const view = render(
@@ -597,8 +609,9 @@ test("a change refused because someone else changed the corpus reloads it and sa
 test("the owner hands a corpus off, and then sees it read-only", async () => {
   net = stubFetch({
     "GET /api/v1/corpora/hr-policies": () => corpus(),
-    "PATCH /api/v1/corpora/hr-policies": (body) =>
-      corpus({ owner: (body as { owner: string }).owner, mine: false, version: 4 }),
+    // The server keeps the person by subject and says what they are called.
+    "PATCH /api/v1/corpora/hr-policies": () =>
+      corpus({ owner: "bob", owner_name: "Bob", mine: false, version: 4 }),
     ...directory,
   });
   render(
@@ -613,13 +626,104 @@ test("the owner hands a corpus off, and then sees it read-only", async () => {
     />,
   );
   const owner = await screen.findByRole("region", { name: words.access.owner });
-  fireEvent.change(await within(owner).findByRole("combobox", { name: words.access.handOffTo }), {
-    target: { value: "bob" },
-  });
+  await pickPerson(owner, words.access.handOffTo, "bob", "Bob");
   fireEvent.click(within(owner).getByRole("button", { name: words.access.handOff }));
   await within(owner).findByText("Bob");
-  assert.deepEqual(net.seen.find((r) => r.method === "PATCH")?.body, { owner: "bob", version: 3 });
+  // The person is found by search and named by handle.
+  assert.deepEqual(net.seen.find((r) => r.method === "PATCH")?.body, {
+    owner: "@bob",
+    version: 3,
+  });
   assert.equal(screen.queryByRole("button", { name: words.form.save }), null);
+});
+
+test("readers are found by searching the directory, past its first page, and named, never by subject", async () => {
+  const asked: string[] = [];
+  net = stubFetch({
+    "GET /api/v1/corpora/hr-policies": () =>
+      corpus({
+        readers: [
+          { kind: "person", name: "u-ada-1", display: "Ada", handle: "ada" },
+          { kind: "person", name: "ana@example.com", display: "someone" },
+        ],
+      }),
+    "PATCH /api/v1/corpora/hr-policies": (body) =>
+      corpus({ readers: (body as { readers: Corpus["readers"] }).readers, version: 4 }),
+    // A workspace of hundreds: the person is found by what is typed, not from a first page.
+    "GET /api/v1/people": (_body, query) => {
+      asked.push(query.toString());
+      return {
+        people:
+          query.get("q") === "person 51"
+            ? [{ subject: "u-51", name: "Person 51", handle: "person51", roles: [], picture: null }]
+            : [],
+        next: null,
+      };
+    },
+    "GET /api/v1/projects": () => ({ projects: [], next: null }),
+  });
+  render(
+    <CorpusPage
+      name="hr-policies"
+      tab="access"
+      sources={[]}
+      canWrite
+      onTab={() => {}}
+      onBack={() => {}}
+      onOpenSource={() => {}}
+    />,
+  );
+  const readers = await screen.findByRole("region", { name: words.access.readers });
+  // Each reader is named as the corpus names them; no subject is shown.
+  await within(readers).findByText("Ada");
+  assert.ok(within(readers).getByText("someone"));
+  assert.equal(within(readers).queryByText("u-ada-1"), null);
+  assert.equal(within(readers).queryByText("ana@example.com"), null);
+  // Opening the page reads no list of people.
+  assert.equal(asked.length, 0);
+  await pickPerson(readers, words.form.people, "person 51", "Person 51");
+  assert.ok(asked.every((q) => new URLSearchParams(q).get("q")));
+  fireEvent.click(within(readers).getByRole("button", { name: words.form.save }));
+  await waitFor(() => assert.ok(net?.seen.some((r) => r.method === "PATCH")));
+  // A reader kept by subject stays so; one with a handle and the new one go by handle.
+  assert.deepEqual(net.seen.find((r) => r.method === "PATCH")?.body, {
+    readers: [
+      { kind: "person", name: "@ada" },
+      { kind: "person", name: "ana@example.com" },
+      { kind: "person", name: "@person51" },
+    ],
+    version: 3,
+  });
+});
+
+test("a reader who does not own a corpus sees its people by name", async () => {
+  net = stubFetch({
+    "GET /api/v1/corpora/hr-policies": () =>
+      corpus({
+        mine: false,
+        owner: "u-bob-2",
+        owner_name: "Bob",
+        readers: [{ kind: "person", name: "u-ada-1", display: "Ada", handle: "ada" }],
+      }),
+    ...directory,
+  });
+  render(
+    <CorpusPage
+      name="hr-policies"
+      tab="access"
+      sources={[]}
+      canWrite
+      onTab={() => {}}
+      onBack={() => {}}
+      onOpenSource={() => {}}
+    />,
+  );
+  const owner = await screen.findByRole("region", { name: words.access.owner });
+  await within(owner).findByText("Bob");
+  const readers = screen.getByRole("region", { name: words.access.readers });
+  assert.ok(within(readers).getByText("Ada"));
+  assert.equal(screen.queryByText("u-bob-2"), null);
+  assert.equal(screen.queryByText("u-ada-1"), null);
 });
 
 test("an old /knowledge/{source} link that names no corpus opens the source", async () => {
@@ -1065,16 +1169,14 @@ test("the Graph tab shows its health and each document's owner and staleness, an
   const form = await screen.findByRole("form", {
     name: words.graph.handOffTitle("HR.PUBLIC.EMPLOYEES"),
   });
-  fireEvent.change(within(form).getByRole("combobox", { name: words.graph.to }), {
-    target: { value: "bob" },
-  });
+  await pickPerson(form, words.graph.to, "bob", "Bob");
   fireEvent.click(within(form).getByRole("button", { name: words.graph.handOff }));
   await screen.findByText(words.graph.handedOff("HR.PUBLIC.EMPLOYEES", "Robert"));
   assert.deepEqual(
     net.seen.filter((r) => r.method === "POST").map((r) => [r.path, r.body]),
     [
       ["/api/v1/graph/nodes/n1/owner", { action: "confirm" }],
-      ["/api/v1/graph/nodes/n3/owner", { action: "hand_off", to: "bob" }],
+      ["/api/v1/graph/nodes/n3/owner", { action: "hand_off", to: "@bob" }],
     ],
   );
   fireEvent.click(screen.getByRole("button", { name: words.graph.rebuild }));

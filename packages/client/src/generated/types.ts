@@ -5333,8 +5333,19 @@ queried live.
 
 export interface CorpusReader {
   kind: "person" | "project" | "workspace";
+  /** A person's subject or @handle, or a project's name; none for the workspace. A person named by @handle is kept by subject. */
+  name?: string;
+}
+
+/** A reader as a corpus shows it. With one corpus, a person also carries what they are called and their handle; the list of corpora names nobody. */
+export interface CorpusReaderView {
+  kind: "person" | "project" | "workspace";
   /** A person's subject or a project's name; none for the workspace. */
   name?: string;
+  /** What the person is called: their name, else their handle, else someone. Shown in place of the subject. */
+  display?: string;
+  /** The person's directory handle, when they have one. A change may name them as @handle. */
+  handle?: string;
 }
 
 export interface Corpus {
@@ -5344,7 +5355,9 @@ export interface Corpus {
   description?: string;
   /** The subject of the person who manages it. */
   owner: string;
-  readers: CorpusReader[];
+  /** What its owner is called, with one corpus; the list leaves it out. */
+  owner_name?: string;
+  readers: CorpusReaderView[];
   members: CorpusMember[];
   /** The agents granted it that the reader can see. A run of one reads only as the person it acts for, who must be a reader too. */
   agents: string[];
@@ -5420,7 +5433,7 @@ export interface GraphView {
 
 export interface OwnerAction {
   action: "confirm" | "decline" | "hand_off";
-  /** Who it is handed to, for hand_off. */
+  /** Who it is handed to, for hand_off: their subject, or @handle. */
   to?: string;
 }
 
@@ -5488,7 +5501,7 @@ export interface CorpusChange {
   links?: "isolated" | "shared";
   /** Replaces the agents granted it; agents the owner can no longer see are kept. */
   agents?: string[];
-  /** Hands the corpus to another person. */
+  /** Hands the corpus to another person, by subject or @handle. */
   owner?: string;
   version?: number;
 }
@@ -8262,6 +8275,7 @@ export interface DeclineSkillProposalBody {
 
 export interface ListAuditResponse {
   records: AuditRecord[];
+  next: string | null;
 }
 
 export interface ListReadAuditResponseRecordsItem {

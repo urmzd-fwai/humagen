@@ -2261,8 +2261,15 @@ draft with the skill's own routes. Anyone else who may read it is
     });
   }
 
-  /** Workspace administrators read at most 500 visible, redacted change attempts in a window of at most 31 days. Personal changes remain their owner's alone. */
-  async listAudit(actor?: string, resource?: string, from?: string, to?: string, limit?: number, options?: RequestOptions): Promise<ListAuditResponse> {
+  /** Workspace administrators read at most 500 visible, redacted change
+attempts a page, in a window of at most 31 days. The end defaults to
+now and the start to 24 hours before the end. Personal changes remain
+their owner's alone. `next` is the cursor for the page after this
+one, or null when no record follows; pass it back as `before` with
+the same window and filters. A page of 500 may be followed by an
+empty one.
+ */
+  async listAudit(actor?: string, resource?: string, from?: string, to?: string, limit?: number, before?: string, options?: RequestOptions): Promise<ListAuditResponse> {
     let path = "/api/v1/audit";
     const _q = new URLSearchParams();
     if (actor !== undefined && actor !== null) _q.set("actor", String(actor));
@@ -2270,6 +2277,7 @@ draft with the skill's own routes. Anyone else who may read it is
     if (from !== undefined && from !== null) _q.set("from", String(from));
     if (to !== undefined && to !== null) _q.set("to", String(to));
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
+    if (before !== undefined && before !== null) _q.set("before", String(before));
     const _qs = _q.toString();
     if (_qs) path += `?${_qs}`;
     return this.request<ListAuditResponse>("GET", path, {
@@ -2277,7 +2285,7 @@ draft with the skill's own routes. Anyone else who may read it is
     });
   }
 
-  async listAuditRaw(actor?: string, resource?: string, from?: string, to?: string, limit?: number, options?: RequestOptions): Promise<ApiResponse<ListAuditResponse>> {
+  async listAuditRaw(actor?: string, resource?: string, from?: string, to?: string, limit?: number, before?: string, options?: RequestOptions): Promise<ApiResponse<ListAuditResponse>> {
     let path = "/api/v1/audit";
     const _q = new URLSearchParams();
     if (actor !== undefined && actor !== null) _q.set("actor", String(actor));
@@ -2285,6 +2293,7 @@ draft with the skill's own routes. Anyone else who may read it is
     if (from !== undefined && from !== null) _q.set("from", String(from));
     if (to !== undefined && to !== null) _q.set("to", String(to));
     if (limit !== undefined && limit !== null) _q.set("limit", String(limit));
+    if (before !== undefined && before !== null) _q.set("before", String(before));
     const _qs = _q.toString();
     if (_qs) path += `?${_qs}`;
     return this.rawRequest<ListAuditResponse>("GET", path, {

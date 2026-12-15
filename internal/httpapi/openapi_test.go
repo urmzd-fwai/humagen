@@ -810,7 +810,7 @@ func TestSpecSchemasHaveTheFieldsTheGoTypesMarshal(t *testing.T) {
 		"CatalogColumn": {typ: catalog.Column{}}, "CatalogStats": {typ: catalog.Stats{}}, "CatalogEntry": {typ: catalog.Entry{}}, "CatalogMark": {typ: catalog.Mark{}},
 		"CatalogConnector": {typ: catalog.Connector{}}, "CatalogConnectorView": {typ: platform.CatalogConnectorView{}}, "CatalogPage": {typ: platform.CatalogPage{}},
 		"KnowledgeVariant": {typ: knowledge.Variant{}}, "KnowledgeSource": {typ: knowledge.Source{}},
-		"Corpus": {typ: platform.CorpusView{}}, "CorpusMember": {typ: platform.CorpusMemberView{}}, "CorpusReader": {typ: corpora.Reader{}},
+		"Corpus": {typ: platform.CorpusView{}}, "CorpusMember": {typ: platform.CorpusMemberView{}}, "CorpusReader": {typ: corpora.Reader{}}, "CorpusReaderView": {typ: platform.CorpusReaderView{}},
 		"GraphNode": {typ: graph.Node{}}, "GraphEdge": {typ: graph.Edge{}}, "GraphStaleness": {typ: graph.Staleness{}}, "GraphNodeView": {typ: platform.GraphNodeView{}}, "GraphHealth": {typ: platform.GraphHealth{}}, "GraphView": {typ: platform.GraphView{}}, "OwnerAction": {typ: platform.OwnerAction{}, written: true},
 		"CorpusHit": {typ: platform.CorpusHit{}}, "CorpusSearchWarning": {typ: platform.CorpusSearchWarning{}}, "CorpusSearch": {typ: platform.CorpusSearch{}},
 		"CorpusMemberRef": {typ: corpora.Member{}, written: true}, "CorpusCreate": {typ: platform.CorpusCreate{}, written: true}, "CorpusChange": {typ: platform.CorpusChange{}, written: true},
@@ -1353,6 +1353,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	exerciseSessionVoiceContract(t, c)
 
 	c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit?limit=501", "", http.StatusBadRequest)
+	c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit?before=not-a-cursor", "", http.StatusBadRequest)
 	c.call(auditAdmin, "GET", "/api/v1/read-audit", "/api/v1/read-audit?limit=501", "", http.StatusBadRequest)
 
 	// A workspace with nothing in it, then every refusal that needs no setup.
@@ -2687,6 +2688,12 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(auditAdmin, "GET", "/api/v1/sessions/{id}", "/api/v1/sessions/"+obj(draft.field("thread"))["id"].(string)+"?view=thread", "", http.StatusOK)
 	auditRows := c.call(auditAdmin, "GET", "/api/v1/read-audit", "/api/v1/read-audit", "", http.StatusOK)
 	c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit", "", http.StatusOK)
+	// A page of one is followed by the page after it.
+	if next := c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit?limit=1", "", http.StatusOK).str("next"); next != "" {
+		c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit?limit=1&before="+next, "", http.StatusOK)
+	} else {
+		t.Error("a page of one audit record of several had no next")
+	}
 	c.call(auditAdmin, "GET", "/api/v1/me/notifications", "/api/v1/me/notifications", "", http.StatusOK)
 	c.call(auditAdmin, "GET", "/api/v1/audit", "/api/v1/audit?limit=501", "", http.StatusBadRequest)
 	if len(sliceOf(auditRows.field("records"))) == 0 {

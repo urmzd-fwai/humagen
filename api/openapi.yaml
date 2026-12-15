@@ -2223,7 +2223,14 @@ paths:
       operationId: listAudit
       tags: [projects]
       summary: List recorded workspace changes
-      description: Workspace administrators read at most 500 visible, redacted change attempts in a window of at most 31 days. Personal changes remain their owner's alone.
+      description: |
+        Workspace administrators read at most 500 visible, redacted change
+        attempts a page, in a window of at most 31 days. The end defaults to
+        now and the start to 24 hours before the end. Personal changes remain
+        their owner's alone. `next` is the cursor for the page after this
+        one, or null when no record follows; pass it back as `before` with
+        the same window and filters. A page of 500 may be followed by an
+        empty one.
       x-permission: projects:govern
       parameters:
         - {name: actor, in: query, schema: {type: string, maxLength: 512}}
@@ -2231,6 +2238,7 @@ paths:
         - {name: from, in: query, schema: {type: string, format: date-time}}
         - {name: to, in: query, schema: {type: string, format: date-time}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+        - {name: before, in: query, description: The `next` cursor of the previous page., schema: {type: string, maxLength: 512}}
       responses:
         '200':
           description: Newest visible attempts first
@@ -2238,12 +2246,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [records]
+                required: [records, next]
                 properties:
                   records:
                     type: array
                     maxItems: 500
                     items: {$ref: '#/components/schemas/AuditRecord'}
+                  next: {type: [string, "null"]}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -21956,7 +21965,16 @@ components:
       required: [kind]
       properties:
         kind: {type: string, enum: [person, project, workspace]}
-        name: {type: string, maxLength: 200, description: "A person's subject or a project's name; none for the workspace."}
+        name: {type: string, maxLength: 200, description: "A person's subject or @handle, or a project's name; none for the workspace. A person named by @handle is kept by subject."}
+    CorpusReaderView:
+      type: object
+      description: A reader as a corpus shows it. With one corpus, a person also carries what they are called and their handle; the list of corpora names nobody.
+      required: [kind]
+      properties:
+        kind: {type: string, enum: [person, project, workspace]}
+        name: {type: string, description: "A person's subject or a project's name; none for the workspace."}
+        display: {type: string, description: "What the person is called: their name, else their handle, else someone. Shown in place of the subject."}
+        handle: {type: string, description: "The person's directory handle, when they have one. A change may name them as @handle."}
     Corpus:
       type: object
       required: [name, owner, readers, members, agents, links, label, created_at, updated_at, version, mine]
@@ -21965,10 +21983,11 @@ components:
         title: {type: string, description: "What people call it, such as HR policies. Absent shows the name."}
         description: {type: string}
         owner: {type: string, description: The subject of the person who manages it.}
+        owner_name: {type: string, description: "What its owner is called, with one corpus; the list leaves it out."}
         readers:
           type: array
           maxItems: 50
-          items: {$ref: "#/components/schemas/CorpusReader"}
+          items: {$ref: "#/components/schemas/CorpusReaderView"}
         members:
           type: array
           maxItems: 50
@@ -22056,7 +22075,7 @@ components:
       required: [action]
       properties:
         action: {type: string, enum: [confirm, decline, hand_off]}
-        to: {type: string, description: "Who it is handed to, for hand_off."}
+        to: {type: string, description: "Who it is handed to, for hand_off: their subject, or @handle."}
     CorpusHit:
       type: object
       required: [corpus, member, holds, title, text, score]
@@ -22145,7 +22164,7 @@ components:
           maxItems: 50
           description: Replaces the agents granted it; agents the owner can no longer see are kept.
           items: {type: string}
-        owner: {type: string, minLength: 1, maxLength: 200, description: Hands the corpus to another person.}
+        owner: {type: string, minLength: 1, maxLength: 200, description: "Hands the corpus to another person, by subject or @handle."}
         version: {type: integer, format: int64, minimum: 1}
     KnowledgeSource:
       type: object

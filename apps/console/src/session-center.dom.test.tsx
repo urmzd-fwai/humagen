@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { defaultCopy } from "@humagen/components";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { AlertsPage } from "./AlertsPage.tsx";
+import { ALERTS_SHOWN, AlertsPage } from "./AlertsPage.tsx";
 import { ItemCard } from "./cards.tsx";
 import { sessionGroups } from "./conversationList.ts";
 import { stubFetch } from "./dom.ts";
@@ -362,6 +363,39 @@ test("Alerts has one box that selects every row, and the bulk actions show only 
   );
   fireEvent.click(screen.getByRole("button", { name: "Mark Selected Done" }));
   await waitFor(() => assert.deepEqual(sent.sort(), ["one", "two"]));
+});
+test("a long alert list is drawn a page at a time, and an alert an address opens is drawn", async () => {
+  const rows = Array.from({ length: ALERTS_SHOWN * 2 + 5 }, (_, n) => alert(`a${n}`));
+  net = stubFetch({ "GET /api/v1/alerts": () => ({ alerts: rows }) });
+  const view = render(
+    <AlertsPage route={{ page: "alerts" }} go={() => {}} canWrite onChanged={() => {}} tick={0} />,
+  );
+  const list = await screen.findByRole("list", { name: defaultCopy.attention.table.label });
+  assert.equal(within(list).getAllByRole("listitem").length, ALERTS_SHOWN);
+  // Select all takes what is drawn, never a row the person cannot see.
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all alerts" }));
+  assert.ok(screen.getByText(`${ALERTS_SHOWN} selected`));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all alerts" }));
+  fireEvent.click(screen.getByRole("button", { name: "Load More" }));
+  assert.equal(within(list).getAllByRole("listitem").length, ALERTS_SHOWN * 2);
+  fireEvent.click(screen.getByRole("button", { name: "Load More" }));
+  assert.equal(within(list).getAllByRole("listitem").length, rows.length);
+  assert.equal(screen.queryByRole("button", { name: "Load More" }), null);
+
+  // An address that opens an alert far down the list draws as far as it.
+  view.unmount();
+  render(
+    <AlertsPage
+      route={{ page: "alerts", alert: "a80" }}
+      go={() => {}}
+      canWrite
+      onChanged={() => {}}
+      tick={0}
+    />,
+  );
+  const opened = await screen.findByRole("list", { name: defaultCopy.attention.table.label });
+  assert.equal(within(opened).getAllByRole("listitem").length, 81);
+  assert.ok(screen.getByRole("button", { name: "Load More" }));
 });
 test("Sessions fetches mine roots, one card each, with nothing listed beneath a session", async () => {
   net = stubFetch({
