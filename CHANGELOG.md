@@ -1,5 +1,20 @@
 # Changelog
 
+<!-- sr:release 0.297.0 -->
+## 0.297.0 (2026-12-15)
+
+### Features
+
+- **review**: turn a review asked in any words into a real review (#862) ([c2374d6](https://github.com/urmzd/humagen/commit/c2374d617142c9469e42ffd1619c2feca26869f3))
+- **connections**: show reviewed MCP tools for a selected provider (#860) ([c4b6b9e](https://github.com/urmzd/humagen/commit/c4b6b9e249f9f30a3c82ad032fee69acb3c3a8f9))
+
+### Bug Fixes
+
+- **sessions**: find sessions stored under the legacy session ID (#864) ([9ba7253](https://github.com/urmzd/humagen/commit/9ba7253535a5ef51bd55f46b5a6e9402ecbda96c))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.296.0...v0.297.0)
+
+
 <!-- sr:release 0.295.0 -->
 ## 0.295.0 (2026-12-14)
 
