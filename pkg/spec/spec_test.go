@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/urmzd/humagen/internal/wire"
+	"github.com/urmzd/humagen/pkg/audit"
+	"github.com/urmzd/humagen/pkg/readaudit"
 	"github.com/urmzd/humagen/pkg/toolprovider"
 )
 
@@ -85,6 +87,9 @@ func TestTheReferenceExamplesLoad(t *testing.T) {
 	if r, err := cfg.System.Spec.Rooms.Config(); err != nil || r.CoalesceAbove != 200 || r.TailInterval != 3*time.Second || r.RoomRunsPerMinute != 600 || r.PersonRuns != 25 {
 		t.Fatalf("rooms = %+v %v", r, err)
 	}
+	if a := cfg.System.Spec.Audit; a.MaxRecords != 500000 || a.MaxReadRecords != 200000 {
+		t.Fatalf("the example's audit = %+v", a)
+	}
 	if a := cfg.Platforms[0].Spec.Agents; !slices.ContainsFunc(a, func(a Agent) bool {
 		return a.Spec != nil && a.Spec.Name == "pr-reviewer" && a.Spec.Review == wire.Review{Approve: wire.ReviewApproveWhenClean, BlockOn: "warning"} && a.Spec.Validate() == nil
 	}) {
@@ -99,6 +104,9 @@ func TestTheReferenceExamplesLoad(t *testing.T) {
 	}
 	if s := w.Suggestions; s == nil || !s.On() || s.Enabled == nil || len(s.Off) != 0 {
 		t.Fatalf("the example's suggestions = %+v", s)
+	}
+	if l := w.Limits; l == nil || l.People != DefaultPeople || l.Projects != DefaultProjects || l.Alerts != DefaultAlerts || w.Limit().Corpora != DefaultCorpora {
+		t.Fatalf("the example's limits = %+v", l)
 	}
 	if h := w.Housekeeping; h == nil || h.Runs() != DefaultHousekeepingRuns || h.Spend() != DefaultHousekeepingSpend || h.DailyRuns == nil || h.DailySpendMicros == nil {
 		t.Fatalf("the example's housekeeping = %+v", h)
@@ -664,6 +672,7 @@ func TestModelWorkloadIdentity(t *testing.T) {
 		"identity with base_url":    {"anthropic", gateway, false},
 		"identity on google":        {"google", claude(nil), false},
 		"identity on groq":          {"groq", gpt(nil), false},
+		"identity on fireworks":     {"fireworks", gpt(nil), false},
 		"no source":                 {"anthropic", claude(func(w *WorkloadIdentity) { w.Source = "" }), false},
 		"an unknown source":         {"anthropic", claude(func(w *WorkloadIdentity) { w.Source = "aws" }), false},
 		"file with no path":         {"anthropic", claude(func(w *WorkloadIdentity) { w.Source = "file" }), false},
@@ -716,6 +725,7 @@ func TestAModelBlocksOutputCapIsReadFromTheFile(t *testing.T) {
 		if err != nil {
 			return cfg, err
 		}
+		cfg.System.Defaults()
 		return cfg, cfg.Check(Kinds{})
 	}
 	cfg, err := load("{key: {ref: env:K}, max_output_tokens: 16000}")
@@ -765,6 +775,34 @@ func TestAModelBlocksNativeToolsAreReadFromTheFile(t *testing.T) {
 	for _, bad := range []string{"[code_execution]", "[web_search, web_search]", "[shell]"} {
 		if _, err := load("{key: {ref: env:K}, native_tools: " + bad + "}"); err == nil || !strings.Contains(err.Error(), "native_tools") {
 			t.Errorf("native_tools: %s: %v", bad, err)
+		}
+	}
+}
+
+// An audit log's cap is a setting: left out it is today's 100000, and one
+// set outside its bounds is refused when the file is checked.
+func TestAuditCapsAreSettingsWithBounds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "humagen.yaml")
+	load := func(block string) (Config, error) {
+		writeFile(t, path, "api_version: humagen/v1\nkind: System\nspec:\n"+block)
+		cfg, err := Load(path)
+		if err != nil {
+			return cfg, err
+		}
+		cfg.System.Defaults()
+		return cfg, cfg.Check(Kinds{})
+	}
+	cfg, err := load("  server: {addr: 127.0.0.1:8080}\n")
+	if err != nil || cfg.System.Spec.Audit.MaxRecords != audit.DefaultMaxRecords || cfg.System.Spec.Audit.MaxReadRecords != readaudit.DefaultMaxRecords {
+		t.Fatalf("left out = %+v, %v", cfg.System.Spec.Audit, err)
+	}
+	cfg, err = load("  audit: {max_records: 2500000}\n")
+	if err != nil || cfg.System.Spec.Audit.MaxRecords != 2500000 || cfg.System.Spec.Audit.MaxReadRecords != readaudit.DefaultMaxRecords {
+		t.Fatalf("set = %+v, %v", cfg.System.Spec.Audit, err)
+	}
+	for _, bad := range []string{"{max_records: 999}", "{max_read_records: 100000001}", "{max_records: -5}"} {
+		if _, err := load("  audit: " + bad + "\n"); err == nil || !strings.Contains(err.Error(), "audit:") {
+			t.Errorf("audit %s = %v", bad, err)
 		}
 	}
 }

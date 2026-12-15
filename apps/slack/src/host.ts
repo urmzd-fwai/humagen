@@ -59,6 +59,9 @@ export const words = {
   openSession: "Open Session",
   // humagen: belongs in copy.ts, as copy.interrupted.
   interrupted: "This answer was cut off when the app restarted. Please ask again.",
+  // humagen: belongs in copy.ts, as copy.resumed.
+  resumed:
+    "This answer was cut off when the app restarted. The agent is still working, and its answer is posted here when it is done.",
   // What the agent is told about a thread's messages that were not addressed to it.
   historyOpen: "Messages in this Slack thread since you were last asked, oldest first:",
   historyClose: "End of thread messages. The message for you follows.",

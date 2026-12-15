@@ -14,7 +14,7 @@ import (
 //
 // A person who dismisses a suggestion says its key need not be raised for
 // them again. The engine keeps that decision for the key, apart from the
-// alert that was dismissed, so dropping old alerts at capacity (maxAlerts)
+// alert that was dismissed, so dropping old alerts at capacity (MaxAlerts)
 // never loses it. Each tenant keeps at most MaxDismissals, and one is dropped
 // once it is older than DismissalLife: keeping one more drops the expired
 // first, then the oldest. What returns a dismissed key, and when, is the

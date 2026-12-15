@@ -19,9 +19,15 @@ func (p *Platform) inboxRetention(tenant string) time.Duration {
 	return max(cmp.Or(p.cfg.InboxRetention[tenant], inbox.DefaultRetention), inbox.MinRetention)
 }
 
+// nearlyFull reports an audit log past nine tenths of its cap after
+// retention: what is left is younger than the workspace's retention, so the
+// log refuses once it reaches the cap.
+func nearlyFull(held, limit int) bool { return limit > 0 && held >= limit-limit/10 }
+
 // retainInbox drops from every workspace's inbox what was settled for
 // everyone, resolved, dismissed or withdrawn, longer ago than its
-// retention (inbox.Store.Retain). What a step could not write is tried
+// retention (inbox.Store.Retain), and files what is open under its routes
+// when an older release raised some of it (inbox.Store.Reroute). What a step could not write is tried
 // again at the next pass. A pass stops between workspaces once ctx is done.
 func (p *Platform) retainInbox(ctx context.Context) {
 	now := p.now()
@@ -60,6 +66,9 @@ func (p *Platform) retainInbox(ctx context.Context) {
 		if err := p.Audit.Retain(tenant, now.Add(-p.inboxRetention(tenant))); err != nil {
 			p.log.Error("platform: audit retention failed", "error", err)
 		}
+		if held, limit, err := p.Audit.Held(tenant); err == nil && nearlyFull(held, limit) {
+			p.log.Warn("platform: the audit log is nearly full: at the cap, audited changes are refused; raise audit.max_records or shorten workspace.inbox_retention", "tenant", tenant, "records", held, "max_records", limit)
+		}
 		return nil
 	})
 	if ctx.Err() != nil {
@@ -74,6 +83,9 @@ func (p *Platform) retainInbox(ctx context.Context) {
 		}
 		if err := p.ReadAudit.Retain(tenant, now.Add(-p.inboxRetention(tenant))); err != nil {
 			p.log.Error("platform: read audit retention failed", "error", err)
+		}
+		if held, limit, err := p.ReadAudit.Held(tenant); err == nil && nearlyFull(held, limit) {
+			p.log.Warn("platform: the read audit is nearly full: at the cap, reads by exception are refused; raise audit.max_read_records or shorten workspace.inbox_retention", "tenant", tenant, "records", held, "max_read_records", limit)
 		}
 		return nil
 	})
@@ -97,6 +109,14 @@ func (p *Platform) retainInbox(ctx context.Context) {
 		}
 		if err != nil {
 			p.log.Warn("platform: inbox retention could not be written; the next pass tries again", "tenant", tenant, "error", err)
+		}
+		// What a release before routes, or one running beside this one
+		// during an upgrade, raised is filed under its routes, so a page
+		// reads a person's routes in place of every open message again.
+		if routed, err := p.Inbox.Reroute(tenant); err != nil {
+			p.log.Warn("platform: the inbox could not be filed by recipient; pages scan until the next pass", "tenant", tenant, "error", err)
+		} else if !routed {
+			p.log.Info("platform: the inbox is still being written by an older release; pages scan until the next pass", "tenant", tenant)
 		}
 	}
 }

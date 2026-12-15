@@ -148,7 +148,7 @@ const (
 	MaxPage = 200
 	// DefaultPage is a page of history when none is asked for.
 	DefaultPage = 50
-	// MaxMembers bounds a project's entries.
+	// MaxMembers bounds a project's entries by default (Caps.Members).
 	MaxMembers = 100
 	// MaxList bounds one page of projects, and DefaultList is a page when
 	// none is asked for.
@@ -160,19 +160,47 @@ const (
 
 // Caps bound a tenant's tree.
 type Caps struct {
-	// Projects is the most projects a tenant may have, the root aside.
+	// Projects is the most projects a tenant may have, the root and personal
+	// projects aside.
 	Projects int
 	// Depth is how many levels below the root a project may sit.
 	Depth int
-	// Children is the most projects one parent may have.
+	// Children is the most projects one parent may have, personal projects
+	// aside.
 	Children int
 	// Company is the most company projects a tenant may have.
 	Company int
+	// Personal is the most personal projects a tenant may have: one per
+	// person, so it follows how many people a workspace holds, not how many
+	// projects people make. Personal projects count toward neither Projects
+	// nor the root's Children.
+	Personal int
+	// Homes is the most agents that live in projects (MaxHomes).
+	Homes int
+	// Members is the most entries one project lists (MaxMembers). It is
+	// held on a write, not when a tenant is read, so a tree written under a
+	// higher one still reads.
+	Members int
+	// ChannelMembers is the most entries one restricted channel lists
+	// (MaxChannelMembers), held as Members is.
+	ChannelMembers int
 }
 
-// DefaultCaps are 500 projects, 4 levels, 100 children and 10 company
-// projects. A listing of them is paged (Tree.Page).
-func DefaultCaps() Caps { return Caps{Projects: 500, Depth: 4, Children: 100, Company: 10} }
+// DefaultPersonal is the most personal projects a tenant has by default: as
+// many as the people a workspace holds (people.MaxPeople), so a person is
+// never refused a personal project while the workspace still takes people.
+const DefaultPersonal = 5000
+
+// DefaultCaps are 500 projects, 4 levels, 100 children, 10 company projects,
+// 5,000 personal projects, 2,000 agents in projects, and 100 members a
+// project or a restricted channel lists. A listing of projects is paged
+// (Tree.Page).
+func DefaultCaps() Caps {
+	return Caps{
+		Projects: 500, Depth: 4, Children: 100, Company: 10, Personal: DefaultPersonal,
+		Homes: MaxHomes, Members: MaxMembers, ChannelMembers: MaxChannelMembers,
+	}
+}
 
 // AccountInfo is what an account project records about its customer.
 type AccountInfo struct {
@@ -473,6 +501,8 @@ type Tree struct {
 	// version is the version of the tenant's head the tree was read at, or
 	// 0 for a tree that was not read from one.
 	version int64
+	// personal is how many personal projects the tree holds.
+	personal int
 }
 
 type node struct {
@@ -510,6 +540,9 @@ func build(projects map[string]Project, homes map[string]string) *Tree {
 	for name, p := range projects {
 		if name != Root {
 			t.nodes[name] = &node{p: p}
+			if p.PersonalOwner != "" {
+				t.personal++
+			}
 		}
 	}
 	for name, n := range t.nodes {
@@ -564,6 +597,29 @@ func (t *Tree) Root() Project { return t.nodes[Root].p.clone() }
 
 // Len is how many projects the tree holds, the root aside.
 func (t *Tree) Len() int { return len(t.nodes) - 1 }
+
+// Shared is how many projects the tree holds that Caps.Projects bounds: the
+// root and personal projects aside.
+func (t *Tree) Shared() int { return t.Len() - t.personal }
+
+// Personal is how many personal projects the tree holds.
+func (t *Tree) Personal() int { return t.personal }
+
+// sharedChildren is how many of a project's children Caps.Children bounds:
+// personal projects, which all sit under the root, aside.
+func (t *Tree) sharedChildren(name string) int {
+	n, ok := t.nodes[name]
+	if !ok {
+		return 0
+	}
+	count := 0
+	for _, c := range n.children {
+		if t.nodes[c].p.PersonalOwner == "" {
+			count++
+		}
+	}
+	return count
+}
 
 // Projects returns every project but the root, in tree order.
 func (t *Tree) Projects() []Project {

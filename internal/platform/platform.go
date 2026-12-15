@@ -65,6 +65,7 @@ import (
 	"github.com/urmzd/humagen/pkg/agentcolors"
 	"github.com/urmzd/humagen/pkg/agentlooks"
 	"github.com/urmzd/humagen/pkg/alerts"
+	"github.com/urmzd/humagen/pkg/appstate"
 	"github.com/urmzd/humagen/pkg/artifacts"
 	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/auditrefs"
@@ -209,11 +210,21 @@ type Config struct {
 	// inbox.DefaultRetention, and none keeps it less than
 	// inbox.MinRetention.
 	InboxRetention map[string]time.Duration
+	// AuditRecords is how many records each tenant's audit log keeps, and
+	// ReadAuditRecords its read audit: the System document's audit block.
+	// Zero keeps audit.DefaultMaxRecords and readaudit.DefaultMaxRecords.
+	// A log at its cap first removes records older than InboxRetention.
+	AuditRecords, ReadAuditRecords int
+	ShardAuditCounts               bool
 	// MentionKinds are the mention kinds each tenant's Platform document
 	// declares besides the built-in ones, by tenant, as
 	// workspace.mention_kinds sets them. The file owns them: nothing in the
 	// API changes them.
 	MentionKinds map[string][]MentionKind
+	// WorkspaceLimits is how much each tenant holds, by tenant, as its
+	// Platform document sets workspace.limits. A tenant with no entry, and a
+	// limit an entry leaves out, has the default (WorkspaceLimits).
+	WorkspaceLimits map[string]spec.Limits
 	// SlackAPI and GitHubAPI build the API a client writes through from its
 	// token. Nil means the real one over HTTP.
 	SlackAPI func(token string) slack.API
@@ -292,6 +303,10 @@ type Config struct {
 	// Concurrency is how many runs execute at once. Zero means
 	// defaultConcurrency.
 	Concurrency int
+	// MaintenanceWorkers is how many workspaces the leader's pass of
+	// workspace maintenance maintains at once (maintenance.workers). Zero
+	// means spec.DefaultMaintenanceWorkers.
+	MaintenanceWorkers int
 	// Role is which parts of the platform this process runs: all of them
 	// (the default), the API only, or the turns only. A role other than all
 	// shares the run queue with other processes, so it needs Backends'
@@ -514,6 +529,16 @@ type Platform struct {
 	emailCursor          int
 	emailMu              sync.Mutex
 	emailPreferenceLocks [64]sync.Mutex
+	// emailWakes holds what the inbox's notices said changed, for the
+	// email worker's next pass; emailOwner names this process in its
+	// claims; emailSwept is set once its first pass checked everyone;
+	// emailAllAt is when a change no one person was named for last
+	// checked everyone in a workspace, and emailAllPending one waiting to.
+	emailWakes      *emailWakes
+	emailOwner      string
+	emailSwept      bool
+	emailAllAt      map[string]time.Time
+	emailAllPending map[string]bool
 	// AgentColors reserves each workspace's stable agent hues.
 	AgentColors *agentcolors.Store
 	// AgentLooks keeps how each agent is drawn and the name people see.
@@ -525,6 +550,10 @@ type Platform struct {
 	Images *images.Store
 	// Scratchpads keeps each conversation's named scratchpads.
 	Scratchpads *scratchpads.Store
+	// AppState keeps what a program that calls the API as itself needs to
+	// recover on another server: the Slack app's open streams, the runs it
+	// follows and its plan canvases.
+	AppState *appstate.Store
 	// Projects is each tenant's tree of projects.
 	Projects     *projects.Store
 	ProjectForks *projectforks.Store
@@ -545,6 +574,7 @@ type Platform struct {
 	assignmentSettlementCursor sync.Map
 	operationReminderCursor    sync.Map
 	operationScheduleCursor    sync.Map
+	operationsIndexed          sync.Map
 	CallPolicies               *callpolicy.Store
 	Operations                 *operations.Store
 	Usage                      *usage.Ledger
@@ -553,6 +583,10 @@ type Platform struct {
 	Audit                      *audit.Store
 	Artifacts                  *artifacts.Index
 	setups                     *agentSetups
+
+	// egress is the sandbox egress this process counted and has not yet
+	// written to Audit (egress.go).
+	egress egressTallies
 
 	AuditReferences *auditrefs.Store
 	// Links seals the id a link posted outside the console names into an
@@ -898,6 +932,7 @@ func New(cfg Config) (*Platform, error) {
 	}
 	p.closers = append(p.closers, closeGroups)
 	p.closers = append(p.closers, p.closeCheckouts)
+	p.watchEmail()
 
 	if p.cfg.Sandbox.Isolated() {
 		p.log.Info("platform: sandbox: each run's tools execute in an instance of their own", "sandbox", p.cfg.Sandbox.String())
@@ -1568,9 +1603,7 @@ func (p *Platform) reconcile(ctx context.Context) {
 		}
 		p.ended(ctx, run)
 	}
-	for _, run := range p.Runs.Unfinished() {
-		p.settleFromLedger(ctx, run.Tenant, run.ID)
-	}
+	p.settleOpenRuns(ctx)
 }
 
 // settleFromLedger ends a run the ledger says is over, with the outcome the
@@ -1951,6 +1984,22 @@ func (p *Platform) Run(ctx context.Context) error {
 	// Every replica seats every client; a change made on another reaches
 	// this one's seats.
 	loop("client sync", func() error { return p.syncClientsLoop(ctx) })
+	// The egress gate serves this process's sandboxes, so what it counted
+	// is this process's to write: each window as it passes, and the rest
+	// when the platform stops.
+	loop("egress audit", func() error {
+		tick := time.NewTicker(egressFlushEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				p.flushEgress(true)
+				return nil
+			case <-tick.C:
+				p.flushEgress(false)
+			}
+		}
+	})
 	loop("sandbox sweep", func() error {
 		tick := time.NewTicker(time.Hour)
 		defer tick.Stop()

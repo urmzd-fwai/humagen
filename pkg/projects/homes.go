@@ -98,8 +98,8 @@ func (s *Store) setHome(tenantName, agent, project string, w Writer, at time.Tim
 	if had && old.Project != Root && tx.t.projects[old.Project].Kind == Company && !w.Govern {
 		return fmt.Errorf("%w: an agent leaves a company project only with projects:govern", ErrForbidden)
 	}
-	if !had && len(tx.t.homes) >= MaxHomes {
-		return fmt.Errorf("%w: at most %d agents live in projects in one workspace", ErrLimit, MaxHomes)
+	if most := s.capsOf(tenantName).Homes; !had && len(tx.t.homes) >= most {
+		return fmt.Errorf("%w: at most %d agents live in projects in one workspace", ErrLimit, most)
 	}
 	before := build(tx.t.projects, homeNames(tx.t.homes))
 	{
@@ -186,8 +186,8 @@ func (s *Store) ensureCompanyHomes(tenantName string, agents []string, at time.T
 		if _, exists := tx.t.homes[agent]; exists {
 			continue
 		}
-		if len(tx.t.homes) >= MaxHomes {
-			return fmt.Errorf("%w: at most %d agents live in projects in one workspace", ErrLimit, MaxHomes)
+		if most := s.capsOf(tenantName).Homes; len(tx.t.homes) >= most {
+			return fmt.Errorf("%w: at most %d agents live in projects in one workspace", ErrLimit, most)
 		}
 		h := home{Agent: agent, Project: Root, By: "platform", At: at}
 		tx.t.homes[agent] = h

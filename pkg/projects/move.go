@@ -55,7 +55,7 @@ func (s *Store) movable(tree *Tree, name, parent string) error {
 	if tree.Depth(parent)+1+tree.Height(name) > s.caps.Depth {
 		return fmt.Errorf("%w: %s and the %d levels below it would sit more than %d levels below the workspace", ErrInvalid, name, tree.Height(name), s.caps.Depth)
 	}
-	if len(tree.Children(parent)) >= s.caps.Children {
+	if tree.sharedChildren(parent) >= s.caps.Children {
 		return fmt.Errorf("%w: a project has at most %d sub-projects", ErrInvalid, s.caps.Children)
 	}
 	return nil

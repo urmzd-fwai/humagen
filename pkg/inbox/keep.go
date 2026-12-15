@@ -36,6 +36,7 @@ import (
 //	z:<id>                   a message snoozed for everyone, until when
 //	y:<subject>:<id>         one reader's own snooze of an open broadcast
 //	p:<day>                  the announcements posted on a day
+//	r:<route>:<at>:<id>      an open or snoozed message, by whom it is addressed to (routes.go)
 //
 // An id, a time and a change's number are written with state.Seq, so keys
 // sort in their order; a key, a subject, a post and a signature are hashed,
@@ -133,9 +134,11 @@ func idOfKey(key string) string {
 func live(m *Message) bool    { return m.State == Open || m.State == Snoozed }
 func settled(m *Message) bool { return m.State == Resolved || m.State == Dismissed }
 
-// head is the "n" record.
+// head is the "n" record. Routed says every open message is filed under
+// its routes (routes.go).
 type head struct {
-	Next int64 `json:"next"`
+	Next   int64 `json:"next"`
+	Routed bool  `json:"routed,omitempty"`
 }
 
 // pointer is an "i:" record.
@@ -477,8 +480,16 @@ func (x *tx) flush() {
 		x.put(allKey(at, id), k)
 		if live(m) {
 			x.put(liveKey(at, id), k)
+			if was == nil || !live(was) {
+				for _, r := range routesOf(m) {
+					x.put(routeKey(r, at, id), struct{}{})
+				}
+			}
 		} else if was != nil && live(was) {
 			x.del(liveKey(at, id))
+			for _, r := range routesOf(was) {
+				x.del(routeKey(r, at, id))
+			}
 		}
 		if was != nil && retainable(was) && (!retainable(m) || retainKey(was) != retainKey(m)) {
 			x.del(retainKey(was))

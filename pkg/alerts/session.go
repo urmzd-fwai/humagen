@@ -148,6 +148,7 @@ func (e *Engine) ChangeState(tenant, id, by string, next AlertState, until, at t
 		}
 		b := e.kept.Batch()
 		b.PutAt(tenant, alertKey(id), stored{Alert: &a}, cur.Version)
+		refile(b, tenant, cur.Value.Alert, &a)
 		if next == Resolved {
 			if err = e.release(b, tenant, a); err != nil {
 				return err
@@ -178,7 +179,7 @@ func (e *Engine) ProjectSession(tenant, key string, a Alert) (Alert, error) {
 	if tenant == "" || key == "" || a.Session == "" {
 		return Alert{}, fmt.Errorf("%w: lifecycle alert needs a session and event key", ErrInvalid)
 	}
-	record := "session-event/" + hash(key)
+	record := sessionEventKey(key)
 	var out Alert
 	fresh := false
 	err := state.Retry(func() error {
@@ -245,22 +246,16 @@ func (e *Engine) AttachSession(tenant, id, session, action string) (Alert, error
 	if session == "" {
 		return Alert{}, fmt.Errorf("%w: session is required", ErrInvalid)
 	}
-	var out Alert
-	_, err := e.kept.Update(tenant, alertKey(id), func(s stored, exists bool) (stored, error) {
-		if !exists || s.Alert == nil || s.Alert.ID != id {
-			return s, ErrNotFound
-		}
-		a := *s.Alert
+	// The alert is filed for whom it is for once it has a session
+	// (recipients.go), in the same write.
+	return e.updateAlert(tenant, id, func(a *storedAlert) error {
 		if a.Session != "" && a.Session != session {
-			return s, fmt.Errorf("%w: alert already belongs to another session", ErrInvalid)
+			return fmt.Errorf("%w: alert already belongs to another session", ErrInvalid)
 		}
 		a.Session = session
 		if action != "" {
 			a.Action = action
 		}
-		s.Alert = &a
-		out = a.alert()
-		return s, nil
+		return nil
 	})
-	return out, wrap(err)
 }

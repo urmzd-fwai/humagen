@@ -122,6 +122,9 @@ type workspaceMaintenance struct {
 	noAdmin sync.Map
 	// broken, when set, fails every pass. Only tests set it.
 	broken atomic.Pointer[error]
+	// passing, when set, is told when a pass over a workspace begins, and
+	// what it returns when the pass ends. Only tests set it.
+	passing func(tenant string) (done func())
 	// housekeeping is where housekeeping's tallies are kept
 	// (housekeeping.go).
 	housekeeping housekeepingMeter
@@ -272,17 +275,42 @@ func (p *Platform) runWorkspaceMaintenance(ctx context.Context) error {
 
 // MaintainWorkspace runs one pass over every workspace. It finishes the pass
 // whatever fails, and answers every failure joined.
+//
+// Workspaces are maintained at once, at most Config.MaintenanceWorkers of
+// them (maintenance.workers), each under its own lock, so a pass over many
+// workspaces takes the time of the slowest few, not of all of them in turn.
 func (p *Platform) MaintainWorkspace(ctx context.Context) error {
-	var failed []error
+	workers := cmp.Or(p.cfg.MaintenanceWorkers, spec.DefaultMaintenanceWorkers)
+	tenants := make(chan string)
+	var (
+		mu     sync.Mutex
+		failed []error
+		wg     sync.WaitGroup
+	)
+	for range workers {
+		wg.Go(func() {
+			for tenant := range tenants {
+				if err := p.maintainTenant(ctx, tenant); err != nil {
+					mu.Lock()
+					failed = append(failed, fmt.Errorf("workspace %s: %w", tenant, err))
+					mu.Unlock()
+				}
+			}
+		})
+	}
 	err := p.Projects.EachTenant(func(tenant string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := p.maintainTenant(ctx, tenant); err != nil {
-			failed = append(failed, fmt.Errorf("workspace %s: %w", tenant, err))
+		select {
+		case tenants <- tenant:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
 		}
-		return nil
 	})
+	close(tenants)
+	wg.Wait()
 	return errors.Join(append(failed, err)...)
 }
 
@@ -294,6 +322,9 @@ func (p *Platform) maintainTenant(ctx context.Context, tenant string) error {
 	lock := p.maintenance.locks.of(tenant, "")
 	lock.Lock()
 	defer lock.Unlock()
+	if seen := p.maintenance.passing; seen != nil {
+		defer seen(tenant)()
+	}
 	if err := p.maintenanceBroken(); err != nil {
 		return err
 	}

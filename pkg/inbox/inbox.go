@@ -703,6 +703,10 @@ type Notice struct {
 type Store struct {
 	st  state.Store
 	dir *state.Tenants
+	// scanLive makes Page scan every open message in place of the
+	// reader's routes, as a release before routes did. Tests set it to
+	// hold the routes to the scan.
+	scanLive bool
 	// notices are this process's watchers, by tenant, and the way a
 	// change reaches other processes' (Relay).
 	notices *notice.Hub[Notice]
@@ -785,6 +789,13 @@ func OpenStore(st state.Store) (*Store, error) {
 		return nil, fmt.Errorf("inbox: tenants: %w", err)
 	}
 	s.dir = dir
+	// Every workspace a release before routes kept is filed under them
+	// once. One that cannot be yet keeps the scan, and the retention pass
+	// tries again (Reroute).
+	_ = dir.Each(func(tenant string) error {
+		_, _ = s.Reroute(tenant)
+		return nil
+	})
 	return s, nil
 }
 
@@ -916,6 +927,106 @@ func (s *Store) ByKey(tenantName, key string) (Message, bool) {
 		return Message{}, false
 	}
 	return m.clone(), true
+}
+
+// ByKeys is ByKey for several keys at once: by key, the latest message
+// raised under each key that has one. It reads them together, in three
+// statements for each state.MaxList keys, in place of the three reads ByKey
+// makes for each.
+func (s *Store) ByKeys(tenantName string, keys []string) (map[string]Message, error) {
+	out := make(map[string]Message, len(keys))
+	for chunk := range slices.Chunk(keys, state.MaxList) {
+		x := newTx(s.st, tenantName)
+		refs := make([]string, 0, len(chunk))
+		for _, key := range chunk {
+			refs = append(refs, keyKey(key))
+		}
+		if err := x.prime(refs); err != nil {
+			return nil, fmt.Errorf("inbox: read: %w", err)
+		}
+		ids := map[string]string{}
+		pointers := []string{}
+		for _, key := range chunk {
+			var ref keyRef
+			if ok, err := x.get(keyKey(key), &ref); err != nil {
+				return nil, fmt.Errorf("inbox: read: %w", err)
+			} else if ok && ref.ID != "" {
+				if _, valid := num(ref.ID); valid {
+					ids[key] = ref.ID
+					pointers = append(pointers, ptrKey(ref.ID))
+				}
+			}
+		}
+		if err := x.prime(pointers); err != nil {
+			return nil, fmt.Errorf("inbox: read: %w", err)
+		}
+		alls := []string{}
+		for _, id := range ids {
+			var p pointer
+			if ok, err := x.get(ptrKey(id), &p); err != nil {
+				return nil, fmt.Errorf("inbox: read: %w", err)
+			} else if ok {
+				alls = append(alls, allKey(p.At, id))
+			}
+		}
+		if err := x.prime(alls); err != nil {
+			return nil, fmt.Errorf("inbox: read: %w", err)
+		}
+		for key, id := range ids {
+			m, err := x.message(id)
+			if err != nil {
+				return nil, fmt.Errorf("inbox: read: %w", err)
+			}
+			if m != nil {
+				out[key] = m.clone()
+			}
+		}
+	}
+	return out, nil
+}
+
+// ByIDs is ByID for several ids at once: each message that exists, for the
+// platform's own use, in the order asked. Who may read each is the caller's
+// to decide. It reads them in two statements for each state.MaxList ids.
+func (s *Store) ByIDs(tenantName string, ids []string) ([]Message, error) {
+	out := make([]Message, 0, len(ids))
+	for chunk := range slices.Chunk(ids, state.MaxList) {
+		x := newTx(s.st, tenantName)
+		pointers := make([]string, 0, len(chunk))
+		for _, id := range chunk {
+			if _, ok := num(id); ok {
+				pointers = append(pointers, ptrKey(id))
+			}
+		}
+		if err := x.prime(pointers); err != nil {
+			return nil, fmt.Errorf("inbox: read: %w", err)
+		}
+		alls := []string{}
+		for _, id := range chunk {
+			var p pointer
+			if _, ok := num(id); !ok {
+				continue
+			}
+			if ok, err := x.get(ptrKey(id), &p); err != nil {
+				return nil, fmt.Errorf("inbox: read: %w", err)
+			} else if ok {
+				alls = append(alls, allKey(p.At, id))
+			}
+		}
+		if err := x.prime(alls); err != nil {
+			return nil, fmt.Errorf("inbox: read: %w", err)
+		}
+		for _, id := range chunk {
+			m, err := x.message(id)
+			if err != nil {
+				return nil, fmt.Errorf("inbox: read: %w", err)
+			}
+			if m != nil {
+				out = append(out, m.clone())
+			}
+		}
+	}
+	return out, nil
 }
 
 // Get returns one message as a reader known only by their subject sees it.
@@ -1501,7 +1612,9 @@ func decodeCursor(c string) (int64, string, error) {
 // after it. The cursor is empty at the end. A message's place is when it was
 // raised, which never changes, so paging neither repeats nor skips. A page
 // reads at most maxScan messages: one that finds fewer than it holds in
-// those returns them with a cursor where it stopped.
+// those returns them with a cursor where it stopped. A page of what is open
+// reads only the messages filed under the reader's routes (routes.go), so
+// it costs about a page of reads however many people the workspace holds.
 func (s *Store) Page(tenantName string, q Query) ([]Message, string, error) {
 	q = q.withView()
 	limit := q.Limit
@@ -1514,16 +1627,31 @@ func (s *Store) Page(tenantName string, q Query) ([]Message, string, error) {
 	case "", Open, Snoozed:
 		prefix = "l:"
 	}
-	after := ""
+	from := ""
 	if q.Before != "" {
 		at, id, err := decodeCursor(q.Before)
 		if err != nil {
 			return nil, "", err
 		}
-		after = prefix + state.Seq(at) + ":" + seqOf(id)
+		from = state.Seq(at) + ":" + seqOf(id)
+	}
+	after := ""
+	if from != "" {
+		after = prefix + from
 	}
 	f := q.filter()
 	x := newTx(s.st, tenantName)
+	// What is open is read from the reader's routes, once every open
+	// message is filed under them (routes.go).
+	if prefix == "l:" && !s.scanLive {
+		routed, err := x.routed()
+		if err != nil {
+			return nil, "", fmt.Errorf("inbox: read: %w", err)
+		}
+		if routed {
+			return s.pageRoutes(tenantName, q, f, x, limit, from)
+		}
+	}
 	out := []Message{}
 	var last *Message
 	next := ""

@@ -157,6 +157,16 @@ the actual run reference. The inbox uses a deterministic key per work item and s
 recovery between the operations write and inbox write does not create duplicate
 Needs-you items. Deadlines and pending work survive restart.
 
+The reconciliation ticker reads indexes, not every record. Each write of an
+assignment or handoff also writes the keys it is listed under, in the same
+write: its deadline while one is watched, in due order; whether it needs a
+person; and, for an assignment, whether it waits on its run, has a schedule or
+watches a source. A pass reads the deadlines that have passed, one page of
+work that needs a person, and one page of each set, with the records each
+page names in one statement. The leader checks the indexes against the records
+when it starts leading and every 10 minutes, so a record that an older release
+wrote is listed too.
+
 Every `pkg/call` invocation records a handoff contract before admission: typed
 input references, goal, done-when, deadline, chain and accountable manager.
 Callers may supply explicit `contract` terms. For old callers, the input and

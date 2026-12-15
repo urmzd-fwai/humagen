@@ -297,6 +297,23 @@ async function finish(c: Humagen, run: { id: string; agent: string }, patience =
   return { turn: f.turn, kinds };
 }
 
+test("a replacement Slack client recovers only its own records", { skip: !enabled }, async () => {
+  const first = appHumagen().appState;
+  const key = "C01:1700000000.000100";
+  const value = { run: "r_example", channel: "C01" };
+  await first.put("T01", "runs", key, value);
+  const next = appHumagen().appState;
+  const records = await next.list("T01", "runs");
+  assert.deepEqual(
+    records.map(({ key, value }) => ({ key, value })),
+    [{ key, value }],
+  );
+  assert.deepEqual(await client().appState.list("T01", "runs"), []);
+  assert.deepEqual(await next.list("T02", "runs"), []);
+  await next.remove("T01", "runs", key);
+  assert.deepEqual(await first.list("T01", "runs"), []);
+});
+
 test("the stand-in client against the real routes", { skip: !enabled }, async () => {
   const c = client();
   const me = (await c.getMe()).principal;
@@ -382,6 +399,15 @@ test(
     const me = (await c.getMe()).principal;
     await appClient(me.subject);
     const slack = new FakeSlack();
+    slack.channels.set(CHANNEL, {
+      id: CHANNEL,
+      is_channel: true,
+      is_private: false,
+      is_member: true,
+      name: "releases",
+      topic: { value: "@helper /deploy" },
+      purpose: { value: "Ship status" },
+    });
     const make = () =>
       new App(slack, c, {
         team: TEAM,
@@ -401,11 +427,14 @@ test(
     };
 
     // A person the client maps: their message is theirs in the session, and so is its run.
-    await app.handle(mention("what can you do?", ts));
+    await app.handle(mention("@lead what can you do?", ts));
     await waitFor(() => slack.methods.includes("chat.stopStream"));
     await app.idle();
     const first = posted[0]?.runs[0];
     assert.ok(first, "the mention started a run");
+    assert.match(posted[0]?.message.text ?? "", /Ship status/);
+    assert.equal(first.agent, "lead", "the channel topic cannot select the agent");
+    assert.equal(posted[0]?.runs.length, 1);
     const done = await c.getRun(first.id);
     assert.equal(done?.status, "completed");
     assert.equal(done?.actor?.user, PERSON, "the run acts for the person the client maps");
@@ -416,11 +445,15 @@ test(
     // A new process, the same Slack event: humagen has it, so nothing starts.
     const fresh = make();
     const calls = slack.calls.length;
-    await fresh.handle(mention("what can you do?", ts));
+    await fresh.handle(mention("@lead what can you do?", ts));
     await settle();
     await fresh.idle();
     assert.equal(posted.at(-1)?.repeated, true);
-    assert.equal(slack.calls.length, calls);
+    assert.deepEqual(
+      slack.calls.slice(calls),
+      [{ method: "conversations.info", args: { channel: CHANNEL } }],
+      "a restart can reread metadata but never publishes twice",
+    );
 
     await fresh.handle(mention("@helper and you?", "1700001000.000100", { thread_ts: ts }));
     await waitFor(() => slack.of("chat.stopStream").length === 2);

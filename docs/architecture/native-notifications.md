@@ -45,6 +45,15 @@ items; a response returns at most 50 visible deliveries. Each person's queue is
 capped at 10,000 references and follows workspace inbox retention. Capacity and
 persistence failures fail closed, leaving authoritative inbox history intact.
 
+A poll costs about the same at 20 people and at 2,000. It reads the person's
+own open session alerts by recipient to repair a missing transport, reads the
+session alerts its messages stand for with each page of them, and reads each
+page from the reader's routes in the inbox: what is addressed to them, to
+their roles, and what is addressed to everyone or a project. It never reads
+every alert or every open message of the workspace. Messages to everyone or a
+project share one route, which every reader's page reads and filters by
+access.
+
 `POST /api/v1/me/notifications/{id}/ack` acknowledges only the caller's currently
 visible delivery. A hidden or another person's delivery answers like a missing
 one. A pending item loses delivery eligibility when access is revoked, it is

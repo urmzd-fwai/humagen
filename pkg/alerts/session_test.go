@@ -27,7 +27,7 @@ func TestRetentionPreservesUnresolvedAndSnoozedAlerts(t *testing.T) {
 	if _, err = e.ChangeState("acme", snoozed.ID, "ana", Snoozed, now.Add(time.Hour), now); err != nil {
 		t.Fatal(err)
 	}
-	for range maxAlerts + 5 {
+	for range MaxAlerts + 5 {
 		a, err := e.CreateSession("acme", Alert{Session: "s", Title: "Resolved history", Priority: Low, At: now})
 		if err != nil {
 			t.Fatal(err)
@@ -47,7 +47,7 @@ func TestRetentionPreservesUnresolvedAndSnoozedAlerts(t *testing.T) {
 		}
 	}
 	all, err := again.Alerts("acme")
-	if err != nil || len(all) != maxAlerts {
+	if err != nil || len(all) != MaxAlerts {
 		t.Fatalf("retained count = %d, %v", len(all), err)
 	}
 }
@@ -58,7 +58,7 @@ func TestFullUnresolvedCapacityRefusesWithoutEviction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range maxAlerts {
+	for range MaxAlerts {
 		if err := w.add(Alert{Session: "s", Title: "Needs answer", State: OpenState}, ""); err != nil {
 			t.Fatal(err)
 		}

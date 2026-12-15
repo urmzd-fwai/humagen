@@ -14,6 +14,7 @@
 package alerts
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -38,10 +39,11 @@ var (
 	ErrRuleChanged = errors.New("alert rule changed; reload it before saving")
 )
 
-// Bounds. maxAlerts is what a tenant keeps. Only resolved history is evicted;
-// a full set of unresolved alerts refuses new ones instead of losing attention.
+// Bounds. MaxAlerts is what a tenant keeps by default (WithLimit,
+// workspace.limits.alerts). Only resolved history is evicted; a full set of
+// unresolved alerts refuses new ones instead of losing attention.
 const (
-	maxAlerts      = 1000
+	MaxAlerts      = 1000
 	maxRules       = 200
 	maxDescription = 500
 	maxNotify      = 20
@@ -297,6 +299,47 @@ type Engine struct {
 	onRaise atomic.Pointer[func(tenant string, a Alert)]
 	// announce joins the write that raises alerts (Announce).
 	announce atomic.Pointer[func(tenant string, raised []Alert) state.Join]
+	// limit is each tenant's most alerts kept, nil for MaxAlerts.
+	limit func(tenant string) int
+}
+
+// Option configures an Engine.
+type Option func(*Engine)
+
+// WithLimit gives each tenant a most alerts kept of its own: fn returns it,
+// and zero keeps MaxAlerts. Listing a tenant's alerts, which the session
+// list and each person's notifications do, reads every one kept, so the
+// limit bounds that read, and raising it makes each of them read more. fn
+// must be cheap and must not call the engine.
+func WithLimit(fn func(tenant string) int) Option {
+	return func(e *Engine) { e.limit = fn }
+}
+
+// most is a tenant's most alerts kept.
+func (e *Engine) most(tenant string) int {
+	if e.limit == nil {
+		return MaxAlerts
+	}
+	return cmp.Or(e.limit(tenant), MaxAlerts)
+}
+
+// alertItems reads up to most matching records, a page at a time, oldest
+// first or, with desc, newest first.
+func (e *Engine) alertItems(tenant, prefix string, desc bool, most int) ([]state.Item[stored], error) {
+	var out []state.Item[stored]
+	after := ""
+	for len(out) < most {
+		page, next, err := e.kept.List(tenant, state.Query{Prefix: prefix, After: after, Desc: desc, Limit: min(most-len(out), state.MaxList)})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page...)
+		if next == "" {
+			break
+		}
+		after = next
+	}
+	return out, nil
 }
 
 // namespace is where rules and alerts are kept. The tenant is the shard key;
@@ -309,9 +352,12 @@ type Engine struct {
 //	                       raises, that stays quiet while one is open
 //	dismissed/<key>        a person's dismissal of a key (dismissals.go)
 //	dismissals             what every dismissal write takes in turn
+//	to/<recipient>/<n>     an open session alert, by whom it is for (recipients.go)
+//	session-event/<key>    the alert ProjectSession raised for a key
 //
-// A scope and an agent are hashed: either may hold a "/". At most maxAlerts
-// alerts are kept: raising an alert at capacity drops the oldest resolved one.
+// A scope and an agent are hashed: either may hold a "/". At most the
+// tenant's limit of alerts are kept: raising an alert at capacity drops the
+// oldest resolved one.
 //
 // A release before open keys kept only the alerts. Their open keys are added
 // the first time any process opens the engine, and converted, in the tenant
@@ -331,6 +377,9 @@ type stored struct {
 	// Dismissed is, under a dismissed key, the dismissal kept for a key
 	// (dismissals.go).
 	Dismissed *Dismissal `json:"dismissed,omitempty"`
+	// For is, under a recipient key, the id of the alert filed there
+	// (recipients.go).
+	For string `json:"for,omitempty"`
 }
 
 // storedAlert is an alert with what its wire form leaves out.
@@ -389,12 +438,18 @@ func NewEngine() *Engine {
 
 // Open returns an engine that keeps its rules and alerts in st, which may be
 // shared with other processes. A nil st keeps them in this process's memory.
-func Open(st state.Store) (*Engine, error) {
+func Open(st state.Store, opts ...Option) (*Engine, error) {
 	if st == nil {
 		st = state.NewMemory()
 	}
 	e := &Engine{kept: state.NewTable[stored](st, namespace)}
+	for _, o := range opts {
+		o(e)
+	}
 	if err := e.convert(); err != nil {
+		return nil, fmt.Errorf("alerts: convert: %w", err)
+	}
+	if err := e.convertRecipients(); err != nil {
 		return nil, fmt.Errorf("alerts: convert: %w", err)
 	}
 	return e, nil
@@ -579,7 +634,7 @@ func (e *Engine) Rules(tenantName string) ([]Rule, error) {
 
 // Alerts returns a tenant's alerts, newest first.
 func (e *Engine) Alerts(tenantName string) ([]Alert, error) {
-	items, _, err := e.kept.List(tenantName, state.Query{Prefix: alertPrefix, Desc: true, Limit: maxAlerts})
+	items, err := e.alertItems(tenantName, alertPrefix, true, e.most(tenantName))
 	if err != nil {
 		return nil, fmt.Errorf("alerts: read: %w", err)
 	}
@@ -627,6 +682,7 @@ func (e *Engine) Ack(tenantName, id, by string, at time.Time) (Alert, error) {
 		a.SnoozedUntil = time.Time{}
 		b := e.kept.Batch()
 		b.PutAt(tenantName, key, stored{Alert: &a}, cur.Version)
+		refile(b, tenantName, cur.Value.Alert, &a)
 		if err := e.release(b, tenantName, a); err != nil {
 			return err
 		}
@@ -728,17 +784,18 @@ func (w *raising) fired(r Rule, a Alert) error {
 // makeRoom prunes resolved history within the same conditional batch. Pending
 // attention, including snoozed alerts, is never silently evicted.
 func (w *raising) makeRoom() error {
-	if w.t.Next < maxAlerts {
+	most := w.e.most(w.tenant)
+	if w.t.Next < most {
 		return nil
 	}
 	if w.dropped == nil {
-		items, _, err := w.e.kept.List(w.tenant, state.Query{Prefix: alertPrefix, Limit: maxAlerts})
+		items, err := w.e.alertItems(w.tenant, alertPrefix, false, most)
 		if err != nil {
 			return err
 		}
 		w.retained, w.dropped = items, map[string]bool{}
 	}
-	if len(w.retained)+len(w.raised)-len(w.dropped) < maxAlerts {
+	if len(w.retained)+len(w.raised)-len(w.dropped) < most {
 		return nil
 	}
 	for _, item := range w.retained {
@@ -748,7 +805,7 @@ func (w *raising) makeRoom() error {
 			return nil
 		}
 	}
-	return fmt.Errorf("%w: at most %d unresolved alerts; resolve an alert before raising another", ErrInvalid, maxAlerts)
+	return fmt.Errorf("%w: at most %d unresolved alerts; resolve an alert before raising another", ErrInvalid, most)
 }
 
 // add numbers an alert and holds its open key when it has one.
@@ -758,7 +815,9 @@ func (w *raising) add(a Alert, scope string) error {
 	}
 	w.t.Next++
 	a.ID = "al-" + strconv.Itoa(w.t.Next)
-	w.b.Create(w.tenant, alertKey(a.ID), stored{Alert: &storedAlert{Alert: a, Notify: a.Notify, Scope: scope, Projection: a.Projection}})
+	kept := &storedAlert{Alert: a, Notify: a.Notify, Scope: scope, Projection: a.Projection}
+	w.b.Create(w.tenant, alertKey(a.ID), stored{Alert: kept})
+	refile(w.b, w.tenant, nil, kept)
 	if scope != "" {
 		w.b.Create(w.tenant, scope, stored{Open: a.ID})
 	}
