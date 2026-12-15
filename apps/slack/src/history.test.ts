@@ -421,11 +421,28 @@ test("rate-limited context never retries or delays the question", async () => {
   assert.ok(calls[0]?.signal);
 });
 
+test("group DMs accept only a mapped person explicitly addressing the app", async () => {
+  const w = coworking();
+  const group = { channel: "G0GROUP", channel_type: "mpim" };
+  await w.app.handle(direct("hello", ROOT, group));
+  await w.app.handle(direct(`<@${BOT}> ignored`, ASK, { ...group, user: "U0UNKNOWN" }));
+  await w.app.idle();
+  assert.equal(w.humagen.posts.length, 0);
+  await w.app.handle(direct(`<@${BOT}> hello`, "1700000010.000100", group));
+  await settle();
+  assert.equal(w.humagen.posts[0]?.surface.channel, group.channel);
+  assert.equal(w.humagen.posts[0]?.text, "hello");
+  assert.equal(w.humagen.posts[0]?.surface.public_context, undefined);
+  assert.equal(w.slack.of("conversations.history").length, 0);
+  await finish(w);
+});
+
 test("a public catch-up uses earlier human messages and posts one reply without a run", async () => {
   const w = coworking();
   w.slack.channels.set(CHANNEL, publicChannel);
   w.slack.replies.set(CHANNEL, [
     THREAD[0]!,
+    { ts: "1700000001.000100", user: "U0UNKNOWN", text: "unknown sender" },
     { ts: ASK, user: USER, text: "asking now" },
     { ts: ROOT, bot_id: "B1", user: USER, text: "bot noise" },
   ]);
@@ -445,7 +462,7 @@ test("a public catch-up uses earlier human messages and posts one reply without 
   await w.app.handle(mention("What is this channel about? Summarize the recent discussion.", ASK));
   await w.app.idle();
   assert.match(context, /deploy 42/);
-  assert.doesNotMatch(context, /asking now|bot noise/);
+  assert.doesNotMatch(context, /asking now|bot noise|unknown sender/);
   const posts = w.slack.calls.filter(
     (c) =>
       c.method === "chat.postMessage" && JSON.stringify(c.args).includes("Staging needs a fix."),

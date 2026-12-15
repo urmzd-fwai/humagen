@@ -1046,7 +1046,10 @@ export class App {
     }
     if (await this.listenTo(event)) return;
     const asked =
-      event.type === "app_mention" || (event.type === "message" && event.channel_type === "im");
+      event.type === "app_mention" ||
+      (event.type === "message" &&
+        (event.channel_type === "im" ||
+          (event.channel_type === "mpim" && mentionsApp(event.text ?? "", this.opts.botUser))));
     // Loop prevention: a bot's message, this app's own, an edit or a join never starts a run.
     if (!asked || (event.subtype && event.subtype !== "file_share") || event.bot_id || !event.user)
       return;
@@ -1648,10 +1651,17 @@ export class App {
           botUser: this.opts.botUser,
           ...at,
         });
-        threadContext = withHistory("", said);
+        const participants = [];
         for (const m of said) {
           const as = m.user && m.ts ? await this.actAs(m.user) : null;
           if (!as || !m.ts || !(m.text ?? "").trim()) continue;
+          participants.push({ message: m, as });
+        }
+        threadContext = withHistory(
+          "",
+          participants.map(({ message }) => message),
+        );
+        for (const { message: m, as } of participants) {
           await post({
             text: m.text ?? "",
             act_as: as,
@@ -1673,7 +1683,13 @@ export class App {
     if (metadata && !conversation && !job.files && !job.listen) {
       surface.public_context =
         threadContext ||
-        (await publicDiscussion(this.slack, job.session.channel, job.triggerTs, text));
+        (await publicDiscussion(
+          this.slack,
+          job.session.channel,
+          job.triggerTs,
+          text,
+          async (user) => Boolean(await this.actAs(user)),
+        ));
     }
     return post({
       text: text + metadata,

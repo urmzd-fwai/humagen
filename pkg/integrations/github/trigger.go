@@ -54,8 +54,12 @@ func WithAsker(ctx context.Context, login string) context.Context {
 // applyAsker writes the admitted login on tag, and removes any other.
 func applyAsker(ctx context.Context, tag *event.Envelope) {
 	wire.DeleteMeta(tag, wire.MetaGitHubAsker)
+	wire.DeleteMeta(tag, wire.MetaGitHubAskerID)
 	if login, _ := ctx.Value(askerKey{}).(string); login != "" {
 		wire.SetMeta(tag, wire.MetaGitHubAsker, login)
+		if id, _ := ctx.Value(wire.GitHubAskerIDKey{}).(int64); id > 0 {
+			wire.SetMeta(tag, wire.MetaGitHubAskerID, strconv.FormatInt(id, 10))
+		}
 	}
 }
 

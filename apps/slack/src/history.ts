@@ -238,6 +238,7 @@ export async function publicDiscussion(
   channel: string,
   trigger: string,
   question: string,
+  mayAsk: (user: string) => Promise<boolean>,
 ): Promise<string> {
   if (
     !channel.startsWith("C") ||
@@ -253,7 +254,21 @@ export async function publicDiscussion(
     const recent = messages
       .filter((m) => m.user && !m.bot_id && !m.subtype && before(m.ts, trigger) && m.text?.trim())
       .sort((a, b) => Number(a.ts) - Number(b.ts));
-    return withHistory("", recent).trim() || "No recent public messages found.";
+    const senders = new Set(
+      recent.map((m) => m.user).filter((user): user is string => Boolean(user)),
+    );
+    const allowed = new Set<string>();
+    await Promise.all(
+      [...senders].map(async (user) => {
+        if (await mayAsk(user)) allowed.add(user);
+      }),
+    );
+    return (
+      withHistory(
+        "",
+        recent.filter((m) => m.user && allowed.has(m.user)),
+      ).trim() || "No recent public messages found."
+    );
   } catch {
     return "Channel history unavailable.";
   }

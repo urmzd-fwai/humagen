@@ -72,7 +72,7 @@ func (p *Platform) StartSurfaceSession(ctx context.Context, who auth.Principal, 
 	}
 	var personal projects.Project
 	if p.cfg.RequirePrimaryPerson {
-		if ref.PublicContext != "" {
+		if ref.PublicContext != "" || !directMessage(ref.Channel) {
 			return p.publicSlackReply(ctx, who, c, in)
 		}
 		in.ActAs, personal, err = p.primarySlackDM(who, c, ref, in.ActAs)

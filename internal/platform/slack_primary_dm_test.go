@@ -99,6 +99,26 @@ func TestPrimarySlackDMUsesOnlyTheLinkedPersonalProject(t *testing.T) {
 	if !strings.Contains(checks[0].Document, "Channel topic: Releases") || strings.Contains(checks[0].Document, `"tools":[{`) || strings.Contains(checks[0].Document, owner) {
 		t.Fatal("unexpected context on the public request")
 	}
+	for _, ch := range []string{"G0GROUP", "C0PRIVATE"} {
+		shared := *public.Surface
+		shared.Channel, shared.PublicContext = ch, ""
+		question := public
+		question.Surface = &shared
+		unknown := question
+		unknown.ActAs = &ActAs{Client: c.ID, User: "U0UNKNOWN"}
+		_, _, before := models.Snapshot()
+		if _, _, err := p.StartSurfaceSession(ctx, who, unknown); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("unlinked sender in %s: %v", ch, err)
+		}
+		result, created, err := p.StartSurfaceSession(ctx, who, question)
+		if err != nil || created || result.Posted == nil || result.Posted.PublicReply != "Done" || len(result.Posted.Runs) != 0 {
+			t.Fatalf("shared %s: %+v %v", ch, result.Posted, err)
+		}
+		_, decisions, after := models.Snapshot()
+		if len(after) != len(before)+1 || decisions[len(decisions)-1].Scope.Project != c.ID {
+			t.Fatal("unexpected shared model access")
+		}
+	}
 	view, err := send(channel, first, "", ChannelDM)
 	if err != nil || !view.Created || len(view.Posted.Runs) != 1 {
 		t.Fatalf("DM response = %+v, %v", view, err)
@@ -136,6 +156,9 @@ func TestPrimarySlackDMUsesOnlyTheLinkedPersonalProject(t *testing.T) {
 	}
 	if err := p.Accounts.Unlink(tenant, accounts.Slack, owner); err != nil {
 		t.Fatal(err)
+	}
+	if _, _, err := p.StartSurfaceSession(ctx, who, public); !errors.Is(err, ErrForbidden) {
+		t.Fatal("unlinked user could ask in a channel")
 	}
 	if p.MayDeliverSlackDM(who, run) {
 		t.Fatal("the Slack app can still stream a run after unlinking")

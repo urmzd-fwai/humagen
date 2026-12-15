@@ -429,6 +429,12 @@ const MetaHandedOff = "_humagen.handed_off"
 // Ingress copies are stripped; only immutable session identity may pin it.
 const MetaSourceAlert = "_humagen.source_alert"
 
+// GitHubAskerIDKey carries the verified author's numeric ID across webhook preparation.
+type GitHubAskerIDKey struct{}
+
+// MetaGitHubAskerID identifies the author even when someone else sent the event.
+const MetaGitHubAskerID = "_humagen.github_asker_id"
+
 // MetaGitHubAsker is the GitHub login the host admitted a delivery for: the
 // author its asker check read (the commenter, the reviewer, the issue's or
 // pull request's author, or who requested a review). The host's connector

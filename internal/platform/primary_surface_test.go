@@ -74,8 +74,18 @@ func TestPrimaryPersonCannotBeSelectedByAConnector(t *testing.T) {
 		t.Fatal("mapping admitted an external webhook")
 	}
 	member := []byte(`{"action":"created","comment":{"user":{"login":"member","id":99},"author_association":"MEMBER"}}`)
-	if _, ok, _ := p.githubAsker(gh, "issue_comment", member); !ok {
-		t.Fatal("repository member lost machine-only admission")
+	if _, ok, _ := p.githubAsker(gh, "issue_comment", member); ok {
+		t.Fatal("repository membership bypassed Humagen access")
+	}
+	linked := []byte(`{"action":"created","comment":{"user":{"login":"octocat","id":42},"author_association":"MEMBER"}}`)
+	if _, ok, _ := p.githubAsker(gh, "issue_comment", linked); !ok {
+		t.Fatal("linked member denied")
+	}
+	if err := people.DisableSignIn(t.Context(), st, "t", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := p.githubAsker(gh, "issue_comment", linked); ok {
+		t.Fatal("disabled member admitted")
 	}
 	if reply, ok := p.slackNotLinked(sl, "T0TEAM", "U0NEW", "C0", "thread"); ok || reply != "" {
 		t.Fatal("connector solicited links for authority")

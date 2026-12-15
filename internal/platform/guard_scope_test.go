@@ -25,6 +25,7 @@ import (
 	"github.com/urmzd/humagen/internal/guardtest"
 	"github.com/urmzd/humagen/internal/platform"
 	"github.com/urmzd/humagen/internal/webhooktest"
+	"github.com/urmzd/humagen/pkg/accounts"
 	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/clients"
 	"github.com/urmzd/humagen/pkg/projects"
@@ -45,6 +46,11 @@ func guardedStage(t *testing.T, f *fakes) (*platform.Platform, *guardtest.Models
 	block, keys := m.Anthropic()
 	registry.Declare("anthropic", "anthropic", block, keys)
 	cfg := f.config()
+	policy, err := auth.ParsePolicy("test", "role operator { allow write on runs }\ngrant operator to anyone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Policy = policy
 	cfg.Workspace = t.TempDir()
 	cfg.Log = slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))
 	cfg.StopGrace = 2 * time.Second
@@ -57,6 +63,15 @@ func guardedStage(t *testing.T, f *fakes) (*platform.Platform, *guardtest.Models
 		t.Fatal(err)
 	}
 	host.Store(p)
+	for _, id := range []string{"583231", "76"} {
+		member, err := p.People.SignIn(t.Context(), tenant, "https://issuer.test", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Accounts.Link(tenant, accounts.Account{Surface: accounts.GitHub, Subject: member, ID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- p.Run(ctx) }()
@@ -209,12 +224,8 @@ func TestAGitHubMentionsFirstModelRequestCarriesItsProject(t *testing.T) {
 	}
 }
 
-// An automation the client's owner configured runs whoever opened the
-// issue, an outsider included: GitHub work runs on its own. Its run acts
-// for nobody and reaches the guard under the client's home, where the
-// guard still checks and redacts its text. Pausing the automation takes the
-// scope away from the next attempt.
-func TestAnOwnersAutomationOnAnOutsidersIssueReachesTheGuard(t *testing.T) {
+// An unlinked issue author cannot trigger even an owner's automation.
+func TestIssueAutomationRequiresAnAuthorizedAuthor(t *testing.T) {
 	f := &fakes{}
 	p, m := guardedStage(t, f)
 	triage := clients.GitHubAutomation{Name: "triage", Repository: "acme/repo", Event: "issues", Action: "opened", Agent: platform.BuiltinEntry, Instructions: "Investigate this issue."}
@@ -227,7 +238,11 @@ func TestAnOwnersAutomationOnAnOutsidersIssueReachesTheGuard(t *testing.T) {
 	}
 	create(t, p, tenant, withTriage(false))
 	deliverGitHub(t, p, "issues", "d1", `{"action":"opened","installation":{"id":101},"repository":{"full_name":"acme/repo","name":"repo","owner":{"login":"acme"}},"sender":{"login":"stranger","type":"User","id":999},"issue":{"number":7,"title":"Outsider title","body":"Outsider body","user":{"login":"stranger","id":999},"author_association":"NONE"}}`)
-	run := await(t, p, runtime.RunID(tenant, "automation/gh/"+webhooktest.GitHubDeliveryID("d1")+"/triage"), runs.Completed)
+	if _, err := p.Runs.Get(tenant, runtime.RunID(tenant, "automation/gh/"+webhooktest.GitHubDeliveryID("d1")+"/triage")); !errors.Is(err, runs.ErrNotFound) {
+		t.Fatalf("outsider triggered triage: %v", err)
+	}
+	deliverGitHub(t, p, "issues", "d2", `{"action":"opened","installation":{"id":101},"repository":{"full_name":"acme/repo","name":"repo","owner":{"login":"acme"}},"sender":{"login":"maintainer","type":"User","id":583231},"issue":{"number":8,"title":"Help","body":"Investigate","user":{"login":"maintainer","id":583231},"author_association":"MEMBER"}}`)
+	run := await(t, p, runtime.RunID(tenant, "automation/gh/"+webhooktest.GitHubDeliveryID("d2")+"/triage"), runs.Completed)
 	_, decisions, _ := m.Snapshot()
 	want := egressscope.Scope{Tenant: tenant, Project: "site"}
 	if run.Actor.User != "" || run.Project != "site" || len(decisions) == 0 || decisions[0].Scope != want {
@@ -254,7 +269,7 @@ func TestAnAutomaticReviewReachesTheGuardWhileReviewIsOn(t *testing.T) {
 	}
 	create(t, p, tenant, reviewing(true))
 	sha := strings.Repeat("c", 40)
-	deliverGitHub(t, p, "pull_request", "d1", `{"action":"opened","number":7,"installation":{"id":101},"repository":{"full_name":"acme/repo","name":"repo","owner":{"login":"acme"}},"sender":{"login":"human","type":"User"},"pull_request":{"number":7,"state":"open","draft":false,"title":"Fix","user":{"login":"human"},"author_association":"MEMBER","head":{"sha":"`+sha+`"}}}`)
+	deliverGitHub(t, p, "pull_request", "d1", `{"action":"opened","number":7,"installation":{"id":101},"repository":{"full_name":"acme/repo","name":"repo","owner":{"login":"acme"}},"sender":{"login":"human","type":"User","id":583231},"pull_request":{"number":7,"state":"open","draft":false,"title":"Fix","user":{"login":"human","id":583231},"author_association":"MEMBER","head":{"sha":"`+sha+`"}}}`)
 	run := awaitEnded(t, p, runtime.RunID(tenant, "autoreview/gh/acme%2Frepo/7/"+sha))
 	_, decisions, _ := m.Snapshot()
 	want := egressscope.Scope{Tenant: tenant, Project: "site"}

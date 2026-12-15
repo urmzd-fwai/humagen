@@ -46,6 +46,13 @@ names any other agent is refused when the client is saved.
 
 ## Who may ask
 
+With primary sign-in, the asker must link their numeric GitHub ID to an active Humagen account with permission to start runs.
+Repository access and any configured asker list still apply. A login mapping alone grants no access.
+The installation runs the request without the person's credentials. Humagen checks access again before model calls.
+An unauthorized issue cannot trigger an automation in this mode.
+
+Without primary sign-in, the following rules apply.
+
 On a public repository anyone can comment, so the client acts only on people
 who may ask: those GitHub says can write to the repository (its owner, a
 member of its organization or a collaborator, read from the payload's

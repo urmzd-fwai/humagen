@@ -36,6 +36,7 @@ const (
 	metaGitHubAdmitted   = "_humagen.github_admitted"
 	metaGitHubAdmittedBy = "_humagen.github_admitted_by"
 	metaGitHubAdmittedID = "_humagen.github_admitted_id"
+	metaGitHubAuthorID   = "_humagen.github_author_id"
 	metaGitHubAdmittedIn = "_humagen.github_admitted_in"
 )
 
@@ -45,12 +46,13 @@ const (
 type githubAdmission struct {
 	kind, by, repo string
 	userID         int64
+	authorID       int64 // Only for access checks. Never authorizes a push.
 }
 
 // stampOn writes the reason on a tag, over whatever the tag said. Only a
 // GitHub client's run carries one.
 func (a githubAdmission) stampOn(tag *event.Envelope, surface clients.Surface) {
-	for _, key := range []string{metaGitHubAdmitted, metaGitHubAdmittedBy, metaGitHubAdmittedID, metaGitHubAdmittedIn} {
+	for _, key := range []string{metaGitHubAdmitted, metaGitHubAdmittedBy, metaGitHubAdmittedID, metaGitHubAdmittedIn, metaGitHubAuthorID} {
 		wire.DeleteMeta(tag, key)
 	}
 	if surface != clients.GitHub || a.kind == "" {
@@ -59,6 +61,9 @@ func (a githubAdmission) stampOn(tag *event.Envelope, surface clients.Surface) {
 	wire.SetMeta(tag, metaGitHubAdmitted, a.kind)
 	if a.by != "" {
 		wire.SetMeta(tag, metaGitHubAdmittedBy, a.by)
+	}
+	if a.kind == admittedAsker && a.authorID > 0 {
+		wire.SetMeta(tag, metaGitHubAuthorID, strconv.FormatInt(a.authorID, 10))
 	}
 	if a.kind == admittedAsker && a.userID > 0 {
 		wire.SetMeta(tag, metaGitHubAdmittedID, strconv.FormatInt(a.userID, 10))
@@ -91,6 +96,10 @@ func (p *Platform) githubClientOwns(owner runs.Run) bool {
 	by, repo := meta[metaGitHubAdmittedBy], meta[metaGitHubAdmittedIn]
 	switch meta[metaGitHubAdmitted] {
 	case admittedAsker:
+		id, _ := strconv.ParseInt(meta[metaGitHubAuthorID], 10, 64)
+		if p.cfg.RequirePrimaryPerson && !p.primaryGitHubAsker(owner.Tenant, id) {
+			return false
+		}
 		return by != "" && (len(c.GitHub.Askers) == 0 || slices.ContainsFunc(c.GitHub.Askers, func(a string) bool { return strings.EqualFold(a, by) }))
 	case admittedAutomation:
 		return by != "" && slices.ContainsFunc(c.GitHub.Automations, func(a clients.GitHubAutomation) bool {

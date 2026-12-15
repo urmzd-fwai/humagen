@@ -10,6 +10,8 @@ import (
 
 	"github.com/urmzd/humagen/internal/egressscope"
 	"github.com/urmzd/humagen/internal/wire"
+	"github.com/urmzd/humagen/pkg/accounts"
+	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/clients"
 	"github.com/urmzd/humagen/pkg/integrations/github"
 	"github.com/urmzd/humagen/pkg/people"
@@ -26,8 +28,19 @@ import (
 // scope, and stamp writes the reason over whatever a tag carried.
 func TestAGitHubRunsScopeNeedsItsOriginAndItsClientsReason(t *testing.T) {
 	const tenant = "acme"
-	p, err := New(Config{Workspace: t.TempDir(), RequirePrimaryPerson: true, ClientInterval: -1, GitHubAPI: func(string) github.API { return github.NewFake() }})
+	policy, err := auth.ParsePolicy("test", "role operator { allow write on runs }\ngrant operator to anyone")
 	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := New(Config{Policy: policy, Workspace: t.TempDir(), RequirePrimaryPerson: true, ClientInterval: -1, GitHubAPI: func(string) github.API { return github.NewFake() }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	member, err := p.People.SignIn(t.Context(), tenant, "https://issuer.test", "octocat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Accounts.Link(tenant, accounts.Account{Surface: accounts.GitHub, Subject: member, ID: "42", Login: "octocat"}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = p.Close() })
@@ -62,10 +75,16 @@ func TestAGitHubRunsScopeNeedsItsOriginAndItsClientsReason(t *testing.T) {
 		t.Helper()
 		return p.ModelEgressScope(record(id, origin, actor, admitted))
 	}
-	asker := map[string]string{metaGitHubAdmitted: admittedAsker, metaGitHubAdmittedBy: "octocat"}
+	asker := map[string]string{metaGitHubAdmitted: admittedAsker, metaGitHubAdmittedBy: "octocat", metaGitHubAuthorID: "42"}
 	want := egressscope.Scope{Tenant: tenant, Project: "site"}
 	if got := scope("asked", runs.OriginGitHub, event.Actor{ID: "octocat"}, asker); got != want {
 		t.Fatalf("an asker's GitHub run = %+v, want %+v", got, want)
+	}
+	if err := p.Accounts.Unlink(tenant, accounts.GitHub, member); err != nil {
+		t.Fatal(err)
+	}
+	if got := scope("unlinked", runs.OriginGitHub, event.Actor{ID: "octocat"}, asker); got != (egressscope.Scope{}) {
+		t.Fatal("unlinked asker retained model access")
 	}
 	if got := scope("automated", runs.OriginGitHub, event.Actor{}, map[string]string{metaGitHubAdmitted: admittedAutomation, metaGitHubAdmittedBy: "triage", metaGitHubAdmittedIn: "acme/repo"}); got != want {
 		t.Fatalf("an automation's GitHub run = %+v, want %+v", got, want)

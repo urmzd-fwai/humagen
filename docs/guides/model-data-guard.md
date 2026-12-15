@@ -141,6 +141,13 @@ IAP, OIDC, and Okta require a chat guard. Without a configured guard, these depl
 The client requires a guard for every configured embedder under IAP, OIDC, or Okta. Other sign-in modes can enable it with the same two variables the chart sets, `HUMAGEN_DATA_GUARD_URL` and `HUMAGEN_DATA_GUARD_TLS`. The protected embedding slot accepts a guard wrapper for the built-in hashing, OpenAI-compatible or Vertex embedder.
 Custom embedding transports require a deployment that permits unguarded access. A separate model identifier forces guarded indexes to be rebuilt.
 
+### Shared Slack conversations
+
+With primary sign-in, add a project named `slack-app-<team ID in lowercase>` to the tenant policy.
+Allow the chat endpoints used by the entry agent and use `"inspect": "model"`.
+The embedded app creates the project on the first authorized question. A missing policy blocks the model call.
+Personal DMs use the person's own project.
+
 ### GitHub conversations
 
 Under primary sign-in, a GitHub user acts for no person. A GitHub run is the GitHub client's work, so the guard is asked under the client's home project.

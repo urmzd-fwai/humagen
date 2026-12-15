@@ -21,6 +21,7 @@ import (
 	"github.com/urmzd/humagen/internal/guardtest"
 	"github.com/urmzd/humagen/internal/platform"
 	"github.com/urmzd/humagen/internal/webhooktest"
+	"github.com/urmzd/humagen/pkg/accounts"
 	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/integrations/github"
 	"github.com/urmzd/humagen/pkg/projects"
@@ -68,7 +69,11 @@ func guardedEnvPlatform(t *testing.T, vars map[string]string, before func(*platf
 	if err := fake.SeedContext(github.Ref{Owner: "acme", Repo: "site", Number: 815}, pr); err != nil {
 		t.Fatal(err)
 	}
-	p, err = platform.New(platform.Config{
+	policy, err := auth.ParsePolicy("test", "role operator { allow write on runs }\ngrant operator to anyone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err = platform.New(platform.Config{Policy: policy,
 		Workspace: t.TempDir(), ClientInterval: -1, StopGrace: 2 * time.Second,
 		RequirePrimaryPerson: true, ProtectedChat: registry, DeclaredKinds: map[string]string{"anthropic": "anthropic"},
 		TestBuiltinProvider: "anthropic", TestBuiltinModel: "claude-sonnet-5-5",
@@ -77,6 +82,13 @@ func guardedEnvPlatform(t *testing.T, vars map[string]string, before func(*platf
 		GitHubAPI:  func(string) github.API { return fake },
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	member, err := p.People.SignIn(t.Context(), guardTenant, "https://issuer.test", "octocat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Accounts.Link(guardTenant, accounts.Account{Surface: accounts.GitHub, Subject: member, ID: "583231", Login: "octocat"}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

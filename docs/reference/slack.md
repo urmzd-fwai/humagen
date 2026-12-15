@@ -1,5 +1,11 @@
 # Slack agent delivery
 
+## Shared questions with primary sign-in
+
+Link Slack to an active Humagen account with permission to start runs. Mention the app in an unbound channel or group DM.
+A shared reply uses no personal tools or private session history. Only verified public channels can supply extra channel context.
+The [guard policy](../guides/model-data-guard.md#shared-slack-conversations) must cover the installation's project.
+
 ## Two ways to answer in Slack
 
 | | Webhook connector | Slack app |

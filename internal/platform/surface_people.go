@@ -111,15 +111,27 @@ func (p *Platform) githubLinkFound(tenant string, id int64) (string, bool) {
 	return who, found
 }
 
-// githubAsker checks webhook admission. Repository permissions can admit
-// machine-owned work. A mapping to a Humagen person supplies no permission
-// when the deployment requires primary sign-in.
+// primaryGitHubAsker checks access without lending the person's credentials
+// or review authority to the installation.
+func (p *Platform) primaryGitHubAsker(tenant string, id int64) bool {
+	if id <= 0 {
+		return false
+	}
+	a, err := p.Accounts.Get(tenant, accounts.GitHub, "", strconv.FormatInt(id, 10))
+	return err == nil && p.byPolicy(tenant, a.Subject).Can(auth.RunsWrite)
+}
+
+// githubAsker checks repository permissions and the workspace's access policy.
 func (p *Platform) githubAsker(c clients.Client, kind string, body []byte) (string, bool, string) {
 	if p.cfg.RequirePrimaryPerson && c.GitHub != nil {
 		opts := *c.GitHub
 		opts.People = nil
 		c.GitHub = &opts
-		return c.GitHubAskerResolved(kind, body, nil)
+		login, allowed, why := c.GitHubAskerResolved(kind, body, nil)
+		if allowed && login != "" && !p.primaryGitHubAsker(c.Tenant, clients.GitHubAskerID(kind, body)) {
+			return login, false, "GitHub asker lacks active Humagen access"
+		}
+		return login, allowed, why
 	}
 	return c.GitHubAskerResolved(kind, body, func(_ string, id int64) (string, bool) {
 		return p.githubLinkFound(c.Tenant, id)
