@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.299.1 -->
+## 0.299.1 (2026-12-15)
+
+### Bug Fixes
+
+- **scale**: require shared storage for multi-process deployments (#871) ([3f767ae](https://github.com/urmzd/humagen/commit/3f767ae99cd5b791a50319c981573f030ad2a135))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.299.0...v0.299.1)
+
+
 <!-- sr:release 0.298.0 -->
 ## 0.298.0 (2026-12-15)
 
