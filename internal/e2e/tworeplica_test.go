@@ -157,16 +157,30 @@ func TestTwoReplicas(t *testing.T) {
 	// A runs as an api process meanwhile, executing no turns, so B is the
 	// one that runs and resumes the run.
 	t.Run("an approval answered through A lets the call go through when B resumes the run", func(t *testing.T) {
-		a.restart("-role", "api")
-		defer a.restart()
+		// B's developer requests the work. A authenticates a separate approver.
+		policy := filepath.Join(dir, "approval.authz")
+		if err := os.WriteFile(policy, []byte("role admin { allow * on * }\ngrant admin to subject \"tailscale:approver@approval.test\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		env, host, header := a.env, a.host, a.header
+		a.env = append(a.env, "HUMAGEN_AUTHZ_POLICY="+policy)
+		a.host = "approval.humagen.test"
+		a.header = http.Header{}
+		a.header.Set("Tailscale-User-Login", "approver@approval.test")
+		a.restart("-role", "api", "-auth", "tailscale", "-development-tailscale-sign-in", "-public-url", "https://"+a.host)
+		defer func() {
+			a.env, a.host, a.header = env, host, header
+			a.restart()
+		}()
 		onB := b.stream(t)
 		var run runView
-		a.do(http.MethodPost, "/api/runs", `{"agent":"caller","text":"Ask the callee."}`, http.StatusAccepted, &run)
+		b.do(http.MethodPost, "/api/runs", `{"agent":"caller","text":"Ask the callee."}`, http.StatusAccepted, &run)
 		var parked runView
-		eventually(t, 30*time.Second, "the run to park on the approval, read through A", func() bool {
-			a.do(http.MethodGet, "/api/runs/"+run.ID, "", http.StatusOK, &parked)
+		eventually(t, 30*time.Second, "the run to park on the approval", func() bool {
+			b.do(http.MethodGet, "/api/runs/"+run.ID, "", http.StatusOK, &parked)
 			return parked.Question.ID != ""
 		})
+		b.do(http.MethodPost, "/api/runs/"+run.ID+"/questions/"+parked.Question.ID+"/answer", `{"action":"approve"}`, http.StatusForbidden, nil)
 		a.do(http.MethodPost, "/api/runs/"+run.ID+"/questions/"+parked.Question.ID+"/answer", `{"action":"approve"}`, http.StatusOK, nil)
 		got := onB.until(t, run.ID, 60*time.Second)
 		if last := got[len(got)-1].Type; last != "run.completed.v1" {
