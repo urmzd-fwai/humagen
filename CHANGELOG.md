@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.301.1 -->
+## 0.301.1 (2026-12-15)
+
+### Bug Fixes
+
+- **slack**: use recent channel context for natural questions and follow-ups (#915) ([f3175b9](https://github.com/urmzd/humagen/commit/f3175b91d43a34f337af3d3b8436766eaba5046e))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.301.0...v0.301.1)
+
+
 <!-- sr:release 0.301.0 -->
 ## 0.301.0 (2026-12-15)
 

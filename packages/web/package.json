@@ -1,6 +1,6 @@
 {
   "name": "@humagen/web",
-  "version": "0.301.0",
+  "version": "0.301.1",
   "private": true,
   "type": "module",
   "description": "Web-only agent chat: message frame, reasoning, conversation, prompt bar, live turn hooks. Slack has native equivalents.",
