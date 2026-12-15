@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.297.1 -->
+## 0.297.1 (2026-12-15)
+
+### Bug Fixes
+
+- **projects**: personal projects stop counting toward the project cap (#867) ([856f2c7](https://github.com/urmzd/humagen/commit/856f2c76d7231b5802ef46ac8ba9289ecf34a8c8))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.297.0...v0.297.1)
+
+
 <!-- sr:release 0.295.0 -->
 ## 0.295.0 (2026-12-14)
 
