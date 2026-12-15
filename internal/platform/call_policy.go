@@ -3,9 +3,9 @@ package platform
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/urmzd/humagen-sdk/orchestration/event"
@@ -100,26 +100,16 @@ func (p *Platform) callApproval(tenant, caller, callee string) (needed bool, app
 	return true, approvers, pol.SelfApproval, pol.Expiry()
 }
 
-// maxApproved bounds the approved calls noted at once, across tenants. Past
-// it an approval is still recorded but its call is refused: fail closed.
-const maxApproved = 10_000
-
-// approvals are the calls to agents a person approved, by tenant, run and
-// tool call, with the callee approved.
-type approvals struct {
-	mu   sync.Mutex
-	byID map[approvalKey]string
-}
-
-type approvalKey struct{ tenant, run, call string }
-
 // noteApprovedCall notes that a person is approving a call to an agent, and
 // reports whether it did. A question about the agent tool notes its callee. The
 // callee is read from the arguments approved: edited ones when the person
-// edited them.
-func (p *Platform) noteApprovedCall(tenant string, q inbox.QuestionPart, ans event.Answer) bool {
+// edited them. The note is kept in the store every process shares, so the
+// process or worker that resumes the run finds it (answer_notes.go). A note
+// that cannot be written is an error, and the answer is not given; a run that
+// holds as many notes as it may is answered, and the call refused.
+func (p *Platform) noteApprovedCall(tenant string, q inbox.QuestionPart, ans event.Answer) (bool, error) {
 	if q.Kind != event.QuestionApproval || q.Tool == nil || q.Tool.CallID == "" {
-		return false
+		return false, nil
 	}
 	args := q.Tool.Arguments
 	if len(ans.Arguments) > 0 {
@@ -133,51 +123,45 @@ func (p *Platform) noteApprovedCall(tenant string, q inbox.QuestionPart, ans eve
 		callee = targetOf(args)
 	}
 	if callee == "" {
-		return false
+		return false, nil
 	}
-	a := &p.approved
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.byID == nil {
-		a.byID = map[approvalKey]string{}
-	}
-	if len(a.byID) >= maxApproved {
+	err := p.approved.note(tenant, q.Run, map[string]string{
+		q.Tool.CallID:             callee,
+		q.Tool.CallID + ":action": "tool:" + tool,
+	})
+	if errors.Is(err, errTooManyNotes) {
 		p.log.Warn("platform: too many approved calls are waiting to run, so this one will be refused", "tenant", tenant, "run", q.Run)
-		return false
+		return false, nil
 	}
-	a.byID[approvalKey{tenant, q.Run, q.Tool.CallID}] = callee
-	a.byID[approvalKey{tenant, q.Run, q.Tool.CallID + ":action"}] = "tool:" + tool
-	return true
+	if err != nil {
+		return false, fmt.Errorf("platform: the approval could not be kept: %w", err)
+	}
+	return true, nil
 }
 
 func (p *Platform) dropApprovedCall(tenant string, q inbox.QuestionPart) {
 	if q.Tool == nil {
 		return
 	}
-	p.approved.mu.Lock()
-	defer p.approved.mu.Unlock()
-	delete(p.approved.byID, approvalKey{tenant, q.Run, q.Tool.CallID})
-	delete(p.approved.byID, approvalKey{tenant, q.Run, q.Tool.CallID + ":action"})
+	if err := p.approved.drop(tenant, q.Run, q.Tool.CallID, q.Tool.CallID+":action"); err != nil {
+		// Unused: the runtime did not record this approval, so it resumes
+		// nothing that reads it, and it goes when the run ends.
+		p.log.Warn("platform: an approval that was not recorded could not be dropped", "tenant", tenant, "run", q.Run, "error", err)
+	}
 }
 
 // approvedCallTo reports whether a person approved this tool call of this
-// run, to this callee.
+// run, to this callee. An approval that cannot be read is not one.
 func (p *Platform) approvedCallTo(tenant, run, call, callee string) bool {
-	p.approved.mu.Lock()
-	defer p.approved.mu.Unlock()
-	got, ok := p.approved.byID[approvalKey{tenant, run, call}]
-	return ok && call != "" && got == callee
-}
-
-// forgetApprovedCalls drops what was noted for a run that has ended.
-func (p *Platform) forgetApprovedCalls(tenant, run string) {
-	p.approved.mu.Lock()
-	defer p.approved.mu.Unlock()
-	for k := range p.approved.byID {
-		if k.tenant == tenant && k.run == run {
-			delete(p.approved.byID, k)
-		}
+	if call == "" {
+		return false
 	}
+	ok, err := p.approved.approved(tenant, run, call, callee)
+	if err != nil {
+		p.log.Error("platform: approvals could not be read; the call is refused", "tenant", tenant, "run", run, "error", err)
+		return false
+	}
+	return ok
 }
 
 type approvedCallKey struct{}

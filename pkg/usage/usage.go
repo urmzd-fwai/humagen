@@ -233,7 +233,10 @@ type Entry struct {
 	// It is kept for the record and counts nothing.
 	EventAt time.Time `json:"event_at,omitzero"`
 	// Key makes a Spent or Settled entry count once: the runtime's
-	// AccountingID for a call, "run:<id>" for a run's settled total.
+	// AccountingID for a call, "run:<id>" for a run's settled total. On a
+	// Granted entry it names what the grant answered, so its writer's note
+	// of the grant, read beside the ledger, is not counted twice
+	// (RunGrants.Has). It counts nothing there.
 	Key string `json:"key,omitempty"`
 	// Spend is what a Spent entry's call used, or a Settled entry's run used
 	// of its own in all.
@@ -596,19 +599,40 @@ func (l *Ledger) grantsOf(tenantName, runID string) ([]Entry, error) {
 // time: the sum of its Granted entries in that scope, whichever process
 // recorded them.
 func (l *Ledger) Granted(tenantName, runID string, scope policy.Scope, since time.Time) (policy.Grant, error) {
+	gs, err := l.RunGrants(tenantName, runID)
+	return gs.In(scope, since), err
+}
+
+// RunGrants is one run's Granted entries, read at once.
+type RunGrants struct{ entries []Entry }
+
+// RunGrants reads one run's Granted entries, whichever process recorded
+// them. On an error it returns none.
+func (l *Ledger) RunGrants(tenantName, runID string) (RunGrants, error) {
 	gs, err := l.grantsOf(tenantName, runID)
 	if err != nil {
-		return policy.Grant{}, err
+		return RunGrants{}, err
 	}
+	return RunGrants{entries: gs}, nil
+}
+
+// In is what the grants let the run use beyond a scope's limits since a
+// time.
+func (g RunGrants) In(scope policy.Scope, since time.Time) policy.Grant {
 	var out policy.Grant
 	key := scopeKey(scope)
-	for _, g := range gs {
-		if scopeKey(*g.Scope) == key && !g.At.Before(since) {
-			out.Spend += g.Grant.Spend
-			out.Tokens += g.Grant.Tokens
+	for _, e := range g.entries {
+		if scopeKey(*e.Scope) == key && !e.At.Before(since) {
+			out.Spend += e.Grant.Spend
+			out.Tokens += e.Grant.Tokens
 		}
 	}
-	return out, nil
+	return out
+}
+
+// Has reports whether a grant with this Key was recorded.
+func (g RunGrants) Has(key string) bool {
+	return key != "" && slices.ContainsFunc(g.entries, func(e Entry) bool { return e.Key == key })
 }
 
 // Grants counts the Granted entries of one run in a scope, whenever they
