@@ -148,7 +148,7 @@ const (
 	MaxPage = 200
 	// DefaultPage is a page of history when none is asked for.
 	DefaultPage = 50
-	// MaxMembers bounds a project's entries.
+	// MaxMembers bounds a project's entries by default (Caps.Members).
 	MaxMembers = 100
 	// MaxList bounds one page of projects, and DefaultList is a page when
 	// none is asked for.
@@ -175,6 +175,15 @@ type Caps struct {
 	// projects people make. Personal projects count toward neither Projects
 	// nor the root's Children.
 	Personal int
+	// Homes is the most agents that live in projects (MaxHomes).
+	Homes int
+	// Members is the most entries one project lists (MaxMembers). It is
+	// held on a write, not when a tenant is read, so a tree written under a
+	// higher one still reads.
+	Members int
+	// ChannelMembers is the most entries one restricted channel lists
+	// (MaxChannelMembers), held as Members is.
+	ChannelMembers int
 }
 
 // DefaultPersonal is the most personal projects a tenant has by default: as
@@ -182,10 +191,15 @@ type Caps struct {
 // never refused a personal project while the workspace still takes people.
 const DefaultPersonal = 5000
 
-// DefaultCaps are 500 projects, 4 levels, 100 children, 10 company projects
-// and 5,000 personal projects. A listing of them is paged (Tree.Page).
+// DefaultCaps are 500 projects, 4 levels, 100 children, 10 company projects,
+// 5,000 personal projects, 2,000 agents in projects, and 100 members a
+// project or a restricted channel lists. A listing of projects is paged
+// (Tree.Page).
 func DefaultCaps() Caps {
-	return Caps{Projects: 500, Depth: 4, Children: 100, Company: 10, Personal: DefaultPersonal}
+	return Caps{
+		Projects: 500, Depth: 4, Children: 100, Company: 10, Personal: DefaultPersonal,
+		Homes: MaxHomes, Members: MaxMembers, ChannelMembers: MaxChannelMembers,
+	}
 }
 
 // AccountInfo is what an account project records about its customer.

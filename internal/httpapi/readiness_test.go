@@ -3,6 +3,7 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -118,6 +119,36 @@ func TestPeopleWaitingListsWhoSignedInWithNoRole(t *testing.T) {
 	if out := want(t, f, ana, "GET", "/api/people?view=waiting", "", http.StatusOK); len(out["waiting"].([]any)) != 0 {
 		t.Fatalf("someone holding a role still waits: %v", out)
 	}
+}
+
+// People waiting are paged, newest first, with how many wait in all and a
+// cursor that names nobody.
+func TestPeopleWaitingArePaged(t *testing.T) {
+	f := newFixture(t)
+	ana := f.person(t, "acme", "00u-ana", "Ana", "humagen-admins")
+	for _, who := range []string{"00u-fox", "00u-dana", "00u-walt"} {
+		f.person(t, "acme", who, who)
+	}
+	first := want(t, f, ana, "GET", "/api/people?view=waiting&limit=2", "", http.StatusOK)
+	next, _ := first["next"].(string)
+	if page := first["waiting"].([]any); len(page) != 2 || first["total"] != float64(3) || next == "" || strings.Contains(next, "00u") {
+		t.Fatalf("the first page = %v", first)
+	}
+	second := want(t, f, ana, "GET", "/api/people?view=waiting&limit=2&before="+url.QueryEscape(next), "", http.StatusOK)
+	if page := second["waiting"].([]any); len(page) != 1 || second["next"] != nil || second["total"] != float64(3) {
+		t.Fatalf("the second page = %v", second)
+	}
+	seen := map[any]bool{}
+	for _, out := range []map[string]any{first, second} {
+		for _, w := range out["waiting"].([]any) {
+			seen[w.(map[string]any)["subject"]] = true
+		}
+	}
+	if len(seen) != 3 {
+		t.Fatalf("two pages listed %v", seen)
+	}
+	want(t, f, ana, "GET", "/api/people?view=waiting&before=00u-fox", "", http.StatusBadRequest)
+	want(t, f, ana, "GET", "/api/people?view=waiting&limit=0", "", http.StatusBadRequest)
 }
 
 // The browser's zone is saved at first sign-in only while the person has

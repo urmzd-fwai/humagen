@@ -213,6 +213,10 @@ type Config struct {
 	// workspace.mention_kinds sets them. The file owns them: nothing in the
 	// API changes them.
 	MentionKinds map[string][]MentionKind
+	// WorkspaceLimits is how much each tenant holds, by tenant, as its
+	// Platform document sets workspace.limits. A tenant with no entry, and a
+	// limit an entry leaves out, has the default (WorkspaceLimits).
+	WorkspaceLimits map[string]spec.Limits
 	// SlackAPI and GitHubAPI build the API a client writes through from its
 	// token. Nil means the real one over HTTP.
 	SlackAPI func(token string) slack.API

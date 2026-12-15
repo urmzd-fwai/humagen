@@ -979,6 +979,7 @@ spec:
     triage_agent: humagen-analyst   # labels each alert as it opens, a suggestion only. Empty: the rules label alerts alone
     suggestions: {enabled: true, off: []}   # Low alerts to the people who can act, such as agent.flagged; see Suggestions
     housekeeping: {daily_runs: 2000, daily_spend_micros: 5000000}   # a day's ceiling on naming, notes, summaries and approval decisions; see Housekeeping
+    limits: {people: 5000, projects: 500, alerts: 1000}   # how much the workspace holds; each left out is its default, and none goes below it. See Workspace limits
 
   models:                   # each a slot: anthropic | openai | google | groq | fireworks
     - name: anthropic       # what an agent names as its provider
@@ -2224,6 +2225,54 @@ session's project and its agent, priced as a turn's calls are.
 `GET /api/v1/usage` reports `housekeeping`: the ceiling, today's runs and spend,
 and each job's last 7 days, `naming` ("Session naming") first.
 
+### Workspace limits
+
+Deploy reader support on every server and worker before increasing a limit.
+Keep that release as the oldest rollback target. Older binaries can reject
+records above their original limits, even after you remove the setting.
+Before rolling back further, verify all counts against the older limits.
+Lowering admission limits does not delete existing records.
+
+`workspace.limits` is how much one workspace holds. Each limit left out is
+its default, which is what a workspace held before the limit was a setting.
+A limit is raised, never lowered: a value below its default, or above
+1,000,000, fails `humagenctl config check` and the start. So does
+`background_tasks_per_person` above `background_tasks`.
+
+```text
+workspace:
+  limits: {people: 20000, waiting: 500, projects: 2000, alerts: 5000}
+```
+
+| Limit | Default | What it bounds | What raising it costs |
+| --- | --- | --- | --- |
+| `people` | 5,000 | People the directory records. Each person's personal project counts toward this, not toward `projects`. | A directory search reads up to this many people for each search. The project tree holds one personal project per person. |
+| `waiting` | 50 | People kept waiting: signed in with no role. | Each new person waiting, and each read of the list, reads every one kept. |
+| `projects` | 500 | Projects, personal projects aside. | The project tree is read whole after every change to it, in every server process. |
+| `project_members` | 100 | Entries one project lists in its members. | Each change to the project writes them all. |
+| `channel_members` | 100 | Entries one restricted channel lists. | Each change to the channel writes them all. |
+| `project_agents` | 2,000 | Agents that live in projects. | They are part of the project tree, read whole after every change. |
+| `corpora` | 200 | Corpora. | Listing corpora reads every one. |
+| `knowledge_sources` | 200 | Knowledge sources. | Adding a source, and each refresh pass, read every one. |
+| `alerts` | 1,000 | Alerts kept. At the limit the oldest resolved alert makes room; a new alert is refused only when every alert kept is unresolved. | The alert list, the session list and each person's notifications read every alert kept. |
+| `background_tasks` | 500 | Background tasks running at once. | Starting a task, and each pass of the background loop, read every running task. |
+| `background_tasks_per_person` | 20 | Background tasks one person runs at once. | None past `background_tasks`. |
+
+Most of these limits exist to bound a read that holds everything the store
+keeps for the workspace, in one request. Raising one makes each such
+request read more: give the server and the database more room first, and
+raise the limit in steps.
+
+A new person waiting is always listed. With `waiting` people already kept,
+the person who signed in longest ago leaves the list: first someone not seen
+in 30 days, who is no longer listed anyway. When the person who leaves was
+seen in the last 30 days, the server logs a warning that names the
+workspace and the limit. The newest person is the one an admin is most
+likely about to grant a role, so refusing them would hide the person being
+let in. Whoever left is listed again the next time they sign in.
+`GET /api/v1/people?view=waiting` pages the list, 50 at a time, newest
+first, with `total`, how many wait in all.
+
 ## Which level a knob lives at
 
 | Concern | Level | Why |
@@ -2241,6 +2290,7 @@ and each job's last 7 days, `naming` ("Session naming") first.
 | How long the inbox keeps what was settled (`workspace.inbox_retention`) | Platform | it is the workspace's people's record |
 | Suggestions to the people who can act (`workspace.suggestions`) | Platform | they are about the workspace's own agents |
 | A daily ceiling on housekeeping (`workspace.housekeeping`) | Platform | it is the workspace's own spend |
+| How much a workspace holds (`workspace.limits`) | Platform | it is the workspace's own size |
 | Names people see | both | the deployment's, then each workspace's |
 | Branding: name, logo, palette and fonts | both | the deployment's, then each workspace's |
 | Branding: icons and the installable app | System | served before anyone signs in |

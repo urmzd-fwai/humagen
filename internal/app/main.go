@@ -650,6 +650,8 @@ func serve(o Options, args []string, d serveDefaults) error {
 		InboxRetention: inboxRetention(file.cfg),
 		// The mention kinds each workspace declares.
 		MentionKinds: mentionKinds(file.cfg),
+		// How much each workspace holds.
+		WorkspaceLimits: workspaceLimits(file.cfg),
 	}
 	if len(o.Connections) > 0 {
 		conns := o.Connections
