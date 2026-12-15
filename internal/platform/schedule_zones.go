@@ -79,10 +79,13 @@ func UpcomingIn(expression, zone string, after time.Time, n int) []time.Time {
 	return out
 }
 
-// dueSchedule is a schedule the clock is shown, and the zone it is read in.
+// dueSchedule is a schedule the clock is shown, the zone it is read in, the
+// version of its record, and where the clock last was in it, if kept.
 type dueSchedule struct {
 	cron.Schedule
-	Zone string
+	Zone    string
+	Version int64
+	Cursor  *scheduleCursor
 }
 
 // due is every tenant's schedules the clock is shown now, each with the name
@@ -95,13 +98,17 @@ func (s *Schedules) due() ([]dueSchedule, error) {
 	s.mu.Unlock()
 	var out []dueSchedule
 	err := s.tenants.Each(func(tenant string) error {
-		all, err := s.all(tenant)
+		all, cursors, err := s.scan(tenant)
 		if err != nil {
 			return err
 		}
 		for _, r := range all {
 			if !r.Paused && r.EditedAt.Before(since) {
-				out = append(out, dueSchedule{Schedule: r.Schedule, Zone: ZoneName(r.About.Timezone)})
+				d := dueSchedule{Schedule: r.Schedule, Zone: ZoneName(r.About.Timezone), Version: r.version}
+				if c, ok := cursors[r.Schedule.Name]; ok {
+					d.Cursor = &c
+				}
+				out = append(out, d)
 			}
 		}
 		return nil

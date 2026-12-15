@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"github.com/urmzd/humagen-sdk/orchestration/bus"
+	"github.com/urmzd/humagen/internal/dataguard"
 	"github.com/urmzd/humagen/internal/legacy"
 	"github.com/urmzd/humagen/pkg/audit"
+	"github.com/urmzd/humagen/pkg/checkouts"
 	"github.com/urmzd/humagen/pkg/credentials"
 	"github.com/urmzd/humagen/pkg/readaudit"
 	"github.com/urmzd/humagen/pkg/rooms"
@@ -104,6 +106,13 @@ type SystemSpec struct {
 	// Rooms is how a conversation with many readers is read, and how fast
 	// runs start in it (RFC 0004).
 	Rooms Rooms `json:"rooms,omitzero"`
+	// Checkouts bound a session's repositories in its runs' sandboxes
+	// (docs/reference/sessions.md, "Repositories in the sandbox").
+	Checkouts Checkouts `json:"checkouts,omitzero"`
+	// DataGuard is how this server's processes reach the model data guard
+	// (docs/guides/model-data-guard.md). Where the guard is comes from
+	// $HUMAGEN_DATA_GUARD_URL and $HUMAGEN_DATA_GUARD_TLS.
+	DataGuard DataGuard `json:"data_guard,omitzero"`
 	// PersonRefs is where each workspace's people may keep their own tool
 	// credentials, by tenant: how the references they give may start, each
 	// naming the person whose references it holds with {subject}
@@ -393,11 +402,28 @@ type Mock struct {
 	Personas string `json:"personas,omitempty"`
 }
 
-// URLBlock is a backend reached at a URL kept as a secret: the postgres
-// store.
+// URLBlock is the postgres store's block: the database, at a URL kept as a
+// secret, and the size of each process's pool of connections to it.
+//
+// The URL must reach Postgres in session mode, directly or through a pooler
+// in session mode: the leader and leases hold session advisory locks, and
+// the bus and change notices LISTEN. A pooler in transaction mode breaks
+// both.
 type URLBlock struct {
 	URL *Ref `json:"url"`
+	// MaxConns is the most connections one process's pool holds. Each
+	// process holds three more of its own beside the pool: the bus's
+	// LISTEN, the change notices' LISTEN, and the one its leader election
+	// and every lease share. Left out, pool_max_conns in the URL, or else
+	// the larger of 4 and the process's CPUs.
+	MaxConns int `json:"max_conns,omitempty"`
+	// MinConns is how many connections the pool keeps open while idle.
+	// Left out, pool_min_conns in the URL, or else none.
+	MinConns int `json:"min_conns,omitempty"`
 }
+
+// MaxPostgresConns bounds stores.postgres.max_conns and min_conns.
+const MaxPostgresConns = 10_000
 
 // EgressGate is the gate egress kind's block: an HTTP forward proxy this
 // server runs, and every sandbox instance's only way out. A run reaches
@@ -637,10 +663,34 @@ type Execution struct {
 	// IsolatedWorkingFiles enables durable file checkpoints in compatible
 	// isolated images when the platform has shared state and blobs.
 	IsolatedWorkingFiles bool `json:"isolated_working_files,omitempty"`
+	// ScheduleCatchUp is how far back a process that becomes the leader
+	// fires the schedule occurrences that fell due while no process led,
+	// such as during a handover, each once: a Go duration from 0 to 24h. 0
+	// fires none of them. Left out, 1h.
+	ScheduleCatchUp string `json:"schedule_catch_up,omitempty"`
 	// RetiredBuiltin is what execution.builtin held: the model the
 	// platform's agents once ran on. It is no longer read. A config that
 	// still has it loads with a note (Parse), and it is never written.
 	RetiredBuiltin json.RawMessage `json:"builtin,omitempty"`
+}
+
+// Bounds of execution.schedule_catch_up.
+const (
+	DefaultScheduleCatchUp = time.Hour
+	MaxScheduleCatchUp     = 24 * time.Hour
+)
+
+// CatchUp is how far back a new leader fires missed schedule occurrences
+// (ScheduleCatchUp): DefaultScheduleCatchUp when left out, 0 for none.
+func (e Execution) CatchUp() (time.Duration, error) {
+	if e.ScheduleCatchUp == "" {
+		return DefaultScheduleCatchUp, nil
+	}
+	d, err := time.ParseDuration(e.ScheduleCatchUp)
+	if err != nil || d < 0 || d > MaxScheduleCatchUp {
+		return 0, fmt.Errorf("execution: schedule_catch_up %q is not a duration from 0 to %s, such as 1h", e.ScheduleCatchUp, MaxScheduleCatchUp)
+	}
+	return d, nil
 }
 
 // AuditLimits is how many records each workspace's audit logs keep
@@ -694,11 +744,86 @@ type Rooms struct {
 	// MaxRunsPerPerson is how many runs one person has in flight at once.
 	// Left out, 25.
 	MaxRunsPerPerson int `json:"max_runs_per_person,omitempty"`
+	// MaxMessagesPerPerson is how many messages one person posts in a
+	// workspace's threads in any minute. Left out, 30.
+	MaxMessagesPerPerson int `json:"max_messages_per_person,omitempty"`
+	// MaxMessagesPerProject is how many messages one project, its root
+	// included, takes in any minute. Left out, 120.
+	MaxMessagesPerProject int `json:"max_messages_per_project,omitempty"`
+}
+
+// Checkouts bound a session's repositories in its runs' sandboxes: the
+// commits one host keeps and downloads at once, how large one repository
+// and one run's repositories may be, and how long they may take. Each field
+// left out is pkg/checkouts' default.
+type Checkouts struct {
+	// CacheBytes bounds the commits kept on one host, as its disk is
+	// charged (blocks and inodes). Left out, 8 GiB.
+	CacheBytes int64 `json:"cache_bytes,omitempty"`
+	// WorkspaceBytes is one workspace's share of them. Left out, 2 GiB. It
+	// must hold one repository's download in flight.
+	WorkspaceBytes int64 `json:"workspace_bytes,omitempty"`
+	// Fills is how many commits one host downloads at once. Left out, 4.
+	Fills int `json:"fills,omitempty"`
+	// RepoBytes and RepoFiles bound one repository's files. Left out,
+	// 256 MiB and 20,000.
+	RepoBytes int64 `json:"repo_bytes,omitempty"`
+	RepoFiles int   `json:"repo_files,omitempty"`
+	// RunBytes bounds all of one run's repositories together, at least
+	// RepoBytes. Left out, 1 GiB.
+	RunBytes int64 `json:"run_bytes,omitempty"`
+	// RepoTimeout bounds one repository's download, and RunTimeout all of
+	// a run's, Go durations from 10s to 30m. Left out, 2m and 4m.
+	RepoTimeout string `json:"repo_timeout,omitempty"`
+	RunTimeout  string `json:"run_timeout,omitempty"`
+}
+
+// Limits is the block as pkg/checkouts reads it. Zero fields stay zero, its
+// defaults.
+func (c Checkouts) Limits() (checkouts.Limits, error) {
+	l := checkouts.Limits{CacheBytes: c.CacheBytes, TenantBytes: c.WorkspaceBytes, Fills: c.Fills,
+		RepoBytes: c.RepoBytes, RepoFiles: c.RepoFiles, RunBytes: c.RunBytes}
+	for _, f := range []struct {
+		name, v string
+		to      *time.Duration
+	}{{"repo_timeout", c.RepoTimeout, &l.RepoTimeout}, {"run_timeout", c.RunTimeout, &l.RunTimeout}} {
+		if f.v == "" {
+			continue
+		}
+		d, err := time.ParseDuration(f.v)
+		if err != nil || d <= 0 {
+			return l, fmt.Errorf("checkouts: %s %q is not a duration, such as 2m", f.name, f.v)
+		}
+		*f.to = d
+	}
+	return l, l.Check()
+}
+
+// DataGuard is how a process reaches the model data guard.
+type DataGuard struct {
+	// MaxConns is the most connections one process holds to the guard at
+	// once, for chat and for embeddings each; a request past it waits for
+	// one. Left out, 4.
+	MaxConns int `json:"max_conns,omitempty"`
+}
+
+// Bounds on data_guard.max_conns.
+const (
+	DefaultDataGuardConns = dataguard.DefaultMaxConns
+	MaxDataGuardConns     = dataguard.MaxConns
+)
+
+func (g DataGuard) check() error {
+	if g.MaxConns < 0 || g.MaxConns > MaxDataGuardConns {
+		return fmt.Errorf("data_guard: max_conns is 1 to %d, or left out", MaxDataGuardConns)
+	}
+	return nil
 }
 
 // Config is the rooms block as pkg/rooms reads it, its defaults filled.
 func (r Rooms) Config() (rooms.Config, error) {
-	c := rooms.Config{CoalesceAbove: r.CoalesceAbove, RoomRunsPerMinute: r.MaxRunsPerMinute, PersonRuns: r.MaxRunsPerPerson}
+	c := rooms.Config{CoalesceAbove: r.CoalesceAbove, RoomRunsPerMinute: r.MaxRunsPerMinute, PersonRuns: r.MaxRunsPerPerson,
+		PersonPostsPerMinute: r.MaxMessagesPerPerson, ProjectPostsPerMinute: r.MaxMessagesPerProject}
 	if r.TailInterval != "" {
 		d, err := time.ParseDuration(r.TailInterval)
 		if err != nil {
@@ -781,6 +906,9 @@ func (s *System) Defaults() {
 	if sp.Execution.Concurrency == 0 {
 		sp.Execution.Concurrency = 4
 	}
+	if sp.Execution.ScheduleCatchUp == "" {
+		sp.Execution.ScheduleCatchUp = DefaultScheduleCatchUp.String()
+	}
 	if sp.Server.DrainGrace == "" {
 		sp.Server.DrainGrace = DefaultDrainGrace.String()
 	}
@@ -798,6 +926,15 @@ func (s *System) Defaults() {
 	}
 	if sp.Rooms.MaxRunsPerPerson == 0 {
 		sp.Rooms.MaxRunsPerPerson = rooms.DefaultPersonRuns
+	}
+	if sp.Rooms.MaxMessagesPerPerson == 0 {
+		sp.Rooms.MaxMessagesPerPerson = rooms.DefaultPersonPostsPerMinute
+	}
+	if sp.Rooms.MaxMessagesPerProject == 0 {
+		sp.Rooms.MaxMessagesPerProject = rooms.DefaultProjectPostsPerMinute
+	}
+	if sp.DataGuard.MaxConns == 0 {
+		sp.DataGuard.MaxConns = DefaultDataGuardConns
 	}
 	if sp.Audit.MaxRecords == 0 {
 		sp.Audit.MaxRecords = audit.DefaultMaxRecords
@@ -863,6 +1000,15 @@ func (s System) check(kinds Kinds) error {
 		return fmt.Errorf("system: execution.max_depth: %d is outside 1 to %d, the bus's hop limit less one", d, bus.DefaultMaxHops-1)
 	}
 	if _, err := sp.Rooms.Config(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if err := sp.DataGuard.check(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if _, err := sp.Checkouts.Limits(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if _, err := sp.Execution.CatchUp(); err != nil {
 		return fmt.Errorf("system: %w", err)
 	}
 	if err := sp.Audit.check(); err != nil {
@@ -1032,6 +1178,15 @@ func checkBlock(where string, blk any) error {
 	case *URLBlock:
 		if !b.URL.Set() {
 			return fmt.Errorf("%s: url is required, as {ref: env:NAME}", where)
+		}
+		if b.MaxConns < 0 || b.MaxConns > MaxPostgresConns {
+			return fmt.Errorf("%s: max_conns is 1 to %d, or left out", where, MaxPostgresConns)
+		}
+		if b.MinConns < 0 || b.MinConns > MaxPostgresConns {
+			return fmt.Errorf("%s: min_conns is 0 to %d", where, MaxPostgresConns)
+		}
+		if b.MaxConns > 0 && b.MinConns > b.MaxConns {
+			return fmt.Errorf("%s: min_conns %d is more than max_conns %d", where, b.MinConns, b.MaxConns)
 		}
 	case *DockerSandbox:
 		if b.Runtime != "" && !runtimeName.MatchString(b.Runtime) {

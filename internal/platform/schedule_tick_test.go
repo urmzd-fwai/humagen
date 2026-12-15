@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -148,4 +149,77 @@ func TestAPausedSchedulesTickStartsNoRun(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An occurrence that falls due while no process leads runs once, started by
+// the next leader. So does one the last leader started and stopped before
+// it kept its place: the next leader fires it again, and it joins the run
+// it started.
+func TestAnOccurrenceDueDuringAHandoverRunsOnce(t *testing.T) {
+	p := start(t, call.Limits{})
+	// Every ten minutes on the first of January from 08:00 to 09:59 UTC, so
+	// this platform's own clock, on the real time, leaves it alone.
+	if err := p.Schedules.Add(cron.Schedule{Name: "new-year-watch", Expression: "*/10 8-9 1 1 *", Agent: "helper", Text: "Watch the year begin.", Tenant: tenant, Context: map[string]string{"created_by": "ada"}}, platform.About{}); err != nil {
+		t.Fatal(err)
+	}
+	at := func(h, m, s int) time.Time { return time.Date(2031, 1, 1, h, m, s, 0, time.UTC) }
+	var mu sync.Mutex
+	now := at(8, 55, 0)
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	set := func(t time.Time) {
+		mu.Lock()
+		now = t
+		mu.Unlock()
+	}
+	tick := func(term *platform.ScheduleTerm, times int) {
+		t.Helper()
+		for range times {
+			if err := term.Tick(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	first := p.BeginScheduleTerm(clock, time.Hour)
+	tick(first, 3)
+	set(at(9, 0, 30))
+	tick(first, 1)
+	if got := p.Runs.ForSchedule(tenant, "new-year-watch", 0, nil); len(got) != 1 {
+		t.Fatalf("the first term's runs = %+v, want the one of 09:00", got)
+	}
+	first.End()
+	// It stopped after the run of 09:00 started and before it kept its
+	// place, which still says 08:55.
+	if err := p.KeepScheduleCursor(tenant, "new-year-watch", at(8, 55, 0)); err != nil {
+		t.Fatal(err)
+	}
+
+	set(at(9, 25, 0))
+	second := p.BeginScheduleTerm(clock, time.Hour)
+	tick(second, 3)
+	set(at(9, 30, 30))
+	tick(second, 1)
+
+	got := p.Runs.ForSchedule(tenant, "new-year-watch", 0, nil)
+	byTag := map[string]int{}
+	for _, r := range got {
+		byTag[r.Tag().ID]++
+	}
+	want := []string{}
+	for _, m := range []int{0, 10, 20, 30} {
+		want = append(want, cron.OccurrenceID("new-year-watch", at(9, m, 0)))
+	}
+	if len(got) != len(want) {
+		t.Fatalf("the runs = %v, want one for each of %v", byTag, want)
+	}
+	for _, id := range want {
+		if byTag[id] != 1 {
+			t.Fatalf("the runs = %v, want one for each of %v", byTag, want)
+		}
+	}
+	second.End()
 }

@@ -117,7 +117,10 @@ spec:
 
   stores:                   # slot: memory | postgres. Every store family
     kind: postgres
-    postgres: {url: {ref: env:HUMAGEN_POSTGRES_URL}}
+    postgres:
+      url: {ref: env:HUMAGEN_POSTGRES_URL}   # in session mode, never a pooler in transaction mode (Postgres connections)
+      max_conns: 10         # the most connections one process's pool holds; it holds 3 more of its own. Left out: pool_max_conns in the URL, or the larger of 4 and the CPUs
+      min_conns: 2          # connections the pool keeps open while idle. Left out: pool_min_conns in the URL, or none
 
   bus:                      # slot: memory | postgres. Leave it out and it
     kind: postgres          # follows the stores: postgres on Postgres stores
@@ -185,6 +188,7 @@ spec:
     max_depth: 4            # 1 to 7: a deeper call would pass the bus's hop limit of 8
     max_fan_out: 16
     isolated_working_files: false
+    schedule_catch_up: 1h   # how far back a new leader fires the schedule occurrences missed while no process led; the default, 0 for none, at most 24h
     # There is no built-in model or offline stand-in. The platform's own agents
     # (writer, analyst, builder, reviewers) ship with a chain, anthropic then
     # openai then google, and run on the first one a declared or
@@ -221,6 +225,21 @@ spec:
     tail_interval: 3s       # how often a large conversation's page is sent: 500ms to 1m
     max_runs_per_minute: 600   # runs one conversation starts in any minute
     max_runs_per_person: 25    # runs one person has in flight at once
+    max_messages_per_person: 30    # messages one person posts in a workspace's threads in any minute
+    max_messages_per_project: 120  # messages one project, its root included, takes in any minute
+
+  checkouts:                # a session's repositories in its runs' sandboxes (Repository checkouts); each left out is the default shown in its comment
+    cache_bytes: 34359738368     # commits kept on one host, as its disk is charged. Left out: 8 GiB
+    workspace_bytes: 8589934592  # one workspace's share; holds at least one download in flight. Left out: 2 GiB
+    fills: 8                # commits one host downloads at once. Left out: 4
+    repo_bytes: 268435456   # one repository's files: 256 MiB, the default
+    repo_files: 20000       # one repository's files: the default
+    run_bytes: 1073741824   # all of one run's repositories, at least repo_bytes: 1 GiB, the default
+    repo_timeout: 2m        # one repository's download, 10s to 30m: the default
+    run_timeout: 4m         # all of a run's checkouts, repo_timeout to 30m: the default
+
+  data_guard:               # how each process reaches the model data guard, which $HUMAGEN_DATA_GUARD_URL names
+    max_conns: 16           # connections one process holds to the guard at once, for chat and for embeddings each. Left out: 4
 
   secret_env:               # variables a workspace's clients may reference, by tenant
     default: [HUMAGEN_SLACK_TOKEN]
@@ -717,6 +736,15 @@ or a surface started counts: a call between agents is its root's work, and a
 schedule's or an eval's run is asked by nobody. With `stores.kind: postgres`
 the counts are shared by every replica.
 
+`max_messages_per_person` and `max_messages_per_project` hold a person's
+messages in threads, which start no run of their own: a person posts at most
+the first in any minute in a workspace, and a project, its root included,
+takes at most the second. A message past either is refused with 429 and
+`post_rate_limit`, which says how long to wait. With `stores.kind: postgres`
+these counts are on the database too, so the limit holds across every
+replica rather than in each; a count the database cannot take refuses the
+message.
+
 ### OpenTelemetry
 
 Set `telemetry.server.endpoint` to export HTTP request traces from API
@@ -898,11 +926,23 @@ humagenctl worker -f humagen.yaml              # as many as the queue needs
 
 Whatever its role, every process on one database campaigns for leadership,
 and only the leader runs the work done once per deployment: the reconciler,
-schedules, inbox retention, email notices, knowledge source refresh and
-catalog crawls. The leader holds a session advisory lock on a connection of
-its own; when that connection ends, the lock goes with it and another process
+schedules, inbox retention, email notices, knowledge source refresh, catalog
+crawls, the flush of pending Slack and GitHub writes, and the sweep that
+embeds what each workspace's knowledge and catalog still lack. Each process
+embeds what it wrote itself. The leader holds a session advisory lock on its process's
+election connection, which every lease the process holds shares (Postgres
+connections); when that connection ends, the lock goes with it and another process
 takes over within about ten seconds: it waits out the old leader's last check, so two terms never overlap while the old leader can still reach the database. On memory stores the one process
-always leads. Each process logs its role at start (`msg=process role=...`)
+always leads.
+
+The leader keeps where it is in each schedule beside the schedule, so a new
+leader, after a handover or a restart, fires the occurrences that fell due
+while no process led, each once, from no further back than
+`execution.schedule_catch_up`: a Go duration from `0s` to `24h`, `1h` when
+left out (or `-schedule-catch-up`). `0s` fires none of them, as before.
+A schedule edited, paused or resumed meanwhile starts from when the new
+leader reads it, and an occurrence the old leader started joins the run it
+started. Each process logs its role at start (`msg=process role=...`)
 and logs `platform: leading` when it becomes the leader.
 
 Today every store but feedback is still loaded into memory at start and the
@@ -910,6 +950,60 @@ stores' lock admits one process per database
 ([limits at scale](../architecture/overview.md#limits-at-scale)), so a
 deployment runs one process, with `role: all`, until the stores read the
 database per request. The roles and the election are in place for that step.
+
+### Postgres connections
+
+`stores.postgres.max_conns` (or `-postgres-max-conns`) is the most
+connections one process's pool holds, and `min_conns` (or
+`-postgres-min-conns`) how many it keeps open while idle. Left out, the pool
+takes `pool_max_conns` and `pool_min_conns` from the URL when it has them,
+and otherwise pgx's defaults: the larger of 4 and the process's CPUs, and
+none kept open. The stores, the run queue and the bus share the pool.
+
+Each process holds three connections beside its pool:
+
+| Connection | Held |
+|------------|------|
+| The bus's LISTEN | while anything reads the bus |
+| The change notices' LISTEN | while anything watches a store |
+| Elections: the leader's lock and every lease (a Slack app's Socket Mode connection) | for as long as the process campaigns, one however many leases it holds |
+
+So one process opens at most `max_conns + 3` connections, and a deployment
+the sum over its server and worker processes, plus what runs beside them:
+KEDA's scaler, when the chart's `worker.keda` is on, and a scheduled
+directory sync while it runs. Keep that sum under the database's
+`max_connections` less its reserved connections. Four server replicas and
+three workers at `max_conns: 10` open at most 7 x 13 = 91.
+
+`HUMAGEN_POSTGRES_URL` must reach Postgres in session mode: directly,
+through the Cloud SQL Auth Proxy, or through a pooler in session mode, such
+as PgBouncer with `pool_mode = session`. The leader and the leases hold
+session advisory locks, and the bus and the notices LISTEN, so a pooler in
+transaction mode, which hands a connection to another client between
+statements, breaks both.
+
+### Repository checkouts
+
+`checkouts` bounds a session's repositories in its runs' sandboxes
+([sessions](sessions.md#repositories-in-the-sandbox)). Each server process
+keeps the commits it downloaded in a cache on its own disk, at most
+`cache_bytes` as the disk charges them and `workspace_bytes` for one
+workspace, and downloads at most `fills` commits at once. One repository
+holds at most `repo_bytes` in `repo_files` files, and a run's repositories
+together at most `run_bytes`. A repository's download may take
+`repo_timeout`, and all of a run's `run_timeout`; the run waits that long at
+most before its first tool runs. `humagenctl config check` refuses a
+`workspace_bytes` that cannot hold one download in flight and a `run_bytes`
+below `repo_bytes`. The cache is per host, so each replica keeps its own.
+
+A checkout reads through a GitHub App token minted for that one repository
+with read permissions only. The server keeps it in memory for that
+repository and gives it to the next checkout while it outlives that
+checkout by a minute, so a busy repository is minted about one token an
+hour rather than one a checkout. Reuse widens nothing: whether the
+repository may be read is decided before each checkout, the token reads
+that one repository only, and a token GitHub refuses is dropped and minted
+again.
 
 ### Links on GitHub
 

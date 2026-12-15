@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -18,6 +19,7 @@ const (
 	markAsk    = "E2E-ASK"       // ask_person, then a text answer once the tool result is back
 	markTerm   = "E2E-SLOW-TERM" // the first call hangs until the caller goes; later calls answer
 	markKill   = "E2E-SLOW-KILL" // the same, for the crash case
+	markLoad   = "E2E-LOAD"      // a few text deltas over fakeModel.loadDelay, not recorded (load_test.go)
 	streamN    = 10              // text deltas markStream sends
 	streamGap  = 150 * time.Millisecond
 )
@@ -55,6 +57,10 @@ type fakeModel struct {
 	hung  map[string]bool // markers whose first call already hung
 	// started is told the replica name each time a call starts hanging.
 	started chan string
+	// loadDelay is how long a markLoad answer takes, its deltas spread over
+	// it. loadCalls counts those answers, which are not kept in calls.
+	loadDelay time.Duration
+	loadCalls atomic.Int64
 }
 
 func newFakeModel(t *testing.T) *fakeModel {
@@ -92,6 +98,11 @@ func (f *fakeModel) serve(replica string, w http.ResponseWriter, r *http.Request
 	}
 	raw, _ := io.ReadAll(r.Body)
 	body := string(raw)
+	if strings.Contains(body, markLoad) {
+		f.loadCalls.Add(1)
+		f.load(w)
+		return
+	}
 	marker := ""
 	for _, m := range []string{markCaller, markCallee, markTerm, markKill, markStream, markAsk} {
 		if strings.Contains(body, m) {
@@ -148,6 +159,20 @@ func (f *fakeModel) serve(replica string, w http.ResponseWriter, r *http.Request
 		sse.textBlock(0, func(delta func(string)) { delta("ok") })
 		sse.stop("end_turn")
 	}
+}
+
+// load answers a load test's turn: five text deltas over loadDelay.
+func (f *fakeModel) load(w http.ResponseWriter) {
+	const deltas = 5
+	sse := newSSE(w)
+	sse.start()
+	sse.textBlock(0, func(delta func(string)) {
+		for i := range deltas {
+			delta(fmt.Sprintf("part-%d ", i))
+			time.Sleep(f.loadDelay / deltas)
+		}
+	})
+	sse.stop("end_turn")
 }
 
 // sse writes Anthropic's streaming events.

@@ -119,6 +119,55 @@ Relative paths are from the Tiltfile that calls `humagen_dev`.
 | `strict_credentials` | `False` | `True` holds the API back while one is missing |
 | `extra_args` | none | More `humagenctl serve` flags; they win over the spec |
 
+## Load test
+
+The load test checks that more people need only more resources. It starts
+`REPLICAS` `humagenctl serve` processes on one Postgres in Docker, with the
+fake model from the two-replica check, so no model is called. Then `PEOPLE`
+people sign in and each keeps one console open for `DURATION`:
+
+```sh
+make load                                   # 20 people, 2 replicas, 2 minutes
+make load PEOPLE=200 REPLICAS=2 DURATION=5m
+HUMAGEN_E2E_POSTGRES_URL=postgres://... make load   # your own Postgres
+make load STATE=memory REPLICAS=1           # no Docker: one process, stores in memory
+```
+
+Each person sends the console's own requests at its own intervals
+(`apps/console/src`): the workspace run stream and the reads each run
+event causes 150 ms later, the sidebar's sessions, the alerts every 30 s,
+the notifications every 60 s, the projects, a message about once a minute,
+and a search about every five minutes. Most conversations start in the
+person's own project, as Home starts them; one in five is a shared thread
+in the workspace. Each person signs in as their own Tailscale login
+(`-auth=tailscale` on loopback), so each has a personal project. The random seed is fixed, so two runs send the same traffic.
+
+The test writes `bin/load-report.md`, with each replica's log beside it. The
+report gives each route's p50, p95 and p99, its errors and its refused
+writes. It also gives each replica's SQL statements per request and its
+connection pool use, read from its `/metrics` ([Metrics](../reference/metrics.md)).
+After the load, it sends ten requests of each route on their own and counts
+the statements each one took. The test fails when a person cannot sign in
+or a threshold is passed. When messaging is enabled, at least one person's stream must show a completed turn. A failed or stopped turn does not count. These variables set the thresholds and the traffic:
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `HUMAGEN_LOAD_P95` | `500ms` | Each list and poll route's p95 must be under this |
+| `HUMAGEN_LOAD_MAX_REFUSED` | `0` | Most writes that may be refused: 429, 5xx, or a limit or capacity code |
+| `HUMAGEN_LOAD_MAX_ERROR_RATE` | `0.001` | Largest share of requests that may fail |
+| `HUMAGEN_LOAD_MESSAGE_EVERY` | `1m` | Mean gap between one person's messages; `0` sends none |
+| `HUMAGEN_LOAD_SEARCH_EVERY` | `5m` | Mean gap between one person's searches; `0` sends none |
+| `HUMAGEN_LOAD_SHARED` | `0.2` | Share of new conversations started as a shared thread in the workspace's general channel; every console sees its runs |
+| `HUMAGEN_LOAD_MODEL_DELAY` | `1s` | How long the fake model takes to answer |
+| `HUMAGEN_LOAD_RAMP` | `30s`, or a quarter of the duration | People arrive spread over this |
+| `HUMAGEN_LOAD_POOL_MAX_CONNS` | the pgx default | Each replica's connection pool size (`pool_max_conns`) |
+| `HUMAGEN_LOAD_SEED` | `1` | The random seed |
+| `REPORT` | `bin/load-report.md` | Where the report is written |
+
+The driver, the replicas and Postgres share one machine, so read the
+numbers as a comparison between runs on the same machine. The load test
+runs only by hand: CI does not run it.
+
 ## Preview the documentation
 
 The documentation workflow checks the guide on pull requests and publishes changes from `main` to [docs.withhumagen.com](https://docs.withhumagen.com/).

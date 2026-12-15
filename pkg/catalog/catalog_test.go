@@ -465,3 +465,68 @@ func TestCatalogIndexChecksOwnerPublicationAndWithdrawal(t *testing.T) {
 		}
 	}
 }
+
+// vectorsIn counts a tenant's entries, and those with a vector.
+func vectorsIn(t *testing.T, s *Store, tenant string) (have, total int) {
+	t.Helper()
+	cs, err := s.Connectors(tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cs {
+		es, err := s.current(tenant, c.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range es {
+			total++
+			if e.vec != nil {
+				have++
+			}
+		}
+	}
+	return have, total
+}
+
+// A catalog several processes share: a process's indexer embeds only the
+// tenants it crawled, and does not sweep every tenant when it starts.
+// Sweeps, which one process runs, embeds what is left.
+func TestASharedCatalogLeavesTheWholeSweepToSweeps(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s, _ := Open(state.NewMemory())
+	// Another process crawled acme's warehouse.
+	seed(t, s)
+	e := &counting{Embedder: dense.NewHashing(64)}
+	s.ShareSweeps()
+	s.UseEmbedder(ctx, e, nil)
+
+	// This one crawls globex's.
+	if _, err := s.Declare("globex", Connector{Name: "lake", System: "bigquery", Owner: "bo", Project: "data"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Replace("globex", "lake", []Entry{table("ops.badges", "Visitor badges", Column{Name: "desk", Type: "STRING"})}, at); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if have, total := vectorsIn(t, s, "globex"); total > 0 && have == total {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the tenant this process crawled was not embedded")
+		}
+	}
+	if have, _ := vectorsIn(t, s, "acme"); have != 0 {
+		t.Fatalf("this process embedded %d of another process's entries", have)
+	}
+
+	sweeps, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.Sweeps(sweeps)
+	}()
+	embedded(t, s)
+	stop()
+	<-done
+}

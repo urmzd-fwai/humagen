@@ -31,6 +31,21 @@ dataGuard:
 
 The chart passes `-require-embedding-guard` and `-require-chat-guard` to the API and workers. Both workloads need binaries that accept these flags.
 
+### Capacity
+
+One guard pod answers `workers` times `threads` requests at once, and the guard answers that many times its pods. Raise these chart values as the API and workers grow. Defaults are one pod, one worker and one thread.
+
+| Chart value | Default | What it sets |
+| --- | --- | --- |
+| `dataGuard.replicas` | 1 | Guard pods. Ignored when `dataGuard.autoscaling.enabled` is on. |
+| `dataGuard.autoscaling` | off | A HorizontalPodAutoscaler on CPU, from `minReplicas` to `maxReplicas`. |
+| `dataGuard.workers` | 1 | Gunicorn worker processes per pod (`GUARD_WORKERS`). Each loads its own copy of the model. |
+| `dataGuard.threads` | 1 | Threads per worker (`GUARD_THREADS`). They share the worker's model. |
+| `dataGuard.cpuRequest`, `cpuLimit` | 500m, 2 | The detector runs one inference thread per whole CPU of the limit, shared among the workers. |
+| `dataGuard.memoryRequest`, `memoryLimit` | 2Gi, 4Gi | Raise them with `workers`. |
+
+Each API and worker process holds at most `system.spec.data_guard.max_conns` connections to the guard, 4 by default, for chat and for embeddings each. A request past the limit waits for a free connection. Raise it so that the processes together can use the guard's capacity.
+
 ## Chat requests
 
 Create the Secret named by `dataGuard.policySecret` with a `policy.json` key. Mount it only in the guard.

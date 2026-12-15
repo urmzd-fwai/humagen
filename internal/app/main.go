@@ -242,6 +242,7 @@ func serve(o Options, args []string, d serveDefaults) error {
 	}
 	requireChatGuard := fs.Bool("require-chat-guard", false, "require a verified data guard decision for every chat request")
 	requireEmbeddingGuard := fs.Bool("require-embedding-guard", false, "require a verified data guard decision for every configured embedding provider")
+	guardConns := fs.Int("data-guard-max-conns", dataguard.DefaultMaxConns, "the most connections this process holds to the data guard at once, for chat and for embeddings each (data_guard.max_conns); a request past it waits")
 	localTailscale := fs.Bool("development-tailscale-sign-in", false, "allow local development sign-in through Tailscale Serve on loopback")
 	authMode := fs.String("auth", authDefault, `who may call: "oidc" (or "okta") for SSO; "tailscale" behind local Tailscale Serve; "iap" behind Google Cloud Identity-Aware Proxy; "mock" for the loopback development identity provider; "dev" for a loopback preview with no sign-in`)
 	tenant := fs.String("tenant", "default", "tenant every caller is confined to, unless -tenant-claim is set")
@@ -272,10 +273,13 @@ func serve(o Options, args []string, d serveDefaults) error {
 	fs.Var(&specFiles, "f", "a spec file or directory of System and Platform documents (docs/reference/spec.md); repeatable. Flags win over it")
 	workspaceDir := fs.String("workspace", "", "directory agents write their files under. Empty means the user cache directory")
 	concurrency := fs.Int("concurrency", 4, "how many runs execute at once; a run that calls another agent needs a second")
+	scheduleCatchUp := fs.Duration("schedule-catch-up", spec.DefaultScheduleCatchUp, "how far back a process that becomes the leader fires the schedule occurrences that fell due while no process led, each once; 0 fires none, at most 24h")
 	roomCoalesce := fs.Int("room-coalesce-above", rooms.DefaultCoalesceAbove, "readers of one conversation on this server above which each is sent at once only what involves them, and the rest as a page")
 	roomTail := fs.Duration("room-tail-interval", rooms.DefaultTailInterval, "how often a large conversation's page is sent")
 	roomRate := fs.Int("room-max-runs-per-minute", rooms.DefaultRoomRunsPerMinute, "most runs one conversation starts in any minute")
 	personRuns := fs.Int("room-max-runs-per-person", rooms.DefaultPersonRuns, "most runs one person has in flight at once")
+	personPosts := fs.Int("room-max-messages-per-person", rooms.DefaultPersonPostsPerMinute, "most messages one person posts in a workspace's threads in any minute; shared by every replica on Postgres stores")
+	projectPosts := fs.Int("room-max-messages-per-project", rooms.DefaultProjectPostsPerMinute, "most messages one project, its root included, takes in any minute; shared by every replica on Postgres stores")
 	drainGrace := fs.Duration("drain-grace", spec.DefaultDrainGrace, "after SIGTERM, how long runs in flight may finish before what is left is handed back for another process to resume")
 	shutdownTimeout := fs.Duration("shutdown-timeout", spec.DefaultShutdownTimeout, "once the drain is over, how long open requests and event streams may take to end")
 	busKind := fs.String("bus", "", `the event bus: "memory", for one process, or "postgres", on the stores' database. Empty means postgres with -state=postgres, and memory otherwise`)
@@ -355,6 +359,9 @@ func serve(o Options, args []string, d serveDefaults) error {
 	}
 	if err := spec.CheckGitHubLinks(*githubLinks); err != nil {
 		return err
+	}
+	if *scheduleCatchUp < 0 || *scheduleCatchUp > spec.MaxScheduleCatchUp {
+		return fmt.Errorf("-schedule-catch-up %s is outside 0 to %s", *scheduleCatchUp, spec.MaxScheduleCatchUp)
 	}
 	a2a := file.cfg.System.Spec.Server.A2A
 	if err := a2a.Check(*publicURL, *authMode); err != nil {
@@ -488,8 +495,11 @@ func serve(o Options, args []string, d serveDefaults) error {
 	guardedEmbedding := *requireEmbeddingGuard || primarySignIn || guardURL != ""
 	var embedder *dataguard.Embedding
 	var unprotectedEmbedder knowledge.Embedder
+	if *guardConns < 1 || *guardConns > dataguard.MaxConns {
+		return fmt.Errorf("-data-guard-max-conns=%d is outside 1 to %d", *guardConns, dataguard.MaxConns)
+	}
 	if guardedEmbedding {
-		embedder, err = openProtectedEmbedder(ctx, file, getenv)
+		embedder, err = openProtectedEmbedder(ctx, file, getenv, dataguard.WithMaxConns(*guardConns))
 	} else {
 		unprotectedEmbedder, err = openUnprotectedEmbedder(ctx, o, file, getenv)
 	}
@@ -517,7 +527,7 @@ func serve(o Options, args []string, d serveDefaults) error {
 	if guardedChat {
 		var client *dataguard.Client
 		if guardURL != "" {
-			client, err = dataguard.NewClient(guardURL, getenv("HUMAGEN_DATA_GUARD_TLS"))
+			client, err = dataguard.NewClient(guardURL, getenv("HUMAGEN_DATA_GUARD_TLS"), dataguard.WithMaxConns(*guardConns))
 			if err != nil {
 				return err
 			}
@@ -565,10 +575,14 @@ func serve(o Options, args []string, d serveDefaults) error {
 		checks = append(checks, ready.Check{Name: "iap-keys", Probe: authn.SignInReady})
 	}
 	gate := ready.New(log, checks...)
-	elector, err := openLeader(stateKind, getenv, log)
+	// One connection holds this process's elections: the leadership and
+	// every Slack app's lease.
+	elections, err := openSession(stateKind, getenv)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = elections.Close() }()
+	elector := openLeader(elections, log)
 	connectionAuth, err := connectionAuthorization(ctx, file.cfg.System, keys, getenv, log)
 	if err != nil {
 		return err
@@ -586,6 +600,10 @@ func serve(o Options, args []string, d serveDefaults) error {
 			log.Warn("telemetry could not finish exporting", "error", err)
 		}
 	}()
+	checkoutLimits, err := file.cfg.System.Spec.Checkouts.Limits()
+	if err != nil {
+		return err
+	}
 	sessionAccess := make(map[string]*spec.SessionAccess)
 	for _, workspace := range file.cfg.Platforms {
 		if access := workspace.Spec.Workspace.SessionAccess; access != nil {
@@ -593,6 +611,7 @@ func serve(o Options, args []string, d serveDefaults) error {
 		}
 	}
 	cfg := platform.Config{
+		Checkouts:            checkoutLimits,
 		SessionAccess:        sessionAccess,
 		RequirePrimaryPerson: primarySignIn,
 		A2APeers:             file.cfg.System.Spec.A2APeers,
@@ -638,11 +657,13 @@ func serve(o Options, args []string, d serveDefaults) error {
 		SandboxOnHost:        sandboxing.onHost(),
 		SandboxImages:        sandboxing.images(),
 		Concurrency:          *concurrency,
+		ScheduleCatchUp:      *scheduleCatchUp,
 		Role:                 role,
 		Leader:               elector,
 		// How a conversation with many readers is read and admitted.
-		Rooms: rooms.Config{CoalesceAbove: *roomCoalesce, TailInterval: *roomTail, RoomRunsPerMinute: *roomRate, PersonRuns: *personRuns},
-		Ext:   ext,
+		Rooms: rooms.Config{CoalesceAbove: *roomCoalesce, TailInterval: *roomTail, RoomRunsPerMinute: *roomRate, PersonRuns: *personRuns,
+			PersonPostsPerMinute: *personPosts, ProjectPostsPerMinute: *projectPosts},
+		Ext: ext,
 		// What a person a client's own connector maps holds: the roles
 		// the policy grants their subject, as for every other caller.
 		Policy: pol,
@@ -837,14 +858,12 @@ func serve(o Options, args []string, d serveDefaults) error {
 					appURL = "http://" + mln.Addr().String()
 				}
 				key := app.leaseKey()
-				lease, err := openLease(stateKind, getenv, log, key, func() time.Duration {
+				lease := openLease(elections, log, key, func() time.Duration {
 					return time.Duration(slackHeld.Load()) * slackLeaseDelay
 				})
-				if err == nil {
-					err = runLeased(ctx, lease, &slackHeld, log, key, func(ctx context.Context) error {
-						return app.run(ctx, appURL, *publicURL, log)
-					})
-				}
+				err := runLeased(ctx, lease, &slackHeld, log, key, func(ctx context.Context) error {
+					return app.run(ctx, appURL, *publicURL, log)
+				})
 				if err != nil {
 					log.Error("slack app is off", "tenant", app.tenant, "error", err)
 				}

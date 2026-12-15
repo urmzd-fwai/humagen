@@ -185,9 +185,11 @@ type Store struct {
 	kept *state.Table[record]
 	dir  *state.Tenants
 	read *readCache
-	mu   sync.RWMutex // guards dense
+	mu   sync.RWMutex // guards dense and shared
 	// dense is the embedder; nil is lexical only.
 	dense *denseIndex
+	// shared leaves the sweep of every tenant to Sweeps (ShareSweeps).
+	shared bool
 }
 
 // NewStore returns a store in this process's memory.
@@ -486,7 +488,7 @@ func (s *Store) Replace(tenant, name string, crawled []Entry, at time.Time) (Con
 	if err != nil {
 		return Connector{}, err
 	}
-	s.nudge()
+	s.nudge(tenant)
 	return updated, nil
 }
 

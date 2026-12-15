@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/urmzd/humagen/pkg/state/statetest"
@@ -236,5 +237,159 @@ func TestLeasesSpreadAcrossProcesses(t *testing.T) {
 	})
 	if procs[0].held.Load() != 1 || procs[1].held.Load() != 1 {
 		t.Fatalf("held: %d and %d, want one each", procs[0].held.Load(), procs[1].held.Load())
+	}
+}
+
+// session is one process's Session on the pool's database, with the number
+// of connections it has opened.
+func session(t *testing.T, pool *pgxpool.Pool) (*Session, *atomic.Int32) {
+	t.Helper()
+	s, err := NewSession(pool.Config().ConnConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opened atomic.Int32
+	connect := s.connect
+	s.connect = func(ctx context.Context) (*pgx.Conn, error) {
+		opened.Add(1)
+		return connect(ctx)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s, &opened
+}
+
+// holders are the backends that hold an elector's lock in the pool's
+// schema: the leader's or a lease's.
+func holders(t *testing.T, pool *pgxpool.Pool) []int32 {
+	t.Helper()
+	rows, err := pool.Query(t.Context(), `
+		SELECT DISTINCT pid FROM pg_locks
+		WHERE locktype = 'advisory' AND granted AND classid IN ($1::oid, $2::oid)
+		  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+		int64(LockClass), int64(KeyClass))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pids, err := pgx.CollectRows(rows, pgx.RowTo[int32])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pids
+}
+
+// One process holds the leadership and its leases on one connection.
+func TestOneSessionHoldsTheLeaderAndEveryLease(t *testing.T) {
+	pool := statetest.Pool(t)
+	s, opened := session(t, pool)
+	var lt, lm, at, am, bt, bm atomic.Int32
+	lead := campaign(t, s.Elector(WithInterval(tick)), &lt, &lm)
+	a := campaign(t, s.Elector(WithInterval(tick), WithKey("slack-app:acme")), &at, &am)
+	b := campaign(t, s.Elector(WithInterval(tick), WithKey("slack-app:globex")), &bt, &bm)
+	eventually(t, "the leadership and both leases", func() bool {
+		return lead.leading.Load() && a.leading.Load() && b.leading.Load()
+	})
+	if pids := holders(t, pool); len(pids) != 1 {
+		t.Fatalf("the locks are held by %d backends, want 1: %v", len(pids), pids)
+	}
+	if n := opened.Load(); n != 1 {
+		t.Fatalf("the process opened %d connections, want 1", n)
+	}
+}
+
+// A follower asks for the lock every interval on the one connection its
+// process keeps, rather than on a new one each time.
+func TestAFollowerAsksOnOneConnection(t *testing.T) {
+	pool := statetest.Pool(t)
+	var together, most atomic.Int32
+	a := campaign(t, elector(t, pool), &together, &most)
+	eventually(t, "a to lead", a.leading.Load)
+	s, opened := session(t, pool)
+	b := campaign(t, s.Elector(WithInterval(tick)), &together, &most)
+	var kt, km atomic.Int32
+	campaign(t, s.Elector(WithInterval(tick), WithKey("slack-app:acme")), &kt, &km)
+	time.Sleep(15 * tick)
+	if b.leading.Load() {
+		t.Fatal("b leads while a holds the lock")
+	}
+	if n := opened.Load(); n != 1 {
+		t.Fatalf("the follower opened %d connections in 15 intervals, want 1", n)
+	}
+}
+
+// Two electors of one process on one key: a session lock is granted again
+// on the connection that holds it, so the session refuses the second.
+func TestOneProcessHoldsAKeyOnce(t *testing.T) {
+	pool := statetest.Pool(t)
+	s, _ := session(t, pool)
+	var together, most atomic.Int32
+	a := campaign(t, s.Elector(WithInterval(tick), WithKey("slack-app:acme")), &together, &most)
+	b := campaign(t, s.Elector(WithInterval(tick), WithKey("slack-app:acme")), &together, &most)
+	eventually(t, "a holder", func() bool { return a.leading.Load() || b.leading.Load() })
+	time.Sleep(10 * tick)
+	if most.Load() != 1 {
+		t.Fatalf("%d electors of one process held one key at once", most.Load())
+	}
+	holder, other := a, b
+	if b.leading.Load() {
+		holder, other = b, a
+	}
+	holder.stop()
+	<-holder.done
+	eventually(t, "the other elector to take the key over", other.leading.Load)
+	if most.Load() != 1 {
+		t.Fatalf("%d electors of one process held one key at once", most.Load())
+	}
+}
+
+// The session's connection is killed: every term on it ends, the session
+// opens a new connection, and each lock is held again, never twice at once.
+func TestLosingTheSessionEndsEveryTermOnIt(t *testing.T) {
+	pool := statetest.Pool(t)
+	s, opened := session(t, pool)
+	var lt, lm, kt, km atomic.Int32
+	lead := campaign(t, s.Elector(WithInterval(tick)), &lt, &lm)
+	lease := campaign(t, s.Elector(WithInterval(tick), WithKey("slack-app:acme")), &kt, &km)
+	eventually(t, "both to lead", func() bool { return lead.leading.Load() && lease.leading.Load() })
+	pids := holders(t, pool)
+	if len(pids) != 1 {
+		t.Fatalf("the locks are held by %d backends, want 1", len(pids))
+	}
+	if _, err := pool.Exec(t.Context(), `SELECT pg_terminate_backend($1)`, pids[0]); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "both terms to end and start again", func() bool {
+		return lead.terms.Load() >= 2 && lease.terms.Load() >= 2 && lead.leading.Load() && lease.leading.Load()
+	})
+	if lm.Load() != 1 || km.Load() != 1 {
+		t.Fatalf("a lock was led twice at once: leader %d, lease %d", lm.Load(), km.Load())
+	}
+	if n := opened.Load(); n != 2 {
+		t.Fatalf("the process opened %d connections, want 2", n)
+	}
+	if pids := holders(t, pool); len(pids) != 1 {
+		t.Fatalf("after the loss the locks are held by %d backends, want 1", len(pids))
+	}
+}
+
+// A closed session ends its terms, holds no connection and asks for
+// nothing more; another process takes over.
+func TestAClosedSessionEndsItsTerms(t *testing.T) {
+	pool := statetest.Pool(t)
+	s, _ := session(t, pool)
+	var together, most atomic.Int32
+	a := campaign(t, s.Elector(WithInterval(tick)), &together, &most)
+	eventually(t, "a to lead", a.leading.Load)
+	b := campaign(t, elector(t, pool), &together, &most)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a's term to end", func() bool { return !a.leading.Load() })
+	eventually(t, "b to take over", b.leading.Load)
+	time.Sleep(5 * tick)
+	if s.connected() {
+		t.Fatal("a closed session opened a connection")
+	}
+	if most.Load() != 1 {
+		t.Fatalf("%d processes led at once", most.Load())
 	}
 }

@@ -356,7 +356,7 @@ func runAuthz(args []string, stdout io.Writer, getenv func(string) string) error
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), state.Timeout)
 		defer cancel()
-		pool, err := openPostgresPool(ctx, getenv, nil)
+		pool, err := openPostgresPool(ctx, getenv, nil, 0, 0)
 		if err != nil {
 			return err
 		}

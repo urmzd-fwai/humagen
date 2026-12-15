@@ -1,4 +1,4 @@
-.PHONY: all init build release-build kind test integration lint fmt check start dev dev-live dev-signin web tilt screens showcase showcase-frames up down chart-check image client client-check spec-lint oag-install slack-manifest slack-diff slack-push distribution
+.PHONY: all init build release-build kind test integration load lint fmt check start dev dev-live dev-signin web tilt screens showcase showcase-frames up down chart-check image client client-check spec-lint oag-install slack-manifest slack-diff slack-push distribution
 
 BIN := humagenctl
 
@@ -50,6 +50,16 @@ integration:
 	$(COMPOSE) --profile integration up -d --wait orchestration-postgres
 	HUMAGEN_RUNS_POSTGRES_TEST_URL=postgres://orchestration:orchestration@localhost:$${HUMAGEN_RUNS_POSTGRES_PORT:-5433}/orchestration?sslmode=disable \
 	go test -race -count=1 ./internal/legacy/...
+
+# The load test (docs/guides/develop.md#load-test): REPLICAS servers on one
+# Postgres in Docker with a fake model, PEOPLE people each driving one open
+# console, for DURATION. Writes bin/load-report.md and fails when a threshold
+# is passed. STATE=memory REPLICAS=1 runs without Docker.
+PEOPLE ?= 20
+REPLICAS ?= 2
+DURATION ?= 2m
+load:
+	PEOPLE=$(PEOPLE) REPLICAS=$(REPLICAS) DURATION=$(DURATION) scripts/load.sh
 
 lint:
 	golangci-lint run

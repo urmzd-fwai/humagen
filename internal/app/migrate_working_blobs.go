@@ -35,7 +35,7 @@ func migrateWorkingBlobs(ctx context.Context, args []string, out io.Writer, gete
 	default:
 		return fmt.Errorf("migrate working-blobs: unsupported storage kind %q", *storage.kind)
 	}
-	pool, err := openPostgresPool(ctx, getenv, nil)
+	pool, err := openPostgresPool(ctx, getenv, nil, 0, 0)
 	if err != nil {
 		return err
 	}

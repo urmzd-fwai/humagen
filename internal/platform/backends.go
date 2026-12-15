@@ -366,6 +366,7 @@ func (p *Platform) openStores(cfg Config) error {
 	p.Accounts = accounts.Open(perRequest)
 	p.connectionHealth = state.NewTable[connectionObservation](perRequest, "connection_health")
 	p.deliveryFailures = state.NewTable[deliveryFailure](perRequest, "delivery_failures")
+	p.egressPauses = state.NewTable[egressguard.Pause](perRequest, "egress_pauses")
 	p.memoryFailures = egressguard.NewMemoryFailures()
 	// A nil table counts nothing, so automatic review would never pause:
 	// without a store, the count is kept in memory.

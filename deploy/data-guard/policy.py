@@ -1,6 +1,7 @@
 """Evaluate the tenant dictionary and project destinations inside the guard."""
 import json
 import re
+import threading
 import unicodedata
 from pathlib import Path
 from typing import NamedTuple
@@ -175,6 +176,10 @@ class PolicyFile:
         self.path = Path(path)
         self.destinations = destinations
         self.raw = None
+        # A worker with several threads reads the file from each: one policy
+        # object per version, so a decision's check that the policy did not
+        # change while it ran compares like with like.
+        self.lock = threading.Lock()
         self.get()
 
     def get(self):
@@ -184,7 +189,8 @@ class PolicyFile:
             raw = handle.read(1048577)
         if len(raw) > 1048576:
             invalid()
-        if self.raw != raw:
-            policy = Policy(json.loads(raw, object_pairs_hook=unique), self.destinations)
-            self.policy, self.raw = policy, raw
-        return self.policy
+        with self.lock:
+            if self.raw != raw:
+                policy = Policy(json.loads(raw, object_pairs_hook=unique), self.destinations)
+                self.policy, self.raw = policy, raw
+            return self.policy

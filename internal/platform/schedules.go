@@ -86,6 +86,7 @@ func (a About) validate() error {
 //
 //	<tenant>/<name>          a schedule (storedSchedule)
 //	<tenant>/#count          how many schedules the tenant holds
+//	<tenant>/#cursor:<name>  where the clock is in the schedule (scheduleCursor)
 //	""/name:<name>           which tenant holds a name (nameClaim)
 //	""/tenant:<tenant>       the directory of tenants (state.Tenants)
 //	""/converted:v1          that names held before claims were kept are claimed
@@ -102,8 +103,9 @@ type Schedules struct {
 	// the connector forgets where it was in the old expression and starts
 	// the new one from now, as it does for a resumed schedule. Otherwise an
 	// edit from "daily" to "every minute" would catch up on every minute
-	// since the last daily run. It is the connector's own memory: dropped
-	// with the process, as the connector's place in each schedule is.
+	// since the last daily run. It is the connector's own memory, dropped
+	// with the process; a new leader does not use a cursor kept at the
+	// schedule's version before the edit either (scheduleCursor).
 	mu   sync.Mutex
 	read time.Time
 }
@@ -123,6 +125,24 @@ const (
 )
 
 func claimKey(name string) string { return "name:" + name }
+
+// cursorPrefix starts the key of each schedule's cursor. It starts with "#",
+// as the count's does, so no schedule's name can be one.
+const cursorPrefix = "#cursor:"
+
+func cursorKey(name string) string { return cursorPrefix + name }
+
+// scheduleCursor is where the clock is in a schedule: the last occurrence it
+// fired, or when it first read the schedule, and the version of the
+// schedule's record it read then. A new leader starts the schedule there,
+// so it fires what fell due while no process led (scheduleClock). Any
+// write to the schedule moves its record to another version, which the
+// cursor then no longer names: an edited, paused or resumed schedule starts
+// from when it is next read, as it always has.
+type scheduleCursor struct {
+	At      time.Time `json:"at"`
+	Version int64     `json:"version"`
+}
 
 // nameClaim is which tenant holds a schedule's name, and since when.
 type nameClaim struct {
@@ -251,31 +271,74 @@ func (s *Schedules) lookup(tenant, name string) (storedSchedule, int64, error) {
 
 // all reads every schedule of a tenant, by name.
 func (s *Schedules) all(tenant string) ([]storedSchedule, error) {
-	var out []storedSchedule
+	read, _, err := s.scan(tenant)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]storedSchedule, len(read))
+	for i, r := range read {
+		out[i] = r.storedSchedule
+	}
+	return out, nil
+}
+
+// versioned is a schedule as it is written and the version of its record.
+type versioned struct {
+	storedSchedule
+	version int64
+}
+
+// scan reads every schedule of a tenant, by name, each with its version, and
+// the clock's cursors kept beside them, by schedule. One read gives both:
+// they share the tenant's records.
+func (s *Schedules) scan(tenant string) ([]versioned, map[string]scheduleCursor, error) {
+	var out []versioned
+	cursors := map[string]scheduleCursor{}
 	after := ""
 	for {
 		page, next, err := s.rec.list(tenant, state.Query{After: after, Limit: state.MaxList})
 		if err != nil {
-			return nil, fmt.Errorf("platform: read schedules: %w", err)
+			return nil, nil, fmt.Errorf("platform: read schedules: %w", err)
 		}
 		for _, r := range page {
+			if name, ok := strings.CutPrefix(r.Key, cursorPrefix); ok {
+				var c scheduleCursor
+				// A cursor that does not read is no cursor: the schedule
+				// starts from when it is read, as before cursors were kept.
+				if json.Unmarshal(r.Value, &c) == nil && len(cursors) < MaxSchedules {
+					cursors[name] = c
+				}
+				continue
+			}
 			if strings.HasPrefix(r.Key, "#") {
 				continue
 			}
 			var sc storedSchedule
 			if err := json.Unmarshal(r.Value, &sc); err != nil {
-				return nil, fmt.Errorf("platform: schedule %q/%q: %w", tenant, r.Key, err)
+				return nil, nil, fmt.Errorf("platform: schedule %q/%q: %w", tenant, r.Key, err)
 			}
-			out = append(out, sc)
+			out = append(out, versioned{storedSchedule: sc, version: r.Version})
 		}
 		if len(out) > MaxSchedules {
-			return nil, fmt.Errorf("%w: %q holds more than %d schedules", state.ErrTooMany, tenant, MaxSchedules)
+			return nil, nil, fmt.Errorf("%w: %q holds more than %d schedules", state.ErrTooMany, tenant, MaxSchedules)
 		}
 		if next == "" {
-			return out, nil
+			return out, cursors, nil
 		}
 		after = next
 	}
+}
+
+// keepCursor writes where the clock is in one of a tenant's schedules.
+func (s *Schedules) keepCursor(tenant, name string, c scheduleCursor) error {
+	op, err := recordOp(tenant, cursorKey(name), c, 0)
+	if err != nil {
+		return err
+	}
+	if err := s.rec.write(op); err != nil {
+		return fmt.Errorf("platform: keep the place in schedule %q: %w", name, err)
+	}
+	return nil
 }
 
 // count reads how many schedules a tenant holds, and the version of the
@@ -458,7 +521,9 @@ func (s *Schedules) create(sc cron.Schedule, about About, paused bool) error {
 		if err != nil {
 			return err
 		}
-		if err := s.rec.write(rec, cnt); err != nil {
+		// A schedule of this name removed before starts its record's
+		// versions again, so a cursor it left must not name the new one.
+		if err := s.rec.write(rec, cnt, state.Delete(sc.Tenant, cursorKey(sc.Name))); err != nil {
 			if errors.Is(err, state.ErrConflict) {
 				return err
 			}
@@ -567,7 +632,7 @@ func (s *Schedules) Remove(tenant, name string) error {
 		if r.About.Managed != "" {
 			return fmt.Errorf("%w: remove %q from the file first", ErrScheduleManaged, name)
 		}
-		ops := []state.Op{state.DeleteAt(tenant, name, v)}
+		ops := []state.Op{state.DeleteAt(tenant, name, v), state.Delete(tenant, cursorKey(name))}
 		var n int
 		if cv, err := s.rec.lookup(tenant, scheduleCount, &n); err == nil {
 			op, err := recordOp(tenant, scheduleCount, max(n-1, 0), cv)

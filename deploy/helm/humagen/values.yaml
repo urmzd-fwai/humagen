@@ -74,6 +74,21 @@ system:
       # policy_file: /etc/humagen/policy.authz
     # For memory, set kind: memory and postgres: null. Null store entries are
     # omitted from the spec, including when an upgrade reuses old values.
+    #
+    # HUMAGEN_POSTGRES_URL must reach Postgres in session mode: directly,
+    # through the Cloud SQL Auth Proxy, or through a pooler in session mode.
+    # The leader's and the Slack apps' advisory locks and the bus's LISTEN
+    # break behind a pooler in transaction mode.
+    #
+    # Each pod's connection pool, server and worker alike (docs/reference/
+    # spec.md#postgres-connections). Left out, pool_max_conns in the URL, or
+    # the larger of 4 and the node's CPUs. Each pod holds 3 connections more
+    # than max_conns: keep (server pods + worker pods) x (max_conns + 3),
+    # plus one for KEDA, under the database's max_connections.
+    #   postgres:
+    #     url: {ref: env:HUMAGEN_POSTGRES_URL}
+    #     max_conns: 10
+    #     min_conns: 2
     stores:
       kind: postgres
       postgres: {url: {ref: env:HUMAGEN_POSTGRES_URL}}
@@ -114,6 +129,11 @@ system:
     # The workspace defaults to the volume (the image points the user cache
     # directory into /var/lib/humagen).
     execution:
+      # Turns one process (a server pod or a worker pod) runs at once. A run
+      # that calls another agent waits in one place while its callee runs in
+      # another. KEDA keeps about one worker per this many queued runs,
+      # unless worker.keda.targetQueryValue says otherwise.
+      concurrency: 4
       max_depth: 4
       max_fan_out: 16
     # Where a run's tools execute: the file tools, the shell and stdio MCP
@@ -374,9 +394,10 @@ worker:
     maxReplicaCount: 4
     pollingInterval: 15
     cooldownPeriod: 300
-    # Rows per worker: set it to execution.concurrency, the turns one
-    # process runs at once.
-    targetQueryValue: 4
+    # Rows per worker. Empty follows system.spec.execution.concurrency, the
+    # turns one process runs at once (4 when left out), so the two never
+    # drift apart.
+    targetQueryValue: ""
     connectionSecretKey: HUMAGEN_POSTGRES_URL
     # The worker container's variable that holds the connection string,
     # such as HUMAGEN_POSTGRES_URL set in extraEnv. KEDA reads it from the
@@ -540,11 +561,37 @@ affinity: {}
 
 # The CPU privacy detector runs offline in a separate pod. The release image
 # includes the model. Set modelClaim for a read-only external model instead.
-# The CPU limit is 2, or cpuRequest when it is larger. The detector runs one
-# thread per whole CPU of the limit, so a larger request inspects faster.
+#
+# A pod answers workers x threads requests at once, and the guard answers
+# that many times its replicas. Each worker process loads its own copy of
+# the model, so raise memoryRequest and memoryLimit with workers; the threads
+# of one worker share its model. The detector runs one inference thread per
+# whole CPU of the limit, shared among the workers. The CPU limit is
+# cpuLimit, or else 2, or cpuRequest when that is larger.
+#
+# Each server and worker process holds at most system.spec.data_guard.
+# max_conns connections to the guard (4 when left out), for chat and for
+# embeddings each: raise it with the guard's replicas x workers x threads.
 dataGuard:
   enabled: false
+  # Ignored when autoscaling is on: the autoscaler sets the count.
+  replicas: 1
+  # Gunicorn worker processes per pod, 1 to 64.
+  workers: 1
+  # Threads per worker, 1 to 64.
+  threads: 1
   cpuRequest: 500m
+  # Empty is 2, or cpuRequest when that is larger. At least cpuRequest.
+  cpuLimit: ""
+  memoryRequest: 2Gi
+  memoryLimit: 4Gi
+  # A HorizontalPodAutoscaler for the detector on CPU. The Deployment then
+  # omits replicas.
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
   image: ""
   modelClaim: ""
   policySecret: ""

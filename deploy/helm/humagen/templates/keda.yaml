@@ -6,6 +6,10 @@ worker container (a passwordless URL, such as IAM sign-in through the Cloud
 SQL Auth Proxy). Needs KEDA's CRDs in the cluster. */}}
 {{- $w := .Values.worker | default dict -}}
 {{- $k := $w.keda | default dict -}}
+{{- /* One worker per execution.concurrency queued runs, the turns one
+process runs at once, unless targetQueryValue says otherwise. */}}
+{{- $concurrency := int (dig "spec" "execution" "concurrency" 4 (.Values.system | default dict) | default 4) -}}
+{{- $target := $k.targetQueryValue | default $concurrency -}}
 {{- if and $w.enabled $k.enabled }}
 {{- if not $k.connectionFromEnv }}
 {{- $secret := required "worker.keda.enabled needs existingSecret or worker.keda.connectionFromEnv: KEDA reads the Postgres connection string from one" .Values.existingSecret -}}
@@ -38,7 +42,7 @@ spec:
   triggers:
     - type: postgresql
       metadata:
-        targetQueryValue: {{ $k.targetQueryValue | toString | quote }}
+        targetQueryValue: {{ $target | toString | quote }}
         query: {{ $k.query | quote }}
         {{- with $k.connectionFromEnv }}
         connectionFromEnv: {{ . | quote }}

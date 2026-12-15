@@ -211,7 +211,8 @@ parameters of each route.
 
 - A request body is at most 1 MiB, except on routes that take uploads, which say their own limit.
 - A person posts at most 30 thread messages a minute, and a project takes at
-  most 120. A post over that answers `429`.
+  most 120, unless the deployment sets other limits in `rooms`
+  ([configuration](../reference/spec.md#rooms)). A post over that answers `429`.
 - A conversation starts at most 600 runs a minute, and a person has at most 25
   runs in flight. The deployment sets both in `rooms`
   ([configuration](../reference/spec.md)). Both answer `429`, and the

@@ -321,3 +321,72 @@ func TestIndexRequiresCurrentSourceOwnerAuthorAndEditor(t *testing.T) {
 		})
 	}
 }
+
+// embeddedIn counts a tenant's passages, and those with a vector from model.
+func embeddedIn(t *testing.T, s *Store, tenant, model string) (have, total int) {
+	t.Helper()
+	srcs, _, err := s.sources(tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, meta := range srcs {
+		src, err := s.current(tenant, meta.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range src.passages {
+			total++
+			if p.vec != nil && p.model == model {
+				have++
+			}
+		}
+	}
+	return have, total
+}
+
+// A store several processes share: a process's indexer embeds only the
+// tenants it wrote, and does not sweep every tenant when it starts. Sweeps,
+// which one process runs, embeds what is left.
+func TestASharedStoreLeavesTheWholeSweepToSweeps(t *testing.T) {
+	s, err := Open(state.NewMemory())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another process wrote acme's runbooks.
+	seedRotation(t, s)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e := hashing(256)
+	s.ShareSweeps()
+	s.UseEmbedder(ctx, e, nil)
+
+	// This one writes globex's.
+	at := time.Unix(0, 0).UTC()
+	if _, err := s.Create("globex", "notes", "", "bo", at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Add("globex", "notes", "Badges", "doc://badges", "Visitors collect a badge at the front desk.", "bo", at); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if have, total := embeddedIn(t, s, "globex", e.Model()); total > 0 && have == total {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the tenant this process wrote was not embedded")
+		}
+	}
+	if have, _ := embeddedIn(t, s, "acme", e.Model()); have != 0 {
+		t.Fatalf("this process embedded %d of another process's passages", have)
+	}
+
+	sweeps, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.Sweeps(sweeps)
+	}()
+	indexed(t, s, e.Model())
+	stop()
+	<-done
+}
