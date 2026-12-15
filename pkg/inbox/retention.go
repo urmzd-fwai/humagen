@@ -138,6 +138,10 @@ func (x *tx) drop(id string, before time.Time) (bool, error) {
 	at := stamp(m.At)
 	x.del(allKey(at, id))
 	x.del(liveKey(at, id))
+	// A route an older writer left behind goes with the message.
+	for _, r := range routesOf(m) {
+		x.del(routeKey(r, at, id))
+	}
 	x.del(retainKey(m))
 	x.del(ptrKey(id))
 	var ref keyRef

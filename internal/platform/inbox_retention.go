@@ -26,7 +26,8 @@ func nearlyFull(held, limit int) bool { return limit > 0 && held >= limit-limit/
 
 // retainInbox drops from every workspace's inbox what was settled for
 // everyone, resolved, dismissed or withdrawn, longer ago than its
-// retention (inbox.Store.Retain). What a step could not write is tried
+// retention (inbox.Store.Retain), and files what is open under its routes
+// when an older release raised some of it (inbox.Store.Reroute). What a step could not write is tried
 // again at the next pass. A pass stops between workspaces once ctx is done.
 func (p *Platform) retainInbox(ctx context.Context) {
 	now := p.now()
@@ -108,6 +109,14 @@ func (p *Platform) retainInbox(ctx context.Context) {
 		}
 		if err != nil {
 			p.log.Warn("platform: inbox retention could not be written; the next pass tries again", "tenant", tenant, "error", err)
+		}
+		// What a release before routes, or one running beside this one
+		// during an upgrade, raised is filed under its routes, so a page
+		// reads a person's routes in place of every open message again.
+		if routed, err := p.Inbox.Reroute(tenant); err != nil {
+			p.log.Warn("platform: the inbox could not be filed by recipient; pages scan until the next pass", "tenant", tenant, "error", err)
+		} else if !routed {
+			p.log.Info("platform: the inbox is still being written by an older release; pages scan until the next pass", "tenant", tenant)
 		}
 	}
 }

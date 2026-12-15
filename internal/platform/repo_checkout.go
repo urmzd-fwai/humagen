@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	ghtransport "github.com/urmzd/humagen-sdk/orchestration/connectors/github"
 	"github.com/urmzd/humagen-sdk/orchestration/isolation"
@@ -56,34 +55,15 @@ const (
 	RepoCheckoutManifest = RepoCheckoutDir + "/checkouts.json"
 )
 
-// Bounds on a run's repositories.
-const (
-	// MaxCheckoutBytes is the most one repository's files hold.
-	MaxCheckoutBytes = 256 << 20
-	// MaxCheckoutFiles is the most files one repository holds.
-	MaxCheckoutFiles = 20_000
-	// MaxCheckoutFileBytes is the largest file checked out; a larger one is
-	// skipped and listed.
-	MaxCheckoutFileBytes = 8 << 20
-	// MaxRunCheckoutBytes is the most all of a run's repositories hold
-	// together.
-	MaxRunCheckoutBytes = 1 << 30
-	// CheckoutTimeout bounds one repository's download.
-	CheckoutTimeout = 2 * time.Minute
-	// RunCheckoutTimeout bounds all of a run's checkouts, so a run waits at
-	// most this long for its repositories before its first tool runs.
-	RunCheckoutTimeout = 4 * time.Minute
-	// MaxCheckoutCacheBytes bounds the commits kept on one host, as the
-	// cache charges them (blocks and inodes, pkg/checkouts).
-	MaxCheckoutCacheBytes = 8 << 30
-	// MaxCheckoutTenantBytes is one workspace's share of them.
-	MaxCheckoutTenantBytes = 2 << 30
-	// MaxCheckoutFills is how many commits one host downloads at once.
-	MaxCheckoutFills = 4
-	// checkoutReserve is what a download in flight is charged: the most
-	// one repository's checkout can take on disk.
-	checkoutReserve = MaxCheckoutBytes + MaxCheckoutFiles*checkouts.BlockBytes + 2*MaxCheckoutFiles*checkouts.EntryBytes
-)
+// MaxCheckoutFileBytes is the largest file checked out; a larger one is
+// skipped and listed. The other bounds on a run's repositories are the
+// deployment's settings (Config.Checkouts, the System document's checkouts
+// block), with pkg/checkouts' defaults.
+const MaxCheckoutFileBytes = 8 << 20
+
+// checkoutLimits are the deployment's bounds on a run's repositories, their
+// defaults filled.
+func (p *Platform) checkoutLimits() checkouts.Limits { return p.cfg.Checkouts.WithDefaults() }
 
 // repoReader is a GitHub client that can read one repository through a
 // token limited to it (github.HTTPAPI.RepoReader).
@@ -154,10 +134,7 @@ func (p *Platform) checkoutCache() (*checkouts.Cache, error) {
 	if p.checkoutsClosed {
 		return nil, errors.New("platform: closed")
 	}
-	c, err := checkouts.Open(filepath.Join(p.dir, "checkouts"), checkouts.Options{
-		MaxBytes: MaxCheckoutCacheBytes, TenantBytes: MaxCheckoutTenantBytes,
-		Reserve: checkoutReserve, MaxFills: MaxCheckoutFills,
-	})
+	c, err := checkouts.Open(filepath.Join(p.dir, "checkouts"), p.checkoutLimits().Options())
 	if err != nil {
 		// Asked again on the next checkout: another process may let go.
 		return nil, err
@@ -229,7 +206,7 @@ func (r *runRepos) Load(ctx context.Context, inst isolation.Instance) error {
 	if err != nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, RunCheckoutTimeout)
+	ctx, cancel := context.WithTimeout(ctx, r.p.checkoutLimits().RunTimeout)
 	defer cancel()
 	var placed int64
 	var out []runs.RepoCheckout
@@ -321,11 +298,12 @@ func (p *Platform) placeRepo(ctx context.Context, tenant string, w SessionRepo, 
 	if err != nil {
 		return broke("this server cannot keep checkouts", err)
 	}
+	limits := p.checkoutLimits()
 	entry, err := cache.Get(ctx, checkouts.Key{Tenant: tenant, Repo: w.Repo, Commit: rec.Commit}, func(ctx context.Context, root *os.Root) (checkouts.Meta, error) {
-		ctx, cancel := context.WithTimeout(ctx, CheckoutTimeout)
+		ctx, cancel := context.WithTimeout(ctx, limits.RepoTimeout)
 		defer cancel()
 		c, err := api.Checkout(ctx, owner, name, rec.Commit, root, ghtransport.CheckoutLimits{
-			Bytes: MaxCheckoutBytes, Files: MaxCheckoutFiles, Entries: 2 * MaxCheckoutFiles, FileBytes: MaxCheckoutFileBytes, Timeout: CheckoutTimeout,
+			Bytes: limits.RepoBytes, Files: limits.RepoFiles, Entries: limits.Entries(), FileBytes: MaxCheckoutFileBytes, Timeout: limits.RepoTimeout,
 		})
 		if err != nil {
 			return checkouts.Meta{}, err
@@ -340,8 +318,8 @@ func (p *Platform) placeRepo(ctx context.Context, tenant string, w SessionRepo, 
 		return broke("it could not be downloaded", err)
 	}
 	defer func() { _ = entry.Close() }()
-	if *placed+entry.Meta.Bytes > MaxRunCheckoutBytes {
-		return failed(runs.RepoFailed, fmt.Sprintf("the run's repositories would hold more than %d bytes together", MaxRunCheckoutBytes))
+	if *placed+entry.Meta.Bytes > limits.RunBytes {
+		return failed(runs.RepoFailed, fmt.Sprintf("the run's repositories would hold more than %d bytes together", limits.RunBytes))
 	}
 	if err := placeCheckout(ctx, entry.FS(), inst, dir); err != nil {
 		return broke("it could not be placed in the sandbox", err)

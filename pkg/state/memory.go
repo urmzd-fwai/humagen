@@ -14,6 +14,8 @@ import (
 type Memory struct {
 	mu sync.RWMutex
 	by map[string]map[[2]string]entry // namespace -> (tenant, key) -> record
+	// texts are each namespace's texts and their posting lists.
+	texts map[string]*memoryTexts
 }
 
 type entry struct {
@@ -21,12 +23,22 @@ type entry struct {
 	version int64
 }
 
+// memoryTexts are one namespace's texts: each record's, and for each word
+// of a tenant the keys whose text holds it.
+type memoryTexts struct {
+	of    map[[2]string]Text            // (tenant, key) -> text
+	posts map[[2]string]map[string]bool // (tenant, word) -> keys
+}
+
 // NewMemory returns an empty store.
-func NewMemory() *Memory { return &Memory{by: map[string]map[[2]string]entry{}} }
+func NewMemory() *Memory {
+	return &Memory{by: map[string]map[[2]string]entry{}, texts: map[string]*memoryTexts{}}
+}
 
 var (
 	_ Store = (*Memory)(nil)
 	_ Many  = (*Memory)(nil)
+	_ Texts = (*Memory)(nil)
 )
 
 // Get implements Store.
@@ -146,9 +158,18 @@ func (m *Memory) Write(ctx context.Context, namespace string, ops ...Op) error {
 		}
 		return nil
 	}
+	// A text staged nil is removed; one staged with no words too.
+	texts := map[[2]string]*Text{}
 	for _, op := range ops {
 		k := [2]string{op.Tenant, op.Key}
 		cur := read(k)
+		if op.textOnly {
+			if cur != nil {
+				t := *op.Text
+				texts[k] = &t
+			}
+			continue
+		}
 		switch {
 		case op.If == Missing && cur != nil,
 			op.If > 0 && (cur == nil || cur.version != op.If):
@@ -156,6 +177,7 @@ func (m *Memory) Write(ctx context.Context, namespace string, ops ...Op) error {
 		}
 		if op.Value == nil {
 			staged[k] = nil
+			texts[k] = nil
 			continue
 		}
 		next := &entry{value: bytes.Clone(op.Value), version: 1}
@@ -163,6 +185,10 @@ func (m *Memory) Write(ctx context.Context, namespace string, ops ...Op) error {
 			next.version = cur.version + 1
 		}
 		staged[k] = next
+		if op.Text != nil {
+			t := *op.Text
+			texts[k] = &t
+		}
 	}
 	if ns == nil {
 		ns = map[[2]string]entry{}
@@ -175,5 +201,93 @@ func (m *Memory) Write(ctx context.Context, namespace string, ops ...Op) error {
 		}
 		ns[k] = *e
 	}
+	for k, t := range texts {
+		m.keepText(namespace, k, t)
+	}
 	return nil
+}
+
+// keepText sets or removes one record's text. The caller holds the lock.
+func (m *Memory) keepText(namespace string, k [2]string, t *Text) {
+	x := m.texts[namespace]
+	if x == nil {
+		if t == nil || len(t.Words) == 0 {
+			return
+		}
+		x = &memoryTexts{of: map[[2]string]Text{}, posts: map[[2]string]map[string]bool{}}
+		if m.texts == nil {
+			m.texts = map[string]*memoryTexts{}
+		}
+		m.texts[namespace] = x
+	}
+	if was, ok := x.of[k]; ok {
+		for _, w := range was.Words {
+			pk := [2]string{k[0], w}
+			delete(x.posts[pk], k[1])
+			if len(x.posts[pk]) == 0 {
+				delete(x.posts, pk)
+			}
+		}
+		delete(x.of, k)
+	}
+	if t == nil || len(t.Words) == 0 {
+		return
+	}
+	kept := Text{At: textAt(t.At), Words: distinctWords(t.Words)}
+	x.of[k] = kept
+	for _, w := range kept.Words {
+		pk := [2]string{k[0], w}
+		if x.posts[pk] == nil {
+			x.posts[pk] = map[string]bool{}
+		}
+		x.posts[pk][k[1]] = true
+	}
+}
+
+// SearchText implements Texts. It reads the posting list of the query's
+// word that the fewest texts hold, and checks each of its keys against the
+// other words' lists.
+func (m *Memory) SearchText(ctx context.Context, namespace, tenant string, q TextQuery) ([]TextHit, error) {
+	words, err := checkTextQuery(namespace, q)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	x := m.texts[namespace]
+	if x == nil {
+		return []TextHit{}, nil
+	}
+	lists := make([]map[string]bool, len(words))
+	for i, w := range words {
+		lists[i] = x.posts[[2]string{tenant, w}]
+	}
+	slices.SortFunc(lists, func(a, b map[string]bool) int { return len(a) - len(b) })
+	since := textAt(q.Since)
+	out := []TextHit{}
+	for key := range lists[0] {
+		held := true
+		for _, list := range lists[1:] {
+			if !list[key] {
+				held = false
+				break
+			}
+		}
+		if !held {
+			continue
+		}
+		hit := TextHit{Key: key, At: x.of[[2]string{tenant, key}].At}
+		if !q.Since.IsZero() && hit.At.Before(since) {
+			continue
+		}
+		if q.After != nil && hitBefore(hit, TextHit{Key: q.After.Key, At: textAt(q.After.At)}) <= 0 {
+			continue
+		}
+		out = append(out, hit)
+	}
+	slices.SortFunc(out, hitBefore)
+	return out[:min(len(out), q.Limit)], nil
 }

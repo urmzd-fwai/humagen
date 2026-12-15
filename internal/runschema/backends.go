@@ -10,8 +10,9 @@ import (
 )
 
 // Open migrates the schema and returns durable's Postgres ledger and queue
-// mapped onto it, both validated against the live database.
-func Open(ctx context.Context, pool *pgxpool.Pool, opts ...pgqueue.Option) (*pgledger.Ledger, *pgqueue.Queue, error) {
+// mapped onto it, both validated against the live database. The ledger also
+// drops the runs that ended long ago (Ledger.RetainEnded).
+func Open(ctx context.Context, pool *pgxpool.Pool, opts ...pgqueue.Option) (*Ledger, *pgqueue.Queue, error) {
 	if err := Migrate(ctx, pool); err != nil {
 		return nil, nil, err
 	}
@@ -36,5 +37,5 @@ func Open(ctx context.Context, pool *pgxpool.Pool, opts ...pgqueue.Option) (*pgl
 	if err := q.Validate(ctx); err != nil {
 		return nil, nil, fmt.Errorf("runschema: queue: %w", err)
 	}
-	return lgr, q, nil
+	return &Ledger{Ledger: lgr, pool: pool}, q, nil
 }

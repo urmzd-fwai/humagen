@@ -5,16 +5,20 @@ import (
 	"errors"
 	"flag"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/urmzd/humagen-sdk/sandbox/isolate/docker"
+	"github.com/urmzd/humagen-sdk/sandbox/isolate/kubernetes"
 
 	"github.com/urmzd/humagen-sdk/orchestration/isolation"
 	"github.com/urmzd/humagen/pkg/credref"
+	"github.com/urmzd/humagen/pkg/spec"
 )
 
 func openSandboxWith(t *testing.T, l loaded, runtimeDefault string, args ...string) (isolation.Sandbox, error) {
@@ -120,19 +124,30 @@ func TestTheSpecsSandboxBecomesFlags(t *testing.T) {
 			t.Errorf("args %v lack %s", l.args, want)
 		}
 	}
+	l, err = loadFiles(t.Context(), Options{}, []string{write("  sandbox:\n    kind: kubernetes\n    kubernetes: {namespace: sandboxes, image: alpine:3.20, unenforced_pids: true}\n")}, credref.Resolver{})
+	if err != nil || !slices.Contains(l.args, "-sandbox=kubernetes") || !slices.Contains(l.args, "-sandbox-image=alpine:3.20") {
+		t.Fatalf("kubernetes: args %v, %v", l.args, err)
+	}
 	l, err = loadFiles(t.Context(), Options{}, []string{write("  sandbox: {kind: unisolated}\n")}, credref.Resolver{})
 	if err != nil || !slices.Contains(l.args, "-sandbox=unisolated") {
 		t.Fatalf("unisolated: args %v, %v", l.args, err)
 	}
 	for name, body := range map[string]string{
-		"a bad runtime":    "  sandbox:\n    kind: docker\n    docker: {runtime: \"run c\"}\n",
-		"negative max":     "  sandbox:\n    kind: docker\n    docker: {max: -2}\n",
-		"an unknown kind":  "  sandbox: {kind: chroot}\n",
-		"an unknown key":   "  sandbox:\n    kind: docker\n    docker: {network: host}\n",
-		"plain tcp":        "  sandbox:\n    kind: docker\n    docker: {host: \"tcp://sandbox:2375\"}\n",
-		"tls without host": "  sandbox:\n    kind: docker\n    docker: {tls_dir: /etc/tls}\n",
-		"a bad scheme":     "  sandbox:\n    kind: docker\n    docker: {host: \"http://sandbox\"}\n",
-		"a relative tls":   "  sandbox:\n    kind: docker\n    docker: {host: \"tcp://sandbox:2376\", tls_dir: tls}\n",
+		"a bad runtime":                "  sandbox:\n    kind: docker\n    docker: {runtime: \"run c\"}\n",
+		"negative max":                 "  sandbox:\n    kind: docker\n    docker: {max: -2}\n",
+		"an unknown kind":              "  sandbox: {kind: chroot}\n",
+		"an unknown key":               "  sandbox:\n    kind: docker\n    docker: {network: host}\n",
+		"plain tcp":                    "  sandbox:\n    kind: docker\n    docker: {host: \"tcp://sandbox:2375\"}\n",
+		"tls without host":             "  sandbox:\n    kind: docker\n    docker: {tls_dir: /etc/tls}\n",
+		"a bad scheme":                 "  sandbox:\n    kind: docker\n    docker: {host: \"http://sandbox\"}\n",
+		"a relative tls":               "  sandbox:\n    kind: docker\n    docker: {host: \"tcp://sandbox:2376\", tls_dir: tls}\n",
+		"a bad namespace":              "  sandbox:\n    kind: kubernetes\n    kubernetes: {namespace: Sandboxes}\n",
+		"a runtime class and insecure": "  sandbox:\n    kind: kubernetes\n    kubernetes: {runtime_class: gvisor, insecure_development_runtime: true}\n",
+		"an unconfined seccomp":        "  sandbox:\n    kind: kubernetes\n    kubernetes: {seccomp_profile: Unconfined}\n",
+		"negative resources":           "  sandbox:\n    kind: kubernetes\n    kubernetes: {resources: {memory_bytes: -1}}\n",
+		"a start timeout too short":    "  sandbox:\n    kind: kubernetes\n    kubernetes: {start_timeout: 1s}\n",
+		"a lifetime that is not one":   "  sandbox:\n    kind: kubernetes\n    kubernetes: {max_lifetime: forever}\n",
+		"an unknown kubernetes key":    "  sandbox:\n    kind: kubernetes\n    kubernetes: {privileged: true}\n",
 	} {
 		if _, err := loadFiles(t.Context(), Options{}, []string{write(body)}, credref.Resolver{}); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -161,12 +176,81 @@ func TestARemoteDockerSandbox(t *testing.T) {
 	}
 }
 
-// Only the docker sandbox keeps a command away from this host, so only it
-// lets a person run a command of their own. Nothing else is assumed to.
-func TestOnlyTheDockerSandboxIsContained(t *testing.T) {
-	for kind, want := range map[string]bool{"": true, "docker": true, " docker ": true, "local": false, "unisolated": false, "firecracker": false} {
+// Only the docker and kubernetes sandboxes keep a command away from this
+// host, so only they let a person run a command of their own. Nothing else
+// is assumed to.
+func TestOnlyDockerAndKubernetesSandboxesAreContained(t *testing.T) {
+	for kind, want := range map[string]bool{"": true, "docker": true, " docker ": true, "kubernetes": true, "local": false, "unisolated": false, "firecracker": false} {
 		if got := (sandboxFlags{kind: &kind}).contained(); got != want {
 			t.Errorf("-sandbox=%q contained = %v, want %v", kind, got, want)
 		}
+	}
+}
+
+// Outside a cluster the kubernetes sandbox has no service account to act
+// as. The server still starts, and every lease says why; nothing falls back
+// to the host or to docker.
+func TestAKubernetesSandboxWithoutAClusterFailsClosed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "humagen.yaml")
+	if err := os.WriteFile(path, []byte("api_version: humagen/v1\nkind: System\nmetadata: {name: humagen}\nspec:\n  sandbox:\n    kind: kubernetes\n    kubernetes: {unenforced_pids: true}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l, err := loadFiles(t.Context(), Options{}, []string{path}, credref.Resolver{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var args []string
+	for _, a := range l.args {
+		if strings.HasPrefix(a, "-sandbox") {
+			args = append(args, a)
+		}
+	}
+	s, err := openSandboxWith(t, l, "", args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Isolated() || s.String() != "kubernetes/"+spec.DefaultSandboxNamespace {
+		t.Fatalf("sandbox = %s, isolated %v", s, s.Isolated())
+	}
+	if _, err := s.Leaser.Lease(context.Background(), isolation.Request{Run: "r"}); err == nil || !strings.Contains(err.Error(), "unavailable") {
+		t.Fatalf("a lease outside a cluster = %v", err)
+	}
+}
+
+// The spec's block becomes a configuration the driver accepts, with this
+// pod's name as the owner.
+func TestTheKubernetesBlockBecomesTheDriversConfig(t *testing.T) {
+	b := spec.KubernetesSandbox{
+		Namespace: "sandboxes", RuntimeClass: "gvisor", ServiceAccount: "runner", SeccompProfile: "localhost/sandbox.json",
+		NodeSelector: map[string]string{"pool": "sandbox"}, PodPIDsLimit: 256, StartTimeout: "3m", MaxLifetime: "2h",
+	}
+	cfg, err := kubernetesConfig(b, func() (string, error) { return "Humagen-7d9f-x2k", nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Namespace != "sandboxes" || cfg.Owner != "humagen-7d9f-x2k" || cfg.RuntimeClass != "gvisor" || cfg.ServiceAccount != "runner" ||
+		cfg.SeccompProfile != "localhost/sandbox.json" || cfg.NodeSelector["pool"] != "sandbox" || cfg.PodPIDsLimit != 256 ||
+		cfg.StartTimeout != 3*time.Minute || cfg.MaxLifetime != 2*time.Hour {
+		t.Fatalf("config = %+v", cfg)
+	}
+	cfg.HTTPClient = &http.Client{} // in place of the pod's CA file
+	if _, err := kubernetes.New(cfg); err != nil {
+		t.Fatalf("the driver refuses the block's config: %v", err)
+	}
+	if cfg, err := kubernetesConfig(spec.KubernetesSandbox{}, os.Hostname); err != nil || cfg.Namespace != spec.DefaultSandboxNamespace {
+		t.Fatalf("defaults: %+v, %v", cfg, err)
+	}
+	if _, err := kubernetesConfig(b, func() (string, error) { return "", errors.New("no name") }); err == nil {
+		t.Fatal("a process without a name was given an owner")
+	}
+}
+
+// Workspace images are pulled and pinned through a Docker daemon, so the
+// kubernetes sandbox takes none: every session runs its image.
+func TestAKubernetesSandboxTakesNoWorkspaceImages(t *testing.T) {
+	kind, image, registries := "kubernetes", "alpine:3.20", "ghcr.io"
+	c := (sandboxFlags{kind: &kind, image: &image, imageRegistries: &registries}).images()
+	if c.Default != image || len(c.Registries) != 0 || c.Puller != nil {
+		t.Fatalf("images = %+v", c)
 	}
 }

@@ -67,7 +67,8 @@ func TestJournalUsageKeepsAccountingOnTheOrderedObserver(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := p.observeTenant(ctx, group, sub, &finiteUsageStream{GroupStream: member, remaining: count}); err != nil {
+		join := func(ctx context.Context) (bus.GroupStream, error) { return p.broker.Consume(ctx, group, sub) }
+		if err := p.observeTenant(ctx, group, tenant, &finiteUsageStream{GroupStream: member, remaining: count}, join); err != nil {
 			t.Fatal(err)
 		}
 		if err := ctx.Err(); err != nil {

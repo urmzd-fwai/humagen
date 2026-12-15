@@ -27,44 +27,89 @@ func (p *Platform) discoverContent(who auth.Principal, q DiscoveryQuery, seer *S
 	// bound content search independently of the returned navigation rows.
 	since := p.now().AddDate(-1, 0, 0)
 	if wants("message") && who.Can(auth.RunsRead) && needle != "" {
+		// One snapshot for the whole answer: each thread's record is read
+		// once, a page of them a statement, however many hits it holds.
+		seer = seer.Snapshot()
 		allowed := func(id, project string) bool {
 			return id != q.excludeThread && (q.Project == nil || project == *q.Project) && seer.Conversation(id, project)
 		}
-		readable := map[string]bool{}
-		recs, err := p.Threads.Records(who.Tenant, func(threads.Thread) bool { return true })
+		// record is a conversation's record, or for one with none, what its
+		// runs say of it.
+		record := func(id string) (threads.Thread, error) {
+			if th, err := seer.record(id); err == nil || !errors.Is(err, threads.ErrNotFound) {
+				return th, err
+			}
+			return p.ThreadRecord(who.Tenant, id)
+		}
+		// The thread store reads the messages whose words hold the query's,
+		// newest first, and decides each thread from its record, read with
+		// the page of hits it is in.
+		msgs, err := p.Threads.Search(who.Tenant, q.Q, since, q.Limit*3, func(th threads.Thread) bool {
+			seer.Hold(th)
+			return allowed(th.ID, th.Project)
+		})
 		if err != nil {
 			return nil, err
 		}
-		for _, th := range recs {
-			if allowed(th.ID, th.Project) {
-				readable[th.ID] = true
+		// The run index reads the turns whose words hold the query's, and
+		// each page of them is decided from the records of its threads,
+		// read together.
+		runHits := p.Runs.SearchPages(who.Tenant, q.Q, since, q.Limit*8, func(page []runs.Run) []runs.Run {
+			ids := make([]string, len(page))
+			for i, r := range page {
+				ids[i] = r.Thread
+			}
+			seer.Read(ids...)
+			return slices.DeleteFunc(page, func(r runs.Run) bool {
+				th, err := record(r.Thread)
+				return err != nil || !allowed(th.ID, th.Project) || !seer.Run(r)
+			})
+		})
+		// Unnamed conversations take their first message as their title,
+		// read for all of them at once.
+		var untitled []string
+		for _, m := range msgs {
+			if th, err := seer.record(m.Thread); err == nil && th.Title == "" {
+				untitled = append(untitled, th.ID)
 			}
 		}
-		hits, err := p.Threads.Search(who.Tenant, q.Q, since, 1000, func(th threads.Thread) bool { return readable[th.ID] })
+		for _, r := range runHits {
+			if th, err := record(r.Thread); err == nil && th.Title == "" {
+				untitled = append(untitled, th.ID)
+			}
+		}
+		firsts, err := p.Threads.Firsts(who.Tenant, untitled)
 		if err != nil {
 			return nil, err
 		}
-		for _, m := range hits {
-			th, err := p.ThreadRecord(who.Tenant, m.Thread)
-			if err != nil || !allowed(th.ID, th.Project) {
+		title := func(th threads.Thread, fallback string) string {
+			if th.Title != "" {
+				return boundedTitle(th.Title)
+			}
+			if first, ok := firsts[th.ID]; ok {
+				return boundedTitle(first.Text)
+			}
+			return boundedTitle(fallback)
+		}
+		for _, m := range msgs {
+			th, err := seer.record(m.Thread)
+			if err != nil {
 				continue
 			}
-			out = append(out, DiscoveryItem{Kind: "message", ID: m.Thread + ":" + m.ID, Title: p.discoveryTitle(who.Tenant, th, m.Text), Thread: th.ID, Message: m.ID, Project: th.Project, Channel: th.Channel, Snippet: textindex.Snippet(m.Text, q.Q)})
+			out = append(out, DiscoveryItem{Kind: "message", ID: m.Thread + ":" + m.ID, Title: title(th, m.Text), Thread: th.ID, Message: m.ID, Project: th.Project, Channel: th.Channel, Snippet: textindex.Snippet(m.Text, q.Q)})
 			if len(out) >= q.Limit*3 {
 				break
 			}
 		}
-		// Resolve fork/source access before entering the run index's read lock.
-		for _, summary := range p.Runs.Threads(who.Tenant, 0) {
-			at := p.CurrentPlace(who.Tenant, Place{Project: summary.Project, Thread: summary.ID})
-			readable[summary.ID] = allowed(summary.ID, at.Project)
-		}
-		for _, r := range p.Runs.Search(who.Tenant, q.Q, since, 1000, func(r runs.Run) bool { return readable[r.Thread] }) {
-			th, err := p.ThreadRecord(who.Tenant, r.Thread)
-			if err != nil || !allowed(th.ID, th.Project) || !seer.Run(r) {
+		for _, r := range runHits {
+			if len(out) >= q.Limit*4 {
+				break
+			}
+			th, err := record(r.Thread)
+			if err != nil {
 				continue
 			}
-			r = p.ShownRunAs(who, r)
+			r = seer.shownRun(r)
 			if !textindex.Matches(r.Text+"\n"+r.Answer, q.Q) {
 				continue
 			}
@@ -72,10 +117,7 @@ func (p *Platform) discoverContent(who auth.Principal, q DiscoveryQuery, seer *S
 			if text == "" {
 				text = r.Text
 			}
-			out = append(out, DiscoveryItem{Kind: "message", ID: r.ID, Title: p.discoveryTitle(who.Tenant, th, r.Text), Thread: th.ID, Message: r.ID, Project: th.Project, Channel: th.Channel, Snippet: textindex.Snippet(text, q.Q)})
-			if len(out) >= q.Limit*4 {
-				break
-			}
+			out = append(out, DiscoveryItem{Kind: "message", ID: r.ID, Title: title(th, r.Text), Thread: th.ID, Message: r.ID, Project: th.Project, Channel: th.Channel, Snippet: textindex.Snippet(text, q.Q)})
 		}
 	}
 	if wants("file") && who.Can(auth.ArtifactsRead) {
@@ -139,16 +181,4 @@ func (p *Platform) discoverContent(who auth.Principal, q DiscoveryQuery, seer *S
 		}
 	}
 	return out, nil
-}
-
-// Unnamed conversations use their first human message, like the native thread
-// list, so a content match still identifies the conversation it belongs to.
-func (p *Platform) discoveryTitle(tenant string, th threads.Thread, fallback string) string {
-	if th.Title != "" {
-		return boundedTitle(th.Title)
-	}
-	if first, err := p.Threads.Message(tenant, th.ID, "m-1"); err == nil {
-		return boundedTitle(first.Text)
-	}
-	return boundedTitle(fallback)
 }

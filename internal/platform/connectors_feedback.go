@@ -254,6 +254,13 @@ func (p *Platform) PublishFeedback(ctx context.Context, tenant, id string, at ti
 
 // pollSurfaceFeedback visits one bounded page per installation and tick. The
 // cursor is persistent; process restarts cannot starve older delivered answers.
+//
+// Every process seats every client and flushes it each second, so the poll
+// is claimed: a process that finds the cursor due moves its time on at the
+// version it read, and only the one whose write lands reads GitHub. The
+// others find the cursor fresh until the next poll is due. A poll is bound
+// by the flush's own deadline, well inside feedbackPollEvery, so the claim
+// holds for as long as the poll runs.
 func (p *Platform) pollSurfaceFeedback(ctx context.Context, st *seat) error {
 	poller, ok := st.peer.(interface {
 		PollFeedback(context.Context, address.Address, int) (int, error)
@@ -267,12 +274,30 @@ func (p *Platform) pollSurfaceFeedback(ctx context.Context, st *seat) error {
 	}
 	key := "cursor:" + surfaceHash(c.ID)
 	cursor, err := p.surfaceRecords.table.Lookup(c.Tenant, key)
+	found := err == nil
 	if err != nil && !errors.Is(err, state.ErrNotFound) {
 		return err
 	}
 	now := p.now()
-	if now.Before(cursor.Value.Updated.Add(15 * time.Second)) {
+	if now.Before(cursor.Value.Updated.Add(feedbackPollEvery)) {
 		return nil
+	}
+	if p.beforeFeedbackClaim != nil {
+		p.beforeFeedbackClaim()
+	}
+	claimed := cursor.Value
+	claimed.Updated = now
+	claim := p.surfaceRecords.table.Batch()
+	if found {
+		claim.PutAt(c.Tenant, key, claimed, cursor.Version)
+	} else {
+		claim.Create(c.Tenant, key, claimed)
+	}
+	if err := claim.Commit(); errors.Is(err, state.ErrConflict) {
+		// Another process claimed this poll.
+		return nil
+	} else if err != nil {
+		return err
 	}
 	prefix := "poll:" + surfaceHash(c.ID) + ":"
 	rows, next, err := p.surfaceRecords.table.List(c.Tenant, state.Query{Prefix: prefix, After: cursor.Value.Cursor, Limit: feedbackPollPage})
@@ -331,16 +356,22 @@ func (p *Platform) pollSurfaceFeedback(ctx context.Context, st *seat) error {
 		}
 		break
 	}
+	if v.Cursor == claimed.Cursor && v.Page == claimed.Page && v.Row == claimed.Row {
+		// The claim already says where the poll is.
+		return nil
+	}
 	return p.surfaceRecords.table.Put(c.Tenant, key, v)
 }
 
-// A client's feedback poll reads one delivered answer per tick, the first
-// that is due on a page of feedbackPollPage. An answer whose read failed
+// A client's feedback poll reads one delivered answer every
+// feedbackPollEvery, across every process, the first that is due on a page
+// of feedbackPollPage. An answer whose read failed
 // waits feedbackPollBackoff, doubling to feedbackPollMaxBackoff, while the
 // cursor moves on to the client's other answers. An answer is taken for
 // deleted after feedbackGoneAfter reads in a row that GitHub answered 404 or
 // 410 for its own reactions.
 const (
+	feedbackPollEvery      = 15 * time.Second
 	feedbackPollPage       = 16
 	feedbackPollBackoff    = 30 * time.Second
 	feedbackPollMaxBackoff = 15 * time.Minute

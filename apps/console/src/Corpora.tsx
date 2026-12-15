@@ -25,7 +25,6 @@ import {
   type GraphNodeView,
   type GraphView,
   type OwnerAction,
-  type Person,
   type ProjectView,
   type Source,
 } from "./api.ts";
@@ -66,6 +65,7 @@ import { ConnectSource } from "./Integrations.tsx";
 import { reachOf } from "./materials.ts";
 import { type CorpusTab, href } from "./route.ts";
 import { addTextFiles } from "./sourceUpload.ts";
+import { type Token, TokenField } from "./TokenField.tsx";
 import {
   AgentMark,
   ago,
@@ -125,16 +125,16 @@ export function ProviderMark({ provider, small }: { provider?: string; small?: b
   );
 }
 
-/** The people and projects a corpus can be shared with, and their names. */
+/**
+ * The projects a corpus can be shared with, and their titles. People are not
+ * listed here: each person field searches the directory as the person types
+ * (TokenField), so anyone in a workspace of any size can be picked, and the
+ * corpus names its own people (`owner_name`, a reader's `display`).
+ */
 function useDirectory() {
-  const [people, setPeople] = useState<Person[]>([]);
   const [projects, setProjects] = useState<ProjectView[]>([]);
   useEffect(() => {
     let live = true;
-    api.people({ limit: 50 }).then(
-      (page) => live && setPeople(page.people),
-      () => {},
-    );
     api.projects().then(
       (all) => live && setProjects(all),
       () => {},
@@ -143,32 +143,36 @@ function useDirectory() {
       live = false;
     };
   }, []);
-  const personName = (subject: string) => {
-    const p = people.find((x) => x.subject === subject);
-    return p ? p.name || `@${p.handle}` : subject;
-  };
   const projectName = (name: string) => {
     const p = projects.find((x) => x.name === name);
     return p?.title || name;
   };
-  const peopleOptions: Pickable[] = people
-    .filter((p) => p.subject)
-    .map((p) => ({ value: p.subject as string, label: p.name || p.handle, hint: `@${p.handle}` }));
   const projectOptions: Pickable[] = projects
     .filter((p) => p.name !== "")
     .map((p) => ({ value: p.name, label: p.title || p.name }));
-  return { people, peopleOptions, projectOptions, personName, projectName };
+  return { projectOptions, projectName };
 }
 
 interface ReadersDraft {
   mode: ReaderMode;
+  /** Each person by @handle, or by subject where the directory has no handle for them. */
   people: string[];
   projects: string[];
 }
 
+/** A corpus's person readers as the people field holds them: by @handle where known, named as the corpus names them. */
+const personTokens = (corpus?: Corpus): Token[] =>
+  (corpus?.readers ?? [])
+    .filter((r) => r.kind === "person" && r.name)
+    .map((r) => ({
+      value: r.handle ? `@${r.handle}` : (r.name as string),
+      label: r.display || (r.handle ? `@${r.handle}` : (r.name as string)),
+      hint: r.handle ? `@${r.handle}` : undefined,
+    }));
+
 const draftOf = (corpus?: Corpus): ReadersDraft => ({
   mode: readerMode(corpus?.readers ?? []),
-  people: namedReaders(corpus?.readers ?? [], "person"),
+  people: personTokens(corpus).map((t) => t.value),
   projects: namedReaders(corpus?.readers ?? [], "project"),
 });
 
@@ -177,10 +181,13 @@ function ReadersField({
   value,
   onChange,
   directory,
+  named = [],
 }: {
   value: ReadersDraft;
   onChange: (next: ReadersDraft) => void;
   directory: ReturnType<typeof useDirectory>;
+  /** The people who read it now, named as the corpus names them. */
+  named?: Token[];
 }) {
   const group = useId();
   const choices: [ReaderMode, string][] = [
@@ -207,11 +214,11 @@ function ReadersField({
         <div className="flex flex-col gap-3 pt-2 pl-6">
           <div className="flex flex-col gap-1">
             <span className="text-aui-xs font-medium text-aui-muted">{words.form.people}</span>
-            <PickMany
+            <TokenField
               label={words.form.people}
-              add={words.form.add}
+              people
               empty={words.form.none}
-              options={directory.peopleOptions}
+              options={named}
               value={value.people}
               onChange={(people) => onChange({ ...value, people })}
             />
@@ -230,6 +237,32 @@ function ReadersField({
         </div>
       )}
     </fieldset>
+  );
+}
+
+/**
+ * One person, found by searching the directory as the name or handle is
+ * typed: a pick replaces the one before, so the field holds at most one.
+ */
+function OnePerson({
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: string[];
+  disabled?: boolean;
+  onChange: (next: string[]) => void;
+}) {
+  return (
+    <TokenField
+      label={label}
+      people
+      value={value}
+      disabled={disabled}
+      onChange={(next) => onChange(next.slice(-1))}
+    />
   );
 }
 
@@ -396,7 +429,12 @@ function CorpusForm({
           )}
         </fieldset>
       )}
-      <ReadersField value={readers} onChange={setReaders} directory={directory} />
+      <ReadersField
+        value={readers}
+        onChange={setReaders}
+        directory={directory}
+        named={personTokens(corpus)}
+      />
       <LabelField label={label} purpose={purpose} onLabel={setLabel} onPurpose={setPurpose} />
       {corpus && (
         <Switch
@@ -1047,13 +1085,7 @@ export function CorpusPage({
         <SearchTab key={corpus.name} corpus={corpus} q={q} onSearch={onSearch} />
       )}
       {tab === "graph" && (
-        <GraphTab
-          key={corpus.name}
-          corpus={corpus}
-          owner={owner}
-          viewer={viewer}
-          directory={directory}
-        />
+        <GraphTab key={corpus.name} corpus={corpus} owner={owner} viewer={viewer} />
       )}
       {tab === "types" && (
         <TypesTab
@@ -1876,7 +1908,8 @@ function Access({
   onConflict: () => void;
 }) {
   const [readers, setReaders] = useState(draftOf(corpus));
-  const [handTo, setHandTo] = useState("");
+  // Who the corpus goes to: one person, by @handle, found by search.
+  const [handTo, setHandTo] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const initial = JSON.stringify(draftOf(corpus));
@@ -1900,7 +1933,7 @@ function Access({
     }
   };
 
-  const ownerName = corpus.mine ? words.access.you : directory.personName(corpus.owner);
+  const ownerName = corpus.mine ? words.access.you : corpus.owner_name || corpus.owner;
   const readerRows = corpus.readers.map((r) => ({
     key: `${r.kind}:${r.name ?? ""}`,
     label:
@@ -1908,9 +1941,8 @@ function Access({
         ? words.form.workspace
         : r.kind === "project"
           ? directory.projectName(r.name ?? "")
-          : directory.personName(r.name ?? ""),
+          : r.display || r.name || "",
   }));
-  const others = directory.peopleOptions.filter((p) => p.value !== corpus.owner);
   const granted = corpus.agents ?? [];
   const agentOptions: Pickable[] = [...new Set([...agents, ...granted])].map((a) => ({
     value: a,
@@ -1925,30 +1957,29 @@ function Access({
       <section aria-label={words.access.owner} className={`${card} flex flex-col gap-3`}>
         <h2 className={heading}>{words.access.owner}</h2>
         <p className="text-aui-sm text-aui-fg">{ownerName}</p>
-        {owner && others.length > 0 && (
+        {owner && (
           <form
             className="flex flex-wrap items-end gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!handTo) return;
-              void change({ owner: handTo }, () =>
-                toast.success(words.access.handedOff(directory.personName(handTo))),
-              );
+              const to = handTo[0];
+              if (!to) return;
+              void change({ owner: to }, (next) => {
+                setHandTo([]);
+                toast.success(words.access.handedOff(next.owner_name || to));
+              });
             }}
           >
-            <div className="min-w-48 max-w-xs flex-1">
-              <Label text={words.access.handOffTo}>
-                <NativeSelect value={handTo} onChange={(e) => setHandTo(e.target.value)}>
-                  <NativeSelectOption value="" />
-                  {others.map((p) => (
-                    <NativeSelectOption key={p.value} value={p.value}>
-                      {p.label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </Label>
+            <div className="flex min-w-48 max-w-xs flex-1 flex-col gap-1">
+              <span className={heading}>{words.access.handOffTo}</span>
+              <OnePerson
+                label={words.access.handOffTo}
+                value={handTo}
+                disabled={busy}
+                onChange={setHandTo}
+              />
             </div>
-            <button type="submit" className={button} disabled={busy || !handTo}>
+            <button type="submit" className={button} disabled={busy || handTo.length === 0}>
               {words.access.handOff}
             </button>
           </form>
@@ -1966,7 +1997,12 @@ function Access({
               );
             }}
           >
-            <ReadersField value={readers} onChange={setReaders} directory={directory} />
+            <ReadersField
+              value={readers}
+              onChange={setReaders}
+              directory={directory}
+              named={personTokens(corpus)}
+            />
             <div>
               <button type="submit" className={primary} disabled={busy || !dirty}>
                 {words.form.save}
@@ -2048,23 +2084,14 @@ function Access({
  * owns a row confirms, declines or hands it off; the corpus's owner claims or
  * hands on one nobody owns.
  */
-function GraphTab({
-  corpus,
-  owner,
-  viewer,
-  directory,
-}: {
-  corpus: Corpus;
-  owner: boolean;
-  viewer: string;
-  directory: ReturnType<typeof useDirectory>;
-}) {
+function GraphTab({ corpus, owner, viewer }: { corpus: Corpus; owner: boolean; viewer: string }) {
   const gw = words.graph;
   const [view, setView] = useState<GraphView | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [handing, setHanding] = useState<GraphNodeView | null>(null);
-  const [to, setTo] = useState("");
+  // Who the document goes to: one person, by @handle, found by search.
+  const [to, setTo] = useState<string[]>([]);
 
   useEffect(() => {
     let live = true;
@@ -2107,12 +2134,7 @@ function GraphTab({
           ? gw.confirmed(node.name)
           : action.action === "decline"
             ? gw.declined(node.name)
-            : gw.handedOff(
-                node.name,
-                next.owner_name ||
-                  directory.peopleOptions.find((p) => p.value === action.to)?.label ||
-                  gw.someone,
-              ),
+            : gw.handedOff(node.name, next.owner_name || gw.someone),
       );
       return true;
     } catch (e) {
@@ -2132,7 +2154,6 @@ function GraphTab({
       ? corpus.members.find((m) => m.kind === ref.kind && m.name === ref.name)?.provider
       : undefined;
   };
-  const people = directory.peopleOptions.filter((p) => p.value !== handing?.owner);
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -2164,7 +2185,7 @@ function GraphTab({
                   ? {
                       label: gw.handOff,
                       onSelect: () => {
-                        setTo("");
+                        setTo([]);
                         setHanding(node);
                       },
                     }
@@ -2189,25 +2210,21 @@ function GraphTab({
           className="flex min-w-0 flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!handing || !to) return;
-            void decide(handing, { action: "hand_off", to }).then((ok) => ok && setHanding(null));
+            if (!handing || !to[0]) return;
+            void decide(handing, { action: "hand_off", to: to[0] }).then(
+              (ok) => ok && setHanding(null),
+            );
           }}
         >
-          <Label text={gw.to}>
-            <NativeSelect value={to} onChange={(e) => setTo(e.target.value)}>
-              <NativeSelectOption value="" />
-              {people.map((p) => (
-                <NativeSelectOption key={p.value} value={p.value}>
-                  {p.label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Label>
+          <div className="flex flex-col gap-1">
+            <span className="text-aui-xs font-medium text-aui-muted">{gw.to}</span>
+            <OnePerson label={gw.to} value={to} disabled={busy} onChange={setTo} />
+          </div>
           <DrawerFooter>
             <button type="button" className={button} onClick={() => setHanding(null)}>
               {words.form.cancel}
             </button>
-            <button type="submit" className={primary} disabled={busy || !to}>
+            <button type="submit" className={primary} disabled={busy || to.length === 0}>
               {gw.handOff}
             </button>
           </DrawerFooter>

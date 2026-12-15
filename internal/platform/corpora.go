@@ -58,8 +58,25 @@ type CorpusMemberView struct {
 type CorpusView struct {
 	corpora.Corpus
 	Members []CorpusMemberView `json:"members"`
+	// Readers are its readers, a person also by name (CorpusReaderView).
+	Readers []CorpusReaderView `json:"readers"`
+	// OwnerName is what its owner is called (Names). It comes with one
+	// corpus, not with the list, which names nobody.
+	OwnerName string `json:"owner_name,omitempty"`
 	// Mine is set for its owner, who alone changes or deletes it.
 	Mine bool `json:"mine"`
+}
+
+// CorpusReaderView is one reader as a corpus shows it. A person reader also
+// carries what they are called and their handle, with one corpus, so a
+// reader sees a name and never a subject; a change may name the person by
+// that handle.
+type CorpusReaderView struct {
+	corpora.Reader
+	// Display is what the person is called (Names.Of).
+	Display string `json:"display,omitempty"`
+	// Handle is the person's directory handle, when they have one.
+	Handle string `json:"handle,omitempty"`
 }
 
 // CorpusCreate is what a person sets when making a corpus.
@@ -204,14 +221,66 @@ func (p *Platform) memberView(who auth.Principal, m corpora.Member, owner bool) 
 	return hidden
 }
 
+// corpusView is one corpus as who sees it, its people named.
 func (p *Platform) corpusView(who auth.Principal, c corpora.Corpus) CorpusView {
+	return p.corpusViewNamed(who, c, true)
+}
+
+// corpusViewNamed is one corpus as who sees it. named looks its people up
+// in the directory: one corpus answers with them, and the list, which shows
+// nobody, does not read up to 50 people for each corpus.
+func (p *Platform) corpusViewNamed(who auth.Principal, c corpora.Corpus, named bool) CorpusView {
 	seer := p.Seer(who)
 	c.Agents = slices.DeleteFunc(slices.Clone(c.Agents), func(a string) bool { return !seer.Agent(a) })
-	v := CorpusView{Corpus: c, Members: make([]CorpusMemberView, 0, len(c.Members)), Mine: c.Owner == who.Subject}
+	v := CorpusView{Corpus: c, Members: make([]CorpusMemberView, 0, len(c.Members)), Readers: make([]CorpusReaderView, len(c.Readers)), Mine: c.Owner == who.Subject}
 	for _, m := range c.Members {
 		v.Members = append(v.Members, p.memberView(who, m, v.Mine))
 	}
+	var names Names
+	if named {
+		names = p.Names(who.Tenant)
+		v.OwnerName = names.Of(c.Owner)
+	}
+	for i, r := range c.Readers {
+		v.Readers[i] = CorpusReaderView{Reader: r}
+		if named && r.Kind == corpora.Person {
+			v.Readers[i].Display, v.Readers[i].Handle = names.Of(r.Name), names.Handle(r.Name)
+		}
+	}
 	return v
+}
+
+// corpusPerson is the subject a change names a person by: a person by
+// @handle, else what was written, as a subject.
+func (p *Platform) corpusPerson(tenant, who string) (string, error) {
+	handle, ok := strings.CutPrefix(who, "@")
+	if !ok || p.People == nil {
+		return who, nil
+	}
+	person, err := p.People.ByHandle(tenant, handle)
+	if err != nil {
+		return "", fmt.Errorf("%w: nobody in this workspace goes by @%s", corpora.ErrInvalid, handle)
+	}
+	return person.Subject, nil
+}
+
+// corpusReaders are the readers a change names, each person by subject,
+// once each.
+func (p *Platform) corpusReaders(tenant string, in []corpora.Reader) ([]corpora.Reader, error) {
+	out := make([]corpora.Reader, 0, len(in))
+	for _, r := range in {
+		if r.Kind == corpora.Person {
+			subject, err := p.corpusPerson(tenant, r.Name)
+			if err != nil {
+				return nil, err
+			}
+			r.Name = subject
+		}
+		if !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 
 // CorporaAs lists the corpora who may read, by name.
@@ -226,7 +295,7 @@ func (p *Platform) CorporaAs(who auth.Principal) ([]CorpusView, error) {
 	}
 	for _, c := range all {
 		if p.corpusVisible(who, c) {
-			out = append(out, p.corpusView(who, c))
+			out = append(out, p.corpusViewNamed(who, c, false))
 		}
 	}
 	return out, nil
@@ -295,6 +364,9 @@ func (p *Platform) CreateCorpus(who auth.Principal, in CorpusCreate) (CorpusView
 	if err := restrictedGrant(who, corpora.Corpus{}, corpora.Corpus{Label: in.Label, Agents: in.Agents, Purpose: in.Purpose}); err != nil {
 		return CorpusView{}, err
 	}
+	if in.Readers, err = p.corpusReaders(who.Tenant, in.Readers); err != nil {
+		return CorpusView{}, err
+	}
 	c, err := p.Corpora.Create(who.Tenant, corpora.Corpus{Name: in.Name, Title: in.Title, Description: in.Description, Owner: who.Subject, Readers: in.Readers, Members: in.Members, Agents: in.Agents, Links: in.Links, GraphSearch: in.GraphSearch, Ontology: ontology, Label: in.Label, Purpose: in.Purpose}, p.now())
 	if err != nil {
 		return CorpusView{}, err
@@ -326,10 +398,22 @@ func (p *Platform) UpdateCorpus(who auth.Principal, name string, ch CorpusChange
 			return CorpusView{}, err
 		}
 	}
+	if ch.Readers != nil {
+		readers, err := p.corpusReaders(who.Tenant, *ch.Readers)
+		if err != nil {
+			return CorpusView{}, err
+		}
+		ch.Readers = &readers
+	}
 	if ch.Owner != nil {
-		if _, err := p.People.Get(who.Tenant, *ch.Owner); err != nil {
+		owner, err := p.corpusPerson(who.Tenant, *ch.Owner)
+		if err != nil {
+			return CorpusView{}, err
+		}
+		if _, err := p.People.Get(who.Tenant, owner); err != nil {
 			return CorpusView{}, fmt.Errorf("%w: hand a corpus to a person in the workspace", corpora.ErrInvalid)
 		}
+		ch.Owner = &owner
 	}
 	c, err := p.Corpora.Update(who.Tenant, name, ch.Version, p.now(), func(c *corpora.Corpus) error {
 		if c.Owner != who.Subject {

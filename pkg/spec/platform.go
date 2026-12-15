@@ -72,8 +72,12 @@ type Workspace struct {
 	Housekeeping *Housekeeping `json:"housekeeping,omitempty"`
 	// Limits is how much the workspace holds: people, projects, members,
 	// agents in projects, corpora, knowledge sources, alerts and background
-	// tasks (limits.go). Left out, each is its default.
+	// tasks and sessions (limits.go). Left out, each is its default.
 	Limits *Limits `json:"limits,omitempty"`
+	// RetentionPolicy is workspace.retention: when sessions nobody touched
+	// are archived or deleted, and how long a session's runs stay in the run
+	// index (retention.go). Left out, everything is kept.
+	RetentionPolicy *Retention `json:"retention,omitempty"`
 	// Router is the model that asks the workspace's agents whether to take
 	// a message that names none, and reads follow-ups. Set here, it is
 	// applied at every start, as title_agent is. Left out, it is the
@@ -1094,6 +1098,11 @@ func (p Platform) check(kinds Kinds) error {
 	if l := sp.Workspace.Limits; l != nil {
 		if err := l.check(); err != nil {
 			return fmt.Errorf("%s: workspace.limits.%w", where, err)
+		}
+	}
+	if r := sp.Workspace.RetentionPolicy; r != nil {
+		if err := r.check(); err != nil {
+			return fmt.Errorf("%s: workspace.retention.%w", where, err)
 		}
 	}
 	if err := checkProjects(sp.Workspace); err != nil {

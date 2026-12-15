@@ -3569,18 +3569,10 @@ export const defaultCopy = {
     description:
       "Workspace changes in the last 24 hours. Pending means completion could not yet be confirmed.",
     empty: "No recorded changes in this window.",
+    /** Said under the break-glass reads, which are not paged. */
     limited: "Showing at most 100 records, newest first.",
-    /** The server's 100 newest records include reads the section above lists, so fewer changes show. */
-    limitedByReads:
-      "Reads listed above count toward the 100 newest records. Narrow the date range or choose a domain to see more changes.",
-    /** Every one of those 100 records is a read listed above: changes may exist, and none is on view. */
-    hiddenByReads:
-      "The 100 newest records in this window are all reads listed above. Narrow the date range or choose a domain to see changes.",
-    /** The same two lines with Projects chosen: reads are project records, so only a shorter window helps. */
-    limitedByProjectReads:
-      "Reads listed above count toward the 100 newest records. Narrow the date range to see more changes.",
-    hiddenByProjectReads:
-      "The 100 newest records in this window are all reads listed above. Narrow the date range to see changes.",
+    /** Every record read so far is a read listed above, and older records follow: Load More reads them. */
+    hiddenByReads: "The newest records in this window are all reads listed above.",
     failed: "The audit could not be loaded.",
     before: "Before",
     after: "After",

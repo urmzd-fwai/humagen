@@ -130,8 +130,9 @@ func (p *Platform) MentionItems(who auth.Principal, project, kind, prefix string
 		if p.People == nil || !who.Can(auth.PeopleRead) {
 			return out, nil
 		}
-		// The directory finds people whose handle or name holds the
-		// prefix, by handle; a few pages are read for the ones it starts.
+		// The directory finds people where a word of their handle or name
+		// starts with the prefix; a few pages are read for the ones whose
+		// handle or whole name starts with it.
 		q := people.Query{Q: prefix, Limit: people.MaxPage}
 		for range maxPeoplePages {
 			page, next, err := p.People.List(who.Tenant, q)

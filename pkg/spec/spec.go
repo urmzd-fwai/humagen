@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -518,11 +519,12 @@ func jsonToNode(dec *json.Decoder) (*yaml.Node, error) {
 	case bool:
 		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: fmt.Sprint(t)}, nil
 	case float64:
-		tag := "!!float"
+		// A whole number is written whole: fmt writes 134217728 as
+		// 1.34217728e+08, which does not read back as an int.
 		if t == float64(int64(t)) {
-			tag = "!!int"
+			return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatInt(int64(t), 10)}, nil
 		}
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: fmt.Sprint(t)}, nil
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: fmt.Sprint(t)}, nil
 	}
 	return nil, fmt.Errorf("spec: unexpected token %v", tok)
 }

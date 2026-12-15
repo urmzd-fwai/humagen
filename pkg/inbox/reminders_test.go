@@ -68,3 +68,48 @@ func TestReminderIsOneDurableUpdateOfTheExistingConfinedMessage(t *testing.T) {
 		}
 	})
 }
+
+// MayRemind says no for exactly the messages Remind would leave as they are:
+// one already reminded, and one snoozed past the time asked.
+func TestMayRemindSaysWhatRemindWouldChange(t *testing.T) {
+	s, err := OpenStore(state.NewMemory())
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC()
+	raise := func(key string) Message {
+		m, _, err := s.Raise("t", key, Message{Kind: KindApproval, Subject: "Review", Audience: []string{"reader"}, Parts: []Part{{Type: PartApproval, Question: &QuestionPart{ID: key, Run: "run", Agent: "worker"}}}}, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	page := func() map[string]Message {
+		ms, _, err := s.OpenPage("t", "", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]Message{}
+		for _, m := range ms {
+			out[m.ID] = m
+		}
+		return out
+	}
+	a, b := raise("a"), raise("b")
+	later := at.Add(4 * time.Hour)
+	if m := page()[a.ID]; !m.MayRemind(later) || m.MayRemind(at.Add(-time.Second)) {
+		t.Fatal("a new message may be reminded only from when it was raised")
+	}
+	if _, changed, err := s.Remind("t", a.ID, later); err != nil || !changed {
+		t.Fatalf("remind = %v, %v", changed, err)
+	}
+	if page()[a.ID].MayRemind(later.Add(time.Hour)) {
+		t.Fatal("a reminded message may be reminded again")
+	}
+	if _, changed, _ := s.Remind("t", a.ID, later.Add(time.Hour)); changed {
+		t.Fatal("Remind reminded twice")
+	}
+	if !page()[b.ID].MayRemind(later) {
+		t.Fatal("another message lost its reminder")
+	}
+}

@@ -59,7 +59,7 @@ test("Audit loads break-glass records only when authorized", async () => {
   assert.equal(screen.queryByText(defaultCopy.audit.limited), null);
 });
 
-test("a section as long as the server's cap says so and is not counted", async () => {
+test("a page with more after it is not counted and offers Load More", async () => {
   const at = Date.parse("2026-10-22T10:00:00Z");
   net = stubFetch({
     "GET /api/v1/audit": () => ({
@@ -73,6 +73,7 @@ test("a section as long as the server's cap says so and is not counted", async (
         scope: "personal",
         outcome: "succeeded",
       })),
+      next: "page-2",
     }),
     "GET /api/v1/read-audit": () => ({
       records: Array.from({ length: 100 }, (_, n) => ({
@@ -84,8 +85,11 @@ test("a section as long as the server's cap says so and is not counted", async (
     }),
   });
   render(<Audit reads />);
-  await waitFor(() => assert.equal(screen.getAllByText(defaultCopy.audit.limited).length, 2));
-  assert.ok(screen.getByRole("heading", { name: defaultCopy.audit.changes }));
+  const changes = await screen.findByRole("region", { name: defaultCopy.audit.changes });
+  await within(changes).findByRole("button", { name: "Load More" });
+  // The reads are not paged: their section still says it is capped. The changes say nothing.
+  await waitFor(() => assert.equal(screen.getAllByText(defaultCopy.audit.limited).length, 1));
+  assert.equal(within(changes).queryByText(defaultCopy.audit.limited), null);
   assert.ok(screen.getByRole("heading", { name: defaultCopy.readAudit.title }));
   assert.equal(screen.queryByText("100"), null);
 });
@@ -157,95 +161,8 @@ test("a break-glass read the reads section does not list stays among the changes
   await screen.findByText("Project break glass read");
 });
 
-test("when the server's 100 records are all reads listed above, the page does not say there are no changes", async () => {
-  const at = Date.parse("2026-10-22T10:00:00Z");
-  const reads = Array.from({ length: 100 }, (_, n) => ({
-    subject: "governor",
-    project: "Secret",
-    route: "GET /api/v1/projects/{name}",
-    at: new Date(at - n * 60_000).toISOString(),
-  }));
-  net = stubFetch({
-    "GET /api/v1/audit": () => ({
-      records: reads.map((read, n) => ({
-        id: `read-${n}`,
-        actor: read.subject,
-        at: read.at,
-        action: "project.break_glass_read",
-        resource: "project",
-        resource_id: read.project,
-        scope: "project",
-        project: read.project,
-        route: read.route,
-        rule: "projects:govern",
-        outcome: "succeeded",
-      })),
-    }),
-    "GET /api/v1/read-audit": () => ({ records: reads }),
-  });
-  render(<Audit reads />);
-  await screen.findByText(defaultCopy.audit.hiddenByReads);
-  assert.equal(screen.queryByText(defaultCopy.audit.empty), null);
-  // The line stands alone: the hint that a list is capped is not repeated over no list.
-  const changes = screen.getByRole("region", { name: defaultCopy.audit.changes });
-  assert.equal(within(changes).queryByText(defaultCopy.audit.limited), null);
-  assert.equal(within(changes).queryByText(defaultCopy.audit.limitedByReads), null);
-});
-
-test("a capped list shortened by reads says why it is short", async () => {
-  const at = Date.parse("2026-10-22T10:00:00Z");
-  const reads = Array.from({ length: 97 }, (_, n) => ({
-    subject: "governor",
-    project: "Secret",
-    route: "GET /api/v1/projects/{name}",
-    at: new Date(at - n * 60_000).toISOString(),
-  }));
-  net = stubFetch({
-    "GET /api/v1/audit": () => ({
-      records: [
-        ...reads.map((read, n) => ({
-          id: `read-${n}`,
-          actor: read.subject,
-          at: read.at,
-          action: "project.break_glass_read",
-          resource: "project",
-          resource_id: read.project,
-          scope: "project",
-          project: read.project,
-          route: read.route,
-          rule: "projects:govern",
-          outcome: "succeeded",
-        })),
-        ...Array.from({ length: 3 }, (_, n) => ({
-          id: `audit-${n}`,
-          actor: "ana",
-          at: new Date(at - (200 + n) * 60_000).toISOString(),
-          action: "memory.edit",
-          resource: "memory",
-          resource_id: `note-${n}`,
-          scope: "personal",
-          outcome: "succeeded",
-        })),
-      ],
-    }),
-    "GET /api/v1/read-audit": () => ({ records: reads }),
-  });
-  render(<Audit reads />);
-  const changes = await screen.findByRole("region", { name: defaultCopy.audit.changes });
-  await within(changes).findByText(defaultCopy.audit.limitedByReads);
-  assert.equal(within(changes).getAllByRole("listitem").length, 3);
-  assert.equal(within(changes).queryByText(defaultCopy.audit.limited), null);
-});
-
-test("with Projects chosen the capped lines do not send a person to choose a domain", async () => {
-  const at = Date.parse("2026-10-22T10:00:00Z");
-  const reads = Array.from({ length: 100 }, (_, n) => ({
-    subject: "governor",
-    project: "Secret",
-    route: "GET /api/v1/projects/{name}",
-    at: new Date(at - n * 60_000).toISOString(),
-  }));
-  const asChanges = reads.map((read, n) => ({
+const readsAsChanges = (reads: (typeof governorRead)[]) =>
+  reads.map((read, n) => ({
     id: `read-${n}`,
     actor: read.subject,
     at: read.at,
@@ -258,38 +175,87 @@ test("with Projects chosen the capped lines do not send a person to choose a dom
     rule: "projects:govern",
     outcome: "succeeded",
   }));
-  const created = {
-    id: "audit-1",
-    actor: "ana",
-    at: new Date(at - 200 * 60_000).toISOString(),
-    action: "project.created",
-    resource: "project",
-    resource_id: "Secret",
-    scope: "project",
-    project: "Secret",
-    outcome: "succeeded",
-  };
-  let records = [...asChanges.slice(0, 99), created];
+
+test("when every record read so far is a read listed above, the page says so and reads on", async () => {
+  const at = Date.parse("2026-10-22T10:00:00Z");
+  const reads = Array.from({ length: 100 }, (_, n) => ({
+    ...governorRead,
+    at: new Date(at - n * 60_000).toISOString(),
+  }));
+  let next: string | null = "page-2";
   net = stubFetch({
-    "GET /api/v1/audit": () => ({ records }),
+    "GET /api/v1/audit": () => ({ records: readsAsChanges(reads), next }),
     "GET /api/v1/read-audit": () => ({ records: reads }),
   });
   render(<Audit reads />);
-  const copy = defaultCopy.audit;
-  // With every domain on view, another domain is a way to more changes.
-  await screen.findByText(copy.limitedByReads);
-  fireEvent.change(screen.getByLabelText(copy.domain), { target: { value: "project" } });
-  fireEvent.click(screen.getByRole("button", { name: copy.apply }));
-  // Reads are project records: with Projects chosen only a shorter window helps.
-  await screen.findByText(copy.limitedByProjectReads);
-  assert.equal(screen.queryByText(copy.limitedByReads), null);
-  assert.ok(!copy.limitedByProjectReads.includes("domain"));
+  await screen.findByText(defaultCopy.audit.hiddenByReads);
+  assert.equal(screen.queryByText(defaultCopy.audit.empty), null);
+  const changes = screen.getByRole("region", { name: defaultCopy.audit.changes });
+  assert.ok(within(changes).getByRole("button", { name: "Load More" }));
 
-  records = asChanges;
-  fireEvent.click(screen.getByRole("button", { name: copy.refresh }));
-  await screen.findByText(copy.hiddenByProjectReads);
-  assert.equal(screen.queryByText(copy.hiddenByReads), null);
-  assert.ok(!copy.hiddenByProjectReads.includes("domain"));
+  // With nothing after them, the window holds no other change.
+  next = null;
+  fireEvent.click(screen.getByRole("button", { name: defaultCopy.audit.refresh }));
+  await screen.findByText(defaultCopy.audit.empty);
+  assert.equal(screen.queryByText(defaultCopy.audit.hiddenByReads), null);
+  assert.equal(screen.queryByRole("button", { name: "Load More" }), null);
+});
+
+test("Load More reads the page after with the same filters and adds it", async () => {
+  const at = Date.parse("2026-10-22T10:00:00Z");
+  const change = (n: number) => ({
+    id: `audit-${n}`,
+    actor: "ana",
+    at: new Date(at - n * 60_000).toISOString(),
+    action: "memory.edit",
+    resource: "memory",
+    resource_id: `note-${n}`,
+    scope: "personal",
+    outcome: "succeeded",
+  });
+  const queries: URLSearchParams[] = [];
+  net = stubFetch({
+    "GET /api/v1/audit": (_body, query) => {
+      queries.push(query);
+      return query.get("before") === "page-2"
+        ? // The record the page before ended on is not listed twice.
+          { records: [change(2), change(3), change(4)], next: null }
+        : { records: [change(0), change(1), change(2)], next: "page-2" };
+    },
+  });
+  render(<Audit />);
+  const copy = defaultCopy.audit;
+  await screen.findAllByText("Memory edit");
+  fireEvent.change(screen.getByLabelText(copy.actor), { target: { value: "ana" } });
+  fireEvent.change(screen.getByLabelText(copy.domain), { target: { value: "memory" } });
+  fireEvent.click(screen.getByRole("button", { name: copy.apply }));
+  await waitFor(() => assert.equal(queries.length, 2));
+  const changes = screen.getByRole("region", { name: copy.changes });
+  await waitFor(() => assert.equal(within(changes).getAllByRole("listitem").length, 3));
+  fireEvent.click(within(changes).getByRole("button", { name: "Load More" }));
+  await waitFor(() => assert.equal(within(changes).getAllByRole("listitem").length, 5));
+  const more = queries.at(-1);
+  assert.equal(more?.get("before"), "page-2");
+  assert.equal(more?.get("actor"), "ana");
+  assert.equal(more?.get("resource"), "memory");
+  // The end of the window: nothing more to read, and the changes are counted.
+  assert.equal(within(changes).queryByRole("button", { name: "Load More" }), null);
+  assert.ok(screen.getByRole("heading", { name: `${copy.changes} , 5` }));
+});
+
+test("a failed Load More says so and keeps the changes on view", async () => {
+  net = stubFetch({
+    "GET /api/v1/audit": (_body, query) =>
+      query.get("before")
+        ? new Response(null, { status: 500 })
+        : { records: changesWithTheRead, next: "page-2" },
+  });
+  render(<Audit />);
+  await screen.findByText("Project created");
+  fireEvent.click(screen.getByRole("button", { name: "Load More" }));
+  await screen.findByText(defaultCopy.audit.failed);
+  assert.ok(screen.getByText("Project created"));
+  assert.ok(screen.getByRole("button", { name: "Load More" }));
 });
 
 test("Filter unfolds the same fields, says how many were applied and takes focus back", async () => {

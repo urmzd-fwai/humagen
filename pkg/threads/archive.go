@@ -70,6 +70,32 @@ func (s *Store) SetArchive(tenantName, id string, a *Archive) (Thread, error) {
 	return h.Thread, nil
 }
 
+// ArchiveIdle archives a conversation, as SetArchive does, only while its
+// record last changed before before and it is not archived yet: the write
+// reads the record it changes, so a message posted since keeps it out. It
+// reports whether it archived it.
+func (s *Store) ArchiveIdle(tenantName, id string, a *Archive, before time.Time) (Thread, bool, error) {
+	if a == nil {
+		return Thread{}, false, fmt.Errorf("%w: an archive is required", ErrInvalid)
+	}
+	done := false
+	h, err := s.edit(tenantName, id, func(next *head, _ *write) error {
+		done = false
+		if next.Archive != nil || !next.UpdatedAt.Before(before) {
+			return state.ErrUnchanged
+		}
+		next.Archive, done = a.clone(), true
+		return nil
+	})
+	if err != nil {
+		return Thread{}, false, err
+	}
+	if done {
+		s.tell(tenantName, Notice{ID: id, At: a.At})
+	}
+	return h.Thread, done, nil
+}
+
 func (a *Archive) atOr(t time.Time) time.Time {
 	if a == nil {
 		return t
@@ -84,7 +110,17 @@ func (a *Archive) atOr(t time.Time) time.Time {
 // search reads the record and the messages it names.
 func (s *Store) Purge(tenantName, id, by string, at time.Time) error {
 	var said []string
-	_, err := s.edit(tenantName, id, func(next *head, w *write) error {
+	// Once a tenant's texts are built there is no word index to clear: a
+	// message's text goes with it.
+	built, err := s.textsReady(tenantName)
+	if err != nil {
+		return err
+	}
+	words := words
+	if s.texts && built {
+		words = func(string) []string { return nil }
+	}
+	_, err = s.edit(tenantName, id, func(next *head, w *write) error {
 		if next.Archive == nil {
 			return fmt.Errorf("%w: only an archived conversation is deleted", ErrInvalid)
 		}

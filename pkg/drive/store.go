@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/urmzd/humagen/pkg/blob"
 	"github.com/urmzd/humagen/pkg/state"
 )
@@ -69,7 +71,7 @@ type Event struct {
 // Store keeps every tenant's trees. It holds no tree in memory: every call
 // reads the head it needs, and the cache holds only what never changes once
 // written (a version of one generation of a tree, content by hash, and the
-// search index built from a version).
+// words search found in a content, by hash).
 type Store struct {
 	st       state.Store
 	blobs    blob.Store
@@ -79,8 +81,10 @@ type Store struct {
 	now      func() time.Time
 	watchMu  sync.RWMutex
 	watchers []func(Event)
-	indexMu  sync.Mutex
-	indexes  map[string]*index
+	// searched is what search keeps of each content it read, by hash, and
+	// indexing reads one content once for searches that ask at once.
+	searched *lru
+	indexing singleflight.Group
 }
 
 // headRecord is a tree's head. A tree with no head record is version 0,
@@ -124,7 +128,7 @@ func Open(st state.Store, blobs blob.Store, opts ...Option) (*Store, error) {
 	if st == nil || blobs == nil {
 		return nil, fmt.Errorf("%w: a state store and a blob store are required", ErrInvalid)
 	}
-	s := &Store{st: st, blobs: blobs, cache: newLRU(64 << 20), now: time.Now, indexes: map[string]*index{}}
+	s := &Store{st: st, blobs: blobs, cache: newLRU(64 << 20), searched: newLRU(DefaultSearchCache), now: time.Now}
 	for _, o := range opts {
 		o(s)
 	}
@@ -492,6 +496,13 @@ func (s *Store) Content(ctx context.Context, tenant, hash string) ([]byte, error
 }
 
 func (s *Store) content(ctx context.Context, tenant, hash string, limit int) ([]byte, error) {
+	return s.read(ctx, tenant, hash, limit, true)
+}
+
+// read returns stored bytes by hash, from the content cache when they are
+// there, and keeps what it reads from the blob store in that cache when keep
+// is true.
+func (s *Store) read(ctx context.Context, tenant, hash string, limit int, keep bool) ([]byte, error) {
 	ck := "b\x00" + tenant + "\x00" + hash
 	if b, ok := s.cache.get(ck); ok {
 		if len(b.([]byte)) > limit {
@@ -520,7 +531,9 @@ func (s *Store) content(ctx context.Context, tenant, hash string, limit int) ([]
 	if hashOf(b) != hash {
 		return nil, fmt.Errorf("drive: content %s does not match its hash", hash)
 	}
-	s.cache.put(ck, bytes.Clone(b), int64(len(b)+64))
+	if keep {
+		s.cache.put(ck, bytes.Clone(b), int64(len(b)+64))
+	}
 	return b, nil
 }
 

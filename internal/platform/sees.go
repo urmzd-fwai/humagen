@@ -926,43 +926,56 @@ func (s *Seer) MemoryOwner(owner string) bool {
 //
 // What the reader may read is decided as of a mark taken first. Every
 // conversation opened by then is decided: a private thread's record is
-// written before its first run is recorded, and a housekeeping run's
-// conversation is among SystemThreads from when its run is recorded. One
-// opened after the mark is counted from a later read.
+// written before its first run is recorded, and a housekeeping run's first
+// run is recorded with its conversation. One opened after the mark is
+// counted from a later read.
+//
+// The conversations are read from the run index a page at a time, and each
+// page is decided from what is read for the whole page at once: the records
+// of its conversations and of the sessions they were opened under, and the
+// first runs of its housekeeping conversations. No other thread record is
+// read.
 func (p *Platform) ProjectCounts(who auth.Principal) map[string]runs.ProjectCount {
 	seer := p.Seer(who).Snapshot()
 	mark := p.Runs.Opened(who.Tenant)
-	hidden := map[string]bool{}
-	recs, err := p.Threads.Records(who.Tenant, func(th threads.Thread) bool { return true })
-	if err != nil {
-		// Without the records, nothing says which conversations are hidden,
-		// so nothing is counted.
-		p.log.Warn("platform: project counts: threads", "err", err)
-		return map[string]runs.ProjectCount{}
-	}
-	// The records just read answer for themselves: none is read again.
-	seer.Hold(recs...)
-	for _, th := range recs {
-		if !seer.Place(Place{Project: th.Project, Thread: th.ID}) {
-			hidden[th.ID] = true
+	return p.Runs.ProjectCountsDecided(who.Tenant, mark, func(page []runs.ThreadSummary) map[string]string {
+		ids := make([]string, len(page))
+		var system []string
+		for i, s := range page {
+			ids[i] = s.ID
+			if s.Origin == runs.OriginSystem {
+				system = append(system, s.ID)
+			}
 		}
-	}
-	// A housekeeping run's conversation has no record and is counted at the
-	// workspace, where its run is filed. It is read, as it is listed, where
-	// the turn it serves is.
-	for _, id := range p.Runs.SystemThreads(who.Tenant) {
-		if !seer.Conversation(id, "") {
-			hidden[id] = true
+		seer.Read(ids...)
+		// A session is read under the sessions above it.
+		var parents []string
+		for _, id := range ids {
+			if th, err := seer.record(id); err == nil && th.Session != nil && threads.SessionParent(th.Session.Parent) {
+				parents = append(parents, th.Session.Parent)
+			}
 		}
-	}
-	var keep func(string) bool
-	if len(hidden) > 0 {
-		keep = func(thread string) bool { return !hidden[thread] }
-	}
-	// Where each conversation is now comes from the records already held,
-	// not from a read a conversation.
-	return p.Runs.ProjectCountsPlaced(who.Tenant, mark, keep, func(thread, original string) string {
-		return seer.current(Place{Project: original, Thread: thread}).Project
+		seer.Read(parents...)
+		seer.ReadRuns(system...)
+		out := make(map[string]string, len(page))
+		for _, s := range page {
+			if th, err := seer.record(s.ID); err == nil && !seer.Place(Place{Project: th.Project, Thread: s.ID}) {
+				continue
+			}
+			// A housekeeping run's conversation has no record and is
+			// counted at the workspace, where its run is filed. It is read,
+			// as it is listed, where the turn it serves is.
+			if s.Origin == runs.OriginSystem {
+				first, _ := seer.run(s.ID)
+				if !seer.Place(conversationPlace(s.ID, "", first)) {
+					continue
+				}
+			}
+			// Where each conversation is now comes from the records already
+			// held, not from a read a conversation.
+			out[s.ID] = seer.current(Place{Project: s.Project, Thread: s.ID}).Project
+		}
+		return out
 	})
 }
 

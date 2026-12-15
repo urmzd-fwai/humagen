@@ -15,9 +15,12 @@ import (
 	"time"
 
 	"github.com/urmzd/humagen-sdk/orchestration/bus"
+	"github.com/urmzd/humagen/internal/dataguard"
 	"github.com/urmzd/humagen/internal/legacy"
 	"github.com/urmzd/humagen/pkg/audit"
+	"github.com/urmzd/humagen/pkg/checkouts"
 	"github.com/urmzd/humagen/pkg/credentials"
+	"github.com/urmzd/humagen/pkg/drive"
 	"github.com/urmzd/humagen/pkg/readaudit"
 	"github.com/urmzd/humagen/pkg/rooms"
 	"github.com/urmzd/humagen/pkg/speech"
@@ -51,7 +54,7 @@ var Builtin = map[string][]string{
 	SlotEmbedder:   {"none", "hashing", "openai", "vertex"},
 	SlotExtensions: {},
 	SlotDeploy:     {"local", "compose", "kubernetes"},
-	SlotSandbox:    {"docker", "local", "unisolated"},
+	SlotSandbox:    {"docker", "kubernetes", "local", "unisolated"},
 	SlotEgress:     {"none", "gate"},
 	SlotModels:     {"anthropic", "openai", "google", "groq", "fireworks"},
 	SlotTools:      {"mcp"},
@@ -82,6 +85,8 @@ type SystemSpec struct {
 	Audit         AuditLimits          `json:"audit,omitzero"`
 	// Knowledge is how knowledge sources are searched (RFC 0005).
 	Knowledge Knowledge `json:"knowledge,omitzero"`
+	// Memory is how memory and files are searched on each server.
+	Memory Memory `json:"memory,omitzero"`
 	// Speech turns voice notes into text before a run starts: none (the
 	// default, audio stays an attachment no agent hears) or groq.
 	Speech Slot `json:"speech,omitzero"`
@@ -104,6 +109,15 @@ type SystemSpec struct {
 	// Rooms is how a conversation with many readers is read, and how fast
 	// runs start in it (RFC 0004).
 	Rooms Rooms `json:"rooms,omitzero"`
+	// Checkouts bound a session's repositories in its runs' sandboxes
+	// (docs/reference/sessions.md, "Repositories in the sandbox").
+	Checkouts Checkouts `json:"checkouts,omitzero"`
+	// DataGuard is how this server's processes reach the model data guard
+	// (docs/guides/model-data-guard.md). Where the guard is comes from
+	// $HUMAGEN_DATA_GUARD_URL and $HUMAGEN_DATA_GUARD_TLS.
+	DataGuard DataGuard `json:"data_guard,omitzero"`
+	// Maintenance is how the leader's pass of workspace maintenance runs.
+	Maintenance Maintenance `json:"maintenance,omitzero"`
 	// PersonRefs is where each workspace's people may keep their own tool
 	// credentials, by tenant: how the references they give may start, each
 	// naming the person whose references it holds with {subject}
@@ -393,11 +407,28 @@ type Mock struct {
 	Personas string `json:"personas,omitempty"`
 }
 
-// URLBlock is a backend reached at a URL kept as a secret: the postgres
-// store.
+// URLBlock is the postgres store's block: the database, at a URL kept as a
+// secret, and the size of each process's pool of connections to it.
+//
+// The URL must reach Postgres in session mode, directly or through a pooler
+// in session mode: the leader and leases hold session advisory locks, and
+// the bus and change notices LISTEN. A pooler in transaction mode breaks
+// both.
 type URLBlock struct {
 	URL *Ref `json:"url"`
+	// MaxConns is the most connections one process's pool holds. Each
+	// process holds three more of its own beside the pool: the bus's
+	// LISTEN, the change notices' LISTEN, and the one its leader election
+	// and every lease share. Left out, pool_max_conns in the URL, or else
+	// the larger of 4 and the process's CPUs.
+	MaxConns int `json:"max_conns,omitempty"`
+	// MinConns is how many connections the pool keeps open while idle.
+	// Left out, pool_min_conns in the URL, or else none.
+	MinConns int `json:"min_conns,omitempty"`
 }
+
+// MaxPostgresConns bounds stores.postgres.max_conns and min_conns.
+const MaxPostgresConns = 10_000
 
 // EgressGate is the gate egress kind's block: an HTTP forward proxy this
 // server runs, and every sandbox instance's only way out. A run reaches
@@ -483,6 +514,91 @@ type DockerSandbox struct {
 	Max int `json:"max,omitempty"`
 }
 
+// KubernetesSandbox is the kubernetes sandbox kind's block. Each run's
+// tools execute in a pod of their own, which this server creates through
+// the Kubernetes API with its own service account, in a namespace kept for
+// sandboxes. Capacity grows with the cluster's nodes; the namespace's
+// ResourceQuota is the one limit, for every server and worker pod at once.
+type KubernetesSandbox struct {
+	// Namespace is where sandbox pods run. Empty is
+	// DefaultSandboxNamespace, which the chart creates.
+	Namespace string `json:"namespace,omitempty"`
+	// Image is the workload's image: it must have sh, env, sleep and the
+	// file utilities. Empty is DefaultSandboxImage.
+	Image string `json:"image,omitempty"`
+	// RuntimeClass is the pods' RuntimeClass. Empty is gvisor, GKE
+	// Sandbox's.
+	RuntimeClass string `json:"runtime_class,omitempty"`
+	// InsecureDevelopmentRuntime starts pods with no RuntimeClass, on the
+	// node's kernel. Set it only for a development cluster, such as kind,
+	// where the code that runs is your own. runtime_class must be empty.
+	InsecureDevelopmentRuntime bool `json:"insecure_development_runtime,omitempty"`
+	// ServiceAccount is the pods' own service account, in Namespace. Its
+	// token is never mounted. Empty is "sandbox", which the chart creates.
+	ServiceAccount string `json:"service_account,omitempty"`
+	// SeccompProfile is RuntimeDefault (empty) or localhost/PATH.
+	SeccompProfile string `json:"seccomp_profile,omitempty"`
+	// NodeSelector places the pods, for example on a node pool kept for
+	// sandboxes.
+	NodeSelector map[string]string `json:"node_selector,omitempty"`
+	// PodPIDsLimit is the nodes' per-pod PIDs limit (the kubelet's
+	// podPidsLimit). Kubernetes has no per-pod field, so a pod starts
+	// only when this is at most the instance's PIDs limit, or with
+	// UnenforcedPIDs.
+	PodPIDsLimit int64 `json:"pod_pids_limit,omitempty"`
+	// UnenforcedPIDs starts pods whose PIDs limit nothing enforces: the
+	// pod's memory limit is then the only bound on its processes. GKE
+	// Autopilot has no setting for podPidsLimit.
+	UnenforcedPIDs bool `json:"unenforced_pids,omitempty"`
+	// Resources bound each instance. Left out, each is the Humagen SDK's
+	// small default (1 CPU, 512 MiB). GKE Autopilot raises memory to at
+	// least 1 GiB per CPU, which the driver refuses as a change to the
+	// limits, so give at least that there.
+	Resources SandboxResources `json:"resources,omitzero"`
+	// StartTimeout bounds a start, waiting for quota and for a node
+	// included. Empty is 5m.
+	StartTimeout string `json:"start_timeout,omitempty"`
+	// MaxLifetime ends a pod this long after it starts, whatever holds it.
+	// Empty is 24h.
+	MaxLifetime string `json:"max_lifetime,omitempty"`
+	// Max bounds starting and running sandboxes on this process, a guard
+	// for one process. The deployment's limit is the namespace's
+	// ResourceQuota. Zero is DefaultKubernetesSandboxMax.
+	Max int `json:"max,omitempty"`
+}
+
+// SandboxResources bound an instance. A zero field is the Humagen SDK's
+// default for it.
+type SandboxResources struct {
+	CPUMillis   int64 `json:"cpu_millis,omitempty"`
+	MemoryBytes int64 `json:"memory_bytes,omitempty"`
+	PIDs        int64 `json:"pids,omitempty"`
+	DiskBytes   int64 `json:"disk_bytes,omitempty"`
+	WorkBytes   int64 `json:"work_bytes,omitempty"`
+	PersonBytes int64 `json:"person_bytes,omitempty"`
+}
+
+// Defaults of the kubernetes sandbox kind.
+const (
+	DefaultSandboxNamespace     = "humagen-sandbox"
+	DefaultKubernetesSandboxMax = 64
+)
+
+// Durations reads start_timeout and max_lifetime, zero for each left out.
+func (b KubernetesSandbox) Durations() (start, lifetime time.Duration, err error) {
+	if b.StartTimeout != "" {
+		if start, err = time.ParseDuration(b.StartTimeout); err != nil || start < 10*time.Second || start > time.Hour {
+			return 0, 0, fmt.Errorf("start_timeout %q is 10s to 1h", b.StartTimeout)
+		}
+	}
+	if b.MaxLifetime != "" {
+		if lifetime, err = time.ParseDuration(b.MaxLifetime); err != nil || lifetime < time.Minute || lifetime > 7*24*time.Hour {
+			return 0, 0, fmt.Errorf("max_lifetime %q is 1m to 168h", b.MaxLifetime)
+		}
+	}
+	return start, lifetime, nil
+}
+
 // LocalSandbox is the local sandbox kind's block. Its instances are NOT
 // isolated: a run's tools execute as host processes with the server's
 // privileges, in a directory laid out like an instance. It gives the shell
@@ -511,6 +627,22 @@ type Knowledge struct {
 	// lexical rankings: none (the default, lexical only), hashing, openai or
 	// vertex.
 	Embedder Slot `json:"embedder,omitzero"`
+}
+
+// Memory is how memory and files are searched on each server.
+type Memory struct {
+	// SearchCacheBytes is how many bytes of searched files each server
+	// process keeps in memory: each file's words and text, by its content,
+	// least recently searched dropped first. A tree changed since the last
+	// search reads only the files that changed. Left out, 128 MiB.
+	SearchCacheBytes int64 `json:"search_cache_bytes,omitempty"`
+}
+
+func (m Memory) check() error {
+	if m.SearchCacheBytes < 0 {
+		return fmt.Errorf("memory: search_cache_bytes %d is negative; give a number of bytes, or leave it out for %d", m.SearchCacheBytes, int64(drive.DefaultSearchCache))
+	}
+	return nil
 }
 
 // GroqSpeech is the block of the groq and openai speech kinds: an
@@ -634,13 +766,77 @@ type Execution struct {
 	Concurrency int    `json:"concurrency,omitempty"`
 	MaxDepth    int    `json:"max_depth,omitempty"`
 	MaxFanOut   int    `json:"max_fan_out,omitempty"`
+	// LedgerRetention is how long the run ledger keeps a run after it ended
+	// (ledger_retention.go): whole days, such as "90d", or a Go duration, at
+	// least 7 days; "off" keeps every run. Left out, 90 days.
+	LedgerRetention string `json:"ledger_retention,omitempty"`
 	// IsolatedWorkingFiles enables durable file checkpoints in compatible
 	// isolated images when the platform has shared state and blobs.
 	IsolatedWorkingFiles bool `json:"isolated_working_files,omitempty"`
+	// ScheduleCatchUp is how far back a process that becomes the leader
+	// fires the schedule occurrences that fell due while no process led,
+	// such as during a handover, each once: a Go duration from 0 to 24h. 0
+	// fires none of them. Left out, 1h.
+	ScheduleCatchUp string `json:"schedule_catch_up,omitempty"`
+	// EventPartitions is how many parts each workspace's run events are
+	// split into, by run, for the servers to fold: each part is read by
+	// one server at a time, and the parts spread across the servers, so
+	// more servers fold one busy workspace faster. Every server of a
+	// deployment must have the same value. Left out, 1: one server folds a
+	// workspace's events at a time. At most MaxEventPartitions.
+	EventPartitions int `json:"event_partitions,omitempty"`
 	// RetiredBuiltin is what execution.builtin held: the model the
 	// platform's agents once ran on. It is no longer read. A config that
 	// still has it loads with a note (Parse), and it is never written.
 	RetiredBuiltin json.RawMessage `json:"builtin,omitempty"`
+}
+
+// Bounds of execution.schedule_catch_up.
+const (
+	DefaultScheduleCatchUp = time.Hour
+	MaxScheduleCatchUp     = 24 * time.Hour
+)
+
+// CatchUp is how far back a new leader fires missed schedule occurrences
+// (ScheduleCatchUp): DefaultScheduleCatchUp when left out, 0 for none.
+func (e Execution) CatchUp() (time.Duration, error) {
+	if e.ScheduleCatchUp == "" {
+		return DefaultScheduleCatchUp, nil
+	}
+	d, err := time.ParseDuration(e.ScheduleCatchUp)
+	if err != nil || d < 0 || d > MaxScheduleCatchUp {
+		return 0, fmt.Errorf("execution: schedule_catch_up %q is not a duration from 0 to %s, such as 1h", e.ScheduleCatchUp, MaxScheduleCatchUp)
+	}
+	return d, nil
+}
+
+// MaxEventPartitions is the most parts execution.event_partitions may split
+// a workspace's run events into. Each part holds a consumer lease and a
+// reader on the bus while its workspace is active.
+const MaxEventPartitions = 64
+
+// Maintenance is how the leader's pass of workspace maintenance runs: every
+// workspace every 15 minutes, raising and resolving suggestions (RFC 0019).
+type Maintenance struct {
+	// Workers is how many workspaces one pass maintains at once, each on its
+	// own. Left out, DefaultMaintenanceWorkers; at most
+	// MaxMaintenanceWorkers.
+	Workers int `json:"workers,omitempty"`
+}
+
+// The bounds of Maintenance.Workers.
+const (
+	DefaultMaintenanceWorkers = 4
+	MaxMaintenanceWorkers     = 64
+)
+
+// check refuses a worker count outside 1 to MaxMaintenanceWorkers. Zero is
+// the default.
+func (m Maintenance) check() error {
+	if m.Workers < 0 || m.Workers > MaxMaintenanceWorkers {
+		return fmt.Errorf("maintenance: workers: %d is outside 1 to %d", m.Workers, MaxMaintenanceWorkers)
+	}
+	return nil
 }
 
 // AuditLimits is how many records each workspace's audit logs keep
@@ -694,11 +890,86 @@ type Rooms struct {
 	// MaxRunsPerPerson is how many runs one person has in flight at once.
 	// Left out, 25.
 	MaxRunsPerPerson int `json:"max_runs_per_person,omitempty"`
+	// MaxMessagesPerPerson is how many messages one person posts in a
+	// workspace's threads in any minute. Left out, 30.
+	MaxMessagesPerPerson int `json:"max_messages_per_person,omitempty"`
+	// MaxMessagesPerProject is how many messages one project, its root
+	// included, takes in any minute. Left out, 120.
+	MaxMessagesPerProject int `json:"max_messages_per_project,omitempty"`
+}
+
+// Checkouts bound a session's repositories in its runs' sandboxes: the
+// commits one host keeps and downloads at once, how large one repository
+// and one run's repositories may be, and how long they may take. Each field
+// left out is pkg/checkouts' default.
+type Checkouts struct {
+	// CacheBytes bounds the commits kept on one host, as its disk is
+	// charged (blocks and inodes). Left out, 8 GiB.
+	CacheBytes int64 `json:"cache_bytes,omitempty"`
+	// WorkspaceBytes is one workspace's share of them. Left out, 2 GiB. It
+	// must hold one repository's download in flight.
+	WorkspaceBytes int64 `json:"workspace_bytes,omitempty"`
+	// Fills is how many commits one host downloads at once. Left out, 4.
+	Fills int `json:"fills,omitempty"`
+	// RepoBytes and RepoFiles bound one repository's files. Left out,
+	// 256 MiB and 20,000.
+	RepoBytes int64 `json:"repo_bytes,omitempty"`
+	RepoFiles int   `json:"repo_files,omitempty"`
+	// RunBytes bounds all of one run's repositories together, at least
+	// RepoBytes. Left out, 1 GiB.
+	RunBytes int64 `json:"run_bytes,omitempty"`
+	// RepoTimeout bounds one repository's download, and RunTimeout all of
+	// a run's, Go durations from 10s to 30m. Left out, 2m and 4m.
+	RepoTimeout string `json:"repo_timeout,omitempty"`
+	RunTimeout  string `json:"run_timeout,omitempty"`
+}
+
+// Limits is the block as pkg/checkouts reads it. Zero fields stay zero, its
+// defaults.
+func (c Checkouts) Limits() (checkouts.Limits, error) {
+	l := checkouts.Limits{CacheBytes: c.CacheBytes, TenantBytes: c.WorkspaceBytes, Fills: c.Fills,
+		RepoBytes: c.RepoBytes, RepoFiles: c.RepoFiles, RunBytes: c.RunBytes}
+	for _, f := range []struct {
+		name, v string
+		to      *time.Duration
+	}{{"repo_timeout", c.RepoTimeout, &l.RepoTimeout}, {"run_timeout", c.RunTimeout, &l.RunTimeout}} {
+		if f.v == "" {
+			continue
+		}
+		d, err := time.ParseDuration(f.v)
+		if err != nil || d <= 0 {
+			return l, fmt.Errorf("checkouts: %s %q is not a duration, such as 2m", f.name, f.v)
+		}
+		*f.to = d
+	}
+	return l, l.Check()
+}
+
+// DataGuard is how a process reaches the model data guard.
+type DataGuard struct {
+	// MaxConns is the most connections one process holds to the guard at
+	// once, for chat and for embeddings each; a request past it waits for
+	// one. Left out, 4.
+	MaxConns int `json:"max_conns,omitempty"`
+}
+
+// Bounds on data_guard.max_conns.
+const (
+	DefaultDataGuardConns = dataguard.DefaultMaxConns
+	MaxDataGuardConns     = dataguard.MaxConns
+)
+
+func (g DataGuard) check() error {
+	if g.MaxConns < 0 || g.MaxConns > MaxDataGuardConns {
+		return fmt.Errorf("data_guard: max_conns is 1 to %d, or left out", MaxDataGuardConns)
+	}
+	return nil
 }
 
 // Config is the rooms block as pkg/rooms reads it, its defaults filled.
 func (r Rooms) Config() (rooms.Config, error) {
-	c := rooms.Config{CoalesceAbove: r.CoalesceAbove, RoomRunsPerMinute: r.MaxRunsPerMinute, PersonRuns: r.MaxRunsPerPerson}
+	c := rooms.Config{CoalesceAbove: r.CoalesceAbove, RoomRunsPerMinute: r.MaxRunsPerMinute, PersonRuns: r.MaxRunsPerPerson,
+		PersonPostsPerMinute: r.MaxMessagesPerPerson, ProjectPostsPerMinute: r.MaxMessagesPerProject}
 	if r.TailInterval != "" {
 		d, err := time.ParseDuration(r.TailInterval)
 		if err != nil {
@@ -781,6 +1052,12 @@ func (s *System) Defaults() {
 	if sp.Execution.Concurrency == 0 {
 		sp.Execution.Concurrency = 4
 	}
+	if sp.Execution.ScheduleCatchUp == "" {
+		sp.Execution.ScheduleCatchUp = DefaultScheduleCatchUp.String()
+	}
+	if sp.Execution.EventPartitions == 0 {
+		sp.Execution.EventPartitions = 1
+	}
 	if sp.Server.DrainGrace == "" {
 		sp.Server.DrainGrace = DefaultDrainGrace.String()
 	}
@@ -798,6 +1075,18 @@ func (s *System) Defaults() {
 	}
 	if sp.Rooms.MaxRunsPerPerson == 0 {
 		sp.Rooms.MaxRunsPerPerson = rooms.DefaultPersonRuns
+	}
+	if sp.Rooms.MaxMessagesPerPerson == 0 {
+		sp.Rooms.MaxMessagesPerPerson = rooms.DefaultPersonPostsPerMinute
+	}
+	if sp.Rooms.MaxMessagesPerProject == 0 {
+		sp.Rooms.MaxMessagesPerProject = rooms.DefaultProjectPostsPerMinute
+	}
+	if sp.DataGuard.MaxConns == 0 {
+		sp.DataGuard.MaxConns = DefaultDataGuardConns
+	}
+	if sp.Maintenance.Workers == 0 {
+		sp.Maintenance.Workers = DefaultMaintenanceWorkers
 	}
 	if sp.Audit.MaxRecords == 0 {
 		sp.Audit.MaxRecords = audit.DefaultMaxRecords
@@ -862,7 +1151,28 @@ func (s System) check(kinds Kinds) error {
 	if d := sp.Execution.MaxDepth; d < 0 || d > bus.DefaultMaxHops-1 {
 		return fmt.Errorf("system: execution.max_depth: %d is outside 1 to %d, the bus's hop limit less one", d, bus.DefaultMaxHops-1)
 	}
+	if n := sp.Execution.EventPartitions; n < 0 || n > MaxEventPartitions {
+		return fmt.Errorf("system: execution.event_partitions: %d is outside 1 to %d", n, MaxEventPartitions)
+	}
+	if _, _, err := ParseLedgerRetention(sp.Execution.LedgerRetention); err != nil {
+		return fmt.Errorf("system: execution.ledger_retention: %w", err)
+	}
 	if _, err := sp.Rooms.Config(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if err := sp.DataGuard.check(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if _, err := sp.Checkouts.Limits(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if _, err := sp.Execution.CatchUp(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if err := sp.Maintenance.check(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if err := sp.Memory.check(); err != nil {
 		return fmt.Errorf("system: %w", err)
 	}
 	if err := sp.Audit.check(); err != nil {
@@ -982,6 +1292,8 @@ func builtinBlock(slot, kind string) (any, bool) {
 		return &MCP{}, true
 	case "sandbox.docker":
 		return &DockerSandbox{}, true
+	case "sandbox.kubernetes":
+		return &KubernetesSandbox{}, true
 	case "sandbox.local":
 		return &LocalSandbox{}, true
 	case "egress.gate":
@@ -1015,6 +1327,36 @@ func (k Kinds) check(slot string, s Slot) error {
 	return fmt.Errorf("kind %q is not one this binary has (%s)", s.Kind, strings.Join(append(append([]string{}, Builtin[slot]...), k[slot]...), ", "))
 }
 
+// kubeName is a Kubernetes object's name: a DNS subdomain.
+var kubeName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$`)
+
+// checkKubernetesSandbox enforces what the kubernetes sandbox needs. The
+// Humagen SDK's driver checks the rest when it is built.
+func checkKubernetesSandbox(b *KubernetesSandbox) error {
+	for name, v := range map[string]string{"namespace": b.Namespace, "runtime_class": b.RuntimeClass, "service_account": b.ServiceAccount} {
+		if v != "" && !kubeName.MatchString(v) {
+			return fmt.Errorf("%s %q is not a Kubernetes name", name, v)
+		}
+	}
+	if len(b.Namespace) > 63 {
+		return fmt.Errorf("namespace %q is longer than 63 characters", b.Namespace)
+	}
+	if b.InsecureDevelopmentRuntime && b.RuntimeClass != "" {
+		return errors.New("insecure_development_runtime runs pods without a RuntimeClass; leave runtime_class out")
+	}
+	if p := b.SeccompProfile; p != "" && p != "RuntimeDefault" && (!strings.HasPrefix(p, "localhost/") || p == "localhost/" || strings.Contains(p, "..")) {
+		return fmt.Errorf("seccomp_profile %q is RuntimeDefault or localhost/PATH", p)
+	}
+	r := b.Resources
+	if b.PodPIDsLimit < 0 || b.Max < 0 || r.CPUMillis < 0 || r.MemoryBytes < 0 || r.PIDs < 0 || r.DiskBytes < 0 || r.WorkBytes < 0 || r.PersonBytes < 0 {
+		return errors.New("pod_pids_limit, max and resources are not negative")
+	}
+	if _, _, err := b.Durations(); err != nil {
+		return err
+	}
+	return nil
+}
+
 // checkBlock enforces what a decoded built-in block needs.
 func checkBlock(where string, blk any) error {
 	switch b := blk.(type) {
@@ -1033,6 +1375,15 @@ func checkBlock(where string, blk any) error {
 		if !b.URL.Set() {
 			return fmt.Errorf("%s: url is required, as {ref: env:NAME}", where)
 		}
+		if b.MaxConns < 0 || b.MaxConns > MaxPostgresConns {
+			return fmt.Errorf("%s: max_conns is 1 to %d, or left out", where, MaxPostgresConns)
+		}
+		if b.MinConns < 0 || b.MinConns > MaxPostgresConns {
+			return fmt.Errorf("%s: min_conns is 0 to %d", where, MaxPostgresConns)
+		}
+		if b.MaxConns > 0 && b.MinConns > b.MaxConns {
+			return fmt.Errorf("%s: min_conns %d is more than max_conns %d", where, b.MinConns, b.MaxConns)
+		}
 	case *DockerSandbox:
 		if b.Runtime != "" && !runtimeName.MatchString(b.Runtime) {
 			return fmt.Errorf("%s: runtime %q is not a runtime's name", where, b.Runtime)
@@ -1041,6 +1392,10 @@ func checkBlock(where string, blk any) error {
 			return fmt.Errorf("%s: max must be a non-negative count", where)
 		}
 		if err := checkSandboxHost(b.Host, b.TLSDir); err != nil {
+			return fmt.Errorf("%s: %w", where, err)
+		}
+	case *KubernetesSandbox:
+		if err := checkKubernetesSandbox(b); err != nil {
 			return fmt.Errorf("%s: %w", where, err)
 		}
 	case *EgressGate:

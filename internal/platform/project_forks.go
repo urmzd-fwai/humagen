@@ -13,6 +13,7 @@ import (
 	"github.com/urmzd/humagen/internal/wire"
 	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/auth"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/memory"
 	"github.com/urmzd/humagen/pkg/projectforks"
 	"github.com/urmzd/humagen/pkg/projects"
@@ -118,9 +119,11 @@ func (p *Platform) ForkProject(ctx context.Context, who auth.Principal, source s
 	if err := p.MayFileIn(who, in.Parent); err != nil {
 		return ProjectForkOperation{}, err
 	}
-	mu := p.projectForkLocks.of(who.Tenant, "project-fork:"+in.Name)
-	mu.Lock()
-	defer mu.Unlock()
+	ctx, unlockFork, err := p.lock(ctx, lockProjectFork, who.Tenant, in.Name, locks.Exclusive)
+	if err != nil {
+		return ProjectForkOperation{}, err
+	}
+	defer unlockFork()
 	record, err := p.ProjectForks.Get(who.Tenant, in.Name, who.Subject)
 	if err != nil {
 		if !errors.Is(err, projectforks.ErrNotFound) {
@@ -521,9 +524,11 @@ func (p *Platform) forkProjectSourcesAllowed(who auth.Principal, destination str
 }
 
 func (p *Platform) planProjectArchive(ctx context.Context, who auth.Principal, id string, mapped map[string]string) (projectforks.ArchiveCopy, error) {
-	mu := p.moves.of(who.Tenant, id)
-	mu.RLock()
-	defer mu.RUnlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, id, locks.Shared)
+	if err != nil {
+		return projectforks.ArchiveCopy{}, err
+	}
+	defer unlockThread()
 	source, err := p.ThreadRecord(who.Tenant, id)
 	if err != nil || !p.SeesThread(who, id) {
 		return projectforks.ArchiveCopy{}, threads.ErrNotFound

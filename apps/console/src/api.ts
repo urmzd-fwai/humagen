@@ -1391,8 +1391,9 @@ export const api = {
   /** Delete every note and proposal of your own memory. */
   forgetAllPersonal: () => call<void>("DELETE", "/api/v1/me/memory"),
   audit: (filters: Record<string, string> = {}) =>
-    call<{ records: AuditRecord[] }>("GET", `/api/v1/audit?${new URLSearchParams(filters)}`).then(
-      (r) => r.records,
+    call<{ records: AuditRecord[]; next: string | null }>(
+      "GET",
+      `/api/v1/audit?${new URLSearchParams(filters)}`,
     ),
   readAudit: () =>
     call<{ records: ReadAuditRecord[] }>("GET", "/api/v1/read-audit").then((r) => r.records),

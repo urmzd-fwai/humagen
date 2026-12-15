@@ -7,7 +7,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/urmzd/humagen-sdk/durable/adapters/postgres/pgledger"
 	"github.com/urmzd/humagen-sdk/durable/run"
 	"github.com/urmzd/humagen-sdk/orchestration/bus"
 	"github.com/urmzd/humagen-sdk/orchestration/event"
@@ -15,7 +14,7 @@ import (
 )
 
 // newOutbox opens the run schema and the bus on one schema of the test's own.
-func newOutbox(t *testing.T) (*runschema.Outbox, *pgledger.Ledger, *pgxpool.Pool) {
+func newOutbox(t *testing.T) (*runschema.Outbox, *runschema.Ledger, *pgxpool.Pool) {
 	t.Helper()
 	pool := newPool(t)
 	ctx := t.Context()

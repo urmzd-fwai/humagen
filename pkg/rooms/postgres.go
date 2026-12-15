@@ -113,6 +113,68 @@ func (c *PostgresCounters) Take(key string, now time.Time, window time.Duration,
 	return ok, retry, err
 }
 
+// Rate is one key TakeAll counts against, and the most its window holds.
+// The keys of one TakeAll are distinct.
+type Rate struct {
+	Key string
+	Max int
+}
+
+// TakeAll counts one against every rate's key when each has fewer than its
+// Max in the window that ends at now, and against none otherwise: a take
+// refused for one key is counted for no other. refused is the index of the
+// first rate that is full, or -1, and retry is how long until one leaves
+// its window. The keys are locked in one order, so two TakeAll calls on
+// the same keys never wait on each other's locks.
+func (c *PostgresCounters) TakeAll(rates []Rate, now time.Time, window time.Duration) (refused int, retry time.Duration, err error) {
+	if len(rates) == 0 {
+		return -1, 0, nil
+	}
+	keys := make([]string, len(rates))
+	for i, r := range rates {
+		keys[i] = dbKey(r.Key)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
+	defer cancel()
+	err = pgx.BeginFunc(ctx, c.pool, func(tx pgx.Tx) error {
+		refused, retry = -1, 0
+		// Locked in the order of their hashes, the locks themselves.
+		if _, err := tx.Exec(ctx, `
+			SELECT pg_advisory_xact_lock($1, h) FROM (
+				SELECT DISTINCT hashtext(current_schema() || ':' || k) AS h FROM unnest($2::text[]) AS k ORDER BY h
+			) AS locks`, int32(roomsLock), keys); err != nil {
+			return err
+		}
+		start := now.Add(-window)
+		if _, err := tx.Exec(ctx, `DELETE FROM humagen_room_rate WHERE key = ANY($1) AND at <= $2`, keys, start); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM humagen_room_rate WHERE ctid IN (SELECT ctid FROM humagen_room_rate WHERE at <= $1 LIMIT $2)`, now.Add(-time.Hour), sweepRows); err != nil {
+			return err
+		}
+		for i, key := range keys {
+			var n int
+			var first *time.Time
+			if err := tx.QueryRow(ctx, `SELECT count(*), min(at) FROM humagen_room_rate WHERE key = $1`, key).Scan(&n, &first); err != nil {
+				return err
+			}
+			if n >= rates[i].Max {
+				refused = i
+				if first != nil {
+					retry = first.Add(window).Sub(now)
+				}
+				return nil
+			}
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO humagen_room_rate (key, at) SELECT k, $2 FROM unnest($1::text[]) AS k`, keys, now)
+		return err
+	})
+	if err != nil {
+		return -1, 0, err
+	}
+	return refused, retry, nil
+}
+
 // Hold implements Counters.
 func (c *PostgresCounters) Hold(key, holder string, max int, gone func(string) bool) (ok bool, err error) {
 	key = dbKey(key)

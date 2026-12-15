@@ -21,20 +21,13 @@ func (e *Engine) Restate(tenant, id, title, body string, who []string) (Alert, e
 	if err := validNotify(who); err != nil {
 		return Alert{}, err
 	}
-	var out Alert
-	_, err := e.kept.Update(tenant, alertKey(id), func(s stored, exists bool) (stored, error) {
-		if !exists || s.Alert == nil || s.Alert.ID != id {
-			return s, fmt.Errorf("%w: alert %q", ErrNotFound, id)
-		}
-		a := *s.Alert
+	// A change of whom it is for refiles it in the same write
+	// (recipients.go).
+	return e.updateAlert(tenant, id, func(a *storedAlert) error {
 		if !a.Open() || a.Title == title && a.Body == body && slices.Equal(a.Who, who) {
-			out = a.alert()
-			return s, state.ErrUnchanged
+			return state.ErrUnchanged
 		}
 		a.Title, a.Body, a.Who = title, body, slices.Clone(who)
-		s.Alert = &a
-		out = a.alert()
-		return s, nil
+		return nil
 	})
-	return out, wrap(err)
 }

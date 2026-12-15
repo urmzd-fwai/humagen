@@ -10,6 +10,7 @@ import (
 	"github.com/urmzd/humagen-sdk/orchestration/session"
 	"github.com/urmzd/humagen/internal/wire"
 	"github.com/urmzd/humagen/pkg/auth"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/threads"
 )
 
@@ -49,9 +50,11 @@ func (p *Platform) OpenSideThread(ctx context.Context, who auth.Principal, id st
 	if err := threads.CheckText(uploadText(in.Text, in.Uploads)); err != nil {
 		return SessionView{}, err
 	}
-	mu := p.moves.of(who.Tenant, id)
-	mu.RLock()
-	defer mu.RUnlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, id, locks.Shared)
+	if err != nil {
+		return SessionView{}, err
+	}
+	defer unlockThread()
 	parent, err := p.SessionRecord(ctx, who, id)
 	if err != nil {
 		return SessionView{}, err

@@ -52,6 +52,7 @@ func (s *Store) Correct(tenantName, id, mid, by, text string, at time.Time) (Mes
 		}
 		w := s.write()
 		w.at(tenantName, messageKey(id, n), m, v)
+		w.resaid(tenantName, id, n, m)
 		if err := w.commit(s); err != nil {
 			return err
 		}

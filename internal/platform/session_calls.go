@@ -114,7 +114,14 @@ func (p *Platform) specialistSession(ctx context.Context, parent runs.Run, req c
 		if check != nil && !errors.Is(check, drun.ErrNotFound) {
 			return ctx, nil, check
 		}
-		if check == nil && record.Status.Terminal() {
+		// A run the ledger dropped for its age ended long ago.
+		dropped := false
+		if errors.Is(check, drun.ErrNotFound) {
+			if r, err := p.Runs.Get(parent.Tenant, held.Run); err == nil && p.ledgerDropped(r) {
+				dropped = true
+			}
+		}
+		if dropped || check == nil && record.Status.Terminal() {
 			if err := store.Release(ctx, parent.Tenant, th.ID, held.Call); err != nil {
 				return ctx, nil, err
 			}

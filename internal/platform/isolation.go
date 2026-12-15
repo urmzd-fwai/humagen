@@ -177,35 +177,24 @@ func (f *runFiles) conversation() (string, error) {
 	return r.ID, nil
 }
 
-// Load implements isolation.Files.
+// Load implements isolation.Files. The conversation's files are read
+// under its lock, then copied into the instance without it.
 func (f *runFiles) Load(ctx context.Context, inst isolation.Instance) error {
 	dst := inst.Files()
 	thread, err := f.conversation()
 	if err != nil {
 		return err
 	}
-	f.p.workspaceMu.Lock()
-	defer f.p.workspaceMu.Unlock()
-	root, err := f.p.openSandbox(f.tenant, thread)
-	if err != nil {
-		return err
-	}
-	src := rootArea{root}
-	defer func() { _ = src.close() }()
-	files, err := src.list(ctx)
+	files, err := f.p.scratchFiles(ctx, f.tenant, thread)
 	if err != nil {
 		return err
 	}
 	loaded := make(map[string][sha256.Size]byte, len(files))
 	for _, file := range files {
-		b, err := src.read(ctx, file.Path)
-		if err != nil {
-			continue // too large, or gone since it was listed
-		}
-		if err := dst.Write(ctx, file.Path, bytes.NewReader(b)); err != nil {
+		if err := dst.Write(ctx, file.path, bytes.NewReader(file.data)); err != nil {
 			return err
 		}
-		loaded[file.Path] = sha256.Sum256(b)
+		loaded[file.path] = sha256.Sum256(file.data)
 	}
 	f.mu.Lock()
 	f.thread, f.loaded = thread, loaded
@@ -213,28 +202,79 @@ func (f *runFiles) Load(ctx context.Context, inst isolation.Instance) error {
 	return nil
 }
 
-// Save implements isolation.Files.
+// scratchFile is one file of a conversation's scratch directory, read.
+type scratchFile struct {
+	path string
+	data []byte
+}
+
+// scratchFiles reads every file of a conversation's scratch directory on
+// this host, under the conversation's lock. A conversation holds at most
+// MaxSandboxBytes, so they are held in memory.
+func (p *Platform) scratchFiles(ctx context.Context, tenant, thread string) ([]scratchFile, error) {
+	defer p.workspaceLock(tenant, thread)()
+	root, err := p.openSandbox(tenant, thread)
+	if err != nil {
+		return nil, err
+	}
+	src := rootArea{root}
+	defer func() { _ = src.close() }()
+	files, err := src.list(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]scratchFile, 0, len(files))
+	for _, file := range files {
+		b, err := src.read(ctx, file.Path)
+		if err != nil {
+			continue // too large, or gone since it was listed
+		}
+		out = append(out, scratchFile{path: file.Path, data: b})
+	}
+	return out, nil
+}
+
+// Save implements isolation.Files. What the run left is read from its
+// instance first, without the conversation's lock; the lock is held only
+// while the conversation's directory is compared and written.
 func (f *runFiles) Save(ctx context.Context, inst isolation.Instance) error {
-	f.p.workspaceMu.Lock()
-	defer f.p.workspaceMu.Unlock()
-	src := inst.Files()
+	src := workArea{ws: inst.Files()}
 	f.mu.Lock()
 	thread, loaded := f.thread, f.loaded
 	f.mu.Unlock()
 	if thread == "" {
 		return nil // never loaded, so nothing to write back to
 	}
+	var errs []error
+	kept := map[string]bool{}
+	var changed []scratchFile
+	files, listErr := src.list(ctx)
+	if listErr == nil {
+		for _, file := range files {
+			kept[file.Path] = true
+			clean, err := cleanPath(file.Path)
+			if err != nil || clean != file.Path {
+				errs = append(errs, fmt.Errorf("%w: %q was not kept: not a usable path", ErrSandbox, file.Path))
+				continue
+			}
+			b, err := src.read(ctx, clean)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%q was not kept: %w", clean, err))
+				continue
+			}
+			if sum, ok := loaded[clean]; ok && sum == sha256.Sum256(b) {
+				continue
+			}
+			changed = append(changed, scratchFile{path: clean, data: b})
+		}
+	}
+	defer f.p.workspaceLock(f.tenant, thread)()
 	root, err := f.p.openSandbox(f.tenant, thread)
 	if err != nil {
 		return err
 	}
 	dst := rootArea{root}
 	defer func() { _ = dst.close() }()
-	files, err := (workArea{ws: src}).list(ctx)
-	if err != nil {
-		return err
-	}
-	var errs []error
 	var wrote []runs.SandboxFile
 	var refused []string
 	defer func() {
@@ -248,22 +288,11 @@ func (f *runFiles) Save(ctx context.Context, inst isolation.Instance) error {
 			f.p.log.Info("platform: the run's sandbox record was not kept", "run", f.run, "error", err)
 		}
 	}()
-	kept := map[string]bool{}
-	for _, file := range files {
-		kept[file.Path] = true
-		clean, err := cleanPath(file.Path)
-		if err != nil || clean != file.Path {
-			errs = append(errs, fmt.Errorf("%w: %q was not kept: not a usable path", ErrSandbox, file.Path))
-			continue
-		}
-		b, err := (workArea{ws: src}).read(ctx, clean)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%q was not kept: %w", clean, err))
-			continue
-		}
-		if sum, ok := loaded[clean]; ok && sum == sha256.Sum256(b) {
-			continue
-		}
+	if listErr != nil {
+		return listErr
+	}
+	for _, file := range changed {
+		clean, b := file.path, file.data
 		// A person or another run may have saved after this lease loaded.
 		// Preserve that edit instead of silently replacing it at copyback.
 		current, readErr := dst.read(ctx, clean)

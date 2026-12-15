@@ -89,6 +89,36 @@ func (f deliveryFailures) Save(k deliverystate.Key, r egressguard.Refusal) (bool
 	return err == nil, err
 }
 
+// egressPauses is egressguard.Pauses on the platform's state: one client's
+// rate-limit pause, one record, read by every replica's guard of the client.
+type egressPauses struct {
+	table          *state.Table[egressguard.Pause]
+	tenant, client string
+}
+
+func egressPauseKey(client string) string { return "pause:" + client }
+
+func (e egressPauses) Load() (egressguard.Pause, error) {
+	row, err := e.table.Lookup(e.tenant, egressPauseKey(e.client))
+	if errors.Is(err, state.ErrNotFound) {
+		return egressguard.Pause{}, nil
+	}
+	if err != nil {
+		return egressguard.Pause{}, err
+	}
+	return row.Value, nil
+}
+
+func (e egressPauses) Save(p egressguard.Pause) error {
+	_, err := e.table.Update(e.tenant, egressPauseKey(e.client), func(cur egressguard.Pause, ok bool) (egressguard.Pause, error) {
+		if ok && !p.Until.After(cur.Until) {
+			return cur, state.ErrUnchanged
+		}
+		return p, nil
+	})
+	return err
+}
+
 // DeliveryFailures is why each of a run's messages that a surface refused
 // for good stopped being delivered.
 func (p *Platform) DeliveryFailures(tenant, run string) []egressguard.Refusal {
@@ -111,12 +141,20 @@ func (p *Platform) guardFor(c clients.Client) *egressguard.Guard {
 	if p.deliveryFailures.Enabled() {
 		failures = deliveryFailures{table: p.deliveryFailures, client: c.ID}
 	}
+	// A rate-limit pause the provider asked of one replica holds every
+	// replica's writes of the client (egressguard.Pauses). Without a state
+	// store there is one process, and its guard keeps it.
+	var pauses egressguard.Pauses
+	if p.egressPauses.Enabled() {
+		pauses = egressPauses{table: p.egressPauses, tenant: c.Tenant, client: c.ID}
+	}
 	return egressguard.New(egressguard.Config{
 		Policy:   p.cfg.EgressPolicy,
 		Clock:    p.now,
 		Log:      p.log,
 		Attrs:    []any{"connector", string(c.Surface), "tenant", c.Tenant, "client", c.ID},
 		Failures: failures,
+		Pauses:   pauses,
 		Role:     deliveryRole,
 		OnStopped: func(_ context.Context, k deliverystate.Key, r egressguard.Refusal) {
 			if err := p.deliveryStopped(c, k, r); err != nil {

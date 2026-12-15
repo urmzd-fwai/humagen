@@ -14,6 +14,7 @@ import (
 
 	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/drive"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/runs"
 )
 
@@ -143,10 +144,12 @@ func (p *Platform) RunPersonCommand(ctx context.Context, who auth.Principal, id 
 	if !p.PersonCommands() {
 		return PersonCommandResult{}, fmt.Errorf("%w: a person's command runs only in an isolated sandbox", ErrUnisolated)
 	}
-	mu := p.moves.of(who.Tenant, id)
-	mu.RLock()
-	err = p.workspaceMayWrite(ctx, who, th)
-	mu.RUnlock()
+	lctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, id, locks.Shared)
+	if err != nil {
+		return PersonCommandResult{}, err
+	}
+	err = p.workspaceMayWrite(lctx, who, th)
+	unlockThread()
 	if err != nil {
 		return PersonCommandResult{}, err
 	}

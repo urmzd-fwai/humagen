@@ -29,15 +29,24 @@ import (
 //	h                    the tenant's head: the last run's number, and how many conversations its runs opened
 //	i:<run>              a run's number, written once
 //	o:<seq>              a run, by its number in the tenant
-//	a:<seq>              a run that has not ended
+//	a:<seq>              a run that has not ended, holding its id
 //	t:<root>:<seq>       a run under a root, its call tree
 //	c:<thread>:<seq>     a turn of a conversation (a run no run called)
 //	s:<thread>           a conversation at a glance, kept as its runs change
 //	u:<activity>:<thread> the same, ordered by its latest activity, newest first
 //	p:<project>          what a project holds: its conversations and runs in flight
 //	y:<opened>:<thread>  a conversation a housekeeping run opened
+//	w!built              that every run's text is kept beside it (BuildTexts)
+//	w!cursor             how far building the texts has come
+//	z:<seq>              a run that ended and whose completion is not done
+//	g:<agent>:<seq>      a run of an agent
+//	k:<schedule>:<seq>   a run a schedule raised
+//	r:<level>:<period>:<scope>:<stripe> what the runs of a scope that started in a period count (rollup.go)
+//	v:<day>:<seq>        what a run counts in the rollups
+//	rollups              how far the rollups count the runs from before them
 //
-// A thread, a root and a project are hashed: each may hold a ":".
+// A thread, a root, a project, an agent, a schedule and a scope are hashed:
+// each may hold a ":".
 //
 // Runs kept by a release before this layout, one per key in the namespace
 // "runs" with titles in "runs.title", are moved into it once.
@@ -238,6 +247,27 @@ type Index struct {
 	completionAfter map[string]string
 	seqs            sync.Map
 	log             *slog.Logger
+	// texts says the state store keeps a run's words beside its record
+	// (state.Texts), so a search reads them and not every run.
+	texts bool
+	// textsBuilt holds the tenants this process saw with every run's text
+	// kept, and textsBuilding those it is building them for.
+	textsBuilt    sync.Map
+	textsBuilding sync.Map
+	// rolled holds the tenants whose rollups count every run (rolledUp),
+	// and pruned when this process last dropped each tenant's old rollups.
+	// Both may be dropped at any time.
+	rolled, pruned sync.Map
+	// now is the clock the rollups' horizon is read by: time.Now unless a
+	// test sets it.
+	now func() time.Time
+}
+
+func (x *Index) clock() time.Time {
+	if x.now != nil {
+		return x.now()
+	}
+	return time.Now()
 }
 
 // NewIndex returns an empty index in this process's memory.
@@ -261,7 +291,7 @@ func Open(st state.Store) (*Index, error) {
 	}
 	var id [8]byte
 	_, _ = rand.Read(id[:])
-	x := &Index{st: st, instance: hex.EncodeToString(id[:]), log: slog.Default()}
+	x := &Index{st: st, instance: hex.EncodeToString(id[:]), log: slog.Default(), texts: state.KeepsTexts(st)}
 	tenants, err := state.OpenTenants(st, namespace)
 	if err != nil {
 		return nil, fmt.Errorf("runs: tenants: %w", err)
@@ -630,16 +660,39 @@ func (t *txn) place(r *Run) error {
 	if err != nil {
 		return err
 	}
+	if t.head.version == 0 && !t.head.changed && t.x.texts {
+		// The tenant's first run: every run it will hold is written with
+		// its text, so there is nothing to build.
+		t.put(keyTexts, builtMark{At: time.Now().UTC()}, always)
+	}
 	h.Seq++
 	t.head.changed = true
 	r.seq = h.Seq
 	t.put(ptrKey(r.ID), r.seq, 0)
 	t.put(treeKey(r.Root, r.seq), "", always)
+	t.put(agentKey(r.Agent, r.seq), "", always)
+	if r.Schedule != "" {
+		t.put(scheduleKey(r.Schedule, r.seq), "", always)
+	}
+	// A tenant's first run is counted in the rollups as it is recorded,
+	// so the tenant has no runs from before them to count.
+	if h.Seq == 1 && t.head.version == 0 {
+		var m rollupMark
+		v, err := t.x.lookup(t.tenant, rollupMarkKey, &m)
+		if err != nil {
+			return err
+		}
+		if v == 0 {
+			t.put(rollupMarkKey, rollupMark{Done: true}, 0)
+		}
+	}
 	if conversationTurn(r) {
 		t.put(turnKey(r.Thread, r.seq), "", always)
 	}
 	if !r.Status.Terminal() {
-		t.put(activeKey(r.seq), "", always)
+		// The key holds the run's id, so the runs in flight are named
+		// without reading their records (OpenRuns).
+		t.put(activeKey(r.seq), r.ID, always)
 	}
 	hr := &held{run: r, created: true, changed: true}
 	t.runs[r.ID] = hr
@@ -727,9 +780,11 @@ func (t *txn) commit() error {
 		r := h.run
 		if h.created {
 			t.put(recKey(r.seq), stored(r), 0)
+			t.said(r, nil)
 			continue
 		}
 		t.put(recKey(r.seq), stored(r), h.version)
+		t.said(r, &h.before)
 		was, is := !h.before.Status.Terminal(), !r.Status.Terminal()
 		if was == is && h.before.Status == r.Status && r.Status != Failed && !r.UpdatedAt.After(h.before.UpdatedAt) {
 			continue
@@ -782,6 +837,9 @@ func (t *txn) commit() error {
 			}
 			t.projectChanged(s.Project)
 		}
+	}
+	if err := t.countRollups(); err != nil {
+		return err
 	}
 	for id, h := range t.threads {
 		if !h.changed {

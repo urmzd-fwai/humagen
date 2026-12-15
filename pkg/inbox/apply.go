@@ -176,8 +176,13 @@ func (x *tx) raise(c Change) (*Message, bool, error) {
 		}
 	}
 	var h head
-	if _, err := x.get(headKey, &h); err != nil {
+	kept, err := x.get(headKey, &h)
+	if err != nil {
 		return nil, false, err
+	}
+	if !kept {
+		// The first message of a tenant: nothing open lacks its routes.
+		h.Routed = true
 	}
 	id := ""
 	if n, ok := num(c.Message); ok {

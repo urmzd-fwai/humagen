@@ -630,8 +630,9 @@ show an explicit error. Search never starts an agent.
 `GET /api/discovery?content=true` adds saved human messages and original agent
 requests/answers, published file text and authored local source passages. Current
 permissions, project placement and private/fork access confine every result.
-Message/run search covers the past year, at most 1000 matching candidates per
-kind; the modal returns 20 results. File text is capped at 65536 characters at
+Message/run search covers the past year. It reads the store's text index of
+whole words (a GIN index on Postgres), newest first, at most 4,000 hits per
+kind, and checks each hit in full; the modal returns 20 results. File text is capped at 65536 characters at
 publication. Older files retain title, description and existing preview lookup
 until republished. Source search uses the existing BM25 index, at most 50
 readable local sources. Retained external source passages are withheld pending

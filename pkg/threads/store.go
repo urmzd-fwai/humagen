@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -38,7 +39,12 @@ const namespace = "threads"
 //     first, moved in the write that moves the record's UpdatedAt.
 //   - "s:<client>:<channel>:<ts>" the thread a surface's thread is.
 //   - "x:<thread>:<surface id>" the message a surface's id was posted as.
-//   - "w:<word>:<thread>" that a message of the thread says the word.
+//   - "w:<word>:<thread>" that a message of the thread says the word: the
+//     word index an earlier release kept, read until the tenant's texts are
+//     built ("w!built") and then removed. A store that keeps texts
+//     (state.Texts) keeps each message's words beside it instead.
+//   - "w!built" that every message of the tenant has its text, and
+//     "w!cursor" how far building them has come (BuildTexts).
 //   - "f:<thread>:<seq>" that a message's follow-up waits to be carried out
 //     (Followup), written with the message and deleted when it is handled.
 //   - "c:counts" how many threads the tenant and each project hold.
@@ -50,6 +56,8 @@ const (
 	keySurface   = "s:"
 	keyPosted    = "x:"
 	keyWord      = "w:"
+	keyTexts     = "w!built"
+	keyTextsFrom = "w!cursor"
 	keyFollowup  = "f:"
 	keyCounts    = "c:counts"
 )
@@ -163,6 +171,17 @@ type Store struct {
 	notices *notice.Hub[Notice]
 	// announce joins the write that opens a session (AnnounceSessions).
 	announce atomic.Pointer[func(tenant string, t Thread) state.Join]
+	// limit says each tenant's limits (Limit).
+	limit atomic.Pointer[func(tenant string) Limits]
+	// built holds the time of each tenant’s last membership repair.
+	built sync.Map
+	// texts says the state store keeps each message's words beside it
+	// (state.Texts), so a search reads them and no word index is written.
+	texts bool
+	// textsBuilt holds the tenants this process saw with every message's
+	// text kept, and textsBuilding those it is building them for.
+	textsBuilt    sync.Map
+	textsBuilding sync.Map
 }
 
 // AnnounceSessions names a function whose Join is made with the first
@@ -195,6 +214,7 @@ func Open(st state.Store) (*Store, error) {
 		st = state.NewMemory()
 	}
 	s := &Store{kept: state.NewTable[json.RawMessage](st, namespace), notices: notice.New[Notice](noticeTopic)}
+	s.texts = s.kept.KeepsTexts()
 	if err := s.convert(st); err != nil {
 		return nil, fmt.Errorf("threads: load: %w", err)
 	}
@@ -333,9 +353,11 @@ type write struct {
 	err error
 	// join is made with the write (state.Join), nil for none.
 	join state.Join
+	// texts says a message's words are kept beside it (Store.texts).
+	texts bool
 }
 
-func (s *Store) write() *write { return &write{} }
+func (s *Store) write() *write { return &write{texts: s.texts} }
 
 func (w *write) raw(key string, v any) json.RawMessage {
 	if w.err != nil {
@@ -405,11 +427,30 @@ func (w *write) moved(tenantName string, was *head, now head) {
 	w.put(tenantName, activityKey(stamp(now.UpdatedAt), now.ID), activity{Project: now.Project, Channel: now.Channel})
 }
 
-// said writes that a thread's message says each of its words.
-func (w *write) said(tenantName, id, text string) {
-	for _, word := range words(text) {
+// said keeps what a thread's new message n says, for a search: its words
+// beside it when the store keeps texts, else an entry of the word index for
+// each word.
+func (w *write) said(tenantName, id string, n int, m Message) {
+	if w.texts {
+		if t := messageText(m); len(t.Words) > 0 {
+			w.ops = append(w.ops, func(b *state.Batch[json.RawMessage]) { b.Text(tenantName, messageKey(id, n), t) })
+		}
+		return
+	}
+	for _, word := range words(m.Text) {
 		w.put(tenantName, wordKey(word, id), struct{}{})
 	}
+}
+
+// resaid keeps what message n says now that its text changed: its words in
+// place of those it said, or, in the word index, an entry for each word.
+func (w *write) resaid(tenantName, id string, n int, m Message) {
+	if w.texts {
+		t := messageText(m)
+		w.ops = append(w.ops, func(b *state.Batch[json.RawMessage]) { b.Text(tenantName, messageKey(id, n), t) })
+		return
+	}
+	w.said(tenantName, id, n, m)
 }
 
 // settled returns v as a read would: through what is kept.
@@ -434,18 +475,18 @@ func newID() string {
 
 // opening checks a new thread's record and fills in what the store sets: its
 // id, version and times, and the person who starts it as its owner. A
-// workspace holds at most MaxThreads, and a project MaxProjectThreads
+// workspace holds at most lim.Threads, and a project lim.ProjectThreads
 // (ErrLimit).
-func opening(t Thread, c counts, at time.Time) (Thread, error) {
+func opening(t Thread, c counts, lim Limits, at time.Time) (Thread, error) {
 	t = t.clone()
 	if t.ID == "" {
 		t.ID = newID()
 	}
-	if c.Total >= MaxThreads {
-		return Thread{}, fmt.Errorf("%w: a workspace holds at most %d threads", ErrLimit, MaxThreads)
+	if c.Total >= lim.Threads {
+		return Thread{}, fmt.Errorf("%w: a workspace holds at most %d threads", ErrLimit, lim.Threads)
 	}
-	if c.Projects[t.Project] >= MaxProjectThreads {
-		return Thread{}, fmt.Errorf("%w: a project holds at most %d threads", ErrLimit, MaxProjectThreads)
+	if c.Projects[t.Project] >= lim.ProjectThreads {
+		return Thread{}, fmt.Errorf("%w: a project holds at most %d threads", ErrLimit, lim.ProjectThreads)
 	}
 	for i := range t.Participants {
 		p := &t.Participants[i]
@@ -505,7 +546,7 @@ func (s *Store) open(tenantName string, in Thread, m *Message, at time.Time, reh
 				return readErr(err)
 			}
 		}
-		if t, err = opening(in, c, at); err != nil {
+		if t, err = opening(in, c, s.limits(tenantName), at); err != nil {
 			return err
 		}
 		if in.ID != "" {
@@ -526,8 +567,14 @@ func (s *Store) open(tenantName string, in Thread, m *Message, at time.Time, reh
 		c.Projects[t.Project]++
 		w := s.write()
 		w.at(tenantName, keyCounts, c, cv)
+		if cv == 0 && w.texts {
+			// The tenant's first thread: every message it will hold is
+			// written with its text, so there is nothing to build.
+			w.put(tenantName, keyTexts, textBuildMark{At: at.UTC()})
+		}
 		w.at(tenantName, threadKey(t.ID), h, 0)
 		w.moved(tenantName, nil, h)
+		w.listed(tenantName, nil, h)
 		if t.Surface != nil {
 			w.at(tenantName, surfaceKey(*t.Surface), t.ID, held)
 		}
@@ -536,7 +583,7 @@ func (s *Store) open(tenantName string, in Thread, m *Message, at time.Time, reh
 			if first.SurfaceID != "" {
 				w.put(tenantName, postedKey(t.ID, first.SurfaceID), 1)
 			}
-			w.said(tenantName, t.ID, first.Text)
+			w.said(tenantName, t.ID, 1, first)
 		}
 		if fn := s.announce.Load(); t.Session != nil && fn != nil && *fn != nil {
 			w.join = (*fn)(tenantName, settled(t))
@@ -630,6 +677,7 @@ func (s *Store) edit(tenantName, id string, fn func(h *head, w *write) error) (h
 		w := s.write()
 		w.at(tenantName, threadKey(id), next, v)
 		w.moved(tenantName, &cur, next)
+		w.listed(tenantName, &cur, next)
 		w.then(extra)
 		if err := w.commit(s); err != nil {
 			return err
@@ -642,7 +690,8 @@ func (s *Store) edit(tenantName, id string, fn func(h *head, w *write) error) (h
 
 // place records a move of a thread's record from cur to next, when it moves:
 // one more entry of its history, and the counts of the projects it leaves
-// and joins, refusing a project that holds MaxProjectThreads (ErrLimit).
+// and joins, refusing a project that holds as many as its limit allows
+// (Limits.ProjectThreads, ErrLimit).
 func (s *Store) place(tenantName string, cur Thread, next *head, w *write, at time.Time) error {
 	if next.Project == cur.Project && next.Channel == cur.Channel {
 		return nil
@@ -655,8 +704,8 @@ func (s *Store) place(tenantName string, cur Thread, next *head, w *write, at ti
 		if err != nil {
 			return err
 		}
-		if c.Projects[next.Project] >= MaxProjectThreads {
-			return fmt.Errorf("%w: a project holds at most %d threads", ErrLimit, MaxProjectThreads)
+		if most := s.limits(tenantName).ProjectThreads; c.Projects[next.Project] >= most {
+			return fmt.Errorf("%w: a project holds at most %d threads", ErrLimit, most)
 		}
 		c.Projects[cur.Project]--
 		if c.Projects[cur.Project] <= 0 {
@@ -899,6 +948,7 @@ func (s *Store) Post(tenantName, id string, m Message, at time.Time) (Message, b
 		w := s.write()
 		w.at(tenantName, threadKey(id), rec, v)
 		w.moved(tenantName, &cur, rec)
+		w.listed(tenantName, &cur, rec)
 		w.at(tenantName, messageKey(id, n), next, 0)
 		if next.SurfaceID != "" {
 			w.at(tenantName, postedKey(id, next.SurfaceID), n, 0)
@@ -906,7 +956,7 @@ func (s *Store) Post(tenantName, id string, m Message, at time.Time) (Message, b
 		if next.Followup.Pending() {
 			w.put(tenantName, followupKey(id, n), struct{}{})
 		}
-		w.said(tenantName, id, next.Text)
+		w.said(tenantName, id, n, next)
 		if err := w.commit(s); err != nil {
 			return err
 		}
@@ -1135,7 +1185,8 @@ func (s *Store) Retitle(tenantName, id string, at time.Time, fn func(Thread) (ti
 // UpdateMoving is Update that may also move a private thread to another
 // project or channel: a shared thread, and one on a surface or started from
 // an announcement, stays where it is (ErrInvalid), and a project it moves to
-// that holds MaxProjectThreads already refuses it (ErrLimit).
+// that holds as many threads as its limit allows already refuses it
+// (Limits.ProjectThreads, ErrLimit).
 func (s *Store) UpdateMoving(tenantName, id string, version int, at time.Time, fn func(*Thread) error) (Thread, error) {
 	return s.update(tenantName, id, version, at, fn, true)
 }
@@ -1285,8 +1336,9 @@ func shownOf(ps []Participant, counted func(Participant) bool) int {
 
 // Share makes a thread shared in a project's channel and adds people to
 // it, as one change: the thread moves to that place when it is another, with
-// def as its default and agents and mode as its selection, and a project it moves to that holds MaxProjectThreads
-// already refuses it (ErrLimit). A thread on a surface, or started from an
+// def as its default and agents and mode as its selection, and a project it
+// moves to that holds as many threads as its limit allows already refuses it
+// (Limits.ProjectThreads, ErrLimit). A thread on a surface, or started from an
 // announcement, stays where and as it was started (ErrInvalid). add holds at
 // most MaxParticipants, and grows the ones counted reports true for to at
 // most MaxParticipants, as Participants does. version must be the current one
@@ -1405,6 +1457,33 @@ func (s *Store) Message(tenantName, id, mid string) (Message, error) {
 	}
 	m, _, err := s.message(tenantName, id, n)
 	return m, err
+}
+
+// Firsts reads the first message of several threads at once, by thread id:
+// one statement for every state.MaxList of them. A thread with no first
+// message is left out.
+func (s *Store) Firsts(tenantName string, ids []string) (map[string]Message, error) {
+	keys := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if ValidID(id) {
+			keys = append(keys, messageKey(id, 1))
+		}
+	}
+	out := make(map[string]Message, len(keys))
+	for chunk := range slices.Chunk(keys, state.MaxList) {
+		items, err := s.kept.LookupMany(tenantName, chunk)
+		if err != nil {
+			return nil, readErr(err)
+		}
+		for _, it := range items {
+			var m Message
+			if err := json.Unmarshal(it.Value, &m); err != nil {
+				return nil, readErr(fmt.Errorf("%q: %w", it.Key, err))
+			}
+			out[m.Thread] = m
+		}
+	}
+	return out, nil
 }
 
 // Last returns a thread's latest message, ErrNotFound when it has none.
@@ -1549,7 +1628,8 @@ func fromActivity(key string) (int64, string, bool) {
 // List returns one page of a project's threads, most recently active first,
 // with the id breaking ties, and the cursor for the page after it ("" when
 // there is nothing older). It pages the tenant's activity index, which holds
-// one entry a thread, so it reads at most MaxThreads entries.
+// one entry a thread, so it reads at most as many entries as the tenant
+// holds threads (bound).
 func (s *Store) List(tenantName string, q Query) ([]Thread, string, error) {
 	limit := q.Limit
 	if limit <= 0 {
@@ -1564,9 +1644,17 @@ func (s *Store) List(tenantName string, q Query) ([]Thread, string, error) {
 		}
 		after = activityKey(at, id)
 	}
+	most, raised := s.limits(tenantName).Threads, false
 	page := []Thread{}
 	lastAt, lastID := int64(0), ""
-	for read := 0; read < MaxThreads; {
+	for read := 0; ; {
+		done, upTo, again, err := s.past(tenantName, read, most, raised)
+		if err != nil {
+			return nil, "", err
+		}
+		if most, raised = upTo, again; done {
+			break
+		}
 		items, next, err := s.kept.List(tenantName, state.Query{Prefix: keyActivity, After: after, Limit: state.MaxList})
 		if err != nil {
 			return nil, "", readErr(err)
@@ -1612,10 +1700,10 @@ type Summary struct {
 	First string `json:"first,omitempty"`
 }
 
-// heads reads every record of a tenant's threads, which hold at most
-// MaxThreads.
+// heads reads every record of a tenant's threads, which hold at most their
+// limit (bound). It is the read a raised Limits.Threads makes larger.
 func (s *Store) heads(tenantName string, fn func(h head)) error {
-	items, err := s.kept.All(tenantName, keyThread, MaxThreads)
+	items, err := s.all(tenantName, keyThread)
 	if err != nil {
 		return readErr(err)
 	}

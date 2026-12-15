@@ -9,10 +9,10 @@ import { NativeSelect } from "@humagen/renderweb/ui/native-select";
 import { useEffect, useId, useRef, useState } from "react";
 import type { AuditRecord } from "../../../packages/client/src/generated/types.ts";
 import { api, type ReadAuditRecord } from "./api.ts";
-import { auditCSV, auditLimit, changesBeside } from "./audit.ts";
+import { auditCSV, changesBeside } from "./audit.ts";
 import { ReadAudit } from "./ReadAudit.tsx";
 import { href } from "./route.ts";
-import { Count, Empty, MoreMenu, Page, Problem, Section, SkeletonRows } from "./ui.tsx";
+import { Count, Empty, LoadMore, MoreMenu, Page, Problem, Section, SkeletonRows } from "./ui.tsx";
 
 /**
  * Workspace changes and authorized break-glass reads on one Audit page.
@@ -24,6 +24,12 @@ export function Audit({
   reads?: boolean;
 }) {
   const [rows, setRows] = useState<AuditRecord[] | null>(null);
+  // The cursor of the page after the rows on view, null when they are all the window holds.
+  const [next, setNext] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  // Which read the rows on view came from: a page read for an older query or refresh is dropped.
+  const read = useRef(0);
   const [listed, setListed] = useState<ReadAuditRecord[]>([]);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState<Record<string, string>>({});
@@ -42,20 +48,50 @@ export function Audit({
   const copy = defaultCopy.audit;
   useEffect(() => {
     let live = true;
+    const n = ++read.current;
     setFailed(false);
     setRows(null);
+    setNext(null);
+    setMore(false);
+    setMoreFailed(false);
     api
       .audit(query)
-      .then((value) => {
-        if (live) setRows(value);
+      .then((page) => {
+        if (!live) return;
+        setRows(page.records);
+        setNext(page.next ?? null);
       })
       .catch(() => {
-        if (live) setFailed(true);
+        if (live && n === read.current) setFailed(true);
       });
     return () => {
       live = false;
     };
   }, [query, refresh]);
+  // The page after the rows on view, in the same window and filters.
+  const loadMore = () => {
+    if (!next || more) return;
+    const n = read.current;
+    setMore(true);
+    setMoreFailed(false);
+    api
+      .audit({ ...query, before: next })
+      .then((page) => {
+        if (n !== read.current) return;
+        // A record already on view is not listed twice.
+        setRows((was) => {
+          const seen = new Set((was ?? []).map((row) => row.id));
+          return [...(was ?? []), ...page.records.filter((row) => !seen.has(row.id))];
+        });
+        setNext(page.next ?? null);
+      })
+      .catch(() => {
+        if (n === read.current) setMoreFailed(true);
+      })
+      .finally(() => {
+        if (n === read.current) setMore(false);
+      });
+  };
   const apply = () => {
     try {
       const end = to ? new Date(to) : new Date();
@@ -85,11 +121,8 @@ export function Audit({
     Number("actor" in query) +
     Number("resource" in query) +
     Number("from" in query || "to" in query);
-  // Reads are project records, so with Projects chosen another domain is no way to more changes.
-  const projects = query.resource === "project";
-  const capped = (rows?.length ?? 0) >= auditLimit;
-  // The server caps reads and changes together, so reads taken out here may have hidden older changes.
-  const crowded = capped && !!rows && !!changes && changes.length < rows.length;
+  // More of the window follows the rows on view: they are not counted, and Load More reads on.
+  const paged = next !== null;
   const download = () => {
     if (!rows) return;
     const url = URL.createObjectURL(
@@ -125,16 +158,7 @@ export function Audit({
       <Section
         box
         title={copy.changes}
-        count={capped ? undefined : changes?.length}
-        hint={
-          !capped || changes?.length === 0
-            ? undefined
-            : crowded
-              ? projects
-                ? copy.limitedByProjectReads
-                : copy.limitedByReads
-              : copy.limited
-        }
+        count={paged ? undefined : changes?.length}
         actions={
           <>
             <span className="flex items-center gap-2 filter-row:hidden">
@@ -235,12 +259,8 @@ export function Audit({
         ) : !changes ? (
           <SkeletonRows count={3} />
         ) : changes.length === 0 ? (
-          <Empty
-            inline
-            title={
-              crowded ? (projects ? copy.hiddenByProjectReads : copy.hiddenByReads) : copy.empty
-            }
-          />
+          // Every record read so far is a read listed above; older ones may be changes.
+          <Empty inline title={paged ? copy.hiddenByReads : copy.empty} />
         ) : (
           <ol className="-mx-4 divide-y divide-[var(--humagen-rule)] border-[var(--humagen-rule)] border-t">
             {changes.map((row) => (
@@ -333,6 +353,8 @@ export function Audit({
             ))}
           </ol>
         )}
+        {moreFailed && <Problem message={copy.failed} />}
+        {paged && !failed && changes && <LoadMore busy={more} onMore={loadMore} />}
       </Section>
     </Page>
   );

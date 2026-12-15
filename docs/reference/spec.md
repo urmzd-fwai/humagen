@@ -117,7 +117,10 @@ spec:
 
   stores:                   # slot: memory | postgres. Every store family
     kind: postgres
-    postgres: {url: {ref: env:HUMAGEN_POSTGRES_URL}}
+    postgres:
+      url: {ref: env:HUMAGEN_POSTGRES_URL}   # in session mode, never a pooler in transaction mode (Postgres connections)
+      max_conns: 10         # the most connections one process's pool holds; it holds 3 more of its own. Left out: pool_max_conns in the URL, or the larger of 4 and the CPUs
+      min_conns: 2          # connections the pool keeps open while idle. Left out: pool_min_conns in the URL, or none
 
   bus:                      # slot: memory | postgres. Leave it out and it
     kind: postgres          # follows the stores: postgres on Postgres stores
@@ -160,6 +163,9 @@ spec:
       # kind: hashing
       # hashing: {dimensions: 256}   # no model: matches words and word stems, not meaning
 
+  memory:
+    search_cache_bytes: 268435456   # 256 MiB of searched files each server keeps; left out, 128 MiB (Memory search)
+
   speech:                   # slot: none | groq | openai. Left out: none, a voice note stays an attachment no agent hears
     kind: groq              # transcribes voice notes before a run starts (Voice notes)
     groq:
@@ -184,14 +190,17 @@ spec:
     concurrency: 4          # a run that calls another agent waits in one place while it runs in another
     max_depth: 4            # 1 to 7: a deeper call would pass the bus's hop limit of 8
     max_fan_out: 16
+    ledger_retention: 90d   # how long the run ledger keeps a run after it ended. Left out: 90d. off keeps every run. At least 7d; see Run ledger retention
     isolated_working_files: false
+    schedule_catch_up: 1h   # how far back a new leader fires the schedule occurrences missed while no process led; the default, 0 for none, at most 24h
+    event_partitions: 1     # 1 to 64: parts each workspace's run events are split into, by run, so several servers fold them (same on every server)
     # There is no built-in model or offline stand-in. The platform's own agents
     # (writer, analyst, builder, reviewers) ship with a chain, anthropic then
     # openai then google, and run on the first one a declared or
     # administrator-enabled provider answers. execution.builtin is no longer
     # read: a file that sets it still starts, with a load note.
 
-  sandbox:                  # slot: docker | local | unisolated. Where a run's tools execute
+  sandbox:                  # slot: docker | kubernetes | local | unisolated. Where a run's tools execute
     kind: docker            # the default: an instance per run, destroyed when the run ends
     docker:
       runtime: runsc        # gVisor, the default; runc shares the host's kernel and is for trusted tools
@@ -221,6 +230,24 @@ spec:
     tail_interval: 3s       # how often a large conversation's page is sent: 500ms to 1m
     max_runs_per_minute: 600   # runs one conversation starts in any minute
     max_runs_per_person: 25    # runs one person has in flight at once
+    max_messages_per_person: 30    # messages one person posts in a workspace's threads in any minute
+    max_messages_per_project: 120  # messages one project, its root included, takes in any minute
+
+  checkouts:                # a session's repositories in its runs' sandboxes (Repository checkouts); each left out is the default shown in its comment
+    cache_bytes: 34359738368     # commits kept on one host, as its disk is charged. Left out: 8 GiB
+    workspace_bytes: 8589934592  # one workspace's share; holds at least one download in flight. Left out: 2 GiB
+    fills: 8                # commits one host downloads at once. Left out: 4
+    repo_bytes: 268435456   # one repository's files: 256 MiB, the default
+    repo_files: 20000       # one repository's files: the default
+    run_bytes: 1073741824   # all of one run's repositories, at least repo_bytes: 1 GiB, the default
+    repo_timeout: 2m        # one repository's download, 10s to 30m: the default
+    run_timeout: 4m         # all of a run's checkouts, repo_timeout to 30m: the default
+
+  data_guard:               # how each process reaches the model data guard, which $HUMAGEN_DATA_GUARD_URL names
+    max_conns: 16           # connections one process holds to the guard at once, for chat and for embeddings each. Left out: 4
+
+  maintenance:              # the leader's pass of workspace maintenance, every 15 minutes
+    workers: 4              # workspaces one pass maintains at once: 1 to 64
 
   secret_env:               # variables a workspace's clients may reference, by tenant
     default: [HUMAGEN_SLACK_TOKEN]
@@ -253,6 +280,7 @@ spec:
       username: notifications
       password: {ref: env:HUMAGEN_SMTP_PASSWORD}
       tls: starttls         # default; implicit also requires verified TLS
+      workers: 8            # people the leader sends email to at once. Left out: 8, at most 64
       recipients:
         default:
           "issuer|person-subject": person@example.test
@@ -274,8 +302,10 @@ spec:
     # kubernetes: {context: prod, namespace: humagen, host: humagen.example.com, image: {repository: ghcr.io/urmzd/humagen, tag: v0.10.0}}
 ```
 
-Email recipient mappings use the exact authenticated tenant and subject. Delivery
-checks current standing permissions and preferences. It sends a readable update
+Email recipient mappings use the exact authenticated tenant and subject, at
+most 5000 in a workspace. Delivery checks current standing permissions and
+preferences. The leader sends to the people with email due, `workers` of them
+at once. It sends a readable update
 count and an inbox link, for what the person's notification settings deliver,
 and email is off until the person opts in. The explicit
 `insecure_loopback` TLS mode accepts only literal loopback addresses without
@@ -304,11 +334,12 @@ follow-up turn sees what the last one wrote.
 | `sandbox.kind` | Where tools run | Use |
 |----------------|-----------------|-----|
 | `docker` (default) | Containers with no network, a read-only root, no capabilities, a non-root user, a seccomp profile stricter than Docker's default and resource limits, on `runtime: runsc` (gVisor) unless it says `runc` with `insecure_development_runtime: true` | Production |
+| `kubernetes` | A pod per run, created through the Kubernetes API in a namespace kept for sandboxes, on the `gvisor` RuntimeClass: no route out, a read-only root, no capabilities, a non-root user and resource limits ([Kubernetes sandbox](#kubernetes-sandbox)) | Production on a cluster, where capacity grows with nodes |
 | `local` | Host processes, with the server's privileges, in a directory laid out like an instance. The shell works | Development without Docker |
 | `unisolated` | This host, as before the sandbox: files in the conversation's directory, stdio servers as host processes. The shell is refused | Development and tests |
 
 A person's own command, from a session's Terminal tab, runs only on the
-`docker` kind, in an instance started for that one command. `local` and
+`docker` and `kubernetes` kinds, in an instance started for that one command. `local` and
 `unisolated` would run it on this host, so they refuse it and the console
 shows no command line.
 
@@ -407,6 +438,66 @@ instances are outside both, and nothing caps them across the deployment:
 they grow with the number of workspaces, up to three warm images times
 `warm` times the two shapes for each. Size a sandbox host for twice `max`
 plus those.
+
+#### Kubernetes sandbox
+
+`kubernetes` runs each run's instance as a pod of its own. The server and
+the worker create the pods through the Kubernetes API with their own
+service account, in `namespace`, so more sandboxes need only more nodes. The
+namespace's ResourceQuota is the one limit for every server and worker pod
+at once: a start the quota refuses waits for room, and so does a pod no
+node can take yet, which is when a cluster autoscaler adds a node. Both
+waits end at `start_timeout`, and the tool says the sandbox has no
+capacity. `max` is a guard for one process, not the deployment's limit.
+
+```yaml title="Kubernetes sandbox"
+sandbox:
+  kind: kubernetes
+  kubernetes:
+    namespace: humagen-sandbox  # the default; the chart creates it with its quota and policy
+    image: python:3.13-alpine   # needs sh, env, sleep, cat, mkdir, dirname, rm, find and stat
+    runtime_class: gvisor       # the default, GKE Sandbox's RuntimeClass
+    service_account: sandbox    # the pods' own, in namespace; its token is never mounted
+    unenforced_pids: true       # GKE Autopilot has no podPidsLimit; or pod_pids_limit: 256
+    resources: {cpu_millis: 1000, memory_bytes: 1073741824}  # Autopilot keeps at least 1 GiB per CPU
+    start_timeout: 5m           # quota and a node included; the default
+    max_lifetime: 24h           # a pod ends this long after it starts; the default
+    max: 64                     # instances one process holds at once; the default
+```
+
+Each pod has a non-root user, a read-only root filesystem, no capabilities,
+no privilege escalation, the RuntimeDefault seccomp profile (or
+`seccomp_profile: localhost/PATH`), no service account token, and CPU and
+memory requests equal to its limits. `/tmp`, `/work` and `/me` are
+memory-backed and count against the pod's memory. After the cluster admits
+a pod, the server reads it back and refuses it if admission changed a
+limit, a security field, a container or a volume: GKE Autopilot raises
+memory to at least 1 GiB per CPU, so ask for that there.
+
+What Kubernetes cannot express is refused, never started weaker:
+
+- **Network.** A pod always has a network interface. A pod starts only when
+  the namespace's NetworkPolicies deny it all ingress and egress, and the
+  cluster's network plugin must enforce them (GKE Dataplane V2 does). The
+  egress gate is not started.
+- **Tool servers.** A pod's containers share one network namespace, so the
+  compartment for a person's stdio MCP servers would share loopback with the
+  workload. A run granted tool servers is refused its sandbox, with the
+  reason.
+- **Processes.** Kubernetes has no per-pod process limit. Set
+  `pod_pids_limit` to the nodes' `podPidsLimit` when it is at most the
+  instance's limit (`resources.pids`, 256 by default), or set
+  `unenforced_pids` to accept that the pod's memory limit is the only bound.
+  With neither, every start is refused.
+
+The server names itself by its pod's name and keeps a Lease of that name
+renewed in `namespace`. Any server or worker deletes the pods of one whose
+Lease expired, so a pod that crashed leaves nothing running for long, and
+`max_lifetime` ends any pod in the end. Workspace images
+(`image_registries`) are a `docker` feature: every session runs `image`.
+The chart's `kubernetesSandbox` values create the namespace, its quota, its
+default-deny NetworkPolicy, the pods' service account, and the Role that
+lets the server and the worker manage pods there.
 
 Flags override the block: `-sandbox`, `-sandbox-runtime`,
 `-sandbox-insecure-development-runtime`, `-sandbox-image`,
@@ -547,6 +638,21 @@ model or its dimensions computes them again; until then those passages rank
 lexically. If the embedder fails, writes still succeed and search is lexical.
 Search sees exactly the documents it would without vectors: the same sources,
 exclusions, variants and access checks.
+
+### Memory search
+
+`memory.search_cache_bytes` bounds what each server process keeps in memory
+to search memory and files (`memory_search`, `GET /api/v1/memory/search`).
+The process keeps the words and text of each file it searched, by the file's
+content, and drops the least recently searched content first. Content never
+changes under its hash, so a tree changed since the last search reads only
+the files that changed, and content that several trees hold is read once.
+Left out, 128 MiB.
+
+One search reads at most 50 trees and only files of at most 64 KiB. When a
+search reads more than the cache holds, the next search reads again what the
+cache dropped. Raise the setting for drives with many large text files, and
+keep it within the server's memory limit.
 
 ### Voice notes
 
@@ -717,6 +823,24 @@ or a surface started counts: a call between agents is its root's work, and a
 schedule's or an eval's run is asked by nobody. With `stores.kind: postgres`
 the counts are shared by every replica.
 
+`max_messages_per_person` and `max_messages_per_project` hold a person's
+messages in threads, which start no run of their own: a person posts at most
+the first in any minute in a workspace, and a project, its root included,
+takes at most the second. A message past either is refused with 429 and
+`post_rate_limit`, which says how long to wait. With `stores.kind: postgres`
+these counts are on the database too, so the limit holds across every
+replica rather than in each; a count the database cannot take refuses the
+message.
+
+### Workspace maintenance
+
+The leader passes over every workspace every 15 minutes to raise and resolve
+[suggestions](#suggestions). `maintenance.workers` is how many workspaces one
+pass maintains at once, 4 when left out and at most 64. Each workspace is
+maintained under its own lock, so a pass over many workspaces takes about the
+time of the slowest few. More workers read the stores more at once: raise it
+with the database's connections in mind.
+
 ### OpenTelemetry
 
 Set `telemetry.server.endpoint` to export HTTP request traces from API
@@ -864,6 +988,33 @@ store. A replay reuses the recorded result, or reports an unknown outcome
 after an interrupted delivery. An unknown outcome requires checking the
 peer before deciding whether to send a new message.
 
+### Run ledger retention
+
+`execution.ledger_retention` is how long the run ledger keeps a run after it
+ended. The ledger is the `orchestration_runs`, `orchestration_run_records` and
+`orchestration_run_queue` tables: what each run was accepted with, what each
+of its steps returned, and its place in the queue. It is whole days, such as
+`90d`, or a duration; left out, it is 90 days, it is at least `7d`, and `off`
+keeps every run, as before this setting.
+
+At start and every hour after, the leader drops each run that was accepted
+and ended before then, with its records and its queue row, 500 at a time and
+at most 20,000 a pass. It keeps, whatever their age:
+
+- a run still pending, such as one parked on a question;
+- a run the queue still holds as ready or claimed, until its worker settles it;
+- a run a pending run is the parent or a child of: a parent that resumes reads
+  its children's rows, and a child that resumes writes into its parent's.
+
+A run that ended is never run again, so its queue row's attempt count, the
+fence a claim is checked against, guards nothing once the run ended. What a
+session shows is kept elsewhere: its messages in the threads store, and its
+runs in the run index (see [Session and run retention](#session-and-run-retention)).
+A run's id is the key that makes accepting it twice accept it once, so a
+trigger delivered again after its run was dropped, such as a dead event an
+admin replays, starts a new run. Memory keeps no ledger past its process, so
+the setting changes nothing there.
+
 ### Process roles
 
 `server.role` (or `-role`) says which parts of the platform a process runs,
@@ -898,11 +1049,23 @@ humagenctl worker -f humagen.yaml              # as many as the queue needs
 
 Whatever its role, every process on one database campaigns for leadership,
 and only the leader runs the work done once per deployment: the reconciler,
-schedules, inbox retention, email notices, knowledge source refresh and
-catalog crawls. The leader holds a session advisory lock on a connection of
-its own; when that connection ends, the lock goes with it and another process
+schedules, inbox retention, email notices, knowledge source refresh, catalog
+crawls, the flush of pending Slack and GitHub writes, and the sweep that
+embeds what each workspace's knowledge and catalog still lack. Each process
+embeds what it wrote itself. The leader holds a session advisory lock on its process's
+election connection, which every lease the process holds shares (Postgres
+connections); when that connection ends, the lock goes with it and another process
 takes over within about ten seconds: it waits out the old leader's last check, so two terms never overlap while the old leader can still reach the database. On memory stores the one process
-always leads. Each process logs its role at start (`msg=process role=...`)
+always leads.
+
+The leader keeps where it is in each schedule beside the schedule, so a new
+leader, after a handover or a restart, fires the occurrences that fell due
+while no process led, each once, from no further back than
+`execution.schedule_catch_up`: a Go duration from `0s` to `24h`, `1h` when
+left out (or `-schedule-catch-up`). `0s` fires none of them, as before.
+A schedule edited, paused or resumed meanwhile starts from when the new
+leader reads it, and an occurrence the old leader started joins the run it
+started. Each process logs its role at start (`msg=process role=...`)
 and logs `platform: leading` when it becomes the leader.
 
 Today every store but feedback is still loaded into memory at start and the
@@ -910,6 +1073,89 @@ stores' lock admits one process per database
 ([limits at scale](../architecture/overview.md#limits-at-scale)), so a
 deployment runs one process, with `role: all`, until the stores read the
 database per request. The roles and the election are in place for that step.
+
+### Postgres connections
+
+`stores.postgres.max_conns` (or `-postgres-max-conns`) is the most
+connections one process's pool holds, and `min_conns` (or
+`-postgres-min-conns`) how many it keeps open while idle. Left out, the pool
+takes `pool_max_conns` and `pool_min_conns` from the URL when it has them,
+and otherwise pgx's defaults: the larger of 4 and the process's CPUs, and
+none kept open. The stores, the run queue and the bus share the pool.
+
+Each process holds three connections beside its pool:
+
+| Connection | Held |
+|------------|------|
+| The bus's LISTEN | while anything reads the bus |
+| The change notices' LISTEN | while anything watches a store |
+| Elections: the leader's lock and every lease (a Slack app's Socket Mode connection) | for as long as the process campaigns, one however many leases it holds |
+
+So one process opens at most `max_conns + 3` connections, and a deployment
+the sum over its server and worker processes, plus what runs beside them:
+KEDA's scaler, when the chart's `worker.keda` is on, and a scheduled
+directory sync while it runs. Keep that sum under the database's
+`max_connections` less its reserved connections. Four server replicas and
+three workers at `max_conns: 10` open at most 7 x 13 = 91.
+
+`HUMAGEN_POSTGRES_URL` must reach Postgres in session mode: directly,
+through the Cloud SQL Auth Proxy, or through a pooler in session mode, such
+as PgBouncer with `pool_mode = session`. The leader and the leases hold
+session advisory locks, and the bus and the notices LISTEN, so a pooler in
+transaction mode, which hands a connection to another client between
+statements, breaks both.
+
+### Repository checkouts
+
+`checkouts` bounds a session's repositories in its runs' sandboxes
+([sessions](sessions.md#repositories-in-the-sandbox)). Each server process
+keeps the commits it downloaded in a cache on its own disk, at most
+`cache_bytes` as the disk charges them and `workspace_bytes` for one
+workspace, and downloads at most `fills` commits at once. One repository
+holds at most `repo_bytes` in `repo_files` files, and a run's repositories
+together at most `run_bytes`. A repository's download may take
+`repo_timeout`, and all of a run's `run_timeout`; the run waits that long at
+most before its first tool runs. `humagenctl config check` refuses a
+`workspace_bytes` that cannot hold one download in flight and a `run_bytes`
+below `repo_bytes`. The cache is per host, so each replica keeps its own.
+
+A checkout reads through a GitHub App token minted for that one repository
+with read permissions only. The server keeps it in memory for that
+repository and gives it to the next checkout while it outlives that
+checkout by a minute, so a busy repository is minted about one token an
+hour rather than one a checkout. Reuse widens nothing: whether the
+repository may be read is decided before each checkout, the token reads
+that one repository only, and a token GitHub refuses is dropped and minted
+again.
+
+### Folding a workspace's events
+
+The servers fold each workspace's run events into the run index, the journal
+and what runs spend, and then act on each run that ended. With
+`execution.event_partitions: 1`, the default, one server at a time folds a
+workspace's events. A larger number splits them into that many parts, by
+run: one run's events stay in order in one part, and the parts spread across
+the servers, so more servers fold one busy workspace faster. The System
+example above sets it under `execution`.
+
+- Give every server the same number. During a rollout that changes it, the
+  servers on the old number and those on the new one both fold the events;
+  each event is safe to fold twice.
+- Each server writes a record every 5 seconds, and reads only the parts it
+  owns by the live records, so a server that starts or stops moves only its
+  share. A server that stops hands its parts on within about 5 seconds; one
+  that dies, within about 20.
+- Each part holds a lease and a reader on the bus while its workspace is
+  watched, and each part's reader reads all of its workspace's run events
+  and passes over the other parts'. Pick the number from the servers you run
+  at most, not from the number of workspaces.
+- A run's ending (its answer, its surface reply, alerts, housekeeping) runs
+  on a pool of 32 workers in the server that folded it, so a slow one holds
+  up no other run.
+- A server stops watching a workspace whose events have not moved for 10
+  minutes and that has no run unfinished, so idle workspaces hold no reader
+  or lease on the bus. Its next run, or anything published for it, has it
+  watched again, and it reads on from where it stopped.
 
 ### Links on GitHub
 
@@ -1023,7 +1269,8 @@ spec:
     triage_agent: humagen-analyst   # labels each alert as it opens, a suggestion only. Empty: the rules label alerts alone
     suggestions: {enabled: true, off: []}   # Low alerts to the people who can act, such as agent.flagged; see Suggestions
     housekeeping: {daily_runs: 2000, daily_spend_micros: 5000000}   # a day's ceiling on naming, notes, summaries and approval decisions; see Housekeeping
-    limits: {people: 5000, projects: 500, alerts: 1000}   # how much the workspace holds; each left out is its default, and none goes below it. See Workspace limits
+    limits: {people: 5000, projects: 500, alerts: 1000, sessions: 10000, project_sessions: 2000}   # how much the workspace holds; each left out is its default, and none goes below it. See Workspace limits
+    # retention: {sessions: {after: 365d, action: archive}, runs: 400d}   # off unless written out; see Session and run retention
 
   models:                   # each a slot: anthropic | openai | google | groq | fireworks
     - name: anthropic       # what an agent names as its provider
@@ -2096,6 +2343,43 @@ starts a thread as any other in the channel, and a thread started from it
 no longer shows it. The log lines each inbox decision writes
 (`platform: inbox`) are the operator's, and retention does not touch them.
 
+### Session and run retention
+
+`workspace.retention` says when the workspace's history goes. It is off
+unless it is written out: left out, every session and every run is kept, as
+before this setting. Deleting people's sessions is the workspace admin's
+choice, so no part of it has a default that removes anything.
+
+```text
+workspace:
+  retention:
+    sessions: {after: 365d, action: archive}   # or delete
+    runs: 400d
+```
+
+`sessions` puts away each session nobody touched for `after`: no message, no
+change to it, and no run in it, for that long, and no run in flight. `after`
+is whole days or a duration, at least `30d`. `action` has no default:
+
+| `action` | What becomes of the session |
+| --- | --- |
+| `archive` | It leaves every list and joins the deletion queue, where an admin approves or rejects deleting it, as when a person archives it ([conversation archive](../architecture/overview.md#status)). Nothing is deleted until an admin approves. |
+| `delete` | Its messages, notes and scratchpads are removed at once, as an approved deletion removes them. Its record stays, so it never shows again, and still counts toward `workspace.limits.sessions`. |
+
+`runs` removes a session's runs from the run index once its last run is that
+old, at least `30d`: each run's record, its place in its call tree, and the
+session's summary. Its people's messages stay. Its agents' answers, which are
+runs, the run details, and the statistics and spend counted from those runs
+leave with them. Set `runs` no shorter than `sessions.after` so a session is
+put away before its answers leave.
+
+At start and every hour after, the leader reads each workspace's sessions
+from the longest unchanged, 200 at a time, and changes at most 200 sessions a
+pass for each part; the next pass goes on from there. Each session it changes
+gets an audit record first, by `system:retention`, with the rule and the
+action (`archive`, `delete` or `forget_runs` on the resource `session`). When
+the record cannot be written, the session is not changed.
+
 ### Alert triage
 
 Every alert is labelled as it opens: a probable cause, a suggested
@@ -2271,6 +2555,8 @@ and each job's last 7 days, `naming` ("Session naming") first.
 
 ### Workspace limits
 
+Keep `project_sessions` at or below `sessions`. Deleted session records still count toward both limits.
+
 Deploy reader support on every server and worker before increasing a limit.
 Keep that release as the oldest rollback target. Older binaries can reject
 records above their original limits, even after you remove the setting.
@@ -2285,11 +2571,13 @@ A limit is raised, never lowered: a value below its default, or above
 
 ```text
 workspace:
-  limits: {people: 20000, waiting: 500, projects: 2000, alerts: 5000}
+  limits: {people: 20000, waiting: 500, projects: 2000, alerts: 5000, sessions: 50000, project_sessions: 10000}
 ```
 
 | Limit | Default | What it bounds | What raising it costs |
 | --- | --- | --- | --- |
+| `sessions` | 10,000 | Sessions the workspace keeps a record of, a deleted session's record included. A new session past it is refused (429). | The session lists that are not paged from an index yet (the deletion queue, search, the project rollup and some admin views) read every record, up to this many. |
+| `project_sessions` | 2,000 | Sessions one project keeps a record of, the root's included. A session started in, or moved into, a project at its limit is refused (429). | None past `sessions`. |
 | `people` | 5,000 | People the directory records. Each person's personal project counts toward this, not toward `projects`. | A directory search reads up to this many people for each search. The project tree holds one personal project per person. |
 | `waiting` | 50 | People kept waiting: signed in with no role. | Each new person waiting, and each read of the list, reads every one kept. |
 | `projects` | 500 | Projects, personal projects aside. | The project tree is read whole after every change to it, in every server process. |
@@ -2327,6 +2615,7 @@ first, with `total`, how many wait in all.
 | Concurrency, depth and fan-out | System | protects the process |
 | Where a run's tools execute (`sandbox`) | System | the isolation boundary is the host's |
 | A conversation's readers, run rate and runs per person (`rooms`) | System | protects the process |
+| Workspaces one pass of workspace maintenance maintains at once (`maintenance.workers`) | System | protects the process and the database |
 | How many records each workspace's audit logs keep (`audit`) | System | protects the database |
 | Variables a workspace may reference | System | the environment is the process's |
 | Where people may keep their own tool credentials (`person_refs`) | System | a reference is read with the process's own access |
@@ -2336,6 +2625,8 @@ first, with `total`, how many wait in all.
 | Suggestions to the people who can act (`workspace.suggestions`) | Platform | they are about the workspace's own agents |
 | A daily ceiling on housekeeping (`workspace.housekeeping`) | Platform | it is the workspace's own spend |
 | How much a workspace holds (`workspace.limits`) | Platform | it is the workspace's own size |
+| When sessions and their runs go (`workspace.retention`) | Platform | it is the workspace's people's record |
+| How long the run ledger keeps a run that ended (`execution.ledger_retention`) | System | the ledger is the deployment's, shared by every workspace |
 | Names people see | both | the deployment's, then each workspace's |
 | Branding: name, logo, palette and fonts | both | the deployment's, then each workspace's |
 | Branding: icons and the installable app | System | served before anyone signs in |

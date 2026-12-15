@@ -3,9 +3,13 @@ package platform
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/urmzd/humagen/pkg/rooms"
+	"github.com/urmzd/humagen/pkg/state/statetest"
 )
 
 var at = time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
@@ -82,5 +86,63 @@ func TestRacersPostingAsOnePersonPassTheRateExactlyItsTimes(t *testing.T) {
 	wg.Wait()
 	if passed != PostsPerPerson {
 		t.Fatalf("%d of 40 racers passed, want %d", passed, PostsPerPerson)
+	}
+}
+
+// The limits are the deployment's settings: rooms.max_messages_per_person
+// and max_messages_per_project.
+func TestThePostRateIsASetting(t *testing.T) {
+	r := postRate{perPerson: 2, perProject: 3}
+	for i := range 2 {
+		if err := r.take("acme", "dana", "Globex", at); err != nil {
+			t.Fatalf("message %d of a person's 2 = %v", i+1, err)
+		}
+	}
+	if err := r.take("acme", "dana", "Globex", at); !errors.Is(err, ErrPostRate) {
+		t.Fatalf("a person's third of 2 = %v, want ErrPostRate", err)
+	}
+	if err := r.take("acme", "eve", "Globex", at); err != nil {
+		t.Fatalf("the project's third of 3 = %v", err)
+	}
+	if err := r.take("acme", "fay", "Globex", at); !errors.Is(err, ErrPostRate) {
+		t.Fatalf("the project's fourth of 3 = %v, want ErrPostRate", err)
+	}
+}
+
+// On Postgres stores the counts are on the database, so a limit holds
+// across replicas: racers posting as one person through two processes,
+// each its own pool, are let in exactly the limit, not the limit in each.
+func TestThePostRateHoldsAcrossProcesses(t *testing.T) {
+	pools := statetest.Pools(t, 2)
+	var rates [2]*postRate
+	for i, p := range pools {
+		c, err := rooms.OpenPostgres(t.Context(), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rates[i] = &postRate{perPerson: 5, shared: c}
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	passed := 0
+	for i := range 20 {
+		wg.Go(func() {
+			if rates[i%2].take("acme", "dana", "Globex", at) == nil {
+				mu.Lock()
+				passed++
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	if passed != 5 {
+		t.Fatalf("%d of 20 racers on two processes passed a limit of 5", passed)
+	}
+	err := rates[0].take("acme", "dana", "Initech", at.Add(20*time.Second))
+	if !errors.Is(err, ErrPostRate) || !strings.Contains(err.Error(), "try again in 40s") {
+		t.Fatalf("one past the limit = %v, want ErrPostRate and a wait of 40s", err)
+	}
+	if err := rates[1].take("acme", "dana", "Initech", at.Add(PostWindow)); err != nil {
+		t.Fatalf("once the window moved on = %v", err)
 	}
 }

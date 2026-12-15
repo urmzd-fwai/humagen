@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/urmzd/humagen/pkg/auth"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/runs"
 	"github.com/urmzd/humagen/pkg/threads"
 )
@@ -16,9 +17,11 @@ import (
 // takes what changing the thread takes (mayChangeThread). Nothing is deleted
 // until an admin approves it (ApproveDeletion).
 func (p *Platform) ArchiveThread(who auth.Principal, id string, deleteNow bool) (threads.Thread, error) {
-	mu := p.moves.of(who.Tenant, id)
-	mu.Lock()
-	defer mu.Unlock()
+	_, unlockThread, err := p.lockThreadFor(context.Background(), who.Tenant, id, locks.Exclusive)
+	if err != nil {
+		return threads.Thread{}, err
+	}
+	defer unlockThread()
 	th, err := p.ThreadRecord(who.Tenant, id)
 	if err != nil {
 		return threads.Thread{}, err
@@ -41,9 +44,11 @@ func (p *Platform) ArchiveThread(who auth.Principal, id string, deleteNow bool) 
 
 // UnarchiveThread brings a conversation back and cancels its deletion.
 func (p *Platform) UnarchiveThread(who auth.Principal, id string) (threads.Thread, error) {
-	mu := p.moves.of(who.Tenant, id)
-	mu.Lock()
-	defer mu.Unlock()
+	_, unlockThread, err := p.lockThreadFor(context.Background(), who.Tenant, id, locks.Exclusive)
+	if err != nil {
+		return threads.Thread{}, err
+	}
+	defer unlockThread()
 	th, err := p.Threads.Get(who.Tenant, id)
 	if err != nil {
 		return threads.Thread{}, err
@@ -136,9 +141,11 @@ func (p *Platform) ApproveDeletion(who auth.Principal, id string) error {
 	if !who.Can(auth.ProjectsGovern) {
 		return fmt.Errorf("%w: only an admin approves a deletion", ErrForbidden)
 	}
-	mu := p.moves.of(who.Tenant, id)
-	mu.Lock()
-	defer mu.Unlock()
+	_, unlockThread, err := p.lockThreadFor(context.Background(), who.Tenant, id, locks.Exclusive)
+	if err != nil {
+		return err
+	}
+	defer unlockThread()
 	th, err := p.queued(who, id)
 	if err != nil {
 		return err
@@ -146,17 +153,24 @@ func (p *Platform) ApproveDeletion(who auth.Principal, id string) error {
 	if !th.Archive.Due(p.now()) {
 		return fmt.Errorf("%w: only an archived conversation that is due is deleted", threads.ErrInvalid)
 	}
+	return p.deleteArchived(who.Tenant, id, who.Subject)
+}
+
+// deleteArchived deletes an archived conversation for by: its notes, then
+// its messages, keeping its record as a tombstone, then its scratchpads.
+// The caller holds the conversation's move lock and decided it may go.
+func (p *Platform) deleteArchived(tenant, id, by string) error {
 	// Its notes go first: when they cannot be removed nothing is deleted,
 	// and approving again tries again, so no conversation is deleted with
 	// notes left behind.
-	if err := p.forgetConversation(who.Tenant, id); err != nil {
+	if err := p.forgetConversation(tenant, id); err != nil {
 		return fmt.Errorf("platform: the conversation's notes could not be removed, so it was not deleted: %w", err)
 	}
-	if err := p.Threads.Purge(who.Tenant, id, who.Subject, p.now()); err != nil {
+	if err := p.Threads.Purge(tenant, id, by, p.now()); err != nil {
 		return err
 	}
 	// Its scratchpads go with its messages.
-	if err := p.Scratchpads.DeleteThread(context.Background(), who.Tenant, id); err != nil {
+	if err := p.Scratchpads.DeleteThread(context.Background(), tenant, id); err != nil {
 		p.log.Info("platform: a deleted conversation's scratchpads were not removed", "thread", id, "error", err)
 	}
 	return nil

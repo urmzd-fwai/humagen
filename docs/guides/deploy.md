@@ -75,7 +75,12 @@ the chart from `oci://ghcr.io/urmzd/charts`), start with [Install](install.md).
   follows the stores: on Postgres it is `bus.kind: postgres`, events in a table
   on the same database with readers woken by LISTEN/NOTIFY, so there is no
   second service to run. `bus.kind: memory` keeps it in the process. See
-  [Storage](../architecture/overview.md#storage). **Published files** go to `blobs.kind: disk` (the workspace
+  [Storage](../architecture/overview.md#storage). The URL must reach
+  Postgres in session mode, never through a pooler in transaction mode, and
+  `stores.postgres.max_conns` sizes each process's pool; each process holds
+  three connections more (see
+  [Postgres connections](../reference/spec.md#postgres-connections)).
+  **Published files** go to `blobs.kind: disk` (the workspace
   volume), `s3`, any S3-compatible bucket, or `gcs`, Google Cloud Storage
   with Application Default Credentials.
 - **Tools need a sandbox driver.** A run's file tools, its shell and its
@@ -414,8 +419,10 @@ such as a passwordless `HUMAGEN_POSTGRES_URL` in `extraEnv` for IAM sign-in
 through the Cloud SQL Auth Proxy, KEDA reads that instead and neither the
 TriggerAuthentication nor `existingSecret` is needed. Its default query
 counts the runs in `orchestration_run_queue` that are due to be claimed or held by a
-live lease; `targetQueryValue` is the rows per worker, best set to
-`execution.concurrency`. It needs KEDA installed in the cluster.
+live lease; `targetQueryValue` is the rows per worker. Left empty, it is
+`system.spec.execution.concurrency`, the turns one process runs at once (4
+when left out), so raising concurrency raises both. It needs KEDA installed
+in the cluster.
 
 ### Tailscale sign-in
 

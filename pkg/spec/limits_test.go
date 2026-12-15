@@ -142,7 +142,7 @@ func TestTheReferenceLimitsAreTheLanguages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the example: %v\n%s", err, body)
 	}
-	if l := cfg.Platforms[0].Spec.Workspace.Limit(); l.People != 20000 || l.Waiting != 500 || l.Projects != 2000 || l.Alerts != 5000 {
+	if l := cfg.Platforms[0].Spec.Workspace.Limit(); l.People != 20000 || l.Waiting != 500 || l.Projects != 2000 || l.Alerts != 5000 || l.Sessions != 50000 || l.ProjectSessions != 10000 {
 		t.Fatalf("the example's limits = %+v", l)
 	}
 	d := DefaultLimits()

@@ -22,7 +22,7 @@ func syncGoogleDirectory(args []string, getenv func(string) string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	pool, err := openPostgresPool(ctx, getenv, nil)
+	pool, err := openPostgresPool(ctx, getenv, nil, 0, 0)
 	if err != nil {
 		return err
 	}

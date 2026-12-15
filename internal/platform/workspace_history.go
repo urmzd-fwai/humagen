@@ -8,6 +8,7 @@ import (
 
 	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/drive"
+	"github.com/urmzd/humagen/pkg/locks"
 	"github.com/urmzd/humagen/pkg/threads"
 )
 
@@ -48,9 +49,11 @@ func (p *Platform) WorkspaceHistory(ctx context.Context, who auth.Principal, id,
 	if !who.Can(auth.RunsRead) {
 		return WorkspaceFileHistory{}, auth.ErrForbidden
 	}
-	mu := p.moves.of(who.Tenant, id)
-	mu.RLock()
-	defer mu.RUnlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, id, locks.Shared)
+	if err != nil {
+		return WorkspaceFileHistory{}, err
+	}
+	defer unlockThread()
 	th, err := p.workspaceThread(who, id)
 	if err != nil {
 		return WorkspaceFileHistory{}, err
@@ -87,9 +90,11 @@ func (p *Platform) RestoreWorkspaceFile(ctx context.Context, who auth.Principal,
 	if !p.sharedWorkingFiles() || !threads.ValidID(id) {
 		return threads.ErrNotFound
 	}
-	mu := p.moves.of(who.Tenant, id)
-	mu.Lock()
-	defer mu.Unlock()
+	ctx, unlockThread, err := p.lockThreadFor(ctx, who.Tenant, id, locks.Exclusive)
+	if err != nil {
+		return err
+	}
+	defer unlockThread()
 	p.admission.Lock()
 	defer p.admission.Unlock()
 	publication, err := p.Drive.WorkingPublicationVersion(ctx, who.Tenant, id)

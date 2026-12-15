@@ -17,6 +17,7 @@ import (
 	"github.com/urmzd/humagen/internal/wire"
 	"github.com/urmzd/humagen/pkg/leader"
 	"github.com/urmzd/humagen/pkg/metrics"
+	"github.com/urmzd/humagen/pkg/spec"
 	"github.com/urmzd/humagen/pkg/state"
 )
 
@@ -28,6 +29,10 @@ const postgresURLEnv = "HUMAGEN_POSTGRES_URL"
 // stateFlags say where the platform keeps what must outlive the process.
 type stateFlags struct {
 	kind *string
+	// maxConns and minConns size the process's connection pool. Zero
+	// leaves the URL's pool_max_conns and pool_min_conns, or pgx's
+	// defaults.
+	maxConns, minConns *int
 	// metrics, when set, counts the statements the database is sent and
 	// reports its connection pool. It is not a flag: the command sets it.
 	metrics *metrics.Set
@@ -39,8 +44,22 @@ func addStateFlags(fs *flag.FlagSet, getenv func(string) string) stateFlags {
 		def = "postgres"
 	}
 	return stateFlags{
-		kind: fs.String("state", def, `where agents, runs, settings, clients and every other store are kept: "memory", lost on exit, or "postgres", the database $`+postgresURLEnv+` names. The default is postgres when that is set. One process per database`),
+		kind:     fs.String("state", def, `where agents, runs, settings, clients and every other store are kept: "memory", lost on exit, or "postgres", the database $`+postgresURLEnv+` names. The default is postgres when that is set. One process per database`),
+		maxConns: fs.Int("postgres-max-conns", 0, "with -state=postgres, the most connections this process's pool holds (stores.postgres.max_conns). 0 leaves pool_max_conns in $"+postgresURLEnv+", or the larger of 4 and the CPUs. The process holds three more of its own: two that listen and one for elections"),
+		minConns: fs.Int("postgres-min-conns", 0, "with -state=postgres, the connections the pool keeps open while idle (stores.postgres.min_conns). 0 leaves pool_min_conns in $"+postgresURLEnv+", or none"),
 	}
+}
+
+// poolSize is the pool's size the flags ask for: 0 for each left to the URL
+// or pgx.
+func (f stateFlags) poolSize() (maxConns, minConns int) {
+	if f.maxConns != nil {
+		maxConns = *f.maxConns
+	}
+	if f.minConns != nil {
+		minConns = *f.minConns
+	}
+	return maxConns, minConns
 }
 
 // backend names the store the flags select: memory or postgres.
@@ -74,7 +93,8 @@ func openStateBackends(ctx context.Context, f stateFlags, getenv func(string) st
 	default:
 		return platform.Backends{}, nil, nil, fmt.Errorf("state: -state=%q is not memory or postgres", *f.kind)
 	}
-	pool, err := openPostgresPool(ctx, getenv, f.metrics.Tracer(state.TableName))
+	maxConns, minConns := f.poolSize()
+	pool, err := openPostgresPool(ctx, getenv, f.metrics.Tracer(state.TableName), maxConns, minConns)
 	if err != nil {
 		return platform.Backends{}, nil, nil, err
 	}
@@ -84,7 +104,8 @@ func openStateBackends(ctx context.Context, f stateFlags, getenv func(string) st
 		pool.Close()
 		return platform.Backends{}, nil, nil, fmt.Errorf("state: postgres: %w", err)
 	}
-	log.Info("state is kept in postgres", "host", pool.Config().ConnConfig.Host, "database", pool.Config().ConnConfig.Database)
+	log.Info("state is kept in postgres", "host", pool.Config().ConnConfig.Host, "database", pool.Config().ConnConfig.Database,
+		"max_conns", pool.Config().MaxConns, "min_conns", pool.Config().MinConns)
 	return b, func() {
 		if err := release(); err != nil {
 			log.Warn("state: postgres: release", "error", err)
@@ -93,7 +114,10 @@ func openStateBackends(ctx context.Context, f stateFlags, getenv func(string) st
 	}, pool, nil
 }
 
-func openPostgresPool(ctx context.Context, getenv func(string) string, tracer pgx.QueryTracer) (*pgxpool.Pool, error) {
+// openPostgresPool opens the pool every store, the run queue and the bus
+// share. maxConns and minConns, when not zero, size it over the URL's
+// pool_max_conns and pool_min_conns.
+func openPostgresPool(ctx context.Context, getenv func(string) string, tracer pgx.QueryTracer, maxConns, minConns int) (*pgxpool.Pool, error) {
 	url := strings.TrimSpace(getenv(postgresURLEnv))
 	if url == "" {
 		return nil, fmt.Errorf("state: -state=postgres needs $%s", postgresURLEnv)
@@ -102,6 +126,9 @@ func openPostgresPool(ctx context.Context, getenv func(string) string, tracer pg
 	if err != nil {
 		// The error could quote the URL, password and all.
 		return nil, fmt.Errorf("state: $%s is not a Postgres URL", postgresURLEnv)
+	}
+	if err := sizePool(cfg, maxConns, minConns); err != nil {
+		return nil, err
 	}
 	// The stores, the run queue and the bus share this pool, so its tracer
 	// counts every statement the process sends.
@@ -119,33 +146,62 @@ func openPostgresPool(ctx context.Context, getenv func(string) string, tracer pg
 	return pool, nil
 }
 
-// openLeader returns the elector for the work done once per deployment: on
-// the stores' Postgres, a lock every process on that schema campaigns for;
-// in memory, nil, which always leads, since memory is one process.
-func openLeader(f stateFlags, getenv func(string) string, log *slog.Logger) (leader.Elector, error) {
+// sizePool sets the pool's most and fewest connections, when given, and
+// refuses a minimum above the maximum, whichever set them.
+func sizePool(cfg *pgxpool.Config, maxConns, minConns int) error {
+	switch {
+	case maxConns < 0 || maxConns > spec.MaxPostgresConns:
+		return fmt.Errorf("state: -postgres-max-conns=%d is outside 1 to %d", maxConns, spec.MaxPostgresConns)
+	case minConns < 0 || minConns > spec.MaxPostgresConns:
+		return fmt.Errorf("state: -postgres-min-conns=%d is outside 0 to %d", minConns, spec.MaxPostgresConns)
+	}
+	if maxConns > 0 {
+		cfg.MaxConns = int32(maxConns)
+	}
+	if minConns > 0 {
+		cfg.MinConns = int32(minConns)
+	}
+	if cfg.MinConns > cfg.MaxConns {
+		return fmt.Errorf("state: the pool keeps %d connections open but holds at most %d; lower -postgres-min-conns or raise -postgres-max-conns", cfg.MinConns, cfg.MaxConns)
+	}
+	return nil
+}
+
+// openSession returns the connection this process campaigns on, for the
+// leadership and every lease: on the stores' Postgres, one session of its
+// own, apart from the pool; in memory, nil, since memory is one process
+// and always leads. Close it once every campaign has ended.
+func openSession(f stateFlags, getenv func(string) string) (*leader.Session, error) {
 	if strings.TrimSpace(*f.kind) != "postgres" {
 		return nil, nil
 	}
-	return openElector(getenv, leader.WithLogger(log))
-}
-
-// openLease returns a lease on key: on the stores' Postgres, held by one
-// process on that schema at a time and taken over when it stops; in memory,
-// leader.Always, since memory is one process.
-func openLease(f stateFlags, getenv func(string) string, log *slog.Logger, key string, delay func() time.Duration) (leader.Elector, error) {
-	if strings.TrimSpace(*f.kind) != "postgres" {
-		return leader.Always{}, nil
-	}
-	return openElector(getenv, leader.WithLogger(log), leader.WithKey(key), leader.WithDelay(delay))
-}
-
-func openElector(getenv func(string) string, opts ...leader.Option) (*leader.Postgres, error) {
 	cfg, err := pgx.ParseConfig(strings.TrimSpace(getenv(postgresURLEnv)))
 	if err != nil {
 		// The error could quote the URL, password and all.
 		return nil, fmt.Errorf("leader: $%s is not a Postgres URL", postgresURLEnv)
 	}
-	return leader.NewPostgres(cfg, opts...)
+	return leader.NewSession(cfg)
+}
+
+// openLeader returns the elector for the work done once per deployment: on
+// the stores' Postgres, a lock every process on that schema campaigns for,
+// held on session; in memory (a nil session), nil, which always leads.
+func openLeader(session *leader.Session, log *slog.Logger) leader.Elector {
+	if session == nil {
+		return nil
+	}
+	return session.Elector(leader.WithLogger(log))
+}
+
+// openLease returns a lease on key: on the stores' Postgres, held on
+// session by one process on that schema at a time and taken over when it
+// stops; in memory (a nil session), leader.Always, since memory is one
+// process.
+func openLease(session *leader.Session, log *slog.Logger, key string, delay func() time.Duration) leader.Elector {
+	if session == nil {
+		return leader.Always{}
+	}
+	return session.Elector(leader.WithLogger(log), leader.WithKey(key), leader.WithDelay(delay))
 }
 
 // registerFlagSpec is registerSpec for an -agent flag's spec: the flag owns

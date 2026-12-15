@@ -4,10 +4,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/urmzd/humagen-sdk/orchestration/runtime"
+
 	"github.com/urmzd/humagen/internal/platform"
+	"github.com/urmzd/humagen/internal/wire"
 	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/projects"
 	"github.com/urmzd/humagen/pkg/readaudit"
+	"github.com/urmzd/humagen/pkg/runs"
 	"github.com/urmzd/humagen/pkg/state"
 	"github.com/urmzd/humagen/pkg/state/statetest"
 	"github.com/urmzd/humagen/pkg/threads"
@@ -68,7 +72,14 @@ func TestBreakGlassChecksOrdinaryRolesAndCachesWrites(t *testing.T) {
 		if !p.Seer(p.AuditedReader(ordinary, "GET /api/threads/{id}")).Place(platform.Place{Project: "Secret", Thread: "th-0123456789abcdef"}) || count() != n+1 {
 			t.Fatal("private nonparticipant read not recorded")
 		}
-		// Count and event-stream reads carry their own route through fresh Seers.
+		// Count and event-stream reads carry their own route through fresh
+		// Seers. A count asks only about the conversations a run is in, so
+		// the thread is given one.
+		tag := wire.NewEvent(wire.Raise{ID: "audit-count", Tenant: tenant, Agent: "lead", Origin: runs.OriginAPI, Text: "count me",
+			Context: map[string]string{runs.MetaThread: "th-0123456789abcdef", runs.MetaProject: "Secret"}, At: time.Now()})
+		if err := p.Runs.Record(runtime.RunID(tenant, tag.ID), tag, 1); err != nil {
+			t.Fatal(err)
+		}
 		counting := p.AuditedReader(ordinary, "GET /api/projects")
 		n = count()
 		p.ProjectCounts(counting)
