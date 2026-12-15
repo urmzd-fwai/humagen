@@ -22,6 +22,18 @@ const (
 	streamGap  = 150 * time.Millisecond
 )
 
+// The caller's and the callee's system prompts: the caller calls the callee
+// with the agent tool, then answers once the tool result is back; the callee
+// answers at once. A prompt, not the run's text, because the caller's second
+// request carries the brief it sent the callee.
+const (
+	markCaller = "E2E-CALLER"
+	markCallee = "E2E-CALLEE"
+	// refusedCall is what the caller's tool result says when the callee's
+	// policy refused the call as never approved (platform.ErrCallRefused).
+	refusedCall = "requires a person to approve"
+)
+
 // call is one request the fake answered: which replica made it, the marker
 // it carried, and whether it hung until the caller went away.
 type call struct {
@@ -29,6 +41,7 @@ type call struct {
 	Marker  string
 	Hung    bool
 	Result  bool // the request carried a tool result
+	Refused bool // the tool result says the callee refused an unapproved call
 }
 
 // fakeModel is an Anthropic Messages API that answers from a script chosen
@@ -80,13 +93,13 @@ func (f *fakeModel) serve(replica string, w http.ResponseWriter, r *http.Request
 	raw, _ := io.ReadAll(r.Body)
 	body := string(raw)
 	marker := ""
-	for _, m := range []string{markTerm, markKill, markStream, markAsk} {
+	for _, m := range []string{markCaller, markCallee, markTerm, markKill, markStream, markAsk} {
 		if strings.Contains(body, m) {
 			marker = m
 			break
 		}
 	}
-	c := call{Replica: replica, Marker: marker, Result: strings.Contains(body, `"tool_result"`)}
+	c := call{Replica: replica, Marker: marker, Result: strings.Contains(body, `"tool_result"`), Refused: strings.Contains(body, refusedCall)}
 	if marker == markTerm || marker == markKill {
 		f.mu.Lock()
 		c.Hung = !f.hung[marker]
@@ -118,6 +131,14 @@ func (f *fakeModel) serve(replica string, w http.ResponseWriter, r *http.Request
 		sse.start()
 		sse.toolUse(0, "toolu_e2e_ask", "ask_person", map[string]any{"question": "Which colour?", "options": []string{"red", "blue"}})
 		sse.stop("tool_use")
+	case marker == markCaller && !c.Result:
+		sse.start()
+		sse.toolUse(0, "toolu_e2e_call", "agent", map[string]any{"agent": "callee", "title": "Ask the callee", "brief": "Check the build."})
+		sse.stop("tool_use")
+	case marker == markCallee:
+		sse.start()
+		sse.textBlock(0, func(delta func(string)) { delta("checked on " + replica) })
+		sse.stop("end_turn")
 	case marker == markTerm || marker == markKill:
 		sse.start()
 		sse.textBlock(0, func(delta func(string)) { delta("resumed on " + replica) })

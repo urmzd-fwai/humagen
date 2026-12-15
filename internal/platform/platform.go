@@ -646,8 +646,12 @@ type Platform struct {
 	// holding holds the runs held at a limit for approval, by run id and
 	// hold id, so a run is held once per hold however many calls cross it.
 	holding sync.Map
-	// grants are budget grants being answered, until the ledger has them.
+	// grants are budget grants being answered, until the ledger has them,
+	// in the store every process shares (answer_notes.go).
 	grants pendingGrants
+	// heard are the runs this process heard of from another and waited for
+	// in vain (heard_runs.go).
+	heard unrecorded
 
 	// wakers are the timers that wake parked runs at their questions'
 	// deadlines, stopped with the platform.
@@ -686,8 +690,8 @@ type Platform struct {
 
 	// approved notes the calls to agents a person approved, until their run
 	// ends, so the call path can tell an approved call from one nobody was
-	// asked about.
-	approved approvals
+	// asked about, on whichever process resumes the run (answer_notes.go).
+	approved approvedCalls
 
 	// answers keeps a recorded decision and its surface provenance together
 	// before resumed or terminal events can settle the inbox question.
@@ -1476,8 +1480,11 @@ func (p *Platform) runRecordOf(tenant, runID string) (runs.Run, error) {
 	if _, admitting := p.admitting.Load(runID); admitting {
 		p.admission.Lock()
 		defer p.admission.Unlock()
+		return p.Runs.Get(tenant, runID)
 	}
-	return p.Runs.Get(tenant, runID)
+	// A run admitted on another process, its turn claimed here before its
+	// record was written there, is waited for (heard_runs.go).
+	return p.recordHeard(tenant, runID)
 }
 
 // reserved reports whether an origin is one only the platform may use.
@@ -1765,14 +1772,17 @@ func (s *Stream) Recv(ctx context.Context) (event.Envelope, error) {
 	}
 }
 
-// originOf is the origin of a run: the path its trigger came through.
+// originOf is the origin of a run: the path its trigger came through. A run
+// another process is admitting is waited for (heard_runs.go), so its first
+// events are kept with their origin, and folded into its record, wherever
+// they are observed.
 func (p *Platform) originOf(tenant, runID string) string {
 	if a, ok := p.admitting.Load(runID); ok {
 		if a := a.(admitted); a.tenant == tenant {
 			return a.origin
 		}
 	}
-	if run, err := p.Runs.Get(tenant, runID); err == nil {
+	if run, err := p.recordHeard(tenant, runID); err == nil {
 		return run.Origin
 	}
 	return ""

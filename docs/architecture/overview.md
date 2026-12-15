@@ -252,8 +252,13 @@ run and in Slack, from Limits. Anyone who reads the run sees it; only
 A run is held once per scope, limit and grant. A hold the runtime cannot
 record stops the run as before, so a limit is never left unenforced. A run
 asking to start at an `approve` limit is refused as at a `block` one: there is
-no run yet to hold. Grants are read from this process's usage ledger (written
-to the store and replayed at start), not from the shared counters.
+no run yet to hold. Grants are read from the usage ledger in the store every
+process shares, not from the shared counters. A grant being answered is noted
+there too, before the runtime wakes the run, and its ledger entry is written
+before the note is dropped, naming the question it answered. A process judging
+the run reads the notes and then the ledger, so it counts the grant once,
+whichever process took the answer. A note a stopped process left behind counts
+for at most a minute.
 
 ### Unpriced calls and other currencies
 
@@ -407,9 +412,12 @@ host call tool wrapper forwards `Approving`, so the runtime parks the caller on
 an approval addressed to the policy's approvers (`role:manager` and
 `role:admin` when it names nobody, so a held call is never open to the whole
 workspace). The call goes through only when a person approved that very tool
-call; otherwise the callee refuses it. The question waits the policy's
-`expires_seconds` (`ApprovalRequest.ExpiresIn`, capped by the runtime), then
-is denied.
+call; otherwise the callee refuses it. The approval is noted in the store every
+process shares before the runtime wakes the run, so the process or worker that
+resumes it finds it (`internal/platform/answer_notes.go`: one record per run,
+at most 256 entries, kept at most eight days, deleted when the run ends). The
+question waits the policy's `expires_seconds` (`ApprovalRequest.ExpiresIn`,
+capped by the runtime), then is denied.
 
 ## Decentralized
 

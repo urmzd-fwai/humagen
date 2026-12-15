@@ -379,6 +379,10 @@ func (p *Platform) openStores(cfg Config) error {
 	p.jobRecords = state.NewTable[HousekeepingRun](reviews, "housekeeping_records")
 	p.shadows = state.NewTable[shadowRecord](reviews, "system_event_shadows")
 	p.approvalClaims = reviews
+	// What an answer decides before the runtime wakes its run, read by
+	// whichever process resumes or judges the run (answer_notes.go).
+	p.approved = newApprovedCalls(reviews, p.now)
+	p.grants = newPendingGrants(reviews, p.now)
 	p.RepoSettings = reposettings.Open(perRequest)
 	if cfg.ConnectionAuth != nil {
 		connectionConfig := *cfg.ConnectionAuth

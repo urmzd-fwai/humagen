@@ -68,9 +68,14 @@ func TestTwoReplicas(t *testing.T) {
 		`{"name":"streamer","provider":"anthropic","model":"claude-haiku-5-5","system_prompt":"Stream."}`,
 		`{"name":"asker","provider":"anthropic","model":"claude-haiku-5-5","system_prompt":"Ask.","tools":["ask_person"],"answerers":["dev"]}`,
 		`{"name":"slow","provider":"anthropic","model":"claude-haiku-5-5","system_prompt":"Slow."}`,
+		`{"name":"callee","provider":"anthropic","model":"claude-haiku-5-5","system_prompt":"` + markCallee + `"}`,
+		`{"name":"caller","provider":"anthropic","model":"claude-haiku-5-5","system_prompt":"` + markCaller + `","access":{"spawn":["callee"]}}`,
 	} {
 		a.do(http.MethodPost, "/api/agents", body, http.StatusCreated, nil)
 	}
+	// Every call to the callee waits for a person: an admin, as the
+	// development sign-in is, when the policy names nobody.
+	a.do(http.MethodPut, "/api/v1/agents/callee/call-policy", `{"callers":"anyone","approval":"always","approvers":[]}`, http.StatusOK, nil)
 	b.do(http.MethodGet, "/api/agents/slow/history", "", http.StatusOK, nil)
 
 	t.Run("one replica leads", func(t *testing.T) {
@@ -145,6 +150,39 @@ func TestTwoReplicas(t *testing.T) {
 		if c := model.callsFor(markAsk); len(c) != 2 || !c[1].Result {
 			t.Errorf("model calls for the question = %+v, want the ask and then the answer", c)
 		}
+	})
+
+	// A call held for a person is approved through A, and B resumes the run:
+	// the approval is in the store both share, so B lets the call through.
+	// A runs as an api process meanwhile, executing no turns, so B is the
+	// one that runs and resumes the run.
+	t.Run("an approval answered through A lets the call go through when B resumes the run", func(t *testing.T) {
+		a.restart("-role", "api")
+		defer a.restart()
+		onB := b.stream(t)
+		var run runView
+		a.do(http.MethodPost, "/api/runs", `{"agent":"caller","text":"Ask the callee."}`, http.StatusAccepted, &run)
+		var parked runView
+		eventually(t, 30*time.Second, "the run to park on the approval, read through A", func() bool {
+			a.do(http.MethodGet, "/api/runs/"+run.ID, "", http.StatusOK, &parked)
+			return parked.Question.ID != ""
+		})
+		a.do(http.MethodPost, "/api/runs/"+run.ID+"/questions/"+parked.Question.ID+"/answer", `{"action":"approve"}`, http.StatusOK, nil)
+		got := onB.until(t, run.ID, 60*time.Second)
+		if last := got[len(got)-1].Type; last != "run.completed.v1" {
+			t.Fatalf("the approved run ended %s: %v", last, types(got))
+		}
+		calls, callee := model.callsFor(markCaller), model.callsFor(markCallee)
+		if len(calls) != 2 || calls[0].Replica != "b" || calls[1].Replica != "b" || !calls[1].Result {
+			t.Fatalf("caller's model calls = %+v, want the call and then the answer, both on b", calls)
+		}
+		if calls[1].Refused {
+			t.Fatal("B refused the call as never approved: the approval taken on A did not reach it")
+		}
+		if len(callee) != 1 || callee[0].Replica != "b" {
+			t.Fatalf("callee's model calls = %+v, want one on b", callee)
+		}
+		noDuplicates(t, "B's stream", got)
 	})
 
 	// A replica that is stopped mid-turn drains: it takes no new turn, waits
@@ -351,6 +389,8 @@ type replica struct {
 	exited              chan error
 	// env is added to the process's environment.
 	env []string
+	// args are added to its command line.
+	args []string
 }
 
 func newReplica(t *testing.T, name, bin, dir, db, modelURL string) *replica {
@@ -390,6 +430,7 @@ func (r *replica) start() {
 		// Blobs on one directory, as replicas share one bucket.
 		"-storage", "disk", "-storage-dir", filepath.Join(r.dir, "blobs"),
 		"-workspace", ws, "-drain-grace", "3s")
+	cmd.Args = append(cmd.Args, r.args...)
 	cmd.Env = append(append(os.Environ(), "HUMAGEN_POSTGRES_URL="+r.db, "E2E_FAKE_KEY=fake"), r.env...)
 	fmt.Fprintf(r.log, "--- start %s\n", time.Now().Format(time.RFC3339Nano))
 	cmd.Stdout, cmd.Stderr = r.log, r.log
@@ -399,6 +440,18 @@ func (r *replica) start() {
 	r.cmd, r.exited = cmd, make(chan error, 1)
 	go func(c *exec.Cmd, done chan error) { done <- c.Wait() }(cmd, r.exited)
 	eventually(r.t, 60*time.Second, "replica "+r.name+" to be ready", func() bool { return r.readyz() == http.StatusOK })
+}
+
+// restart stops the replica, letting it drain, and starts it again with
+// args added to its command line.
+func (r *replica) restart(args ...string) {
+	r.t.Helper()
+	r.signal(syscall.SIGTERM)
+	if err := r.wait(30 * time.Second); err != nil {
+		r.t.Fatalf("replica %s did not stop: %v", r.name, err)
+	}
+	r.args = args
+	r.start()
 }
 
 func (r *replica) signal(sig syscall.Signal) {
