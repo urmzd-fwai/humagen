@@ -222,6 +222,15 @@ type Config struct {
 	// A log at its cap first removes records older than InboxRetention.
 	AuditRecords, ReadAuditRecords int
 	ShardAuditCounts               bool
+	// Retention is when each tenant's sessions nobody touched are archived
+	// or deleted, and how long a session's runs stay in the run index, by
+	// tenant, as its Platform document sets workspace.retention. A tenant
+	// with no entry, and a part an entry leaves out, keeps everything.
+	Retention map[string]spec.Retention
+	// LedgerRetention is how long the run ledger keeps a run after it
+	// ended, as execution.ledger_retention sets it. Zero keeps every run,
+	// and so does a ledger that cannot drop runs (memory).
+	LedgerRetention time.Duration
 	// MentionKinds are the mention kinds each tenant's Platform document
 	// declares besides the built-in ones, by tenant, as
 	// workspace.mention_kinds sets them. The file owns them: nothing in the
@@ -753,6 +762,9 @@ type Platform struct {
 	// maintenance is workspace maintenance's passes and their turns
 	// (workspace_maintenance.go).
 	maintenance workspaceMaintenance
+	// history is where each workspace's session retention read up to
+	// (history_retention.go).
+	history historyCursors
 
 	// approved notes the calls to agents a person approved, until their run
 	// ends, so the call path can tell an approved call from one nobody was
@@ -987,6 +999,7 @@ func New(cfg Config) (*Platform, error) {
 		p.outbox = txp
 	}
 	p.Threads.AnnounceSessions(p.announceSession)
+	p.Threads.Limit(p.threadLimits)
 	p.Alerts.Announce(p.announceAlerts)
 	// The durable turn, composed on the flow runtime: the turn runtime, the
 	// thread journal, child runs, and the surface message id that is kept on
@@ -2107,6 +2120,10 @@ func (p *Platform) Run(ctx context.Context) error {
 		"run rollups": p.keepRunRollups,
 		// Suggestions to the people who can act (workspace_maintenance.go).
 		"workspace maintenance": p.runWorkspaceMaintenance,
+		// What each workspace's retention puts away, and the runs the run
+		// ledger no longer keeps (history_retention.go).
+		"history retention": p.runHistoryRetention,
+		"ledger retention":  p.runLedgerRetention,
 		"inbox retention": func(ctx context.Context) error {
 			tick := time.NewTicker(retainEvery)
 			defer tick.Stop()

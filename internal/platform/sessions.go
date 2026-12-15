@@ -851,8 +851,8 @@ func (p *Platform) summarizeSession(who auth.Principal, row sessionRow, rr []run
 // examined (Seer.Holding states the rule). A query that keeps the reader's
 // own sessions, or one session's children, reads only the records the
 // membership index names for them (threads.Store.Members); any other reads
-// every record (threads.MaxThreads), which SessionsPage does not, paging by
-// activity instead (sessionsByActivity). What the run index keeps of them is
+// every record (up to workspace.limits.sessions), which SessionsPage does
+// not, paging by activity instead (sessionsByActivity). What the run index keeps of them is
 // read in one statement for every state.MaxList. A row's turns are not read
 // here, so its place is by when its record or any run in it last changed.
 func (p *Platform) sessionRows(who auth.Principal, q SessionQuery) ([]sessionRow, *Seer, error) {

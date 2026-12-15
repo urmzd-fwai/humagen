@@ -100,9 +100,10 @@ func (s *Store) searchWords(tenantName, query string, since time.Time, limit int
 	if len(terms) == 0 || len(terms) > maxTerms {
 		return out, nil
 	}
+	most := s.limits(tenantName).Threads
 	var in map[string]bool
 	for _, term := range terms {
-		items, err := s.kept.All(tenantName, keyWord+term+":", MaxThreads)
+		items, err := s.all(tenantName, keyWord+term+":")
 		if err != nil {
 			return nil, readErr(err)
 		}
@@ -123,7 +124,7 @@ func (s *Store) searchWords(tenantName, query string, since time.Time, limit int
 	from := stamp(since)
 	var order []string
 	after := ""
-	for read := 0; read < MaxThreads && len(order) < min(searchThreads, len(in)); {
+	for read := 0; read < most && len(order) < min(searchThreads, len(in)); {
 		items, next, err := s.kept.List(tenantName, state.Query{Prefix: keyActivity, After: after, Limit: state.MaxList})
 		if err != nil {
 			return nil, readErr(err)

@@ -766,6 +766,10 @@ type Execution struct {
 	Concurrency int    `json:"concurrency,omitempty"`
 	MaxDepth    int    `json:"max_depth,omitempty"`
 	MaxFanOut   int    `json:"max_fan_out,omitempty"`
+	// LedgerRetention is how long the run ledger keeps a run after it ended
+	// (ledger_retention.go): whole days, such as "90d", or a Go duration, at
+	// least 7 days; "off" keeps every run. Left out, 90 days.
+	LedgerRetention string `json:"ledger_retention,omitempty"`
 	// IsolatedWorkingFiles enables durable file checkpoints in compatible
 	// isolated images when the platform has shared state and blobs.
 	IsolatedWorkingFiles bool `json:"isolated_working_files,omitempty"`
@@ -1149,6 +1153,9 @@ func (s System) check(kinds Kinds) error {
 	}
 	if n := sp.Execution.EventPartitions; n < 0 || n > MaxEventPartitions {
 		return fmt.Errorf("system: execution.event_partitions: %d is outside 1 to %d", n, MaxEventPartitions)
+	}
+	if _, _, err := ParseLedgerRetention(sp.Execution.LedgerRetention); err != nil {
+		return fmt.Errorf("system: execution.ledger_retention: %w", err)
 	}
 	if _, err := sp.Rooms.Config(); err != nil {
 		return fmt.Errorf("system: %w", err)

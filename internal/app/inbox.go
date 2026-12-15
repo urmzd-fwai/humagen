@@ -32,6 +32,29 @@ func workspaceLimits(cfg spec.Config) map[string]spec.Limits {
 	return out
 }
 
+// historyRetention is the retention each workspace's Platform document sets
+// in workspace.retention. A workspace that sets none keeps everything.
+func historyRetention(cfg spec.Config) map[string]spec.Retention {
+	out := map[string]spec.Retention{}
+	for _, p := range cfg.Platforms {
+		if r := p.Spec.Workspace.RetentionPolicy; r != nil {
+			out[p.Metadata.Name] = *r
+		}
+	}
+	return out
+}
+
+// ledgerRetention is how long the run ledger keeps a run after it ended, as
+// execution.ledger_retention sets it: 90 days when it is left out, and zero,
+// which keeps every run, for "off".
+func ledgerRetention(sys spec.System) time.Duration {
+	d, on := sys.Spec.Execution.LedgerKeep()
+	if !on {
+		return 0
+	}
+	return d
+}
+
 // mentionKinds is the mention kinds each workspace's Platform document
 // declares, as workspace.mention_kinds sets them. A workspace that declares
 // none has the built-in ones only.

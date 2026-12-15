@@ -147,6 +147,9 @@ func (p *Platform) workspaceIdle(ctx context.Context, tenant, id string) error {
 		}
 		for _, run := range tree {
 			rec, err := p.ledger.GetRun(ctx, run.ID)
+			if errors.Is(err, drun.ErrNotFound) && p.ledgerDropped(run) {
+				continue
+			}
 			if err != nil || (rec.Status != drun.StatusSucceeded && rec.Status != drun.StatusFailed) {
 				return busy()
 			}

@@ -171,6 +171,8 @@ type Store struct {
 	notices *notice.Hub[Notice]
 	// announce joins the write that opens a session (AnnounceSessions).
 	announce atomic.Pointer[func(tenant string, t Thread) state.Join]
+	// limit says each tenant's limits (Limit).
+	limit atomic.Pointer[func(tenant string) Limits]
 	// built holds the time of each tenant’s last membership repair.
 	built sync.Map
 	// texts says the state store keeps each message's words beside it
@@ -473,18 +475,18 @@ func newID() string {
 
 // opening checks a new thread's record and fills in what the store sets: its
 // id, version and times, and the person who starts it as its owner. A
-// workspace holds at most MaxThreads, and a project MaxProjectThreads
+// workspace holds at most lim.Threads, and a project lim.ProjectThreads
 // (ErrLimit).
-func opening(t Thread, c counts, at time.Time) (Thread, error) {
+func opening(t Thread, c counts, lim Limits, at time.Time) (Thread, error) {
 	t = t.clone()
 	if t.ID == "" {
 		t.ID = newID()
 	}
-	if c.Total >= MaxThreads {
-		return Thread{}, fmt.Errorf("%w: a workspace holds at most %d threads", ErrLimit, MaxThreads)
+	if c.Total >= lim.Threads {
+		return Thread{}, fmt.Errorf("%w: a workspace holds at most %d threads", ErrLimit, lim.Threads)
 	}
-	if c.Projects[t.Project] >= MaxProjectThreads {
-		return Thread{}, fmt.Errorf("%w: a project holds at most %d threads", ErrLimit, MaxProjectThreads)
+	if c.Projects[t.Project] >= lim.ProjectThreads {
+		return Thread{}, fmt.Errorf("%w: a project holds at most %d threads", ErrLimit, lim.ProjectThreads)
 	}
 	for i := range t.Participants {
 		p := &t.Participants[i]
@@ -544,7 +546,7 @@ func (s *Store) open(tenantName string, in Thread, m *Message, at time.Time, reh
 				return readErr(err)
 			}
 		}
-		if t, err = opening(in, c, at); err != nil {
+		if t, err = opening(in, c, s.limits(tenantName), at); err != nil {
 			return err
 		}
 		if in.ID != "" {
@@ -688,7 +690,8 @@ func (s *Store) edit(tenantName, id string, fn func(h *head, w *write) error) (h
 
 // place records a move of a thread's record from cur to next, when it moves:
 // one more entry of its history, and the counts of the projects it leaves
-// and joins, refusing a project that holds MaxProjectThreads (ErrLimit).
+// and joins, refusing a project that holds as many as its limit allows
+// (Limits.ProjectThreads, ErrLimit).
 func (s *Store) place(tenantName string, cur Thread, next *head, w *write, at time.Time) error {
 	if next.Project == cur.Project && next.Channel == cur.Channel {
 		return nil
@@ -701,8 +704,8 @@ func (s *Store) place(tenantName string, cur Thread, next *head, w *write, at ti
 		if err != nil {
 			return err
 		}
-		if c.Projects[next.Project] >= MaxProjectThreads {
-			return fmt.Errorf("%w: a project holds at most %d threads", ErrLimit, MaxProjectThreads)
+		if most := s.limits(tenantName).ProjectThreads; c.Projects[next.Project] >= most {
+			return fmt.Errorf("%w: a project holds at most %d threads", ErrLimit, most)
 		}
 		c.Projects[cur.Project]--
 		if c.Projects[cur.Project] <= 0 {
@@ -1182,7 +1185,8 @@ func (s *Store) Retitle(tenantName, id string, at time.Time, fn func(Thread) (ti
 // UpdateMoving is Update that may also move a private thread to another
 // project or channel: a shared thread, and one on a surface or started from
 // an announcement, stays where it is (ErrInvalid), and a project it moves to
-// that holds MaxProjectThreads already refuses it (ErrLimit).
+// that holds as many threads as its limit allows already refuses it
+// (Limits.ProjectThreads, ErrLimit).
 func (s *Store) UpdateMoving(tenantName, id string, version int, at time.Time, fn func(*Thread) error) (Thread, error) {
 	return s.update(tenantName, id, version, at, fn, true)
 }
@@ -1332,8 +1336,9 @@ func shownOf(ps []Participant, counted func(Participant) bool) int {
 
 // Share makes a thread shared in a project's channel and adds people to
 // it, as one change: the thread moves to that place when it is another, with
-// def as its default and agents and mode as its selection, and a project it moves to that holds MaxProjectThreads
-// already refuses it (ErrLimit). A thread on a surface, or started from an
+// def as its default and agents and mode as its selection, and a project it
+// moves to that holds as many threads as its limit allows already refuses it
+// (Limits.ProjectThreads, ErrLimit). A thread on a surface, or started from an
 // announcement, stays where and as it was started (ErrInvalid). add holds at
 // most MaxParticipants, and grows the ones counted reports true for to at
 // most MaxParticipants, as Participants does. version must be the current one
@@ -1623,7 +1628,8 @@ func fromActivity(key string) (int64, string, bool) {
 // List returns one page of a project's threads, most recently active first,
 // with the id breaking ties, and the cursor for the page after it ("" when
 // there is nothing older). It pages the tenant's activity index, which holds
-// one entry a thread, so it reads at most MaxThreads entries.
+// one entry a thread, so it reads at most as many entries as the tenant
+// holds threads (bound).
 func (s *Store) List(tenantName string, q Query) ([]Thread, string, error) {
 	limit := q.Limit
 	if limit <= 0 {
@@ -1638,9 +1644,17 @@ func (s *Store) List(tenantName string, q Query) ([]Thread, string, error) {
 		}
 		after = activityKey(at, id)
 	}
+	most, raised := s.limits(tenantName).Threads, false
 	page := []Thread{}
 	lastAt, lastID := int64(0), ""
-	for read := 0; read < MaxThreads; {
+	for read := 0; ; {
+		done, upTo, again, err := s.past(tenantName, read, most, raised)
+		if err != nil {
+			return nil, "", err
+		}
+		if most, raised = upTo, again; done {
+			break
+		}
 		items, next, err := s.kept.List(tenantName, state.Query{Prefix: keyActivity, After: after, Limit: state.MaxList})
 		if err != nil {
 			return nil, "", readErr(err)
@@ -1686,10 +1700,10 @@ type Summary struct {
 	First string `json:"first,omitempty"`
 }
 
-// heads reads every record of a tenant's threads, which hold at most
-// MaxThreads.
+// heads reads every record of a tenant's threads, which hold at most their
+// limit (bound). It is the read a raised Limits.Threads makes larger.
 func (s *Store) heads(tenantName string, fn func(h head)) error {
-	items, err := s.kept.All(tenantName, keyThread, MaxThreads)
+	items, err := s.all(tenantName, keyThread)
 	if err != nil {
 		return readErr(err)
 	}

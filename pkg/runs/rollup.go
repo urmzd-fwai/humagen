@@ -197,7 +197,7 @@ func slotsOf(r *Run) []slot {
 // counts now beyond what it counted before, and keep what each counts now,
 // each at the version read, so they conflict with any other write of what
 // they read. A run in fresh was just recorded and has counted nothing.
-func (x *Index) recount(tenant string, runs []*Run, fresh map[*Run]bool) ([]state.Op, error) {
+func (x *Index) recount(tenant string, runs []*Run, fresh map[*Run]bool, remove bool) ([]state.Op, error) {
 	if len(runs) == 0 {
 		return nil, nil
 	}
@@ -231,13 +231,22 @@ func (x *Index) recount(tenant string, runs []*Run, fresh map[*Run]bool) ([]stat
 			}
 			version = rec.Version
 		}
+		if remove {
+			if version == 0 {
+				continue
+			}
+			now = counts{}
+		}
 		d := now.minus(was)
 		if d == (counts{}) {
 			continue
 		}
-		op, err := versioned(tenant, countedKey(r), now, version)
-		if err != nil {
-			return nil, err
+		op := state.DeleteAt(tenant, countedKey(r), version)
+		if !remove {
+			op, err = versioned(tenant, countedKey(r), now, version)
+			if err != nil {
+				return nil, err
+			}
 		}
 		ops = append(ops, op)
 		for _, s := range slotsOf(r) {
@@ -316,7 +325,7 @@ func (t *txn) countRollups() error {
 			fresh[h.run] = true
 		}
 	}
-	ops, err := t.x.recount(t.tenant, runs, fresh)
+	ops, err := t.x.recount(t.tenant, runs, fresh, false)
 	t.ops = append(t.ops, ops...)
 	return err
 }
@@ -513,7 +522,7 @@ func (x *Index) backfillPage(tenant string) (bool, error) {
 			}
 			older = older && r.CreatedAt.Before(m.Oldest.Add(-scanSlack))
 		}
-		counted, err := x.recount(tenant, count, nil)
+		counted, err := x.recount(tenant, count, nil, false)
 		if err != nil {
 			return err
 		}

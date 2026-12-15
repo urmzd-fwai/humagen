@@ -39,7 +39,7 @@ func TestRunStatusesReadsManyRunsAtOnce(t *testing.T) {
 	}
 	ids = append(ids, "missing")
 
-	got, err := runschema.WithStatuses(lgr, pool).RunStatuses(ctx, ids)
+	got, err := lgr.RunStatuses(ctx, ids)
 	if err != nil {
 		t.Fatal(err)
 	}

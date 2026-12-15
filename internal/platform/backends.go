@@ -195,7 +195,7 @@ func OpenPostgresLogged(ctx context.Context, pool *pgxpool.Pool, log *slog.Logge
 		held.Close()
 		return st.Close()
 	}
-	return Backends{State: st, Shared: shared, Agents: defs, Ledger: runschema.WithStatuses(l, pool), Queue: q, Bus: events, Outbox: runschema.NewOutbox(pool, l, events), DeliveryState: delivery, Counters: counters, RoomCounters: roomCounters, Notices: bus.NewNotices(pool), Locks: held}, release, nil
+	return Backends{State: st, Shared: shared, Agents: defs, Ledger: l, Queue: q, Bus: events, Outbox: runschema.NewOutbox(pool, l, events), DeliveryState: delivery, Counters: counters, RoomCounters: roomCounters, Notices: bus.NewNotices(pool), Locks: held}, release, nil
 }
 
 func (b Backends) check() error {

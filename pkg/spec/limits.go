@@ -17,6 +17,16 @@ import (
 // limits exist to bound that read, and raising one makes every such request
 // read more.
 type Limits struct {
+	// Sessions is the most sessions the workspace keeps a record of, a
+	// deleted session's record included. The session lists that are not
+	// paged from an index yet (the deletion queue, search, the project
+	// rollup and some admin views) read every record, so each of them reads
+	// up to this many.
+	Sessions int `json:"sessions,omitempty"`
+	// ProjectSessions is the most sessions one project keeps a record of,
+	// the workspace's root included. A session moved into a project at the
+	// limit is refused too.
+	ProjectSessions int `json:"project_sessions,omitempty"`
 	// People is the most people the directory records. A person's personal
 	// project counts toward it, not toward Projects. A directory search
 	// reads up to this many people for each search.
@@ -58,6 +68,9 @@ type Limits struct {
 // The default of each limit: what a workspace held before it was a setting.
 // Each equals the bound in its store (TestLimitDefaultsAreTheStores).
 const (
+	DefaultSessions        = 10000
+	DefaultProjectSessions = 2000
+
 	DefaultPeople                   = 5000
 	DefaultWaiting                  = 50
 	DefaultProjects                 = maxProjects
@@ -77,7 +90,7 @@ const MaxLimit = state.MaxConfiguredLimit
 // DefaultLimits is every limit at its default.
 func DefaultLimits() Limits {
 	return Limits{
-		People: DefaultPeople, Waiting: DefaultWaiting, Projects: DefaultProjects,
+		Sessions: DefaultSessions, ProjectSessions: DefaultProjectSessions, People: DefaultPeople, Waiting: DefaultWaiting, Projects: DefaultProjects,
 		ProjectMembers: DefaultProjectMembers, ChannelMembers: DefaultChannelMembers,
 		ProjectAgents: DefaultProjectAgents, Corpora: DefaultCorpora,
 		KnowledgeSources: DefaultKnowledgeSources, Alerts: DefaultAlerts,
@@ -104,7 +117,7 @@ type limitField struct {
 
 func (l *Limits) fields() []limitField {
 	return []limitField{
-		{"people", &l.People}, {"waiting", &l.Waiting}, {"projects", &l.Projects},
+		{"sessions", &l.Sessions}, {"project_sessions", &l.ProjectSessions}, {"people", &l.People}, {"waiting", &l.Waiting}, {"projects", &l.Projects},
 		{"project_members", &l.ProjectMembers}, {"channel_members", &l.ChannelMembers},
 		{"project_agents", &l.ProjectAgents}, {"corpora", &l.Corpora},
 		{"knowledge_sources", &l.KnowledgeSources}, {"alerts", &l.Alerts},
@@ -137,6 +150,9 @@ func (l Limits) check() error {
 	}
 	if r := l.Resolved(); r.BackgroundTasksPerPerson > r.BackgroundTasks {
 		return fmt.Errorf("background_tasks_per_person: %d is above background_tasks, %d", r.BackgroundTasksPerPerson, r.BackgroundTasks)
+	}
+	if r := l.Resolved(); r.ProjectSessions > r.Sessions {
+		return fmt.Errorf("project_sessions: %d is above sessions, %d", r.ProjectSessions, r.Sessions)
 	}
 	return nil
 }

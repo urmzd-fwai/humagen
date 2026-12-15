@@ -5,6 +5,7 @@ import (
 	"github.com/urmzd/humagen/pkg/people"
 	"github.com/urmzd/humagen/pkg/projects"
 	"github.com/urmzd/humagen/pkg/spec"
+	"github.com/urmzd/humagen/pkg/threads"
 )
 
 // WorkspaceLimits is how much a workspace holds: what its Platform document
@@ -36,3 +37,10 @@ func (p *Platform) backgroundLimits(tenant string) background.Limits {
 func (p *Platform) alertLimit(tenant string) int  { return p.WorkspaceLimits(tenant).Alerts }
 func (p *Platform) corpusLimit(tenant string) int { return p.WorkspaceLimits(tenant).Corpora }
 func (p *Platform) sourceLimit(tenant string) int { return p.WorkspaceLimits(tenant).KnowledgeSources }
+
+// threadLimits is a tenant's limits in the threads store: its sessions, and
+// its sessions in one project.
+func (p *Platform) threadLimits(tenant string) threads.Limits {
+	l := p.WorkspaceLimits(tenant)
+	return threads.Limits{Threads: l.Sessions, ProjectThreads: l.ProjectSessions}
+}

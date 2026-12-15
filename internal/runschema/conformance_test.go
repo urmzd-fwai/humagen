@@ -10,7 +10,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/urmzd/humagen-sdk/durable/adapters/postgres/pgledger"
 	"github.com/urmzd/humagen-sdk/durable/adapters/postgres/pgqueue"
 	"github.com/urmzd/humagen-sdk/durable/ledger"
 	"github.com/urmzd/humagen-sdk/durable/ledger/ledgertest"
@@ -23,7 +22,7 @@ import (
 
 var verifySchemas atomic.Uint64
 
-func openBackends(t *testing.T) (*pgxpool.Pool, *pgledger.Ledger, *pgqueue.Queue) {
+func openBackends(t *testing.T) (*pgxpool.Pool, *runschema.Ledger, *pgqueue.Queue) {
 	t.Helper()
 	url := os.Getenv("HUMAGEN_RUNS_POSTGRES_TEST_URL")
 	if url == "" {
