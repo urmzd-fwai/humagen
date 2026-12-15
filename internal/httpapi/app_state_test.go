@@ -18,44 +18,50 @@ func TestAProgramsAppStateIsItsOwn(t *testing.T) {
 	app := f.machineAs(t, "slack-app:T0ONE", "acme", "humagen:runs:read", "humagen:runs:write")
 	other := f.machineAs(t, "slack-app:T0TWO", "acme", "humagen:runs:read", "humagen:runs:write")
 	elsewhere := f.machineAs(t, "slack-app:T0ONE", "globex", "humagen:runs:read", "humagen:runs:write")
-	const path = "/api/v1/me/app-state/T0ONE/streams"
+	const (
+		path   = "/api/v1/me/app-state"
+		list   = path + "?scope=T0ONE&kind=streams"
+		record = list + "&key=C1:1.1"
+		put    = `{"scope":"T0ONE","kind":"streams","key":"C1:1.1","value":{"channel":"C1","ts":"1.1"}}`
+	)
 
-	if res, body := f.do(t, nil, "PUT", path+"/C1:1.1", app, `{"value":{"channel":"C1","ts":"1.1"}}`); res.StatusCode != http.StatusOK || body["key"] != "C1:1.1" {
+	if res, body := f.do(t, nil, "PUT", path, app, put); res.StatusCode != http.StatusOK || body["key"] != "C1:1.1" {
 		t.Fatalf("PUT = %d %v", res.StatusCode, body)
 	}
-	if res, body := f.do(t, nil, "GET", path, app, ""); res.StatusCode != http.StatusOK || len(sliceOf(body["records"])) != 1 {
+	if res, body := f.do(t, nil, "GET", list, app, ""); res.StatusCode != http.StatusOK || len(sliceOf(body["records"])) != 1 {
 		t.Fatalf("the app reads %d %v", res.StatusCode, body)
 	}
 	for name, tok := range map[string]string{"another program": other, "another workspace": elsewhere} {
-		if res, body := f.do(t, nil, "GET", path, tok, ""); res.StatusCode != http.StatusOK || len(sliceOf(body["records"])) != 0 {
+		if res, body := f.do(t, nil, "GET", list, tok, ""); res.StatusCode != http.StatusOK || len(sliceOf(body["records"])) != 0 {
 			t.Errorf("%s reads %d %v", name, res.StatusCode, body)
 		}
-		if res, _ := f.do(t, nil, "DELETE", path+"/C1:1.1", tok, ""); res.StatusCode != http.StatusNoContent {
+		if res, _ := f.do(t, nil, "DELETE", record, tok, ""); res.StatusCode != http.StatusNoContent {
 			t.Errorf("%s's delete = %d", name, res.StatusCode)
 		}
+		// Its own put under the same names is its own record, beside the
+		// app's, and reaches none of the app's.
+		if res, _ := f.do(t, nil, "PUT", path, tok, `{"scope":"T0ONE","kind":"streams","key":"C1:1.1","value":"theirs"}`); res.StatusCode != http.StatusOK {
+			t.Errorf("%s's own put = %d", name, res.StatusCode)
+		}
 	}
-	if _, body := f.do(t, nil, "GET", path, app, ""); len(sliceOf(body["records"])) != 1 {
-		t.Fatalf("another's delete removed the app's record: %v", body)
+	if _, body := f.do(t, nil, "GET", list, app, ""); len(sliceOf(body["records"])) != 1 || strings.Contains(fmt.Sprint(body), "theirs") {
+		t.Fatalf("another's delete or put reached the app's record: %v", body)
 	}
 
 	// Reading takes runs:read, keeping takes runs:write, and a person keeps none.
 	reader := f.machineAs(t, "slack-app:T0ONE", "acme", "humagen:runs:read")
-	if res, _ := f.do(t, nil, "GET", path, reader, ""); res.StatusCode != http.StatusOK {
+	if res, _ := f.do(t, nil, "GET", list, reader, ""); res.StatusCode != http.StatusOK {
 		t.Errorf("a reader's list = %d", res.StatusCode)
 	}
-	if res, _ := f.do(t, nil, "PUT", path+"/C1:1.2", reader, `{"value":1}`); res.StatusCode != http.StatusForbidden {
+	if res, _ := f.do(t, nil, "PUT", path, reader, `{"scope":"T0ONE","kind":"streams","key":"C1:1.2","value":1}`); res.StatusCode != http.StatusForbidden {
 		t.Errorf("a put without runs:write = %d", res.StatusCode)
 	}
-	if res, _ := f.do(t, nil, "DELETE", path+"/C1:1.1", reader, ""); res.StatusCode != http.StatusForbidden {
+	if res, _ := f.do(t, nil, "DELETE", record, reader, ""); res.StatusCode != http.StatusForbidden {
 		t.Errorf("a delete without runs:write = %d", res.StatusCode)
 	}
 	ana := f.person(t, "acme", "00u-ana", "Ana", "humagen-admins")
-	for _, method := range []string{"GET", "PUT", "DELETE"} {
-		target := path
-		if method != "GET" {
-			target += "/C1:1.1"
-		}
-		if res, _ := f.do(t, nil, method, target, ana, `{"value":1}`); res.StatusCode != http.StatusForbidden {
+	for method, target := range map[string]string{"GET": list, "PUT": path, "DELETE": record} {
+		if res, _ := f.do(t, nil, method, target, ana, put); res.StatusCode != http.StatusForbidden {
 			t.Errorf("a person's %s = %d", method, res.StatusCode)
 		}
 	}
@@ -73,23 +79,26 @@ func TestAProgramsAppStateIsBounded(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const path = "/api/v1/me/app-state/T0ONE/runs"
-	if res, body := f.do(t, nil, "PUT", path+"/one-more", app, `{"value":{}}`); res.StatusCode != http.StatusTooManyRequests {
+	const path = "/api/v1/me/app-state"
+	if res, body := f.do(t, nil, "PUT", path, app, `{"scope":"T0ONE","kind":"runs","key":"one-more","value":{}}`); res.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("a record past the cap = %d %v", res.StatusCode, body)
 	}
-	if res, body := f.do(t, nil, "PUT", path+"/r0000", app, `{"value":{"again":true}}`); res.StatusCode != http.StatusOK {
+	if res, body := f.do(t, nil, "PUT", path, app, `{"scope":"T0ONE","kind":"runs","key":"r0000","value":{"again":true}}`); res.StatusCode != http.StatusOK {
 		t.Fatalf("a held key in a full group = %d %v", res.StatusCode, body)
 	}
-	if res, body := f.do(t, nil, "GET", path, app, ""); res.StatusCode != http.StatusOK || len(sliceOf(body["records"])) != appstate.MaxPerKind {
+	if res, body := f.do(t, nil, "GET", path+"?scope=T0ONE&kind=runs", app, ""); res.StatusCode != http.StatusOK || len(sliceOf(body["records"])) != appstate.MaxPerKind {
 		t.Fatalf("the full group lists %d records: %d", len(sliceOf(body["records"])), res.StatusCode)
 	}
-	big := `{"value":"` + strings.Repeat("a", appstate.MaxValue) + `"}`
+	big := `{"scope":"T0ONE","kind":"runs","key":"a:b","value":"` + strings.Repeat("a", appstate.MaxValue) + `"}`
 	for _, c := range []struct{ method, path, body string }{
-		{"PUT", "/api/v1/me/app-state/T0ONE/runs/a:b", big},
-		{"PUT", "/api/v1/me/app-state/T0%2FONE/runs/k", `{"value":1}`},
-		{"PUT", "/api/v1/me/app-state/T0ONE/Runs/k", `{"value":1}`},
-		{"PUT", "/api/v1/me/app-state/T0ONE/runs/k", `{}`},
-		{"GET", "/api/v1/me/app-state/" + strings.Repeat("T", 65) + "/runs", ""},
+		{"PUT", path, big},
+		{"PUT", path, `{"scope":"T0/ONE","kind":"runs","key":"k","value":1}`},
+		{"PUT", path, `{"scope":"T0ONE","kind":"Runs","key":"k","value":1}`},
+		{"PUT", path, `{"scope":"T0ONE","kind":"runs","key":"k"}`},
+		{"PUT", path, `{"kind":"runs","key":"k","value":1}`},
+		{"GET", path + "?scope=" + strings.Repeat("T", 65) + "&kind=runs", ""},
+		{"GET", path + "?kind=runs", ""},
+		{"DELETE", path + "?scope=T0ONE&kind=runs", ""},
 	} {
 		res, body := f.do(t, nil, c.method, c.path, app, c.body)
 		if res.StatusCode != http.StatusBadRequest {

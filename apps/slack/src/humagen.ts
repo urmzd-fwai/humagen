@@ -564,7 +564,7 @@ const sleep = (ms: number, signal: AbortSignal) =>
  * | inboxFor | `GET /api/v1/inbox` with `act_as_client` and `act_as_user` |
  * | projectsFor | `GET /api/v1/projects` with `act_as_client` and `act_as_user`, every page |
  * | inbox | `GET /api/v1/inbox`, `GET /api/v1/inbox/{id}`, `POST /api/v1/inbox/{id}/read`, `/dismiss`, `/snooze`, `/parts/{part}/resolve` |
- * | appState | `GET /api/v1/me/app-state/{scope}/{kind}`, `PUT` and `DELETE /api/v1/me/app-state/{scope}/{kind}/{key}` |
+ * | appState | `GET`, `PUT` and `DELETE /api/v1/me/app-state` |
  */
 export function httpHumagen(cfg: {
   baseUrl: string;
@@ -869,14 +869,14 @@ export function httpHumagen(cfg: {
       list: (scope, kind) =>
         http<{ records: AppRecord[] }>(
           "GET",
-          `/api/v1/me/app-state/${enc(scope)}/${enc(kind)}`,
+          `/api/v1/me/app-state?${new URLSearchParams({ scope, kind })}`,
         ).then((r) => r.records ?? []),
       put: (scope, kind, key, value) =>
-        http<void>("PUT", `/api/v1/me/app-state/${enc(scope)}/${enc(kind)}/${enc(key)}`, {
-          value,
-        }).then(() => undefined),
+        http<void>("PUT", "/api/v1/me/app-state", { scope, kind, key, value }).then(
+          () => undefined,
+        ),
       remove: (scope, kind, key) =>
-        http<void>("DELETE", `/api/v1/me/app-state/${enc(scope)}/${enc(kind)}/${enc(key)}`),
+        http<void>("DELETE", `/api/v1/me/app-state?${new URLSearchParams({ scope, kind, key })}`),
     },
   };
 }

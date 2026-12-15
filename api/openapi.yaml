@@ -2989,18 +2989,28 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/v1/me/app-state/{scope}/{kind}:
+  /api/v1/me/app-state:
     get:
       operationId: listAppState
       tags: [app-state]
       summary: The caller's records of one kind
       description: >-
         Every record the calling program keeps of a kind in a scope, by key:
-        at most 1000. A group with none is an empty list.
+        at most 1000. The records are the caller's alone, read under its
+        workspace and subject: no scope or kind names another program's. A
+        group with none is an empty list.
       x-permission: runs:read
       parameters:
-        - $ref: "#/components/parameters/AppStateScope"
-        - $ref: "#/components/parameters/AppStateKind"
+        - name: scope
+          in: query
+          required: true
+          description: What the program serves, such as a Slack team id.
+          schema: {type: string, pattern: "^[A-Za-z0-9_-]{1,64}$"}
+        - name: kind
+          in: query
+          required: true
+          description: What the records are, such as `streams`, `runs` or `plans`.
+          schema: {type: string, pattern: "^[a-z0-9-]{1,32}$"}
       responses:
         "200":
           description: The records.
@@ -3011,20 +3021,15 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
-  /api/v1/me/app-state/{scope}/{kind}/{key}:
     put:
       operationId: putAppState
       tags: [app-state]
       summary: Keep one of the caller's records
       description: >-
-        Keeps a value under a key, in place of the one there. A new key in a
-        group that holds 1000 records is 429; a key already held is replaced
-        whatever the group holds.
+        Keeps a value under a key of the caller's own, in place of the one
+        there. A new key in a group that holds 1000 records is 429; a key
+        already held is replaced whatever the group holds.
       x-permission: runs:write
-      parameters:
-        - $ref: "#/components/parameters/AppStateScope"
-        - $ref: "#/components/parameters/AppStateKind"
-        - $ref: "#/components/parameters/AppStateKey"
       requestBody:
         required: true
         content:
@@ -3046,12 +3051,24 @@ paths:
       operationId: deleteAppState
       tags: [app-state]
       summary: Remove one of the caller's records
-      description: Removes the record under a key. A key with no record is removed already, 204 all the same.
+      description: Removes the caller's record under a key. A key with no record is removed already, 204 all the same.
       x-permission: runs:write
       parameters:
-        - $ref: "#/components/parameters/AppStateScope"
-        - $ref: "#/components/parameters/AppStateKind"
-        - $ref: "#/components/parameters/AppStateKey"
+        - name: scope
+          in: query
+          required: true
+          description: What the program serves, such as a Slack team id.
+          schema: {type: string, pattern: "^[A-Za-z0-9_-]{1,64}$"}
+        - name: kind
+          in: query
+          required: true
+          description: What the records are, such as `streams`, `runs` or `plans`.
+          schema: {type: string, pattern: "^[a-z0-9-]{1,32}$"}
+        - name: key
+          in: query
+          required: true
+          description: The record's key within its kind.
+          schema: {type: string, pattern: "^[A-Za-z0-9._:-]{1,128}$"}
       responses:
         "204": {description: Removed.}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -13748,24 +13765,6 @@ components:
       in: query
       description: The Slack user id of the person, with `act_as_client`.
       schema: {type: string, maxLength: 32}
-    AppStateScope:
-      name: scope
-      in: path
-      required: true
-      description: What the program serves, such as a Slack team id.
-      schema: {type: string, pattern: "^[A-Za-z0-9_-]{1,64}$"}
-    AppStateKind:
-      name: kind
-      in: path
-      required: true
-      description: What the records are, such as `streams`, `runs` or `plans`.
-      schema: {type: string, pattern: "^[a-z0-9-]{1,32}$"}
-    AppStateKey:
-      name: key
-      in: path
-      required: true
-      description: The record's key within its kind.
-      schema: {type: string, pattern: "^[A-Za-z0-9._:-]{1,128}$"}
     ProviderName:
       name: provider
       in: path
@@ -16577,10 +16576,22 @@ components:
           maxItems: 1000
           items: {$ref: "#/components/schemas/AppStateRecord"}
     AppStateInput:
-      description: What a put keeps.
+      description: What a put keeps, and under which of the caller's keys.
       type: object
-      required: [value]
+      required: [scope, kind, key, value]
       properties:
+        scope:
+          description: What the program serves, such as a Slack team id.
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+        kind:
+          description: What the records are, such as `streams`, `runs` or `plans`.
+          type: string
+          pattern: "^[a-z0-9-]{1,32}$"
+        key:
+          description: The record's key within its kind.
+          type: string
+          pattern: "^[A-Za-z0-9._:-]{1,128}$"
         value:
           description: Any JSON value of at most 16 KiB.
     ToolCredentialInput:

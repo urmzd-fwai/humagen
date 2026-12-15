@@ -422,8 +422,8 @@ starting it. The stop button asks Humagen which runs in the thread are still
 going.
 
 Three things are kept on the Humagen server, under the app's own credential
-and its Slack team (`/api/v1/me/app-state/<team>/<kind>`, each record the
-app's alone): Slack ids and run ids only. The app runs on whichever server
+and its Slack team (`/api/v1/me/app-state?scope=<team>&kind=<kind>`, each
+record the app's alone): Slack ids and run ids only. The app runs on whichever server
 holds its Socket Mode lease, and the lease moves when that server stops, so
 what one process kept is found by the next one wherever it starts. Each is
 held in memory and written to the server in the background: a write never

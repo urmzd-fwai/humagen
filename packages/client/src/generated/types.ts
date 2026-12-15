@@ -1738,8 +1738,14 @@ export interface AppStateList {
   records: AppStateRecord[];
 }
 
-/** What a put keeps. */
+/** What a put keeps, and under which of the caller's keys. */
 export interface AppStateInput {
+  /** What the program serves, such as a Slack team id. */
+  scope: string;
+  /** What the records are, such as `streams`, `runs` or `plans`. */
+  kind: string;
+  /** The record's key within its kind. */
+  key: string;
   /** Any JSON value of at most 16 KiB. */
   value: unknown;
 }
