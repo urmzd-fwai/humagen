@@ -1,7 +1,6 @@
 package threads
 
 import (
-	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -41,15 +40,61 @@ func words(text string) []string {
 func wordKey(word, id string) string { return keyWord + word + ":" + id }
 
 // Search returns, newest first, at most limit messages posted since that say
-// every word of query, in the threads keep holds.
+// every word of query, in the threads keep holds. A deleted thread's
+// messages are never returned.
 //
-// It reads the stored word index ("w:<word>:<thread>"), which says which
-// threads say each word: at most MaxThreads entries a word, and at most
-// maxTerms words. Of the threads that say every word, active since, it
-// reads the messages of the searchThreads most recently active, newest
-// first, at most searchMessages in all, and matches each in full.
+// On a store that keeps texts it reads the messages whose words hold every
+// word of the query, newest first, at most searchMessages of them, each with
+// its thread's record, and matches each in full (searchTexts). Until the
+// tenant's texts are built it also reads the word index an earlier release
+// kept (searchWords), and starts building them.
 func (s *Store) Search(tenantName, query string, since time.Time, limit int, keep func(Thread) bool) ([]Message, error) {
 	limit = min(max(limit, 1), 1000)
+	if !s.texts {
+		return s.searchWords(tenantName, query, since, limit, keep)
+	}
+	terms := textindex.Terms(query)
+	if terms == nil {
+		return []Message{}, nil
+	}
+	ready, err := s.textsReady(tenantName)
+	if err != nil {
+		return nil, err
+	}
+	// Until the texts are built the word index is read first and the
+	// texts after: a build removes the word index only once every message
+	// has its text, so what a build removes between the two reads is in
+	// the second.
+	var old []Message
+	if !ready {
+		if old, err = s.searchWords(tenantName, query, since, limit, keep); err != nil {
+			return nil, err
+		}
+	}
+	out, err := s.searchTexts(tenantName, query, terms, since, limit, keep)
+	if err != nil || ready {
+		return out, err
+	}
+	s.buildSoon(tenantName)
+	seen := make(map[string]bool, len(out))
+	for _, m := range out {
+		seen[m.Thread+":"+m.ID] = true
+	}
+	for _, m := range old {
+		if !seen[m.Thread+":"+m.ID] {
+			out = append(out, m)
+		}
+	}
+	sortMessages(out)
+	return out[:min(len(out), limit)], nil
+}
+
+// searchWords is Search through the word index ("w:<word>:<thread>"), which
+// says which threads say each word: at most MaxThreads entries a word, and
+// at most maxTerms words. Of the threads that say every word, active since,
+// it reads the messages of the searchThreads most recently active, newest
+// first, at most searchMessages in all, and matches each in full.
+func (s *Store) searchWords(tenantName, query string, since time.Time, limit int, keep func(Thread) bool) ([]Message, error) {
 	terms := words(query)
 	out := []Message{}
 	if len(terms) == 0 || len(terms) > maxTerms {
@@ -138,8 +183,6 @@ func (s *Store) Search(tenantName, query string, since time.Time, limit int, kee
 			before = next
 		}
 	}
-	slices.SortFunc(out, func(a, b Message) int {
-		return cmp.Or(b.At.Compare(a.At), strings.Compare(a.Thread+":"+a.ID, b.Thread+":"+b.ID))
-	})
+	sortMessages(out)
 	return out[:min(len(out), limit)], nil
 }

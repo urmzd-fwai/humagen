@@ -36,6 +36,8 @@ import (
 //	u:<activity>:<thread> the same, ordered by its latest activity, newest first
 //	p:<project>          what a project holds: its conversations and runs in flight
 //	y:<opened>:<thread>  a conversation a housekeeping run opened
+//	w!built              that every run's text is kept beside it (BuildTexts)
+//	w!cursor             how far building the texts has come
 //
 // A thread, a root and a project are hashed: each may hold a ":".
 //
@@ -238,6 +240,13 @@ type Index struct {
 	completionAfter map[string]string
 	seqs            sync.Map
 	log             *slog.Logger
+	// texts says the state store keeps a run's words beside its record
+	// (state.Texts), so a search reads them and not every run.
+	texts bool
+	// textsBuilt holds the tenants this process saw with every run's text
+	// kept, and textsBuilding those it is building them for.
+	textsBuilt    sync.Map
+	textsBuilding sync.Map
 }
 
 // NewIndex returns an empty index in this process's memory.
@@ -261,7 +270,7 @@ func Open(st state.Store) (*Index, error) {
 	}
 	var id [8]byte
 	_, _ = rand.Read(id[:])
-	x := &Index{st: st, instance: hex.EncodeToString(id[:]), log: slog.Default()}
+	x := &Index{st: st, instance: hex.EncodeToString(id[:]), log: slog.Default(), texts: state.KeepsTexts(st)}
 	tenants, err := state.OpenTenants(st, namespace)
 	if err != nil {
 		return nil, fmt.Errorf("runs: tenants: %w", err)
@@ -630,6 +639,11 @@ func (t *txn) place(r *Run) error {
 	if err != nil {
 		return err
 	}
+	if t.head.version == 0 && !t.head.changed && t.x.texts {
+		// The tenant's first run: every run it will hold is written with
+		// its text, so there is nothing to build.
+		t.put(keyTexts, builtMark{At: time.Now().UTC()}, always)
+	}
 	h.Seq++
 	t.head.changed = true
 	r.seq = h.Seq
@@ -729,9 +743,11 @@ func (t *txn) commit() error {
 		r := h.run
 		if h.created {
 			t.put(recKey(r.seq), stored(r), 0)
+			t.said(r, nil)
 			continue
 		}
 		t.put(recKey(r.seq), stored(r), h.version)
+		t.said(r, &h.before)
 		was, is := !h.before.Status.Terminal(), !r.Status.Terminal()
 		if was == is && h.before.Status == r.Status && r.Status != Failed && !r.UpdatedAt.After(h.before.UpdatedAt) {
 			continue

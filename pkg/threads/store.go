@@ -39,7 +39,12 @@ const namespace = "threads"
 //     first, moved in the write that moves the record's UpdatedAt.
 //   - "s:<client>:<channel>:<ts>" the thread a surface's thread is.
 //   - "x:<thread>:<surface id>" the message a surface's id was posted as.
-//   - "w:<word>:<thread>" that a message of the thread says the word.
+//   - "w:<word>:<thread>" that a message of the thread says the word: the
+//     word index an earlier release kept, read until the tenant's texts are
+//     built ("w!built") and then removed. A store that keeps texts
+//     (state.Texts) keeps each message's words beside it instead.
+//   - "w!built" that every message of the tenant has its text, and
+//     "w!cursor" how far building them has come (BuildTexts).
 //   - "f:<thread>:<seq>" that a message's follow-up waits to be carried out
 //     (Followup), written with the message and deleted when it is handled.
 //   - "c:counts" how many threads the tenant and each project hold.
@@ -51,6 +56,8 @@ const (
 	keySurface   = "s:"
 	keyPosted    = "x:"
 	keyWord      = "w:"
+	keyTexts     = "w!built"
+	keyTextsFrom = "w!cursor"
 	keyFollowup  = "f:"
 	keyCounts    = "c:counts"
 )
@@ -166,6 +173,13 @@ type Store struct {
 	announce atomic.Pointer[func(tenant string, t Thread) state.Join]
 	// built holds the time of each tenant’s last membership repair.
 	built sync.Map
+	// texts says the state store keeps each message's words beside it
+	// (state.Texts), so a search reads them and no word index is written.
+	texts bool
+	// textsBuilt holds the tenants this process saw with every message's
+	// text kept, and textsBuilding those it is building them for.
+	textsBuilt    sync.Map
+	textsBuilding sync.Map
 }
 
 // AnnounceSessions names a function whose Join is made with the first
@@ -198,6 +212,7 @@ func Open(st state.Store) (*Store, error) {
 		st = state.NewMemory()
 	}
 	s := &Store{kept: state.NewTable[json.RawMessage](st, namespace), notices: notice.New[Notice](noticeTopic)}
+	s.texts = s.kept.KeepsTexts()
 	if err := s.convert(st); err != nil {
 		return nil, fmt.Errorf("threads: load: %w", err)
 	}
@@ -336,9 +351,11 @@ type write struct {
 	err error
 	// join is made with the write (state.Join), nil for none.
 	join state.Join
+	// texts says a message's words are kept beside it (Store.texts).
+	texts bool
 }
 
-func (s *Store) write() *write { return &write{} }
+func (s *Store) write() *write { return &write{texts: s.texts} }
 
 func (w *write) raw(key string, v any) json.RawMessage {
 	if w.err != nil {
@@ -408,11 +425,30 @@ func (w *write) moved(tenantName string, was *head, now head) {
 	w.put(tenantName, activityKey(stamp(now.UpdatedAt), now.ID), activity{Project: now.Project, Channel: now.Channel})
 }
 
-// said writes that a thread's message says each of its words.
-func (w *write) said(tenantName, id, text string) {
-	for _, word := range words(text) {
+// said keeps what a thread's new message n says, for a search: its words
+// beside it when the store keeps texts, else an entry of the word index for
+// each word.
+func (w *write) said(tenantName, id string, n int, m Message) {
+	if w.texts {
+		if t := messageText(m); len(t.Words) > 0 {
+			w.ops = append(w.ops, func(b *state.Batch[json.RawMessage]) { b.Text(tenantName, messageKey(id, n), t) })
+		}
+		return
+	}
+	for _, word := range words(m.Text) {
 		w.put(tenantName, wordKey(word, id), struct{}{})
 	}
+}
+
+// resaid keeps what message n says now that its text changed: its words in
+// place of those it said, or, in the word index, an entry for each word.
+func (w *write) resaid(tenantName, id string, n int, m Message) {
+	if w.texts {
+		t := messageText(m)
+		w.ops = append(w.ops, func(b *state.Batch[json.RawMessage]) { b.Text(tenantName, messageKey(id, n), t) })
+		return
+	}
+	w.said(tenantName, id, n, m)
 }
 
 // settled returns v as a read would: through what is kept.
@@ -529,6 +565,11 @@ func (s *Store) open(tenantName string, in Thread, m *Message, at time.Time, reh
 		c.Projects[t.Project]++
 		w := s.write()
 		w.at(tenantName, keyCounts, c, cv)
+		if cv == 0 && w.texts {
+			// The tenant's first thread: every message it will hold is
+			// written with its text, so there is nothing to build.
+			w.put(tenantName, keyTexts, textBuildMark{At: at.UTC()})
+		}
 		w.at(tenantName, threadKey(t.ID), h, 0)
 		w.moved(tenantName, nil, h)
 		w.listed(tenantName, nil, h)
@@ -540,7 +581,7 @@ func (s *Store) open(tenantName string, in Thread, m *Message, at time.Time, reh
 			if first.SurfaceID != "" {
 				w.put(tenantName, postedKey(t.ID, first.SurfaceID), 1)
 			}
-			w.said(tenantName, t.ID, first.Text)
+			w.said(tenantName, t.ID, 1, first)
 		}
 		if fn := s.announce.Load(); t.Session != nil && fn != nil && *fn != nil {
 			w.join = (*fn)(tenantName, settled(t))
@@ -912,7 +953,7 @@ func (s *Store) Post(tenantName, id string, m Message, at time.Time) (Message, b
 		if next.Followup.Pending() {
 			w.put(tenantName, followupKey(id, n), struct{}{})
 		}
-		w.said(tenantName, id, next.Text)
+		w.said(tenantName, id, n, next)
 		if err := w.commit(s); err != nil {
 			return err
 		}
@@ -1411,6 +1452,33 @@ func (s *Store) Message(tenantName, id, mid string) (Message, error) {
 	}
 	m, _, err := s.message(tenantName, id, n)
 	return m, err
+}
+
+// Firsts reads the first message of several threads at once, by thread id:
+// one statement for every state.MaxList of them. A thread with no first
+// message is left out.
+func (s *Store) Firsts(tenantName string, ids []string) (map[string]Message, error) {
+	keys := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if ValidID(id) {
+			keys = append(keys, messageKey(id, 1))
+		}
+	}
+	out := make(map[string]Message, len(keys))
+	for chunk := range slices.Chunk(keys, state.MaxList) {
+		items, err := s.kept.LookupMany(tenantName, chunk)
+		if err != nil {
+			return nil, readErr(err)
+		}
+		for _, it := range items {
+			var m Message
+			if err := json.Unmarshal(it.Value, &m); err != nil {
+				return nil, readErr(fmt.Errorf("%q: %w", it.Key, err))
+			}
+			out[m.Thread] = m
+		}
+	}
+	return out, nil
 }
 
 // Last returns a thread's latest message, ErrNotFound when it has none.

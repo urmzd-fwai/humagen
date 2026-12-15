@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -169,6 +171,12 @@ func (f *Faulty) Write(ctx context.Context, namespace string, ops ...state.Op) e
 		return err
 	}
 	return f.Store.Write(ctx, namespace, ops...)
+}
+
+// SearchText implements state.Texts: the wrapped store's texts are searched
+// as they are, and keep the texts its writes give it.
+func (f *Faulty) SearchText(ctx context.Context, namespace, tenant string, q state.TextQuery) ([]state.TextHit, error) {
+	return state.SearchText(ctx, f.Store, namespace, tenant, q)
 }
 
 // ErrInjected is the error a test makes a Faulty store fail with.
@@ -544,6 +552,198 @@ func Run(t *testing.T, open func(t *testing.T) state.Store) {
 			t.Fatalf("Load = %d, %v", len(recs), err)
 		}
 	})
+
+	t.Run("texts", func(t *testing.T) { runTexts(t, open) })
+}
+
+// runTexts holds a store's texts to the contract (state.Texts).
+func runTexts(t *testing.T, open func(t *testing.T) state.Store) {
+	ctx := context.Background()
+	base := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	at := func(n int) time.Time { return base.Add(time.Duration(n) * time.Minute) }
+	search := func(t *testing.T, st state.Store, ns, tenant string, q state.TextQuery) []string {
+		t.Helper()
+		if q.Limit == 0 {
+			q.Limit = 100
+		}
+		hits, err := state.SearchText(ctx, st, ns, tenant, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hitKeys(hits)
+	}
+	text := func(n int, words ...string) state.Text { return state.Text{At: at(n), Words: words} }
+
+	t.Run("kept with the record, newest first", func(t *testing.T) {
+		st := open(t)
+		if !state.KeepsTexts(st) {
+			t.Fatal("the store keeps no texts")
+		}
+		must(t, st.Write(ctx, "ns",
+			state.Put("t", "a", []byte("1")).WithText(text(1, "launch", "plan")),
+			state.Put("t", "b", []byte("2")).WithText(text(3, "launch", "notes")),
+			state.Put("t", "c", []byte("3")).WithText(text(2, "plan", "launch", "launch")),
+			state.Put("t", "d", []byte("4")),
+		))
+		if got := search(t, st, "ns", "t", state.TextQuery{Words: []string{"launch"}}); !slices.Equal(got, []string{"b", "c", "a"}) {
+			t.Fatalf("launch = %v", got)
+		}
+		if got := search(t, st, "ns", "t", state.TextQuery{Words: []string{"plan", "launch"}}); !slices.Equal(got, []string{"c", "a"}) {
+			t.Fatalf("plan launch = %v", got)
+		}
+		if got := search(t, st, "ns", "t", state.TextQuery{Words: []string{"plan", "notes"}}); len(got) != 0 {
+			t.Fatalf("plan notes = %v", got)
+		}
+		if got := search(t, st, "ns", "t", state.TextQuery{Words: []string{"launch"}, Since: at(2)}); !slices.Equal(got, []string{"b", "c"}) {
+			t.Fatalf("since = %v", got)
+		}
+	})
+
+	t.Run("pages on from a hit, ties broken by key", func(t *testing.T) {
+		st := open(t)
+		var ops []state.Op
+		for i := range 7 {
+			ops = append(ops, state.Put("t", fmt.Sprintf("k%d", i), []byte("v")).WithText(text(i/2, "word")))
+		}
+		must(t, st.Write(ctx, "ns", ops...))
+		var got []string
+		var after *state.TextHit
+		for range 10 {
+			hits, err := state.SearchText(ctx, st, "ns", "t", state.TextQuery{Words: []string{"word"}, After: after, Limit: 3})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, hitKeys(hits)...)
+			if len(hits) < 3 {
+				break
+			}
+			after = &hits[len(hits)-1]
+		}
+		if want := []string{"k6", "k4", "k5", "k2", "k3", "k0", "k1"}; !slices.Equal(got, want) {
+			t.Fatalf("pages = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("a put without a text keeps it, a delete removes it", func(t *testing.T) {
+		st := open(t)
+		must(t, st.Write(ctx, "ns", state.Put("t", "a", []byte("1")).WithText(text(1, "kept"))))
+		must(t, st.Write(ctx, "ns", state.Put("t", "a", []byte("2"))))
+		if got := search(t, st, "ns", "t", state.TextQuery{Words: []string{"kept"}}); !slices.Equal(got, []string{"a"}) {
+			t.Fatalf("after a put = %v", got)
+		}
+		must(t, st.Write(ctx, "ns", state.Put("t", "a", []byte("3")).WithText(text(1, "changed"))))
+		if got := search(t, st, "ns", "t", state.TextQuery{Words: []string{"kept"}}); len(got) != 0 {
+			t.Fatalf("replaced = %v", got)
+		}
+		must(t, st.Write(ctx, "ns", state.Delete("t", "a")))
+		if got := search(t, st, "ns", "t", state.TextQuery{Words: []string{"changed"}}); len(got) != 0 {
+			t.Fatalf("after delete = %v", got)
+		}
+		// A record written again has no text until it is given one.
+		must(t, st.Write(ctx, "ns", state.Put("t", "a", []byte("4"))))
+		if got := search(t, st, "ns", "t", state.TextQuery{Words: []string{"changed"}}); len(got) != 0 {
+			t.Fatalf("written again = %v", got)
+		}
+		must(t, st.Write(ctx, "ns", state.Put("t", "a", []byte("5")).WithText(text(1, "again"))))
+		must(t, st.Write(ctx, "ns", state.Put("t", "a", []byte("6")).WithText(state.Text{At: at(1)})))
+		if got := search(t, st, "ns", "t", state.TextQuery{Words: []string{"again"}}); len(got) != 0 {
+			t.Fatalf("a text with no words = %v", got)
+		}
+	})
+
+	t.Run("a text op sets the text of a record that is there", func(t *testing.T) {
+		st := open(t)
+		must(t, st.Write(ctx, "ns", state.Put("t", "a", []byte("1"))))
+		must(t, st.Write(ctx, "ns", state.PutText("t", "a", text(1, "later")), state.PutText("t", "gone", text(1, "later"))))
+		if got := search(t, st, "ns", "t", state.TextQuery{Words: []string{"later"}}); !slices.Equal(got, []string{"a"}) {
+			t.Fatalf("text op = %v", got)
+		}
+		r, err := st.Lookup(ctx, "ns", "t", "a")
+		if err != nil || string(r.Value) != "1" || r.Version != 1 {
+			t.Fatalf("the record moved: %q at %d, %v", r.Value, r.Version, err)
+		}
+		// The same text again changes nothing a search sees.
+		must(t, st.Write(ctx, "ns", state.PutText("t", "a", text(1, "later"))))
+		if got := search(t, st, "ns", "t", state.TextQuery{Words: []string{"later"}}); !slices.Equal(got, []string{"a"}) {
+			t.Fatalf("text op again = %v", got)
+		}
+	})
+
+	t.Run("a write that fails keeps no text", func(t *testing.T) {
+		st := open(t)
+		must(t, st.Write(ctx, "ns", state.Put("t", "taken", []byte("1"))))
+		err := st.Write(ctx, "ns",
+			state.Put("t", "a", []byte("1")).WithText(text(1, "lost")),
+			state.Create("t", "taken", []byte("2")),
+		)
+		if !errors.Is(err, state.ErrConflict) {
+			t.Fatalf("err = %v", err)
+		}
+		if got := search(t, st, "ns", "t", state.TextQuery{Words: []string{"lost"}}); len(got) != 0 {
+			t.Fatalf("after a failed write = %v", got)
+		}
+	})
+
+	t.Run("namespaces and tenants are apart", func(t *testing.T) {
+		st := open(t)
+		must(t, st.Write(ctx, "ns", state.Put("t", "a", []byte("1")).WithText(text(1, "word"))))
+		must(t, st.Write(ctx, "other", state.Put("t", "b", []byte("1")).WithText(text(1, "word"))))
+		must(t, st.Write(ctx, "ns", state.Put("u", "c", []byte("1")).WithText(text(1, "word"))))
+		if got := search(t, st, "ns", "t", state.TextQuery{Words: []string{"word"}}); !slices.Equal(got, []string{"a"}) {
+			t.Fatalf("ns t = %v", got)
+		}
+	})
+
+	t.Run("words are kept as given", func(t *testing.T) {
+		st := open(t)
+		words := []string{"café", "o'neil", `back\slash`, "a&b", "x:y", "日本語", "42"}
+		must(t, st.Write(ctx, "ns", state.Put("t", "a", []byte("1")).WithText(text(1, words...))))
+		for _, w := range words {
+			if got := search(t, st, "ns", "t", state.TextQuery{Words: []string{w}}); !slices.Equal(got, []string{"a"}) {
+				t.Fatalf("%q = %v", w, got)
+			}
+		}
+		// No stemming and no folding: a word is found by itself.
+		for _, w := range []string{"cafe", "Café", "o", "neil", "back", "a", "b", "x"} {
+			if got := search(t, st, "ns", "t", state.TextQuery{Words: []string{w}}); len(got) != 0 {
+				t.Fatalf("%q = %v", w, got)
+			}
+		}
+	})
+
+	t.Run("bounds", func(t *testing.T) {
+		st := open(t)
+		for _, q := range []state.TextQuery{
+			{Limit: 1},
+			{Words: []string{"a"}},
+			{Words: []string{"a"}, Limit: state.MaxList + 1},
+			{Words: []string{""}, Limit: 1},
+			{Words: make([]string, state.MaxQueryWords+1), Limit: 1},
+		} {
+			if _, err := state.SearchText(ctx, st, "ns", "t", q); !errors.Is(err, state.ErrInvalid) {
+				t.Fatalf("%+v: err = %v", q, err)
+			}
+		}
+		for _, words := range [][]string{{""}, {strings.Repeat("x", state.MaxWordBytes+1)}, make([]string, state.MaxTextWords+1)} {
+			for i := range words {
+				if words[i] == "" && len(words) > 1 {
+					words[i] = fmt.Sprintf("w%d", i)
+				}
+			}
+			err := st.Write(ctx, "ns", state.Put("t", "a", []byte("1")).WithText(state.Text{At: at(1), Words: words}))
+			if !errors.Is(err, state.ErrInvalid) {
+				t.Fatalf("%d words: err = %v", len(words), err)
+			}
+		}
+	})
+}
+
+func hitKeys(hits []state.TextHit) []string {
+	out := make([]string, len(hits))
+	for i, h := range hits {
+		out[i] = h.Key
+	}
+	return out
 }
 
 func keys(recs []state.Record) []string {

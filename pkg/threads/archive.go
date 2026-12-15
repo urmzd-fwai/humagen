@@ -84,7 +84,17 @@ func (a *Archive) atOr(t time.Time) time.Time {
 // search reads the record and the messages it names.
 func (s *Store) Purge(tenantName, id, by string, at time.Time) error {
 	var said []string
-	_, err := s.edit(tenantName, id, func(next *head, w *write) error {
+	// Once a tenant's texts are built there is no word index to clear: a
+	// message's text goes with it.
+	built, err := s.textsReady(tenantName)
+	if err != nil {
+		return err
+	}
+	words := words
+	if s.texts && built {
+		words = func(string) []string { return nil }
+	}
+	_, err = s.edit(tenantName, id, func(next *head, w *write) error {
 		if next.Archive == nil {
 			return fmt.Errorf("%w: only an archived conversation is deleted", ErrInvalid)
 		}

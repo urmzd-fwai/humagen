@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const MaxText = 65536
@@ -124,4 +125,60 @@ func Snippet(text, query string) string {
 		out += "…"
 	}
 	return out
+}
+
+// Bounds on the words a text keeps for a search (Words).
+const (
+	// MaxWordRunes is the most characters of a word kept. A longer word is
+	// found by its start, and Matches compares it in full.
+	MaxWordRunes = 64
+	// MaxTextWords is the most words one text keeps: the first it says.
+	MaxTextWords = 4096
+	// MaxTextBytes is the most bytes the words of one text hold together.
+	MaxTextBytes = 128 << 10
+)
+
+// Words are what a search finds a text by: its whole words, lowercased as
+// Matches reads them, each cut to MaxWordRunes and kept once, the first
+// MaxTextWords it says within MaxTextBytes, sorted. A word past those bounds
+// is not found.
+func Words(text string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	size := 0
+	for _, w := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }) {
+		w = clipWord(w)
+		if seen[w] {
+			continue
+		}
+		if len(out) == MaxTextWords || size+len(w) > MaxTextBytes {
+			break
+		}
+		seen[w] = true
+		out = append(out, w)
+		size += len(w)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Terms are the words a query asks for, as Words keeps them: 1 to 16, or
+// nil when it holds none or more, which Matches finds nothing for.
+func Terms(query string) []string {
+	terms := words(query)
+	if len(terms) == 0 || len(terms) > 16 {
+		return nil
+	}
+	for i, t := range terms {
+		terms[i] = clipWord(t)
+	}
+	slices.Sort(terms)
+	return slices.Compact(terms)
+}
+
+func clipWord(w string) string {
+	if utf8.RuneCountInString(w) <= MaxWordRunes {
+		return w
+	}
+	return string([]rune(w)[:MaxWordRunes])
 }
