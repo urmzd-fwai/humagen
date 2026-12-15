@@ -231,7 +231,7 @@ export async function readChannelBackground(slack: SlackApi, channel: string): P
   }
 }
 
-// Fetch a single recent page only for a channel catch-up. Never follow links,
+// A question can refer to the discussion without naming it. Never follow links,
 // attachments or forwarded messages into another conversation.
 export async function publicDiscussion(
   slack: SlackApi,
@@ -242,9 +242,11 @@ export async function publicDiscussion(
 ): Promise<string> {
   if (
     !channel.startsWith("C") ||
-    !/\b(channel|discussion|recent|recap|summari[sz]e|catch up|action items?)\b/i.test(question)
+    /^(?:hi|hello|hey|howdy|good (?:morning|afternoon|evening)|thanks?|thank you)[\s!.?👋]*$/iu.test(
+      question.trim(),
+    )
   )
-    return "No channel history requested.";
+    return "";
   try {
     const { messages = [] } = await slack.call<{ messages?: SlackMessage[] }>(
       "conversations.history",

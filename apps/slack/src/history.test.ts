@@ -405,6 +405,7 @@ test("denied metadata keeps the original question and DMs never request it", asy
   await settle();
   await finish(w);
   assert.deepEqual(w.slack.of("conversations.info"), [{ channel: CHANNEL }]);
+  assert.equal(w.slack.of("conversations.history").length, 0);
 });
 
 test("rate-limited context never retries or delays the question", async () => {
@@ -440,6 +441,15 @@ test("group DMs accept only a mapped person explicitly addressing the app", asyn
   await finish(w);
 });
 
+test("a simple greeting needs no channel history", async () => {
+  const w = coworking();
+  w.slack.channels.set(CHANNEL, publicChannel);
+  await w.app.handle(mention("howdy!", ASK));
+  await settle();
+  assert.equal(w.slack.of("conversations.history").length, 0);
+  await finish(w);
+});
+
 test("a public catch-up uses earlier human messages and posts one reply without a run", async () => {
   const w = coworking();
   w.slack.channels.set(CHANNEL, publicChannel);
@@ -462,7 +472,7 @@ test("a public catch-up uses earlier human messages and posts one reply without 
       public_reply: "Staging needs a fix.",
     };
   };
-  await w.app.handle(mention("What is this channel about? Summarize the recent discussion.", ASK));
+  await w.app.handle(mention("Did we ship it?", ASK));
   await w.app.idle();
   assert.match(context, /deploy 42/);
   assert.doesNotMatch(context, /asking now|bot noise|unknown sender/);
@@ -472,6 +482,10 @@ test("a public catch-up uses earlier human messages and posts one reply without 
   );
   assert.equal(posts.length, 1);
   assert.equal(posts[0]?.args.thread_ts, ASK);
+  context = "";
+  await w.app.handle(said("What happened next?", "1700000020.000100", { thread_ts: ASK }));
+  await w.app.idle();
+  assert.match(context, /deploy 42/);
   assert.equal(w.slack.calls.filter((c) => c.method === "chat.startStream").length, 0);
 });
 

@@ -1260,6 +1260,9 @@ export class App {
         triggerTs: event.ts,
         key: eventKey(session, event.ts),
         sharedFollowup: true,
+        ...(session.channel.startsWith("C")
+          ? { channelBackground: () => readChannelBackground(this.slack, session.channel) }
+          : {}),
       });
       return true;
     }

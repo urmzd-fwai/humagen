@@ -451,8 +451,14 @@ test(
     assert.equal(posted.at(-1)?.repeated, true);
     assert.deepEqual(
       slack.calls.slice(calls),
-      [{ method: "conversations.info", args: { channel: CHANNEL } }],
-      "a restart can reread metadata but never publishes twice",
+      [
+        { method: "conversations.info", args: { channel: CHANNEL } },
+        {
+          method: "conversations.history",
+          args: { channel: CHANNEL, latest: ts, inclusive: false, limit: 30 },
+        },
+      ],
+      "a restart can reread bounded context but never publishes twice",
     );
 
     await fresh.handle(mention("@helper and you?", "1700001000.000100", { thread_ts: ts }));
