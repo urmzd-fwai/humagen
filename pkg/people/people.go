@@ -79,7 +79,8 @@ const (
 
 // Bounds.
 const (
-	// MaxPeople is the most people a workspace records.
+	// MaxPeople is the most people a workspace records by default
+	// (Limits.People, workspace.limits.people).
 	MaxPeople = 5000
 	// MaxPage is the most people one page lists, and a page when none is
 	// asked for.

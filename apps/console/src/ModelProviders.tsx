@@ -35,6 +35,7 @@ const KINDS: { kind: ModelProviderKind; name: string }[] = [
   { kind: "anthropic", name: "Anthropic" },
   { kind: "openai", name: "OpenAI" },
   { kind: "google", name: "Google" },
+  { kind: "fireworks", name: "Fireworks" },
 ];
 
 const kindName = (kind: ModelProviderKind) => KINDS.find((k) => k.kind === kind)?.name ?? kind;

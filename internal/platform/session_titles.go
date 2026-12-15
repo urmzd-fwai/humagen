@@ -103,6 +103,7 @@ var smallModels = map[string]string{
 	KindAnthropic: "claude-haiku-5-5",
 	KindOpenAI:    "gpt-5-mini",
 	KindGoogle:    "gemini-flash-latest",
+	KindFireworks: "glm-5p3-flash",
 }
 
 // thinTitle reports whether a message says too little to name a session by

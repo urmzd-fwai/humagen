@@ -18,6 +18,7 @@ import {
   button,
   Empty,
   field,
+  LoadMore,
   Page,
   Problem,
   primary,
@@ -57,14 +58,19 @@ export function DirectoryPage({
   const readable = can("people:read");
   // Waiting is a tab where the address can hold it.
   const tabbed = onView !== undefined;
-  const [waiting, setWaiting] = useState<
-    { people: WaitingPerson[]; grants: RoleGrant[] } | "failed" | undefined
-  >();
+  const [waiting, setWaiting] = useState<WaitingList | "failed" | undefined>();
   useEffect(() => {
     if (!readable || !tabbed) return;
     let live = true;
     api.peopleWaiting().then(
-      (r) => live && setWaiting({ people: r.waiting ?? [], grants: r.grants ?? [] }),
+      (r) =>
+        live &&
+        setWaiting({
+          people: r.waiting ?? [],
+          grants: r.grants ?? [],
+          next: r.next ?? null,
+          total: r.total ?? r.waiting?.length ?? 0,
+        }),
       () => live && setWaiting("failed"),
     );
     return () => {
@@ -85,7 +91,7 @@ export function DirectoryPage({
               {
                 id: "waiting",
                 label: v.waiting,
-                count: typeof waiting === "object" ? waiting.people.length : undefined,
+                count: typeof waiting === "object" ? waiting.total : undefined,
               },
             ]}
             onChange={(next) => onView?.(next === "waiting" ? "waiting" : undefined)}
@@ -96,7 +102,7 @@ export function DirectoryPage({
       {!readable ? (
         <Empty inline title={words.empty.people} />
       ) : view === "waiting" && tabbed ? (
-        <Waiting waiting={waiting} />
+        <Waiting waiting={waiting} onPage={setWaiting} />
       ) : (
         <People me={me} prefs={prefs} onPrefs={onPrefs} />
       )}
@@ -104,21 +110,51 @@ export function DirectoryPage({
   );
 }
 
+/** The people waiting read so far, the cursor of the next page and how many wait in all. */
+type WaitingList = {
+  people: WaitingPerson[];
+  grants: RoleGrant[];
+  next: string | null;
+  total: number;
+};
+
 /**
  * Who signed in holding no role, whoever came most recently first: their
- * name, the person ID a grant names, and when they last tried. Under them,
- * the groups that grant each role, for an admin to add them to.
+ * name, the person ID a grant names, and when they last tried, a page at a
+ * time. Under them, the groups that grant each role, for an admin to add
+ * them to.
  */
 function Waiting({
   waiting,
+  onPage,
 }: {
-  waiting: { people: WaitingPerson[]; grants: RoleGrant[] } | "failed" | undefined;
+  waiting: WaitingList | "failed" | undefined;
+  onPage: (next: WaitingList) => void;
 }) {
   const w = words.waiting;
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   if (waiting === undefined) return <SkeletonRows count={3} />;
   if (waiting === "failed") return <Problem message={w.failed} />;
   if (waiting.people.length === 0) return <Empty inline title={w.empty} />;
   const grants = waiting.grants.filter((g) => g.groups.length > 0);
+  const more = () => {
+    if (!waiting.next || busy) return;
+    setBusy(true);
+    api
+      .peopleWaiting(waiting.next)
+      .then((r) => {
+        setProblem(null);
+        onPage({
+          ...waiting,
+          people: [...waiting.people, ...(r.waiting ?? [])],
+          next: r.next ?? null,
+          total: r.total ?? waiting.total,
+        });
+      })
+      .catch(() => setProblem(w.failed))
+      .finally(() => setBusy(false));
+  };
   return (
     <section className="flex flex-col gap-4" aria-label={words.views.waiting}>
       <ul className={rows}>
@@ -139,6 +175,8 @@ function Waiting({
           </li>
         ))}
       </ul>
+      <Problem message={problem} />
+      {waiting.next && <LoadMore busy={busy} onMore={more} />}
       {grants.length > 0 && (
         <section aria-label={w.grants} className="flex flex-col gap-1">
           <h2 className="text-aui-xs text-aui-muted">{w.grants}</h2>

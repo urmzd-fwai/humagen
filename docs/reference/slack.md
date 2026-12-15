@@ -704,6 +704,7 @@ then create the app from the manifest at <https://api.slack.com/apps>.
 |----------------|----------------------------|
 | `app_mentions:read`, `app_mention` | A mention in a channel raises a run. |
 | `im:history`, `message.im` | A direct message raises a run. |
+| `channels:read` | The public channel’s name, topic and purpose on a mention. No channel listing. |
 | `channels:history`, `groups:history`, `mpim:history`, `message.channels`, `message.groups`, `message.mpim` | The replies in a thread that began with a mention, which the app listens to. |
 | `chat:write` | Post and edit the run's message; report session status. |
 | `reactions:write` | The `slack_add_reaction` action. |
@@ -728,7 +729,7 @@ most of it:
 | Name color | `display_information.background_color` | Set |
 | Icon | Basic Information > Display Information > App icon. The manifest has no icon field | By hand |
 | Features: Assistant | `features.agent_view` | Set |
-| Shortcuts | `features.shortcuts` | Set: **Ask about this** |
+| Shortcuts | `features.shortcuts` | None. Mention the app in the thread. |
 | Slash commands | `features.slash_commands` | None. People mention the app |
 | Redirect URL, user scopes `openid` and `profile` | `oauth_config.redirect_urls`, `oauth_config.scopes.user` | Set only with `-redirect-url`, for [linking a Slack account](connections.md#turning-it-on). `make slack-push` and the `deploy/slack` hook pass `-require-redirect-url`, so a push without a valid `SLACK_REDIRECT_URL` stops |
 | Picture at the top, categories, languages, support and developer links, pricing | The app's [Slack Marketplace listing](https://docs.slack.dev/slack-marketplace/is-your-slack-app-ready-for-the-slack-marketplace) | None |

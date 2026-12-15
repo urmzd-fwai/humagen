@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -12,8 +13,10 @@ import (
 	"github.com/urmzd/humagen-sdk/orchestration/turn/native"
 	"github.com/urmzd/humagen/internal/wire"
 	"github.com/urmzd/humagen/pkg/auth"
+	"github.com/urmzd/humagen/pkg/personctx"
 	"github.com/urmzd/humagen/pkg/runs"
 	"github.com/urmzd/humagen/pkg/threads"
+	"github.com/urmzd/humagen/pkg/toolprovider"
 )
 
 func TestBuilderConnectionStatusAndConsentStayInCurrentOwnersPrivateSession(t *testing.T) {
@@ -40,6 +43,13 @@ func TestBuilderConnectionStatusAndConsentStayInCurrentOwnersPrivateSession(t *t
 		raw, err := p.builderConnectionsTool(req, connect).Execute(t.Context(), map[string]any{"provider": "drive"})
 		if err != nil || raw == "" || strings.Contains(raw, "drive-token") {
 			t.Fatalf("own session connect=%v: %s %v", connect, raw, err)
+		}
+	}
+	for _, id := range []string{"drive", "unknown-preset"} {
+		raw, err := p.builderConnectionsTool(req, false).Execute(t.Context(), map[string]any{"provider": id})
+		var rows []connectionToolStatus
+		if err != nil || json.Unmarshal([]byte(raw), &rows) != nil || (id == "drive" && (len(rows) != 1 || rows[0].ID != id)) || (id != "drive" && raw != "[]") {
+			t.Fatalf("provider %s: %s %v", id, raw, err)
 		}
 	}
 	assertDenied := func(request runtime.Request) {
@@ -136,5 +146,37 @@ func TestConnectionToolsAreOfferedOnlyWhereTheyWork(t *testing.T) {
 		if !errors.Is(err, auth.ErrForbidden) || !strings.Contains(err.Error(), "private conversation") {
 			t.Fatalf("%s called in a shared conversation: err = %v", name, err)
 		}
+	}
+}
+
+func TestReviewedConnectionInventory(t *testing.T) {
+	preset := ConnectionPreset{ID: "example", Kind: "oauth", Endpoint: "https://example.org/mcp", Available: true, Connected: true}
+	server := personctx.ToolServer{OAuth: preset.ID, URL: preset.Endpoint, Tools: []toolprovider.Tool{
+		{Name: "get_transcript", Class: toolprovider.ClassRead, Description: "private description"},
+		{Name: "add_note", Class: toolprovider.ClassWrite},
+	}}
+	other := server
+	other.URL = "https://other.example.org/mcp"
+	wrong := server
+	wrong.OAuth = "another"
+	if got := reviewedConnection(preset, []personctx.ToolServer{other, wrong}, true); got.ToolReview != "required" || len(got.Reviewed) != 0 {
+		t.Fatal(got)
+	}
+	servers := []personctx.ToolServer{server, server}
+	if got := reviewedConnection(preset, servers, false); got.ToolReview != "reviewed" || len(got.Reviewed) != 0 {
+		t.Fatal(got)
+	}
+	got := reviewedConnection(preset, servers, true)
+	raw, err := json.Marshal(got)
+	if err != nil || strings.Contains(string(raw), "private description") || got.Truncated || len(got.Reviewed) != 2 || got.Reviewed[0].Name != "get_transcript" || got.Reviewed[1].Class != toolprovider.ClassWrite {
+		t.Fatal(got, err)
+	}
+	server.Tools[0].Name = strings.Repeat("a", 9000)
+	if got := reviewedConnection(preset, servers, true); !got.Truncated || len(got.Reviewed) != 1 || got.Reviewed[0].Name != "add_note" {
+		t.Fatal(got)
+	}
+	preset.ReconnectRequired = true
+	if got := reviewedConnection(preset, servers, true); got.ToolReview != "" || len(got.Reviewed) != 0 {
+		t.Fatal(got)
 	}
 }

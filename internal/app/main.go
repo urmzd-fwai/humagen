@@ -649,8 +649,14 @@ func serve(o Options, args []string, d serveDefaults) error {
 		Policy: pol,
 		// How long each workspace's inbox keeps what was settled.
 		InboxRetention: inboxRetention(file.cfg),
+		// How many records each workspace's audit logs keep.
+		AuditRecords:     file.cfg.System.Spec.Audit.MaxRecords,
+		ReadAuditRecords: file.cfg.System.Spec.Audit.MaxReadRecords,
+		ShardAuditCounts: file.cfg.System.Spec.Audit.ShardCounts,
 		// The mention kinds each workspace declares.
 		MentionKinds: mentionKinds(file.cfg),
+		// How much each workspace holds.
+		WorkspaceLimits: workspaceLimits(file.cfg),
 	}
 	if len(o.Connections) > 0 {
 		conns := o.Connections
@@ -681,7 +687,7 @@ func serve(o Options, args []string, d serveDefaults) error {
 	}
 	scopePlatform.Store(p)
 	defer func() { _ = p.Close() }()
-	go egressDecisions.run(ctx, p.AuditEgress)
+	go egressDecisions.run(ctx, p)
 	for _, path := range list(*agentSpecs) {
 		raw, err := os.ReadFile(path)
 		if err != nil {
