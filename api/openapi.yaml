@@ -11703,7 +11703,8 @@ paths:
       description: |
         Everyone who signed in, every person a client maps, and every
         subject the policy grants a role to (unless tenants come from a
-        claim, since a grant names no tenant), at most 5,000 a workspace.
+        claim, since a grant names no tenant), at most
+        `workspace.limits.people` a workspace (5,000 by default).
         `next` is the cursor for the page after this one, or null at the
         end; pass it back as `before`.
       x-permission: people:read
@@ -11714,20 +11715,22 @@ paths:
           schema: {type: string, maxLength: 100}
         - name: limit
           in: query
-          description: Page size, 50 when left out.
+          description: Page size, 50 when left out. With `view=waiting`, the size of a page of `waiting`.
           schema: {type: integer, minimum: 1, maximum: 50}
         - name: before
           in: query
-          description: The `next` cursor of the previous page.
+          description: The `next` cursor of the previous page, of the directory or, with `view=waiting`, of the people waiting.
           schema: {type: string}
         - name: view
           in: query
           description: |
-            `waiting` lists the people who signed in holding no role, in
-            `waiting`, whoever signed in most recently first, at most 50, each
-            seen in the last 30 days, with the group that would grant each
-            role in `grants`. `people` is then empty, `next` null, and `q`,
-            `limit` and `before` are not read.
+            `waiting` pages the people who signed in holding no role, in
+            `waiting`, whoever signed in most recently first, each seen in
+            the last 30 days, with how many wait in all in `total` and the
+            group that would grant each role in `grants`. A workspace keeps
+            at most `workspace.limits.waiting` people waiting (50 by
+            default). `people` is then empty, `next` is the cursor of the
+            next page of `waiting`, and `q` is not read.
           schema: {type: string, enum: [waiting]}
       responses:
         "200":
@@ -11744,10 +11747,14 @@ paths:
                     items: {$ref: "#/components/schemas/Person"}
                   next: {type: [string, "null"]}
                   waiting:
-                    description: With `view=waiting`, the people waiting.
+                    description: With `view=waiting`, one page of the people waiting.
                     type: array
                     maxItems: 50
                     items: {$ref: "#/components/schemas/WaitingPerson"}
+                  total:
+                    description: With `view=waiting`, how many people wait in all.
+                    type: integer
+                    minimum: 0
                   grants:
                     description: With `view=waiting`, each role the policy declares, in its order, and the groups that grant it.
                     type: array

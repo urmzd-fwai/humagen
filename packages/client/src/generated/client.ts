@@ -10118,7 +10118,8 @@ or a project the caller cannot see, answers 404.
 
   /** Everyone who signed in, every person a client maps, and every
 subject the policy grants a role to (unless tenants come from a
-claim, since a grant names no tenant), at most 5,000 a workspace.
+claim, since a grant names no tenant), at most
+`workspace.limits.people` a workspace (5,000 by default).
 `next` is the cursor for the page after this one, or null at the
 end; pass it back as `before`.
  */

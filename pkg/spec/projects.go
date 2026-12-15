@@ -101,20 +101,22 @@ var reservedKinds = []string{"sme", "skill", "auto"}
 //  4. a kind is company, team, account or one of project_kinds, and each of
 //     those behaves as team or account;
 //  5. members are "*", "role:<name>" or a subject, each with viewer, member
-//     or owner, at most 100 and no one twice; a list with no entry for
-//     everyone makes the project members only, a company project's (the
-//     workspace's too) has one of at least member, and no project is more
-//     open than a parent the file also gives members.
+//     or owner, at most workspace.limits.project_members and no one twice;
+//     a list with no entry for everyone makes the project members only, a
+//     company project's (the workspace's too) has one of at least member,
+//     and no project is more open than a parent the file also gives
+//     members.
 //
 // The fields' bounds are checked as well. A project the console made cannot
 // be seen from here, so the store checks again when the file is applied.
 func checkProjects(w Workspace) error {
+	lim := w.Limit()
 	if w.Instructions != nil {
 		if err := checkText(*w.Instructions, maxProjectInstructions, true); err != nil {
 			return fmt.Errorf("workspace.instructions: %w", err)
 		}
 	}
-	if err := checkChannels(w.Channels); err != nil {
+	if err := checkChannels(w.Channels, lim); err != nil {
 		return fmt.Errorf("workspace.%w", err)
 	}
 	if err := checkBindings(w); err != nil {
@@ -142,13 +144,13 @@ func checkProjects(w Workspace) error {
 		return err
 	}
 	if w.Members != nil {
-		if err := checkMembers(w.Members, ProjectCompany); err != nil {
+		if err := checkMembers(w.Members, ProjectCompany, lim); err != nil {
 			return fmt.Errorf("workspace.members%w", err)
 		}
 	}
 	ps := w.Projects
-	if len(ps) > maxProjects {
-		return fmt.Errorf("workspace.projects: a workspace has at most %d projects, not %d", maxProjects, len(ps))
+	if len(ps) > lim.Projects {
+		return fmt.Errorf("workspace.projects: a workspace has at most %d projects (workspace.limits.projects), not %d", lim.Projects, len(ps))
 	}
 	at := func(i int) string { return fmt.Sprintf("workspace.projects[%d]", i) }
 	exact := map[string]int{}
@@ -164,11 +166,11 @@ func checkProjects(w Workspace) error {
 		if likes[KindOf(p)] == "" {
 			return fmt.Errorf("%s.kind: %q is not a kind: company, team, account or one of workspace.project_kinds", at(i), p.Kind)
 		}
-		if err := checkProjectFields(p, likes[KindOf(p)]); err != nil {
+		if err := checkProjectFields(p, likes[KindOf(p)], lim); err != nil {
 			return fmt.Errorf("%s.%w", at(i), err)
 		}
 		if p.Members != nil {
-			if err := checkMembers(p.Members, likes[KindOf(p)]); err != nil {
+			if err := checkMembers(p.Members, likes[KindOf(p)], lim); err != nil {
 				return fmt.Errorf("%s.members%w", at(i), err)
 			}
 		}
@@ -296,9 +298,9 @@ func checkKinds(ks []ProjectKind) (map[string]string, error) {
 
 // checkMembers checks one list of members for a project that behaves as
 // like. Its error starts with what follows the list's path.
-func checkMembers(ms []Member, like string) error {
-	if len(ms) > maxMembers {
-		return fmt.Errorf(": a project has at most %d members, not %d", maxMembers, len(ms))
+func checkMembers(ms []Member, like string, lim Limits) error {
+	if len(ms) > lim.ProjectMembers {
+		return fmt.Errorf(": a project has at most %d members (workspace.limits.project_members), not %d", lim.ProjectMembers, len(ms))
 	}
 	seen := map[string]bool{}
 	star := ""
@@ -353,7 +355,7 @@ func aKind(k string) string {
 // checkProjectFields checks one project's fields on their own. Its error
 // starts with the field's name, for the caller to put after the project's
 // path.
-func checkProjectFields(p Project, like string) error {
+func checkProjectFields(p Project, like string, lim Limits) error {
 	if err := checkText(p.Title, maxProjectTitle, false); err != nil {
 		return fmt.Errorf("title: %w", err)
 	}
@@ -363,7 +365,7 @@ func checkProjectFields(p Project, like string) error {
 	if err := checkText(p.Instructions, maxProjectInstructions, true); err != nil {
 		return fmt.Errorf("instructions: %w", err)
 	}
-	if err := checkChannels(p.Channels); err != nil {
+	if err := checkChannels(p.Channels, lim); err != nil {
 		return err
 	}
 	if err := checkExperts(p.Experts); err != nil {
@@ -424,7 +426,7 @@ func checkText(s string, limit int, lines bool) error {
 // an agent or auto; whether it can answer where it is set is decided when
 // a message is posted, and one that cannot answers nothing. Its error
 // starts with "channels", for the caller to put after the project's path.
-func checkChannels(cs []Channel) error {
+func checkChannels(cs []Channel, lim Limits) error {
 	seen := map[string]int{}
 	total := len(cs)
 	for i, c := range cs {
@@ -445,7 +447,7 @@ func checkChannels(cs []Channel) error {
 		if c.Default != "" && c.Default != openDefault && !defaultName.MatchString(c.Default) {
 			return fmt.Errorf("%s.default: %q is not an agent's name or auto", at, c.Default)
 		}
-		if err := checkChannelMembers(c); err != nil {
+		if err := checkChannelMembers(c, lim); err != nil {
 			return fmt.Errorf("%s.%w", at, err)
 		}
 		if b := c.Slack; b != nil {
@@ -475,10 +477,10 @@ const maxChannelMembers = 100
 var channelMemberRole = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,63}$`)
 
 // checkChannelMembers checks a channel's members: general and a channel
-// bound to Slack are not restricted, and the list holds at most 100
-// subjects and role:<name> entries, none blank, "*" or twice. Its error
-// starts with "members" or "slack".
-func checkChannelMembers(c Channel) error {
+// bound to Slack are not restricted, and the list holds at most
+// workspace.limits.channel_members subjects and role:<name> entries, none
+// blank, "*" or twice. Its error starts with "members" or "slack".
+func checkChannelMembers(c Channel, lim Limits) error {
 	if !c.Members.Set {
 		return nil
 	}
@@ -487,8 +489,8 @@ func checkChannelMembers(c Channel) error {
 		return fmt.Errorf("members: general is read by everyone who reads the project; restrict another channel")
 	case c.Slack != nil:
 		return fmt.Errorf("slack: a restricted channel is bound to no Slack channel, as Slack's own members read what is posted there")
-	case len(c.Members.List) > maxChannelMembers:
-		return fmt.Errorf("members: at most %d, not %d", maxChannelMembers, len(c.Members.List))
+	case len(c.Members.List) > lim.ChannelMembers:
+		return fmt.Errorf("members: at most %d (workspace.limits.channel_members), not %d", lim.ChannelMembers, len(c.Members.List))
 	}
 	seen := map[string]int{}
 	for i, who := range c.Members.List {

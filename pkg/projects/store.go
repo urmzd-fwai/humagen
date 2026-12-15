@@ -137,7 +137,10 @@ type Store struct {
 	// dropping it changes no answer.
 	cache sync.Map
 	caps  Caps
-	kept  *state.Table[json.RawMessage]
+	// tenantCaps is each tenant's own caps over caps (WithTenantCaps), nil
+	// for none.
+	tenantCaps func(tenant string) Caps
+	kept       *state.Table[json.RawMessage]
 	// owners is each person's personal project, by tenant and subject: the
 	// keyed lookup EnsurePersonal reads before it reads the tree.
 	owners *state.Table[owner]
@@ -148,15 +151,35 @@ type Store struct {
 	filed func(tenant string) func(name string) bool
 }
 
-// MaxHomes bounds how many agents live in projects in one workspace.
+// MaxHomes bounds how many agents live in projects in one workspace by
+// default (Caps.Homes).
 const MaxHomes = 2000
 
 // most is the most records a tenant can hold: every bound it is written
 // within, personal projects and their channels included, with room for its
 // head and its history key.
-func (s *Store) most() int {
-	projects := s.caps.Projects + s.caps.Personal + 1
-	return projects + MaxHistory + MaxTombstones + projects*MaxChannels + MaxHomes + 2
+//
+// A tenant is read whole, up to this many records, whenever its head moved
+// (read). That read is what Projects, Personal and Homes bound: raising them
+// makes every such read, in every process, read more.
+func (s *Store) most(tenantName string) int {
+	c := s.capsOf(tenantName)
+	projects := max(c.Projects, state.MaxConfiguredLimit) + max(c.Personal, state.MaxConfiguredLimit) + 1
+	return projects + MaxHistory + MaxTombstones + projects*MaxChannels + max(c.Homes, state.MaxConfiguredLimit) + 2
+}
+
+// capsOf is a tenant's caps: the store's, with what WithTenantCaps gives the
+// tenant over them.
+func (s *Store) capsOf(tenantName string) Caps {
+	c := s.caps
+	if s.tenantCaps == nil {
+		return c
+	}
+	o := s.tenantCaps(tenantName)
+	c.Projects, c.Personal = cmp.Or(o.Projects, c.Projects), cmp.Or(o.Personal, c.Personal)
+	c.Homes, c.Members = cmp.Or(o.Homes, c.Homes), cmp.Or(o.Members, c.Members)
+	c.ChannelMembers = cmp.Or(o.ChannelMembers, c.ChannelMembers)
+	return c
 }
 
 // Option configures a Store.
@@ -170,9 +193,19 @@ func WithCaps(c Caps) Option {
 		s.caps = Caps{
 			Projects: cmp.Or(c.Projects, d.Projects), Depth: cmp.Or(c.Depth, d.Depth),
 			Children: cmp.Or(c.Children, d.Children), Company: cmp.Or(c.Company, d.Company),
-			Personal: cmp.Or(c.Personal, d.Personal),
+			Personal: cmp.Or(c.Personal, d.Personal), Homes: cmp.Or(c.Homes, d.Homes),
+			Members: cmp.Or(c.Members, d.Members), ChannelMembers: cmp.Or(c.ChannelMembers, d.ChannelMembers),
 		}
 	}
+}
+
+// WithTenantCaps gives each tenant caps of its own: fn returns a tenant's
+// Projects, Personal, Homes, Members and ChannelMembers, and a zero field
+// keeps the store's. Depth, Children and Company stay the store's. fn is
+// called on every read and write, so it must be cheap and must not call the
+// store.
+func WithTenantCaps(fn func(tenant string) Caps) Option {
+	return func(s *Store) { s.tenantCaps = fn }
 }
 
 // WithFiled tells the store what is still filed under a name, so a tombstone
@@ -232,7 +265,7 @@ func (s *Store) read(tenantName string) (*snapshot, error) {
 			out = v.(*snapshot)
 			return nil
 		}
-		items, err := s.kept.All(tenantName, "", s.most())
+		items, err := s.kept.All(tenantName, "", s.most(tenantName))
 		if err != nil {
 			return fmt.Errorf("projects: read %q: %w", tenantName, err)
 		}
@@ -612,8 +645,12 @@ func (w *write) put(key string, v any) {
 
 func (w *write) delete(key string) { w.batch.Delete(w.name, key) }
 
-// project puts a project's record. A stored enable list is never nil.
+// project puts a project's record, holding its members to the tenant's
+// Caps.Members. A stored enable list is never nil.
 func (w *write) project(p Project) {
+	if most := w.s.capsOf(w.name).Members; len(p.Members) > most && w.err == nil {
+		w.err = fmt.Errorf("%w: a project has at most %d members", ErrInvalid, most)
+	}
 	p.Experts = cloneExperts(p.Experts)
 	if p.Agents.Enable == nil {
 		p.Agents.Enable = []string{}
@@ -750,8 +787,9 @@ func ptr(p Project) *Project {
 }
 
 // place checks where a new project would sit: its parent, depth, kind,
-// openness and the counts the caps bound. The caller holds the lock.
-func (s *Store) place(tree *Tree, p Project, w Writer) error {
+// openness and the counts the tenant's caps bound. The caller holds the
+// lock.
+func (s *Store) place(tree *Tree, caps Caps, p Project, w Writer) error {
 	parent, ok := tree.Get(p.Parent)
 	if ok && parent.PersonalOwner != "" {
 		return fmt.Errorf("%w: personal projects cannot contain subprojects", ErrInvalid)
@@ -763,10 +801,10 @@ func (s *Store) place(tree *Tree, p Project, w Writer) error {
 	// and not toward the projects people make, which it would otherwise use
 	// up one sign-in at a time.
 	switch {
-	case p.PersonalOwner != "" && tree.Personal() >= s.caps.Personal:
-		return fmt.Errorf("%w: a workspace has at most %d personal projects", ErrLimit, s.caps.Personal)
-	case p.PersonalOwner == "" && tree.Shared() >= s.caps.Projects:
-		return fmt.Errorf("%w: a workspace has at most %d projects", ErrLimit, s.caps.Projects)
+	case p.PersonalOwner != "" && tree.Personal() >= caps.Personal:
+		return fmt.Errorf("%w: a workspace has at most %d personal projects", ErrLimit, caps.Personal)
+	case p.PersonalOwner == "" && tree.Shared() >= caps.Projects:
+		return fmt.Errorf("%w: a workspace has at most %d projects", ErrLimit, caps.Projects)
 	}
 	switch {
 	case tree.Depth(p.Parent)+1 > s.caps.Depth:
@@ -856,7 +894,7 @@ func (s *Store) create(tenantName string, p Project, w Writer, at time.Time, cre
 		}
 		note = AdoptsNote
 	}
-	if err := s.place(tree, p, w); err != nil {
+	if err := s.place(tree, s.capsOf(tenantName), p, w); err != nil {
 		return Project{}, err
 	}
 	p.Version, p.CreatedBy, p.CreatedAt, p.UpdatedBy, p.UpdatedAt = 1, w.By, at, w.By, at
@@ -1331,8 +1369,8 @@ func (s *Store) importOnce(tenantName string, ps, kept []Project, by string, at 
 	if tx.t.stored() {
 		return fmt.Errorf("%w: %q already has projects", ErrExists, tenantName)
 	}
-	if n := len(ps) + len(kept); n > s.caps.Projects {
-		return fmt.Errorf("%w: a workspace has at most %d projects, and this one would have %d", ErrLimit, s.caps.Projects, n)
+	if most := s.capsOf(tenantName).Projects; len(ps)+len(kept) > most {
+		return fmt.Errorf("%w: a workspace has at most %d projects, and this one would have %d", ErrLimit, most, len(ps)+len(kept))
 	}
 	tx.root(by, at)
 	add := func(p Project, note string) error {

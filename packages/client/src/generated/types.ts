@@ -8791,6 +8791,7 @@ export interface ListPeopleResponse {
   people: Person[];
   next: string | null;
   waiting?: WaitingPerson[];
+  total?: number;
   grants?: RoleGrant[];
 }
 

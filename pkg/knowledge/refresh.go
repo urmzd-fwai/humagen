@@ -21,7 +21,7 @@ func (s *Store) RefreshDue(at time.Time, limit int) ([]RefreshCandidate, error) 
 // RefreshDueEligible filters standing authorization before the result bound, so
 // revoked owners cannot starve other tenants' due copies. It reads every
 // tenant's sources, a tenant at a time through the directory, each tenant
-// capped at MaxSources.
+// capped at its limit (WithLimit).
 func (s *Store) RefreshDueEligible(at time.Time, limit int, eligible func(string, Source) bool) ([]RefreshCandidate, error) {
 	limit = min(max(limit, 1), 200)
 	out := []RefreshCandidate{}
