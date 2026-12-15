@@ -38,8 +38,15 @@ import (
 //	y:<opened>:<thread>  a conversation a housekeeping run opened
 //	w!built              that every run's text is kept beside it (BuildTexts)
 //	w!cursor             how far building the texts has come
+//	z:<seq>              a run that ended and whose completion is not done
+//	g:<agent>:<seq>      a run of an agent
+//	k:<schedule>:<seq>   a run a schedule raised
+//	r:<level>:<period>:<scope>:<stripe> what the runs of a scope that started in a period count (rollup.go)
+//	v:<day>:<seq>        what a run counts in the rollups
+//	rollups              how far the rollups count the runs from before them
 //
-// A thread, a root and a project are hashed: each may hold a ":".
+// A thread, a root, a project, an agent, a schedule and a scope are hashed:
+// each may hold a ":".
 //
 // Runs kept by a release before this layout, one per key in the namespace
 // "runs" with titles in "runs.title", are moved into it once.
@@ -247,6 +254,20 @@ type Index struct {
 	// kept, and textsBuilding those it is building them for.
 	textsBuilt    sync.Map
 	textsBuilding sync.Map
+	// rolled holds the tenants whose rollups count every run (rolledUp),
+	// and pruned when this process last dropped each tenant's old rollups.
+	// Both may be dropped at any time.
+	rolled, pruned sync.Map
+	// now is the clock the rollups' horizon is read by: time.Now unless a
+	// test sets it.
+	now func() time.Time
+}
+
+func (x *Index) clock() time.Time {
+	if x.now != nil {
+		return x.now()
+	}
+	return time.Now()
 }
 
 // NewIndex returns an empty index in this process's memory.
@@ -649,6 +670,22 @@ func (t *txn) place(r *Run) error {
 	r.seq = h.Seq
 	t.put(ptrKey(r.ID), r.seq, 0)
 	t.put(treeKey(r.Root, r.seq), "", always)
+	t.put(agentKey(r.Agent, r.seq), "", always)
+	if r.Schedule != "" {
+		t.put(scheduleKey(r.Schedule, r.seq), "", always)
+	}
+	// A tenant's first run is counted in the rollups as it is recorded,
+	// so the tenant has no runs from before them to count.
+	if h.Seq == 1 && t.head.version == 0 {
+		var m rollupMark
+		v, err := t.x.lookup(t.tenant, rollupMarkKey, &m)
+		if err != nil {
+			return err
+		}
+		if v == 0 {
+			t.put(rollupMarkKey, rollupMark{Done: true}, 0)
+		}
+	}
 	if conversationTurn(r) {
 		t.put(turnKey(r.Thread, r.seq), "", always)
 	}
@@ -800,6 +837,9 @@ func (t *txn) commit() error {
 			}
 			t.projectChanged(s.Project)
 		}
+	}
+	if err := t.countRollups(); err != nil {
+		return err
 	}
 	for id, h := range t.threads {
 		if !h.changed {

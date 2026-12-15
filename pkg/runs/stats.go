@@ -7,6 +7,7 @@ import (
 
 	"github.com/urmzd/humagen-sdk/orchestration/event"
 
+	"github.com/urmzd/humagen/pkg/state"
 	"github.com/urmzd/humagen/pkg/usage"
 )
 
@@ -291,9 +292,19 @@ func percentile(sorted []int64, p int) int64 {
 // set, is asked about each, and the runs it refuses are left out and do not
 // count toward limit: those a reader may not see. It is given a copy, under
 // the index's read lock, so it must not call the index.
+//
+// It reads the schedule's own runs, at most MaxScan of them, once the
+// tenant's runs from before they were listed by schedule are listed
+// (KeepRollups), and at most MaxScan of the tenant's runs until then.
 func (x *Index) ForSchedule(tenant, schedule string, limit int, keep func(Run) bool) []Run {
+	each := x.scan
+	if x.rolledUp(tenant) {
+		each = func(tenant string, fn func(r *Run) bool) error {
+			return x.scanIndex(tenant, schedulePrefix(schedule), cmp.Or(max(limit, 0), state.MaxList), fn)
+		}
+	}
 	var out []Run
-	err := x.scan(tenant, func(r *Run) bool {
+	err := each(tenant, func(r *Run) bool {
 		if r.Schedule == schedule && (keep == nil || keep(*r)) {
 			out = append(out, citationSnapshot(r))
 		}

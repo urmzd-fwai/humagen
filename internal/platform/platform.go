@@ -2104,6 +2104,7 @@ func (p *Platform) Run(ctx context.Context) error {
 			sweeps.Wait()
 			return nil
 		},
+		"run rollups": p.keepRunRollups,
 		// Suggestions to the people who can act (workspace_maintenance.go).
 		"workspace maintenance": p.runWorkspaceMaintenance,
 		"inbox retention": func(ctx context.Context) error {

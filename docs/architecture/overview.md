@@ -651,7 +651,7 @@ Admission and spend are counted in the shared store on Postgres (see [Storage](#
 | Limit today | What it needs |
 |-------------|---------------|
 | Client secret values are kept in the database as written | A secret manager behind `clients.Secrets`, or encryption at rest |
-| Lists that span a tenant (a page of conversations, a summary) read at most 20,000 records from the newest. A search of messages and runs reads at most 4,000 of the records whose words hold every word of the query, newest first, from the store's text index: whole words, no stemming, no ranking but time. | A search engine, for ranking and stemming |
+| Lists that span a tenant (a page of conversations, a summary) read at most 20,000 records from the newest. A search of messages and runs reads at most 4,000 of the records whose words hold every word of the query, newest first, from the store's text index: whole words, no stemming, no ranking but time. Alert rule windows, an agent's runs and a schedule's runs are read from rollups and per-agent and per-schedule lists instead. | A search engine, for ranking and stemming, and summaries for each place a reader can see |
 | A client changed through one replica is seated on the others within 2 seconds, polled from one change count; a webhook in that window is looked up at once only if no other unclaimed request read the count in the last 250ms. A connector's stream state (the message a run is editing) is in its replica's memory, so a reseat or a lease takeover starts a new message | A change notice pushed to every replica, and stream state kept with the run |
 | A download reads the whole file into memory, which the 2 MB cap makes safe | Streaming, before the cap is raised |
 | A conversation's room (`pkg/rooms`) counts its readers per server, so `rooms.coalesce_above` is per replica, and each room reads the tenant's whole run stream once and keeps its conversation's events. The workspace-wide stream the console's lists follow is not coalesced: every reader with it open is still sent every run state change and thread notice they may read | The bus sharded by conversation (RFC 0004), and the lists' stream moved onto rooms |
@@ -660,6 +660,25 @@ Admission and spend are counted in the shared store on Postgres (see [Storage](#
 | An open message addressed to everyone or to a project's members (a failed run, a limit, an announcement) is on one shared route that every reader's inbox page reads and filters by access, so those messages still grow every page | Routes by the project a message's thread is in, kept when the thread moves |
 
 ## Status
+
+- Alert rule windows, an agent's latest run and a schedule's runs no longer
+  stop at the newest 20,000 runs of a workspace. The run index keeps
+  rollups for each scope an alert rule names (the workspace, an agent, a
+  project, an agent in a project): per UTC day by hour, per hour by minute,
+  and per minute by second, split over 8 stripes. They are written in the
+  same conditional write as the run change they count, so two processes
+  count a run once. A failure rate or spend window that starts within 32
+  days is summed from at most 3 records and one a day for each stripe,
+  counted to the second (`runs.Index.Recent`). The index also lists each
+  agent's and each schedule's runs (`AgentWindow`, `ForSchedule`). The
+  leader counts the runs a workspace had before rollups once, a page at a
+  time, and drops rollups older than 34 days (`runs.Index.KeepRollups`);
+  until that backfill finishes, those reads read runs from the newest as
+  before. Summaries (`Summarize`, the console's analytics and Usage) still
+  read at most 20,000 runs: each run is checked against what its reader may
+  see, which a count kept per scope cannot answer. Tested in
+  `pkg/runs/rollup_test.go` (memory and Postgres, two writers) and
+  `pkg/alerts/windows_test.go`.
 
 - Workspace limits are settings. `workspace.limits` in a Platform document raises, per workspace, the most people (5,000 by default, which also bounds personal projects), people waiting (50), projects (500), project members (100), channel members (100), agents in projects (2,000), corpora (200), knowledge sources (200), alerts kept (1,000) and background tasks (500, and 20 per person). A limit left out is its default and none goes below it, since several stores read all they hold for a workspace up to the limit in one request; the reference says what each read costs ([Workspace limits](../reference/spec.md#workspace-limits)). The waiting list is paged (`GET /api/v1/people?view=waiting` with `limit`, `before` and `total`), and a recent person leaving a full list is logged. Tested in each store (`TestATenantsOwnCapsAreHeldToIt`, `TestAWorkspacesPeopleLimitIsItsOwn`, `TestPeopleWaitingAreKeptToTheLimitAndPaged`, `TestATenantsCorpusLimitIsItsOwn`, `TestATenantsSourceLimitIsItsOwn`, `TestATenantsAlertLimitIsItsOwn`, `TestATenantsTaskLimitsAreItsOwn`), from the file to the stores (`TestAStartHandsEachWorkspaceItsLimits`, `TestAWorkspacesLimitsReachItsStores`), and in the API (`TestPeopleWaitingArePaged`).
 
@@ -1549,7 +1568,7 @@ routes too long for a table column. Each is followed by its state.
 - `pkg/journal`: event log, query, run traces
   - Built, 100,000 events per tenant. Read and written per request: an event is kept by time and by run, once by run and sequence, and nothing is written behind
 - `pkg/alerts`: rules on run failure, failure rate and duration
-  - Built. Kept with `-state=postgres`: rules, alerts, numbering and cooldowns
+  - Built. Kept with `-state=postgres`: rules, alerts, numbering and cooldowns. Failure rate and spend windows are summed from the run index's rollups
 - Canonical session console and audit follow-on
   - Implemented: seven-entry navigation, session Details, persistent feedback, builder previews and health, source-anchored alerts, explicit continuation, readable context names, priority notification preferences and visible recovery paths. New and Search scroll with recent sessions; unknown paths stay Not found. Automated behavior is covered by console/native suites; responsive screenshots, live providers and measured browser request totals remain unverified. See DES-070 through DES-074.
 - Session alert delivery
