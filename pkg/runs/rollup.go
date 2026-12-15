@@ -429,8 +429,21 @@ func (x *Index) KeepRollups(steps int) (more bool, err error) {
 // backfill counts a tenant's runs from before rollups, at most steps pages
 // of them, and reports whether any are left.
 func (x *Index) backfill(tenant string, steps *int) (bool, error) {
+	// A rollback writer can append runs without updating the rollup mark.
+	// Check the durable sequence even if this process cached completion.
 	if x.rolledUp(tenant) {
-		return false, nil
+		var h head
+		if _, err := x.lookup(tenant, headKey, &h); err != nil {
+			return false, err
+		}
+		var m rollupMark
+		if _, err := x.lookup(tenant, rollupMarkKey, &m); err != nil {
+			return false, err
+		}
+		if m.Done && h.Seq <= m.Through {
+			return false, nil
+		}
+		x.rolled.Delete(tenant)
 	}
 	for *steps > 0 {
 		*steps--
@@ -458,6 +471,16 @@ func (x *Index) backfillPage(tenant string) (bool, error) {
 				return err
 			}
 			m = rollupMark{Top: h.Seq, Next: h.Seq, Oldest: x.clock().Add(-RollupHorizon - 24*time.Hour), Done: h.Seq == 0}
+		}
+		if version != 0 && m.Done {
+			var h head
+			if _, err := x.lookup(tenant, headKey, &h); err != nil {
+				return err
+			}
+			if h.Seq > m.Through {
+				m.Next, m.Through, m.After, m.Done = m.Through+1, h.Seq, true, false
+				m.Oldest = x.clock().Add(-RollupHorizon - 24*time.Hour)
+			}
 		}
 		if done = m.Done; done {
 			if version == 0 {

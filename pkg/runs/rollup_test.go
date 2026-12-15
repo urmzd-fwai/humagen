@@ -463,3 +463,23 @@ func TestTheBackfillIsBounded(t *testing.T) {
 		t.Fatalf("the agent's latest run = %+v", got)
 	}
 }
+
+func TestRollupsRepairAnOldWriterAfterCompletion(t *testing.T) {
+	st := state.NewMemory()
+	x, _ := Open(st)
+	at(x, t0.Add(time.Hour))
+	record(t, x, "acme", "first", "lead", OriginAPI, 0, nil)
+	if !x.rolledUp("acme") {
+		t.Fatal("missing initial mark")
+	}
+	// Simulate an old writer by retaining the record but no indexes.
+	forget(t, st, "acme")
+	if err := x.write("acme", rollupMarkKey, rollupMark{Done: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	keep(t, x)
+	keep(t, x)
+	if got, ok := x.window("acme", "", "", t0); !ok || got.Total != 1 {
+		t.Fatalf("repaired window = %+v, ready %v", got, ok)
+	}
+}
