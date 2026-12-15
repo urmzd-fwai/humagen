@@ -230,3 +230,31 @@ export async function readChannelBackground(slack: SlackApi, channel: string): P
     return "";
   }
 }
+
+// Fetch a single recent page only for a channel catch-up. Never follow links,
+// attachments or forwarded messages into another conversation.
+export async function publicDiscussion(
+  slack: SlackApi,
+  channel: string,
+  trigger: string,
+  question: string,
+): Promise<string> {
+  if (
+    !channel.startsWith("C") ||
+    !/\b(channel|discussion|recent|recap|summari[sz]e|catch up|action items?)\b/i.test(question)
+  )
+    return "No channel history requested.";
+  try {
+    const { messages = [] } = await slack.call<{ messages?: SlackMessage[] }>(
+      "conversations.history",
+      { channel, latest: trigger, inclusive: false, limit: HISTORY.messages },
+      AbortSignal.timeout(2000),
+    );
+    const recent = messages
+      .filter((m) => m.user && !m.bot_id && !m.subtype && before(m.ts, trigger) && m.text?.trim())
+      .sort((a, b) => Number(a.ts) - Number(b.ts));
+    return withHistory("", recent).trim() || "No recent public messages found.";
+  } catch {
+    return "Channel history unavailable.";
+  }
+}

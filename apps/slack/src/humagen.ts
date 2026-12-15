@@ -115,6 +115,7 @@ export interface RunRequest {
  * machine sends one, and the platform files the thread from the binding.
  */
 export interface SurfaceRef {
+  public_context?: string;
   files?: boolean;
   client: string;
   channel: string;
@@ -140,6 +141,7 @@ export interface ThreadPostRequest {
 
 /** What posting a message did, as `POST /api/v1/sessions?view=thread` answers. Only the fields this app reads. */
 export interface ThreadPosted {
+  public_reply?: string;
   thread: { id: string; project: string; channel: string; visibility: string };
   message: { id: string; text: string };
   runs: Run[];

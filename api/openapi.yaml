@@ -18539,6 +18539,7 @@ components:
           description: The message's own ts, which makes a second post of it change nothing. Absent is `ts`.
           type: string
           maxLength: 64
+        public_context: {type: string, maxLength: 24000, description: "Public Slack context verified by the embedded app. Under primary sign-in the server replies without creating a session."}
         app_user:
           description: The app's own bot user id, whose mention is not a tag.
           type: string
@@ -18588,6 +18589,7 @@ components:
         refused: {type: array, items: {$ref: "#/components/schemas/ThreadMention"}}
         rule: {type: string}
         reason: {type: string}
+        public_reply: {type: string, description: "A tool-free reply for the public Slack thread. No session or run was created."}
         repeated: {type: boolean, description: The message was already posted; nothing started again.}
     ThreadSurface:
       description: The thread on a client's surface this thread is. It never changes.

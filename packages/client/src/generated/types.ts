@@ -3055,6 +3055,8 @@ export interface SurfaceRef {
   ts: string;
   /** The message's own ts, which makes a second post of it change nothing. Absent is `ts`. */
   message?: string;
+  /** Public Slack context verified by the embedded app. Under primary sign-in the server replies without creating a session. */
+  public_context?: string;
   /** The app's own bot user id, whose mention is not a tag. */
   app_user?: string;
   audience?: SurfaceAudience;
@@ -3085,6 +3087,8 @@ export interface SessionPosted {
   refused: ThreadMention[];
   rule: string;
   reason?: string;
+  /** A tool-free reply for the public Slack thread. No session or run was created. */
+  public_reply?: string;
   /** The message was already posted; nothing started again. */
   repeated?: boolean;
 }

@@ -75,6 +75,7 @@ import {
   channelBackground,
   inThread,
   Names,
+  publicDiscussion,
   readChannelBackground,
   readThread,
   sinceLastTurn,
@@ -1635,6 +1636,7 @@ export class App {
       }
       return this.humagen.postThread(body);
     };
+    let threadContext = "";
     if (job.history) {
       const at = {
         channel: job.session.channel,
@@ -1646,6 +1648,7 @@ export class App {
           botUser: this.opts.botUser,
           ...at,
         });
+        threadContext = withHistory("", said);
         for (const m of said) {
           const as = m.user && m.ts ? await this.actAs(m.user) : null;
           if (!as || !m.ts || !(m.text ?? "").trim()) continue;
@@ -1665,10 +1668,17 @@ export class App {
       job.addressed && !job.listen
         ? tagLeading(job.text, await this.agents().catch(() => [] as Agent[]))
         : job.text;
+    const metadata = (await job.channelBackground?.()) ?? "";
+    const surface = this.surfaceOf(job, job.triggerTs);
+    if (metadata && !conversation && !job.files && !job.listen) {
+      surface.public_context =
+        threadContext ||
+        (await publicDiscussion(this.slack, job.session.channel, job.triggerTs, text));
+    }
     return post({
-      text: text + ((await job.channelBackground?.()) ?? ""),
+      text: text + metadata,
       act_as: asking,
-      surface: this.surfaceOf(job, job.triggerTs),
+      surface,
       ...(job.listen ? { listen: true } : {}),
     });
   }
@@ -1692,9 +1702,10 @@ export class App {
       );
     }
     const said =
-      posted.notified.length > 0
+      posted.public_reply?.replaceAll("<", "&lt;").replaceAll(">", "&gt;") ??
+      (posted.notified.length > 0
         ? this.copy.threads.notified(posted.notified)
-        : this.copy.threads.postOnlyHint;
+        : this.copy.threads.postOnlyHint);
     let turn = reduce(emptyTurn(job.key, { name: this.selfName }), {
       type: "turn.started",
       turnId: job.key,

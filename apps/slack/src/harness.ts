@@ -196,6 +196,8 @@ export class FakeSlack implements SlackApi {
     const code = typeof fail === "function" ? fail(args) : fail;
     if (code) throw new SlackError(method, code);
     this.keep(method, args);
+    if (method === "conversations.history")
+      return { ok: true, messages: this.replies.get(String(args.channel)) ?? [] } as T;
     if (method === "conversations.info")
       return { ok: true, channel: this.channels.get(String(args.channel)) } as T;
     if (method === "conversations.replies") {
