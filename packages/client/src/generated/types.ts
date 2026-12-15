@@ -1725,6 +1725,31 @@ export interface ToolCredential {
 /** How a credential is held. A `reference` is a name, and only the name is stored; a `value` is the secret itself, stored in the secrets store client secrets are kept in. */
 export type CredentialKind = "reference" | "value";
 
+/** One record a program keeps. */
+export interface AppStateRecord {
+  key: string;
+  /** What the program kept, as it sent it. Any JSON value of at most 16 KiB. */
+  value: unknown;
+  updated_at: string;
+}
+
+/** A program's records of one kind in one scope, by key. */
+export interface AppStateList {
+  records: AppStateRecord[];
+}
+
+/** What a put keeps, and under which of the caller's keys. */
+export interface AppStateInput {
+  /** What the program serves, such as a Slack team id. */
+  scope: string;
+  /** What the records are, such as `streams`, `runs` or `plans`. */
+  kind: string;
+  /** The record's key within its kind. */
+  key: string;
+  /** Any JSON value of at most 16 KiB. */
+  value: unknown;
+}
+
 /** A reference (`env:NAME`, `keychain:SERVICE[/ACCOUNT]` or `op://VAULT/ITEM/FIELD`) or a value, exactly one. A value is stored and never answered back. */
 export interface ToolCredentialInput {
   ref?: string;
@@ -3030,6 +3055,8 @@ export interface SurfaceRef {
   ts: string;
   /** The message's own ts, which makes a second post of it change nothing. Absent is `ts`. */
   message?: string;
+  /** Public Slack context verified by the embedded app. Under primary sign-in the server replies without creating a session. */
+  public_context?: string;
   /** The app's own bot user id, whose mention is not a tag. */
   app_user?: string;
   audience?: SurfaceAudience;
@@ -3060,6 +3087,8 @@ export interface SessionPosted {
   refused: ThreadMention[];
   rule: string;
   reason?: string;
+  /** A tool-free reply for the public Slack thread. No session or run was created. */
+  public_reply?: string;
   /** The message was already posted; nothing started again. */
   repeated?: boolean;
 }
@@ -8766,6 +8795,7 @@ export interface ListPeopleResponse {
   people: Person[];
   next: string | null;
   waiting?: WaitingPerson[];
+  total?: number;
   grants?: RoleGrant[];
 }
 

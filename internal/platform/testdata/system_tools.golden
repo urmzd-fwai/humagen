@@ -77,6 +77,7 @@ github_merge_pull_request | runs | external_messages+write_files | destructive |
 github_open_draft_pull_request | runs | external_messages+write_files | destructive | always, approvers per call self=true expires=0s
 github_push_pr_branch | runs | external_messages+write_files | destructive | policy
 github_draft_base | runs | read_context | acts-for-person,idempotent,parallel,read-only | policy
+github_list_pull_requests | runs | read_context | acts-for-person,idempotent,parallel,read-only | policy
 github_personal_pull_requests | runs | read_context | acts-for-person,idempotent,parallel,read-only | policy
 github_recent_merges | runs | read_context | acts-for-person,idempotent,parallel,read-only | policy
 runs_summary | runs | read_context | idempotent,parallel,read-only | policy

@@ -493,9 +493,9 @@ func TestTheStoreSaysWhatEachAgentIsGrantedBeforeInstall(t *testing.T) {
 		}
 		granted := []string{platform.ToolFileRead, platform.ToolFileList, "github_read_context", "github_read_file"}
 		if a.Name == platform.BuiltinCodeReviewer {
-			// The lead reviewer may turn a reply into a review, and load
-			// a skill.
-			granted = append(granted, platform.ToolStartReview, platform.ToolSubmitReview, platform.ToolUseSkill)
+			// The lead reviewer looks up public facts on the web, may turn
+			// a reply into a review, and load a skill.
+			granted = append(append(granted, platform.WebTools()...), platform.ToolStartReview, platform.ToolSubmitReview, platform.ToolUseSkill)
 		}
 		if !slices.Equal(a.Tools, granted) {
 			t.Errorf("%s tools = %v, want %v", a.Name, a.Tools, granted)

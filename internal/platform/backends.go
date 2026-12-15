@@ -20,6 +20,7 @@ import (
 	"github.com/urmzd/humagen/pkg/agentcolors"
 	"github.com/urmzd/humagen/pkg/agentlooks"
 	"github.com/urmzd/humagen/pkg/alerts"
+	"github.com/urmzd/humagen/pkg/appstate"
 	"github.com/urmzd/humagen/pkg/artifacts"
 	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/auditrefs"
@@ -214,7 +215,7 @@ func (p *Platform) openStores(cfg Config) error {
 	p.vaultRows = perRequest
 	p.surfaceRecords = newSurfaceRecords(perRequest)
 	p.reactionOwners = newReactionOwners(perRequest, p.log)
-	p.Sessions = sessionstate.New(perRequest)
+	p.Sessions = sessionstate.New(perRequest, sessionstate.WithLogger(p.log))
 	var err error
 	p.AgentColors, err = agentcolors.Open(perRequest)
 	keep("agent colors", err)
@@ -222,23 +223,24 @@ func (p *Platform) openStores(cfg Config) error {
 	keep("agent looks", err)
 	p.Images = images.Open(perRequest)
 	p.Scratchpads = scratchpads.Open(perRequest)
+	p.AppState = appstate.Open(perRequest)
 	p.Runs, err = runs.Open(perRequest)
 	keep("runs", err)
 	p.Schedules, err = OpenSchedules(perRequest)
 	keep("schedules", err)
 	p.Journal, err = journal.Open(perRequest, 0)
 	keep("journal", err)
-	p.Alerts, err = alerts.Open(perRequest)
+	p.Alerts, err = alerts.Open(perRequest, alerts.WithLimit(p.alertLimit))
 	keep("alerts", err)
 	p.SourceLinks, err = sourcelinks.Open(perRequest)
 	keep("source link rules", err)
 	p.SourceSuggestions, err = sourcelinks.OpenSuggestions(perRequest)
 	keep("source link suggestions", err)
-	p.Knowledge, err = knowledge.Open(perRequest)
+	p.Knowledge, err = knowledge.Open(perRequest, knowledge.WithLimit(p.sourceLimit))
 	keep("knowledge", err)
 	p.CatalogStore, err = catalog.Open(perRequest)
 	keep("catalog", err)
-	p.Corpora, err = corpora.Open(perRequest)
+	p.Corpora, err = corpora.Open(perRequest, corpora.WithLimit(p.corpusLimit))
 	keep("corpora", err)
 	p.Graph, err = openGraph(perRequest)
 	keep("knowledge graph", err)
@@ -265,7 +267,7 @@ func (p *Platform) openStores(cfg Config) error {
 	keep("private context flags", err)
 	p.Notifications, err = notifications.Open(perRequest)
 	keep("native notifications", err)
-	p.Background, err = background.Open(perRequest)
+	p.Background, err = background.Open(perRequest, background.WithLimits(p.backgroundLimits))
 	keep("background work", err)
 	p.AgentSkillDefaults, err = library.OpenDefaults(perRequest)
 	keep("agent skill defaults", err)
@@ -294,10 +296,10 @@ func (p *Platform) openStores(cfg Config) error {
 	// A deleted name is forgotten only once nothing is filed under it.
 	p.ProjectForks, err = projectforks.Open(perRequest)
 	keep("project forks", err)
-	p.Projects, err = projects.Open(perRequest, projects.WithFiled(p.filedUnder))
+	p.Projects, err = projects.Open(perRequest, projects.WithFiled(p.filedUnder), projects.WithTenantCaps(p.projectCaps))
 	keep("projects", err)
 	// An agent's name is a handle no person is given.
-	p.People, err = people.Open(perRequest, people.WithTaken(p.agentTaken))
+	p.People, err = people.Open(perRequest, people.WithTaken(p.agentTaken), people.WithLimits(p.peopleLimits))
 	keep("people", err)
 	p.Threads, err = threads.Open(perRequest)
 	keep("threads", err)

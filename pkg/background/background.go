@@ -22,11 +22,13 @@
 //	<tenant>/run/<run>     the task whose run is in flight
 //	""/tenant:<tenant>     the directory of tenants (state.Tenants)
 //
-// A tenant holds at most MaxActive tasks still running, and a person at most
-// MaxPerPerson, so a sweep reads one page per tenant.
+// A tenant holds at most its limit of tasks still running (MaxActive by
+// default), and a person at most theirs (MaxPerPerson), so a sweep reads a
+// bounded set per tenant.
 package background
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -61,9 +63,12 @@ const (
 
 // Bounds on every task.
 const (
-	// MaxActive is the most tasks a tenant holds still running.
+	// MaxActive is the most tasks a tenant holds still running by default
+	// (Limits.Active, workspace.limits.background_tasks).
 	MaxActive = 500
-	// MaxPerPerson is the most tasks one person holds still running.
+	// MaxPerPerson is the most tasks one person holds still running by
+	// default (Limits.PerPerson,
+	// workspace.limits.background_tasks_per_person).
 	MaxPerPerson = 20
 	// MaxFailures is how many runs in a row may fail before a watch or a
 	// goal ends as failed. A task's one run failing ends it.
@@ -184,11 +189,40 @@ const (
 type Store struct {
 	st      state.Store
 	tenants *state.Tenants
+	limits  func(tenant string) Limits
+}
+
+// Limits are how many tasks a tenant, and one person in it, hold still
+// running. A zero field is its default: MaxActive and MaxPerPerson.
+type Limits struct {
+	Active    int
+	PerPerson int
+}
+
+// Option configures a Store.
+type Option func(*Store)
+
+// WithLimits gives each tenant limits of its own: fn returns a tenant's, and
+// a zero field keeps the default. Starting a task, and each pass of the
+// background loop, read every task a tenant holds still running, so the
+// tenant's limit bounds that read, and raising it makes each of them read
+// more. fn must be cheap and must not call the store.
+func WithLimits(fn func(tenant string) Limits) Option {
+	return func(s *Store) { s.limits = fn }
+}
+
+// limitsOf is a tenant's limits, each one left out at its default.
+func (s *Store) limitsOf(tenant string) Limits {
+	var l Limits
+	if s.limits != nil {
+		l = s.limits(tenant)
+	}
+	return Limits{Active: cmp.Or(l.Active, MaxActive), PerPerson: cmp.Or(l.PerPerson, MaxPerPerson)}
 }
 
 // Open returns the tasks kept in st, which may be shared with other
 // processes. A nil st keeps them in this process's memory.
-func Open(st state.Store) (*Store, error) {
+func Open(st state.Store, opts ...Option) (*Store, error) {
 	if st == nil {
 		st = state.NewMemory()
 	}
@@ -196,7 +230,11 @@ func Open(st state.Store) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("background: tenants: %w", err)
 	}
-	return &Store{st: st, tenants: tenants}, nil
+	s := &Store{st: st, tenants: tenants}
+	for _, o := range opts {
+		o(s)
+	}
+	return s, nil
 }
 
 func ctx() (context.Context, context.CancelFunc) {
@@ -300,7 +338,7 @@ func (s *Store) Create(tenant string, sp Spec, now time.Time) (Item, error) {
 			mine++
 		}
 	}
-	if len(all) >= MaxActive || mine >= MaxPerPerson {
+	if l := s.limitsOf(tenant); len(all) >= l.Active || mine >= l.PerPerson {
 		return Item{}, fmt.Errorf("%w: stop a background task before starting another", ErrLimit)
 	}
 	it := Item{
@@ -370,10 +408,10 @@ func (s *Store) lookup(tenant, key string) (Item, int64, error) {
 	return it, rec.Version, nil
 }
 
-// Active returns a tenant's tasks still running: one page, as a tenant holds
-// at most MaxActive.
+// Active returns a tenant's tasks still running: at most one more than the
+// tenant's limit, read a page at a time.
 func (s *Store) Active(tenant string) ([]Item, error) {
-	return s.page(tenant, active, MaxActive+1)
+	return s.page(tenant, active, s.limitsOf(tenant).Active+1)
 }
 
 // Ended returns up to one page of a tenant's ended tasks, in no order.
@@ -381,20 +419,29 @@ func (s *Store) Ended(tenant string) ([]Item, error) {
 	return s.page(tenant, ended, state.MaxList)
 }
 
+// page reads up to limit of a tenant's tasks under prefix, a page of the
+// store at a time.
 func (s *Store) page(tenant, prefix string, limit int) ([]Item, error) {
 	c, cancel := ctx()
 	defer cancel()
-	recs, _, err := s.st.List(c, namespace, tenant, state.Query{Prefix: prefix, Limit: limit})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Item, 0, len(recs))
-	for _, r := range recs {
-		var it Item
-		if err := json.Unmarshal(r.Value, &it); err != nil {
+	out := []Item{}
+	after := ""
+	for len(out) < limit {
+		recs, next, err := s.st.List(c, namespace, tenant, state.Query{Prefix: prefix, After: after, Limit: min(limit-len(out), state.MaxList)})
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, it)
+		for _, r := range recs {
+			var it Item
+			if err := json.Unmarshal(r.Value, &it); err != nil {
+				return nil, err
+			}
+			out = append(out, it)
+		}
+		if next == "" {
+			break
+		}
+		after = next
 	}
 	return out, nil
 }

@@ -420,3 +420,37 @@ test("rate-limited context never retries or delays the question", async () => {
   assert.equal(String(calls[0]?.body), `channel=${CHANNEL}`);
   assert.ok(calls[0]?.signal);
 });
+
+test("a public catch-up uses earlier human messages and posts one reply without a run", async () => {
+  const w = coworking();
+  w.slack.channels.set(CHANNEL, publicChannel);
+  w.slack.replies.set(CHANNEL, [
+    THREAD[0]!,
+    { ts: ASK, user: USER, text: "asking now" },
+    { ts: ROOT, bot_id: "B1", user: USER, text: "bot noise" },
+  ]);
+  let context = "";
+  w.humagen.postSession = async (body) => {
+    context = body.surface.public_context ?? "";
+    return {
+      thread: { id: "", project: "", channel: "", visibility: "" },
+      message: { id: "", text: "" },
+      runs: [],
+      refused: [],
+      notified: [],
+      rule: "",
+      public_reply: "Staging needs a fix.",
+    };
+  };
+  await w.app.handle(mention("What is this channel about? Summarize the recent discussion.", ASK));
+  await w.app.idle();
+  assert.match(context, /deploy 42/);
+  assert.doesNotMatch(context, /asking now|bot noise/);
+  const posts = w.slack.calls.filter(
+    (c) =>
+      c.method === "chat.postMessage" && JSON.stringify(c.args).includes("Staging needs a fix."),
+  );
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0]?.args.thread_ts, ASK);
+  assert.equal(w.slack.calls.filter((c) => c.method === "chat.startStream").length, 0);
+});

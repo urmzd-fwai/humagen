@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.295.0 -->
+## 0.295.0 (2026-12-14)
+
+### Features
+
+- **models**: add Fireworks as a selectable Humagen provider (#866) ([51868f2](https://github.com/urmzd/humagen/commit/51868f2c279be2a6b174f91eff98576c2d0daaf4))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.294.2...v0.295.0)
+
+
 <!-- sr:release 0.294.2 -->
 ## 0.294.2 (2026-12-14)
 

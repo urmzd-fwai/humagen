@@ -181,6 +181,12 @@ func (s *Server) Handlers() (public, machine http.Handler) {
 	mux.HandleFunc("GET /api/v1/me/credentials", s.authed(auth.RunsRead, s.listToolCredentials))
 	mux.HandleFunc("PUT /api/v1/me/credentials/{provider}", s.authed(auth.RunsWrite, s.putToolCredential))
 	mux.HandleFunc("DELETE /api/v1/me/credentials/{provider}", s.authed(auth.RunsWrite, s.deleteToolCredential))
+	// What a program that calls as itself keeps to recover on another
+	// server (app_state.go): its own records, read as reading runs is and
+	// kept as starting one is.
+	mux.HandleFunc("GET /api/v1/me/app-state", s.authed(auth.RunsRead, s.listAppState))
+	mux.HandleFunc("PUT /api/v1/me/app-state", s.authed(auth.RunsWrite, s.putAppState))
+	mux.HandleFunc("DELETE /api/v1/me/app-state", s.authed(auth.RunsWrite, s.deleteAppState))
 	// What the caller brings to their own runs: reading it needs what
 	// reading runs does, and changing it what starting one does.
 	mux.HandleFunc("POST /api/v1/me/vault/rows", s.authed(auth.RunsWrite, s.vaultRoute(s.storeVaultRow)))

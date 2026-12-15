@@ -196,6 +196,9 @@ func hide(t *testing.T, f *fixture, owner string, inside bool) hidden {
 	h.fileShare = seedHiddenFileShare(t, f)
 
 	must("POST", "/api/agents", `{"name":"`+h.agent+`","model":"offline","provider":"offline","system_prompt":"Prompt `+marker+`."}`, http.StatusCreated)
+	// The owner's own app state, under the scope and kind the sweep lists
+	// with: an outsider's list of the same names is its own.
+	must("PUT", "/api/v1/me/app-state", `{"scope":"project","kind":"streams","key":"canary","value":"App state `+marker+`."}`, http.StatusOK)
 	must("POST", "/api/projects", `{"name":"`+h.project+`","description":"Project `+marker+`."}`, http.StatusCreated)
 	must("PUT", "/api/model-providers/"+h.modelProvider, `{"kind":"openai","base_url":"http://127.0.0.1:9/v1"}`, http.StatusOK)
 	// The agent lives in the project, and the project is members only: its
@@ -974,7 +977,7 @@ func sweepGetsOf(t *testing.T, f *fixture, outsider string, h hidden) {
 	t.Helper()
 	s := loadSpec(t)
 	ops := legacyOps(s)
-	defaults := map[string]string{"run": "missing", "channel": "C01PUBLIC", "project": "~", "permission": "runs:read", "q": "hello", "agent": h.agent, "names": "missing", "scope": "project", "file": "notes/missing.md", "path": h.workspaceFile, "revision": h.workspaceRevision, "repo": "acme/missing", "number": "1", "roots": "true", "model": "missing", "job": "naming"}
+	defaults := map[string]string{"run": "missing", "channel": "C01PUBLIC", "project": "~", "permission": "runs:read", "q": "hello", "kind": "streams", "agent": h.agent, "names": "missing", "scope": "project", "file": "notes/missing.md", "path": h.workspaceFile, "revision": h.workspaceRevision, "repo": "acme/missing", "number": "1", "roots": "true", "model": "missing", "job": "naming"}
 	defaults["conflict"] = strings.Repeat("0", 64) + ".0"
 
 	var keys []string

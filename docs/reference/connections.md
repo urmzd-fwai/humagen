@@ -223,6 +223,11 @@ Members consent and review the tools in Settings > Plugins. The workspace's
 MCP host ceiling and the agent's personal tool grant still apply.
 
 The `list_connections` session tool distinguishes consent from tool review.
+In your private console conversation, pass a preset ID such as
+`{"provider":"slack-mcp"}` to see the saved tool names and read or write
+classes for that preset. An unknown ID returns an empty list. If
+`truncated` is true, check the full review in Settings > Plugins.
+The list omits descriptions and schemas. A review alone grants no access.
 Use one of the reviewed tools to verify an actual connection.
 
 The presets were checked against each server's published metadata. Signing
