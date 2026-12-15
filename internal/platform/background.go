@@ -454,6 +454,11 @@ func (p *Platform) runBackground(ctx context.Context) error {
 
 // checkBackground starts every run that is due, ends tasks with no runs
 // left, and settles runs that ended unobserved.
+//
+// A workspace's runs in flight are read together, in one read of the runs
+// index (Runs.Many), so a pass costs the same few reads however many tasks
+// are running. Only a run that ended unobserved, or that the index does not
+// hold, is acted on.
 func (p *Platform) checkBackground(ctx context.Context) {
 	err := p.Background.Tenants(func(tenant string) error {
 		all, err := p.Background.Active(tenant)
@@ -461,11 +466,28 @@ func (p *Platform) checkBackground(ctx context.Context) {
 			p.log.Warn("platform: background work could not be read; the next pass tries again", "tenant", tenant, "error", err)
 			return nil
 		}
+		var ids []string
+		for _, it := range all {
+			if it.Running != "" {
+				ids = append(ids, it.Running)
+			}
+		}
+		var running map[string]runs.Run
+		if len(ids) > 0 {
+			if running, err = p.Runs.Many(tenant, ids); err != nil {
+				// As a run that cannot be read: its task is left as it is,
+				// and the next pass reads again.
+				p.log.Warn("platform: the runs of background work could not be read; the next pass tries again", "tenant", tenant, "error", err)
+			}
+		}
 		for _, it := range all {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			p.checkItem(ctx, tenant, it)
+			if it.Running != "" && running == nil {
+				continue
+			}
+			p.checkItem(ctx, tenant, it, running)
 		}
 		return nil
 	})
@@ -474,17 +496,19 @@ func (p *Platform) checkBackground(ctx context.Context) {
 	}
 }
 
-func (p *Platform) checkItem(ctx context.Context, tenant string, it background.Item) {
+// checkItem acts on one task. running holds the workspace's runs in flight
+// that the index holds, read together by the pass.
+func (p *Platform) checkItem(ctx context.Context, tenant string, it background.Item, running map[string]runs.Run) {
 	now := p.now()
 	switch {
 	case it.Running != "":
 		// The run's end settles it. One that ended while no process
 		// observed it is settled here.
-		run, err := p.Runs.Get(tenant, it.Running)
-		if errors.Is(err, runs.ErrNotFound) {
+		run, held := running[it.Running]
+		if !held {
 			ended, err := p.Background.Abandon(tenant, it.ID, it.Running, now)
 			_ = p.backgroundEnded(tenant, ended, err)
-		} else if err == nil && run.Status.Terminal() && now.Sub(run.UpdatedAt) > backgroundStale {
+		} else if run.Status.Terminal() && now.Sub(run.UpdatedAt) > backgroundStale {
 			_ = p.settleBackgroundRun(ctx, run)
 		}
 	case it.Over(now):

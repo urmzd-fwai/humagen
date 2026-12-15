@@ -351,6 +351,7 @@ func (p *Platform) settleOperations(ctx context.Context) {
 }
 
 func (p *Platform) settleTenantOperations(ctx context.Context, tenant string) {
+	p.indexOperations(tenant)
 	p.reconcileOperationAttention(tenant)
 	p.pollSourceAssignments(ctx, tenant)
 	if notices, err := p.Operations.Due(tenant, p.now()); err != nil {
@@ -375,26 +376,34 @@ func (p *Platform) settleTenantOperations(ctx context.Context, tenant string) {
 	if v, ok := p.assignmentSettlementCursor.Load(tenant); ok {
 		after = v.(string)
 	}
-	pending, next, err := p.Operations.AssignmentPage(tenant, after, operations.MaxResults, func(a operations.Assignment) bool {
-		return a.State == operations.InProgress || (a.State == operations.NeedsPerson && a.DeadlineMissed && a.RunID != "")
-	})
+	pending, next, err := p.Operations.AssignmentsIn(tenant, operations.Settling, after, operations.MaxResults)
 	if err != nil {
 		p.log.Error("platform: assignments could not be read", "error", err)
 		return
 	}
 	p.assignmentSettlementCursor.Store(tenant, next)
+	// Their runs are read together, in one read of the runs index.
+	ids := make([]string, 0, len(pending))
 	for _, a := range pending {
-		run, err := p.Runs.Get(tenant, a.RunID)
-		if errors.Is(err, runs.ErrNotFound) {
+		ids = append(ids, a.RunID)
+	}
+	held, err := p.Runs.Many(tenant, ids)
+	if err != nil {
+		p.log.Error("platform: the runs of assignments could not be read", "error", err)
+		return
+	}
+	for _, a := range pending {
+		run, ok := held[a.RunID]
+		if !ok {
 			if !p.recoverContinuation(ctx, tenant, a) {
 				p.recoverAssignmentInvocation(ctx, tenant, a)
 			}
 			continue
 		}
-		if err == nil && run.Status == runs.Completed && p.continueAssignment(ctx, tenant, a, run) {
+		if run.Status == runs.Completed && p.continueAssignment(ctx, tenant, a, run) {
 			continue
 		}
-		if err == nil && run.Status.Terminal() {
+		if run.Status.Terminal() {
 			if err := p.Operations.Settle(tenant, run.ID, run.Status == runs.Completed, p.now()); err != nil {
 				p.log.Error("platform: assignment recovery failed", "error", err)
 			}

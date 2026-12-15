@@ -658,6 +658,7 @@ func serve(o Options, args []string, d serveDefaults) error {
 		SandboxImages:        sandboxing.images(),
 		Concurrency:          *concurrency,
 		ScheduleCatchUp:      *scheduleCatchUp,
+		MaintenanceWorkers:   file.cfg.System.Spec.Maintenance.Workers,
 		Role:                 role,
 		Leader:               elector,
 		// How a conversation with many readers is read and admitted.

@@ -29,7 +29,7 @@ import (
 //	h                    the tenant's head: the last run's number, and how many conversations its runs opened
 //	i:<run>              a run's number, written once
 //	o:<seq>              a run, by its number in the tenant
-//	a:<seq>              a run that has not ended
+//	a:<seq>              a run that has not ended, holding its id
 //	t:<root>:<seq>       a run under a root, its call tree
 //	c:<thread>:<seq>     a turn of a conversation (a run no run called)
 //	s:<thread>           a conversation at a glance, kept as its runs change
@@ -639,7 +639,9 @@ func (t *txn) place(r *Run) error {
 		t.put(turnKey(r.Thread, r.seq), "", always)
 	}
 	if !r.Status.Terminal() {
-		t.put(activeKey(r.seq), "", always)
+		// The key holds the run's id, so the runs in flight are named
+		// without reading their records (OpenRuns).
+		t.put(activeKey(r.seq), r.ID, always)
 	}
 	hr := &held{run: r, created: true, changed: true}
 	t.runs[r.ID] = hr

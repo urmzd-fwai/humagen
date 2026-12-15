@@ -313,6 +313,10 @@ type Config struct {
 	// each once (scheduleClock). Zero fires none of them and keeps no
 	// cursor, as a process did before the clock kept one.
 	ScheduleCatchUp time.Duration
+	// MaintenanceWorkers is how many workspaces the leader's pass of
+	// workspace maintenance maintains at once (maintenance.workers). Zero
+	// means spec.DefaultMaintenanceWorkers.
+	MaintenanceWorkers int
 	// Role is which parts of the platform this process runs: all of them
 	// (the default), the API only, or the turns only. A role other than all
 	// shares the run queue with other processes, so it needs Backends'
@@ -534,6 +538,16 @@ type Platform struct {
 	emailCursor          int
 	emailMu              sync.Mutex
 	emailPreferenceLocks [64]sync.Mutex
+	// emailWakes holds what the inbox's notices said changed, for the
+	// email worker's next pass; emailOwner names this process in its
+	// claims; emailSwept is set once its first pass checked everyone;
+	// emailAllAt is when a change no one person was named for last
+	// checked everyone in a workspace, and emailAllPending one waiting to.
+	emailWakes      *emailWakes
+	emailOwner      string
+	emailSwept      bool
+	emailAllAt      map[string]time.Time
+	emailAllPending map[string]bool
 	// AgentColors reserves each workspace's stable agent hues.
 	AgentColors *agentcolors.Store
 	// AgentLooks keeps how each agent is drawn and the name people see.
@@ -569,6 +583,7 @@ type Platform struct {
 	assignmentSettlementCursor sync.Map
 	operationReminderCursor    sync.Map
 	operationScheduleCursor    sync.Map
+	operationsIndexed          sync.Map
 	CallPolicies               *callpolicy.Store
 	Operations                 *operations.Store
 	Usage                      *usage.Ledger
@@ -926,6 +941,7 @@ func New(cfg Config) (*Platform, error) {
 	}
 	p.closers = append(p.closers, closeGroups)
 	p.closers = append(p.closers, p.closeCheckouts)
+	p.watchEmail()
 
 	if p.cfg.Sandbox.Isolated() {
 		p.log.Info("platform: sandbox: each run's tools execute in an instance of their own", "sandbox", p.cfg.Sandbox.String())
@@ -1556,9 +1572,7 @@ func (p *Platform) reconcile(ctx context.Context) {
 		}
 		p.ended(ctx, run)
 	}
-	for _, run := range p.Runs.Unfinished() {
-		p.settleFromLedger(ctx, run.Tenant, run.ID)
-	}
+	p.settleOpenRuns(ctx)
 }
 
 // settleFromLedger ends a run the ledger says is over, with the outcome the

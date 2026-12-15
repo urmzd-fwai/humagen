@@ -113,6 +113,8 @@ type SystemSpec struct {
 	// (docs/guides/model-data-guard.md). Where the guard is comes from
 	// $HUMAGEN_DATA_GUARD_URL and $HUMAGEN_DATA_GUARD_TLS.
 	DataGuard DataGuard `json:"data_guard,omitzero"`
+	// Maintenance is how the leader's pass of workspace maintenance runs.
+	Maintenance Maintenance `json:"maintenance,omitzero"`
 	// PersonRefs is where each workspace's people may keep their own tool
 	// credentials, by tenant: how the references they give may start, each
 	// naming the person whose references it holds with {subject}
@@ -778,6 +780,30 @@ func (e Execution) CatchUp() (time.Duration, error) {
 	return d, nil
 }
 
+// Maintenance is how the leader's pass of workspace maintenance runs: every
+// workspace every 15 minutes, raising and resolving suggestions (RFC 0019).
+type Maintenance struct {
+	// Workers is how many workspaces one pass maintains at once, each on its
+	// own. Left out, DefaultMaintenanceWorkers; at most
+	// MaxMaintenanceWorkers.
+	Workers int `json:"workers,omitempty"`
+}
+
+// The bounds of Maintenance.Workers.
+const (
+	DefaultMaintenanceWorkers = 4
+	MaxMaintenanceWorkers     = 64
+)
+
+// check refuses a worker count outside 1 to MaxMaintenanceWorkers. Zero is
+// the default.
+func (m Maintenance) check() error {
+	if m.Workers < 0 || m.Workers > MaxMaintenanceWorkers {
+		return fmt.Errorf("maintenance: workers: %d is outside 1 to %d", m.Workers, MaxMaintenanceWorkers)
+	}
+	return nil
+}
+
 // AuditLimits is how many records each workspace's audit logs keep
 // (docs/reference/spec.md, Audit log capacity). A log at its cap first
 // removes records older than the workspace's retention
@@ -1021,6 +1047,9 @@ func (s *System) Defaults() {
 	if sp.DataGuard.MaxConns == 0 {
 		sp.DataGuard.MaxConns = DefaultDataGuardConns
 	}
+	if sp.Maintenance.Workers == 0 {
+		sp.Maintenance.Workers = DefaultMaintenanceWorkers
+	}
 	if sp.Audit.MaxRecords == 0 {
 		sp.Audit.MaxRecords = audit.DefaultMaxRecords
 	}
@@ -1094,6 +1123,9 @@ func (s System) check(kinds Kinds) error {
 		return fmt.Errorf("system: %w", err)
 	}
 	if _, err := sp.Execution.CatchUp(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if err := sp.Maintenance.check(); err != nil {
 		return fmt.Errorf("system: %w", err)
 	}
 	if err := sp.Audit.check(); err != nil {

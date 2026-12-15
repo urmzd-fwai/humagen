@@ -16,6 +16,14 @@ func (s *Store) Remind(tenant, id string, at time.Time) (Message, bool, error) {
 	return s.do(Change{Tenant: tenant, Message: id, What: Reminded, By: "system", At: at})
 }
 
+// MayRemind reports whether Remind at could still reopen the message: it has
+// not been reminded, it is no broadcast, and it is not snoozed past at. A
+// caller deciding which messages to remind skips the others before it reads
+// anything more about them, since Remind would change nothing.
+func (m Message) MayRemind(at time.Time) bool {
+	return !m.reminded && !m.Broadcast && !settled(&m) && !at.Before(m.UpdatedAt) && (m.State != Snoozed || !at.Before(m.SnoozedUntil))
+}
+
 // OpenPage bounds reconciliation and rotates past long-lived pending items:
 // up to limit open or snoozed messages after a cursor, in the order they
 // were raised, and the cursor of the next page, "" at the end.

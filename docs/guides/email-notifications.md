@@ -23,6 +23,7 @@ spec:
       password:
         ref: env:HUMAGEN_SMTP_PASSWORD
       tls: starttls
+      workers: 8
       recipients:
         company:
           "issuer|person-subject": person@example.test
@@ -49,9 +50,17 @@ account cannot opt in through a direct API call. Email consent has a separate
 read version: stale changes return 409, and the console refreshes the current
 email choice while preserving the person's edited briefing.
 
-Delivery runs without an open browser. Each poll considers at most five mapped
-accounts and sends at most five messages. Failed relay submissions remain
-pending across restart. Before retry, the worker checks current visibility,
+Delivery runs without an open browser, on the leader. It sends to the people
+who have email due, not to every mapped account in turn. A person is due when
+an inbox change may concern them (the inbox's change notices), when a digest
+or quiet hours end, and a minute after the relay refused their message. Every
+mapped account is also checked at least every 15 minutes, which catches what
+no change announces, such as a snoozed alert that is open again. Each pass,
+every five seconds, sends to everyone due, `workers` people at once (8 by
+default, at most 64), so 200 people with an update are sent their email in
+one pass. A person is claimed in the shared state while their email is sent,
+so two processes never send to one person at once. Failed relay submissions
+remain pending across restart. Before retry, the worker checks current visibility,
 opt-in, event modes and quiet hours again. Switching an event kind off cancels
 its pending submission; switching to digest defers it to the next digest window.
 

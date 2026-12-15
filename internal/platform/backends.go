@@ -180,7 +180,7 @@ func OpenPostgresLogged(ctx context.Context, pool *pgxpool.Pool, log *slog.Logge
 	if err != nil {
 		return Backends{}, nil, err
 	}
-	return Backends{State: st, Shared: shared, Agents: defs, Ledger: l, Queue: q, Bus: events, Outbox: runschema.NewOutbox(pool, l, events), DeliveryState: delivery, Counters: counters, RoomCounters: roomCounters, Notices: bus.NewNotices(pool)}, st.Close, nil
+	return Backends{State: st, Shared: shared, Agents: defs, Ledger: runschema.WithStatuses(l, pool), Queue: q, Bus: events, Outbox: runschema.NewOutbox(pool, l, events), DeliveryState: delivery, Counters: counters, RoomCounters: roomCounters, Notices: bus.NewNotices(pool)}, st.Close, nil
 }
 
 func (b Backends) check() error {
