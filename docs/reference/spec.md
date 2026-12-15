@@ -1447,7 +1447,8 @@ SDK definition: YAML frontmatter (`apiVersion: humagen/v1`, `name`,
 `approval.ask`), then the system prompt. A file with the earlier
 apiVersion, `saige/v1`, still reads. Humagen writes `humagen/v1`.
 For rollback, use v0.280.0 or later to read new definitions.
-Any other file holds a spec as JSON or YAML.
+A definition stored as `saige/v1` keeps that apiVersion and its digest, so a
+run that pinned it still verifies. Any other file holds a spec as JSON or YAML.
 
 ```markdown
 ---

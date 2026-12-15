@@ -9,9 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/urmzd/humagen-sdk/orchestration/session"
@@ -21,15 +23,38 @@ import (
 
 const namespace = "agent-sessions"
 
-type Store struct{ state state.Store }
+type Store struct {
+	state state.Store
+	log   *slog.Logger
+	// warned holds the keys, by tenant and key ID, whose two sessions this
+	// process has logged (Holder): each is logged once.
+	warned sync.Map
+}
 
 var _ session.Store = (*Store)(nil)
 
-func New(st state.Store) *Store {
+// Option configures a Store.
+type Option func(*Store)
+
+// WithLogger sets where the store logs a key that holds two sessions
+// (Holder). Nil keeps slog.Default().
+func WithLogger(l *slog.Logger) Option {
+	return func(s *Store) {
+		if l != nil {
+			s.log = l
+		}
+	}
+}
+
+func New(st state.Store, opts ...Option) *Store {
 	if st == nil {
 		st = state.NewMemory()
 	}
-	return &Store{state: st}
+	s := &Store{state: st, log: slog.Default()}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 func hash(v string) string { h := sha256.Sum256([]byte(v)); return hex.EncodeToString(h[:16]) }
 func put(tenant, key string, v any, version int64) state.Op {
@@ -71,16 +96,13 @@ func (s *Store) Open(ctx context.Context, tenant string, o session.Open) (sessio
 	if err := k.Validate(); err != nil {
 		return session.Record{}, err
 	}
-	// A key whose conversation was adopted (Adopt) opens that session: one
-	// key is one session, whatever its id.
-	if row, err := s.state.Lookup(ctx, namespace, tenant, aliasKey(k.ID())); err == nil {
-		var id string
-		if err := json.Unmarshal(row.Value, &id); err != nil {
-			return session.Record{}, err
-		}
-		return s.Get(ctx, tenant, id)
-	} else if !errors.Is(err, state.ErrNotFound) {
+	// One key is one session, whatever its id: an adopted conversation
+	// (Adopt), or a session opened under the key's LegacyID, is opened as
+	// it is, never copied under the key's ID.
+	if r, found, err := s.Holder(ctx, tenant, k); err != nil {
 		return session.Record{}, err
+	} else if found {
+		return r, nil
 	}
 	r := session.Record{ID: k.ID(), Key: k, Channel: o.Channel, CreatedAt: time.Now().UTC()}
 	if threads.SessionParent(k.Parent) {
@@ -101,6 +123,176 @@ func (s *Store) Open(ctx context.Context, tenant string, o session.Open) (sessio
 		return s.Get(ctx, tenant, r.ID)
 	}
 	return r, err
+}
+
+// Holder is the session that holds key k, and found is false when none
+// does. It is the one rule for which session a key names, so Open, Adopt
+// and every lookup by key agree:
+//
+//   - The session under k's ID comes first: the conversation adopted under
+//     that ID (Adopt), else the session opened under it.
+//   - Only when there is none is k's LegacyID read, the ID a release before
+//     2026-12-04 gave the key: the conversation adopted under it, else the
+//     session opened under it when that session's key is k. A legacy alias
+//     whose conversation's record is gone is ignored.
+//
+// A key that holds a session under each ID keeps the one under its ID, and
+// the legacy one is not read through the key. An Open between 2026-12-04
+// and this rule made such pairs. Each is logged once per process, as a
+// warning naming both sessions and the key, and Pairs lists them.
+//
+// Nothing writes under a LegacyID any more, so a legacy row cannot appear
+// after this read: Open reads it first and creates under the key's ID only,
+// and never makes a second session of a legacy key. Two processes that open
+// a key with no session both create under its ID, conditionally, and the
+// one that loses reads the winner's. The SDK's Postgres store gets the same
+// from its unique key on tenant, parent, agent and label.
+func (s *Store) Holder(ctx context.Context, tenant string, k session.Key) (session.Record, bool, error) {
+	k = k.Normalize()
+	cur, old, err := s.sides(ctx, tenant, k)
+	if err != nil {
+		return session.Record{}, false, err
+	}
+	switch {
+	case cur != nil:
+		if old != nil && old.ID != cur.ID {
+			s.warnPair(tenant, k, cur.ID, old.ID)
+		}
+		return *cur, true, nil
+	case old != nil:
+		return *old, true, nil
+	}
+	return session.Record{}, false, nil
+}
+
+// sides reads the session under key k's ID and the one under its LegacyID,
+// as Holder describes, nil where there is none. The four rows are read in
+// one statement; an adopted conversation's record is read after.
+func (s *Store) sides(ctx context.Context, tenant string, k session.Key) (cur, old *session.Record, err error) {
+	id, legacy := k.ID(), k.LegacyID()
+	rows, err := state.LookupMany(ctx, s.state, namespace, tenant, []string{aliasKey(id), aliasKey(legacy), "s:" + id, "s:" + legacy})
+	if err != nil {
+		return nil, nil, err
+	}
+	held := make(map[string][]byte, len(rows))
+	for _, row := range rows {
+		held[row.Key] = row.Value
+	}
+	adopted := func(raw []byte) (*session.Record, error) {
+		var conversation string
+		if err := json.Unmarshal(raw, &conversation); err != nil {
+			return nil, err
+		}
+		r, err := s.Get(ctx, tenant, conversation)
+		if err != nil {
+			return nil, err
+		}
+		return &r, nil
+	}
+	record := func(raw []byte) (*session.Record, error) {
+		var r session.Record
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return nil, err
+		}
+		return &r, nil
+	}
+	if raw, ok := held[aliasKey(id)]; ok {
+		// An alias under the key's ID whose record is gone fails, as it
+		// always has: Unadopt removes both in one write.
+		if cur, err = adopted(raw); err != nil {
+			return nil, nil, err
+		}
+	} else if raw, ok := held["s:"+id]; ok {
+		if cur, err = record(raw); err != nil {
+			return nil, nil, err
+		}
+	}
+	if raw, ok := held[aliasKey(legacy)]; ok {
+		r, err := adopted(raw)
+		switch {
+		case errors.Is(err, session.ErrNotFound):
+			// An Unadopt between 2026-12-04 and this rule removed the
+			// record and left this alias: it is ignored.
+		case err != nil:
+			// An alias that does not decode, or a record that cannot be
+			// read, fails the lookup.
+			return nil, nil, err
+		default:
+			old = r
+		}
+	}
+	if raw, ok := held["s:"+legacy]; ok && old == nil {
+		r, err := record(raw)
+		if err != nil {
+			return nil, nil, err
+		}
+		if r.Key == k {
+			old = r
+		}
+	}
+	return cur, old, nil
+}
+
+// warnPair logs, once per process, a key that holds a session under its ID
+// and another under its LegacyID.
+func (s *Store) warnPair(tenant string, k session.Key, cur, old string) {
+	if _, seen := s.warned.LoadOrStore(tenant+"\x00"+k.ID(), true); seen {
+		return
+	}
+	s.log.Warn("sessionstate: a key holds a session under its ID and another under its legacy ID; the one under its ID is used and the legacy one is left as it is",
+		"tenant", tenant, "parent", k.Parent, "agent", k.Agent, "label", k.Label,
+		"session", cur, "legacy_session", old)
+}
+
+// Pair is a key that holds a session under its ID and another under its
+// LegacyID (Holder). Session is the one the key names, Legacy the other.
+type Pair struct {
+	Key     session.Key `json:"key"`
+	Session string      `json:"session"`
+	Legacy  string      `json:"legacy"`
+}
+
+// maxPairScan bounds the session records Pairs reads in one tenant.
+const maxPairScan = 10000
+
+// Pairs lists the tenant's keys that hold two sessions, by Holder's rule,
+// in the order their legacy sessions are stored. It reads at most
+// maxPairScan session records.
+func (s *Store) Pairs(ctx context.Context, tenant string) ([]Pair, error) {
+	out := []Pair{}
+	seen := map[session.Key]bool{}
+	after := ""
+	for read := 0; read < maxPairScan; {
+		rows, next, err := s.state.List(ctx, namespace, tenant, state.Query{Prefix: "s:", After: after, Limit: state.MaxList})
+		if err != nil {
+			return nil, err
+		}
+		read += len(rows)
+		for _, row := range rows {
+			var r session.Record
+			if err := json.Unmarshal(row.Value, &r); err != nil {
+				return nil, err
+			}
+			k := r.Key.Normalize()
+			// Only a session not under its key's ID can be the legacy side.
+			if r.ID == k.ID() || seen[k] {
+				continue
+			}
+			seen[k] = true
+			cur, old, err := s.sides(ctx, tenant, k)
+			if err != nil {
+				return nil, err
+			}
+			if cur != nil && old != nil && cur.ID != old.ID {
+				out = append(out, Pair{Key: k, Session: cur.ID, Legacy: old.ID})
+			}
+		}
+		if next == "" {
+			break
+		}
+		after = next
+	}
+	return out, nil
 }
 
 // Adopt records a conversation from before sessions as a session under the
@@ -131,9 +323,9 @@ func (s *Store) Adopt(ctx context.Context, tenant, id string, o session.Open) (s
 	} else if !errors.Is(err, session.ErrNotFound) {
 		return session.Record{}, err
 	}
-	if _, err := s.Get(ctx, tenant, k.ID()); err == nil {
-		return session.Record{}, fmt.Errorf("%w: session %s holds the key", ErrAdopted, k.ID())
-	} else if !errors.Is(err, session.ErrNotFound) {
+	if holder, found, err := s.Holder(ctx, tenant, k); found {
+		return session.Record{}, fmt.Errorf("%w: session %s holds the key", ErrAdopted, holder.ID)
+	} else if err != nil {
 		return session.Record{}, err
 	}
 	r := session.Record{ID: id, Key: k, Channel: o.Channel, CreatedAt: time.Now().UTC()}
@@ -199,10 +391,25 @@ func (s *Store) Unadopt(ctx context.Context, tenant, id string) error {
 	}
 	gone := state.Delete(tenant, "s:"+id)
 	gone.If = row.Version
-	return s.state.Write(ctx, namespace, gone,
+	ops := []state.Op{gone,
 		state.Delete(tenant, aliasKey(r.Key.ID())),
 		state.Delete(tenant, "p:"+hash(r.Key.Parent)+":"+id),
-		state.Delete(tenant, "a:"+hash(r.Key.Agent)+":"+id))
+		state.Delete(tenant, "a:"+hash(r.Key.Agent)+":"+id)}
+	// An adoption from before 2026-12-04 wrote its alias under the key's
+	// LegacyID. It is removed when it names this conversation, at the
+	// version it was read.
+	if alias, err := s.state.Lookup(ctx, namespace, tenant, aliasKey(r.Key.LegacyID())); err == nil {
+		var adopted string
+		if err := json.Unmarshal(alias.Value, &adopted); err != nil {
+			return err
+		}
+		if adopted == id {
+			ops = append(ops, state.DeleteAt(tenant, aliasKey(r.Key.LegacyID()), alias.Version))
+		}
+	} else if !errors.Is(err, state.ErrNotFound) {
+		return err
+	}
+	return s.state.Write(ctx, namespace, ops...)
 }
 
 func (s *Store) List(ctx context.Context, tenant string, f session.Filter) ([]session.Record, error) {
