@@ -164,8 +164,7 @@ type Store struct {
 	notices *notice.Hub[Notice]
 	// announce joins the write that opens a session (AnnounceSessions).
 	announce atomic.Pointer[func(tenant string, t Thread) state.Join]
-	// built holds the tenants whose membership index this process saw
-	// built (Members), so it asks once.
+	// built holds the time of each tenant’s last membership repair.
 	built sync.Map
 }
 
