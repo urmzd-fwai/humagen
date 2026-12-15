@@ -103,6 +103,22 @@ refuse --set replicaCount=2 --set system.spec.stores.kind=memory --set system.sp
 refuse --set worker.enabled=true
 refuse -f "$chart/ci/scale-values.yaml" --set system.spec.blobs.kind=disk --set system.spec.blobs.s3=null
 refuse -f "$chart/ci/scale-values.yaml" --set existingSecret=
+# Several pods need a session's working files where every pod reads them: an
+# isolated sandbox only with isolated working files, for the server's
+# replicas and for the worker alike. One server alone may keep them.
+refuse -f "$chart/ci/scale-values.yaml" --set system.spec.sandbox.kind=docker
+refuse -f "$chart/ci/scale-values.yaml" --set autoscaling.enabled=false --set replicaCount=2 --set worker.enabled=false --set system.spec.sandbox.kind=docker
+refuse -f "$chart/ci/scale-values.yaml" --set autoscaling.enabled=false --set system.spec.sandbox.kind=local
+"$helm" template humagen "$chart" -f "$chart/ci/scale-values.yaml" --set system.spec.sandbox.kind=docker --set system.spec.execution.isolated_working_files=true >/dev/null
+"$helm" template humagen "$chart" -f "$chart/ci/scale-values.yaml" --set autoscaling.enabled=false --set worker.enabled=false --set system.spec.sandbox.kind=docker >/dev/null
+# Every pod is told how many processes the release runs, as server.replicas
+# in the spec, so each refuses at start what it would keep to itself: four
+# server replicas and eight workers at most, and nothing for one server.
+"$helm" template humagen "$chart" -f "$chart/ci/scale-values.yaml" | grep -Fx '        replicas: 12' >/dev/null
+if "$helm" template humagen "$chart" -f "$chart/ci/default-values.yaml" | grep -F '        replicas:' >/dev/null; then
+	echo "one server was told it runs with others" >&2
+	exit 1
+fi
 # The browser is one page and one set of sign-ins, so it belongs to one
 # workspace: several platforms need it named, the name must be a platform's,
 # and its tool server may not take a name the workspace already uses.

@@ -399,7 +399,13 @@ a drain evict the pod and limits evictions once there are more replicas.
 `autoscaling.enabled` adds a HorizontalPodAutoscaler for the server (CPU,
 optional memory, and `autoscaling.metrics` appended as written) and the
 Deployment then omits `replicas`. `maxReplicas` above 1 needs Postgres stores
-and shared blobs, the same rule as `replicaCount`.
+and shared blobs, the same rule as `replicaCount`. With more than one server
+replica, or with `worker.enabled`, an isolated sandbox (`sandbox.kind`
+`docker` or `local`) also needs `execution.isolated_working_files: true`,
+since a session's files otherwise stay in the pod that ran its turn. The
+chart refuses the combination, and writes the most processes it runs into
+the spec as `server.replicas`, so each pod also refuses at start what it would
+keep to itself ([process roles](../reference/spec.md#process-roles)).
 
 ### Workers and KEDA
 

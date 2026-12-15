@@ -471,16 +471,19 @@ func TestMoreThanOneReplicaOnTheMemoryBusIsRefused(t *testing.T) {
 	sys := "api_version: humagen/v1\nkind: System\nspec:\n"
 	pgStores := "  stores: {kind: postgres, postgres: {url: {ref: env:HUMAGEN_POSTGRES_URL}}}\n"
 	refused := "bus: the in-memory bus reaches one process only, so 2 replicas would each miss the other's events; set stores.kind: postgres and bus.kind: postgres (or leave bus out), or set server.replicas: 1"
+	// What else several processes share: blobs in a bucket and a session's
+	// files as versioned files.
+	shared := "  blobs: {kind: gcs, gcs: {bucket: humagen}}\n  execution: {isolated_working_files: true}\n"
 	for body, want := range map[string]string{
-		sys + "  server: {replicas: 2}\n  bus: {kind: memory}\n":              refused,
-		sys + "  server: {replicas: 2}\n  stores: {kind: memory}\n":           refused,
-		sys + pgStores + "  server: {replicas: 2}\n  bus: {kind: memory}\n":   refused,
-		sys + "  server: {replicas: -1}\n":                                    "replicas -1 is negative",
-		sys + "  server: {replicas: 1}\n  bus: {kind: memory}\n":              "",
-		sys + "  bus: {kind: memory}\n":                                       "",
-		sys + "  server: {replicas: 2}\n":                                     refused,
-		sys + pgStores + "  server: {replicas: 2}\n":                          "",
-		sys + pgStores + "  server: {replicas: 4}\n  bus: {kind: postgres}\n": "",
+		sys + "  server: {replicas: 2}\n  bus: {kind: memory}\n":                       refused,
+		sys + "  server: {replicas: 2}\n  stores: {kind: memory}\n":                    refused,
+		sys + pgStores + "  server: {replicas: 2}\n  bus: {kind: memory}\n":            refused,
+		sys + "  server: {replicas: -1}\n":                                             "replicas -1 is negative",
+		sys + "  server: {replicas: 1}\n  bus: {kind: memory}\n":                       "",
+		sys + "  bus: {kind: memory}\n":                                                "",
+		sys + "  server: {replicas: 2}\n":                                              refused,
+		sys + pgStores + shared + "  server: {replicas: 2}\n":                          "",
+		sys + pgStores + shared + "  server: {replicas: 4}\n  bus: {kind: postgres}\n": "",
 	} {
 		path := filepath.Join(t.TempDir(), "humagen.yaml")
 		writeFile(t, path, body)
@@ -496,6 +499,38 @@ func TestMoreThanOneReplicaOnTheMemoryBusIsRefused(t *testing.T) {
 	s.Defaults()
 	if s.Spec.Server.Replicas != 1 {
 		t.Errorf("server.replicas defaults to %d, want 1", s.Spec.Server.Replicas)
+	}
+}
+
+// More than one process is refused on anything else one process keeps to
+// itself: blobs on its disk or in its memory, and a session's files in an
+// isolated sandbox's instance. The refusal names what to set. A sandbox left
+// out is docker, which isolates; an unisolated one, or isolated working
+// files, keep a session's files where every process reads them.
+func TestMoreThanOneProcessIsRefusedOnWhatOneProcessKeeps(t *testing.T) {
+	sys := "api_version: humagen/v1\nkind: System\nspec:\n  server: {replicas: 3}\n" +
+		"  stores: {kind: postgres, postgres: {url: {ref: env:HUMAGEN_POSTGRES_URL}}}\n"
+	gcs := "  blobs: {kind: gcs, gcs: {bucket: humagen}}\n"
+	files := "  execution: {isolated_working_files: true}\n"
+	for body, want := range map[string]string{
+		sys + files:                               "blobs: disk blobs keep each process's published files to itself, so 3 replicas would each miss the other's; set blobs.kind: s3 or gcs, or set server.replicas: 1",
+		sys + files + "  blobs: {kind: disk}\n":   "blobs: disk blobs",
+		sys + files + "  blobs: {kind: memory}\n": "blobs: memory blobs",
+		sys + gcs: "execution: an isolated sandbox keeps a session's working files with the process that ran its turn, so 3 replicas would each miss the other's; set execution.isolated_working_files: true, or sandbox.kind: unisolated, or set server.replicas: 1",
+		sys + gcs + "  sandbox: {kind: docker}\n":     "execution.isolated_working_files: true",
+		sys + gcs + "  sandbox: {kind: local}\n":      "execution.isolated_working_files: true",
+		sys + gcs + "  sandbox: {kind: unisolated}\n": "",
+		sys + gcs + files:                             "",
+	} {
+		path := filepath.Join(t.TempDir(), "humagen.yaml")
+		writeFile(t, path, body)
+		cfg, err := Load(path)
+		if err == nil {
+			err = cfg.Check(Kinds{})
+		}
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: err = %v, want %q", body, err, want)
+		}
 	}
 }
 

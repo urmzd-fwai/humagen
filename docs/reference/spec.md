@@ -87,7 +87,7 @@ spec:
     drain_grace: 25s        # after SIGTERM, how long runs in flight may finish before they are handed back
     shutdown_timeout: 10s   # then how long open requests and event streams may take to end
     role: all               # all | api | worker: which parts this process runs (Process roles)
-    replicas: 1             # how many server processes the deployment runs; more than 1 is refused on the memory bus (Process roles)
+    replicas: 1             # how many processes the deployment runs, servers and workers together; more than 1 needs everything shared (Process roles)
     github_links: auto      # auto | always | never: whether GitHub posts link to the console (Links on GitHub)
     host_workdirs: true     # sessions may name a directory of this host for agents to work in; loopback addr only (sessions.md)
 
@@ -316,7 +316,10 @@ retry behavior and consent records.
 
 For isolated deployments with shared state and shared blobs, set
 `execution.isolated_working_files` to enable durable working directories and
-in-flight checkpoints. The default keeps the existing workspace transport.
+in-flight checkpoints. The default keeps the existing workspace transport,
+which keeps a session's files with the process that ran its turn, so a
+deployment of more than one process (`server.replicas`) with an isolated
+sandbox needs it, and is refused without it.
 Enable this after draining older workers and verifying all allowed workload
 images provide a POSIX shell, Linux procfs, and the file utilities listed in
 the [architecture overview](../architecture/overview.md#status).
@@ -1033,14 +1036,27 @@ refused. `api` and `worker` hand runs to each other through the run ledger
 and queue, so both need `stores.kind: postgres`, and a split role on memory
 stores is refused at start.
 
-`server.replicas` (or `-replicas`) declares how many server processes the
-deployment runs, 1 when left out. Humagen does not count its replicas; the
-number is what the operator says. More than one on the in-memory bus is
-refused, by `humagenctl config check` and at start, because each process has
-its own in-memory bus and would miss the other's events: set
-`stores.kind: postgres` and leave `bus` out (or `bus.kind: postgres`), or
-set `server.replicas: 1`. The Helm chart refuses the same combination from
-`replicaCount` and `autoscaling.maxReplicas`.
+`server.replicas` (or `-replicas`) declares how many processes the
+deployment runs on these stores and this bus, its servers and its workers
+together, 1 when left out. Humagen does not count its processes; the number
+is what the operator says. More than one is refused, by `humagenctl config
+check` and at start, on anything one process keeps to itself, and the message
+names what to set:
+
+| Kept in one process | Set instead |
+|---------------------|-------------|
+| The in-memory bus: each process would miss the other's events | `stores.kind: postgres` and leave `bus` out (or `bus.kind: postgres`) |
+| Memory stores | `stores.kind: postgres` |
+| `disk` or `memory` blobs: each process's published files are its own | `blobs.kind: s3` or `gcs` |
+| A session's working files in an isolated sandbox (`docker`, the default, or `local`): they stay with the process that ran the turn | `execution.isolated_working_files: true`, or `sandbox.kind: unisolated` |
+
+The start checks what it opened, so a flag or `$HUMAGEN_POSTGRES_URL` that
+chose something the file does not name is checked too. The Helm chart writes
+`server.replicas` into the spec it renders: its server replicas at most
+(`replicaCount`, or `autoscaling.maxReplicas`) plus its workers at most
+(`worker.replicas`, or `worker.keda.maxReplicaCount`), so every pod refuses
+at start what it would keep to itself. The chart refuses the same
+combinations when it renders.
 
 ```bash
 humagenctl serve -f humagen.yaml -role api     # behind the load balancer

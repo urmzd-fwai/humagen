@@ -234,7 +234,7 @@ func serve(o Options, args []string, d serveDefaults) error {
 	webhookAddr := fs.String("webhook-addr", "", "optional separate listener exposing only signed connector webhooks")
 	metricsAddr := fs.String("metrics-addr", "", "optional separate listener serving this process's metrics at /metrics in the Prometheus text format, with no sign-in (docs/reference/metrics.md). Give it an address only a scraper reaches. Empty serves none")
 	roleFlag := fs.String("role", string(platform.RoleAll), `which parts of the platform this process runs: "all", the API and the turns; "api", the API, executing no turns; or "worker", the turns on the run queue, serving nothing. api and worker share the queue, so they need -state=postgres`)
-	replicas := fs.Int("replicas", 1, "how many server processes the deployment runs on these stores and this bus (server.replicas). More than one is refused on the in-memory bus, which reaches one process only")
+	replicas := fs.Int("replicas", 1, "how many processes the deployment runs on these stores and this bus, servers and workers together (server.replicas). More than one is refused on anything one process keeps to itself: the in-memory bus, memory stores, disk or memory blobs, and an isolated sandbox without execution.isolated_working_files")
 	githubLinks := fs.String("github-links", spec.GitHubLinksAuto, `whether GitHub posts link to the console (server.github_links): "auto", only under -auth=oidc at a -public-url with a public address; "always"; or "never"`)
 	authDefault := d.auth
 	if authDefault == "" {
@@ -562,7 +562,10 @@ func serve(o Options, args []string, d serveDefaults) error {
 	if err != nil {
 		return err
 	}
-	if err := checkReplicas(*replicas, broker); err != nil {
+	if err := checkReplicas(*replicas, opened{
+		broker: broker, state: backends.State, blobs: blobs, sandbox: sbx,
+		isolatedWorkingFiles: file.cfg.System.Spec.Execution.IsolatedWorkingFiles,
+	}); err != nil {
 		return err
 	}
 	// A bus that can say whether it is connected is asked too.

@@ -191,9 +191,11 @@ type Server struct {
 	// worker (the turns on the run queue, serving nothing). api and worker
 	// share the run queue, so they need stores on Postgres.
 	Role string `json:"role,omitempty"`
-	// Replicas is how many server processes the deployment runs on these
-	// stores and this bus. Left out, 1. More than one needs a bus they
-	// share: the in-memory bus reaches one process only, so it is refused.
+	// Replicas is how many processes the deployment runs on these stores
+	// and this bus: its server replicas and its workers together. Left out,
+	// 1. More than one needs everything they keep to be shared: stores and
+	// the bus on Postgres, blobs in a bucket, and a session's files kept as
+	// versioned files (CheckReplicas). Anything else is refused.
 	Replicas int `json:"replicas,omitempty"`
 	// GitHubLinks is whether what Humagen posts on GitHub links to the
 	// console: auto (the default) links only to a console that people
@@ -314,6 +316,67 @@ func MemoryBusReplicas(replicas int) error {
 		return nil
 	}
 	return fmt.Errorf("bus: the in-memory bus reaches one process only, so %d replicas would each miss the other's events; set stores.kind: postgres and bus.kind: postgres (or leave bus out), or set server.replicas: 1", replicas)
+}
+
+// Shared says which of what a deployment keeps every one of its processes
+// reads: each is false when it stays in one process.
+type Shared struct {
+	// Bus is false on the in-memory bus.
+	Bus bool
+	// Stores is false on memory stores.
+	Stores bool
+	// Blobs is false when published files are on a process's own disk or in
+	// its memory, and is the blobs kind then ("disk" or "memory").
+	Blobs     bool
+	BlobsKind string
+	// Files is false when an isolated sandbox keeps a session's working
+	// files in the instance of the process that ran its turn: true with an
+	// unisolated sandbox, or with execution.isolated_working_files.
+	Files bool
+}
+
+// CheckReplicas refuses more than one process on anything that stays in one
+// process: the in-memory bus (MemoryBusReplicas), memory stores, blobs on a
+// process's own disk or in its memory, and session files an isolated
+// sandbox keeps in one process's instance. Each would be seen by the
+// process that wrote it alone, with no error anywhere. The message names
+// the fix.
+func CheckReplicas(replicas int, s Shared) error {
+	if replicas <= 1 {
+		return nil
+	}
+	if !s.Bus {
+		return MemoryBusReplicas(replicas)
+	}
+	if !s.Stores {
+		return fmt.Errorf("stores: memory stores keep each process's records to itself, so %d replicas would each see only their own; set stores.kind: postgres, or set server.replicas: 1", replicas)
+	}
+	if !s.Blobs {
+		kind := s.BlobsKind
+		if kind == "" {
+			kind = "disk"
+		}
+		return fmt.Errorf("blobs: %s blobs keep each process's published files to itself, so %d replicas would each miss the other's; set blobs.kind: s3 or gcs, or set server.replicas: 1", kind, replicas)
+	}
+	if !s.Files {
+		return fmt.Errorf("execution: an isolated sandbox keeps a session's working files with the process that ran its turn, so %d replicas would each miss the other's; set execution.isolated_working_files: true, or sandbox.kind: unisolated, or set server.replicas: 1", replicas)
+	}
+	return nil
+}
+
+// shared is what the file declares shared, its kinds as written: a bus left
+// out follows the stores, as Defaults fills it, blobs left out are on disk,
+// and a sandbox left out is docker. Every sandbox but unisolated runs a
+// turn's tools in an instance of its own, a kind a program added among them.
+func (sp SystemSpec) shared() Shared {
+	blobs := sp.Blobs.Kind
+	return Shared{
+		Bus:       sp.Bus.Kind != "memory" && (sp.Bus.Kind != "" || sp.Stores.Kind == "postgres"),
+		Stores:    sp.Stores.Kind != "" && sp.Stores.Kind != "memory",
+		Blobs:     blobs != "" && blobs != "disk" && blobs != "memory",
+		BlobsKind: blobs,
+		Files:     sp.Sandbox.Kind == "unisolated" || sp.Execution.IsolatedWorkingFiles,
+	}
 }
 
 // Roles are the values server.role takes.
@@ -1203,12 +1266,11 @@ func (s System) check(kinds Kinds) error {
 		return errors.New("system: bus: kind postgres shares the stores' database; set stores.kind: postgres")
 	}
 	// A bus left out follows the stores the file declares, as server.role
-	// does: a file with more than one replica says stores.kind: postgres.
-	// The start checks again, on the bus it opens.
-	if sp.Bus.Kind == "memory" || (sp.Bus.Kind == "" && sp.Stores.Kind != "postgres") {
-		if err := MemoryBusReplicas(sp.Server.Replicas); err != nil {
-			return fmt.Errorf("system: %w", err)
-		}
+	// does: a file with more than one replica says stores.kind: postgres,
+	// and keeps blobs and a session's files where every process reads them.
+	// The start checks again, on what it opens.
+	if err := CheckReplicas(sp.Server.Replicas, sp.shared()); err != nil {
+		return fmt.Errorf("system: %w", err)
 	}
 	for _, x := range slots {
 		if err := kinds.check(x.name, x.slot); err != nil {

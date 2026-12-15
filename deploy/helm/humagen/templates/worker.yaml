@@ -9,6 +9,9 @@ worker command. */}}
 {{- if has (include "humagen.blobsKind" .) (list "disk" "memory") }}
 {{- fail "worker.enabled needs shared blobs (system.spec.blobs.kind s3 or gcs): a worker's disk is not the server's" }}
 {{- end }}
+{{- if ne (include "humagen.sharedFiles" .) "true" }}
+{{- fail "worker.enabled needs a session's working files where the server and every worker read them: an isolated sandbox (system.spec.sandbox.kind docker, the default, or local) keeps them in the pod that ran the turn; set system.spec.execution.isolated_working_files=true, or sandbox.kind unisolated" }}
+{{- end }}
 {{- $fullname := include "humagen.fullname" . -}}
 {{- $drainArgs := include "humagen.drainArgs" . -}}
 apiVersion: apps/v1

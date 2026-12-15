@@ -20,6 +20,9 @@
 {{- if has (include "humagen.blobsKind" .) (list "disk" "memory") }}
 {{- fail "more than one server replica needs shared blobs (system.spec.blobs.kind s3 or gcs): each pod's disk is its own" }}
 {{- end }}
+{{- if ne (include "humagen.sharedFiles" .) "true" }}
+{{- fail "more than one server replica needs a session's working files where every pod reads them: an isolated sandbox (system.spec.sandbox.kind docker, the default, or local) keeps them in the pod that ran the turn; set system.spec.execution.isolated_working_files=true, or sandbox.kind unisolated" }}
+{{- end }}
 {{- end }}
 {{- $drainArgs := include "humagen.drainArgs" . -}}
 apiVersion: apps/v1

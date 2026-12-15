@@ -23,8 +23,11 @@ development:
 # request, delivery and the observer share work through consumer groups, and
 # the work done once per deployment runs on one elected leader, so more than
 # one is safe. With more than one, keep blobs off the ReadWriteOnce disk (s3 or
-# gcs), and keep the bus on Postgres: the chart refuses more than one replica
-# with bus.kind: memory. To run turns on more pods, use `worker` below.
+# gcs), keep the bus on Postgres, and with an isolated sandbox set
+# execution.isolated_working_files: the chart refuses more than one replica
+# otherwise. It writes the most processes the release runs (server replicas
+# and workers) into the spec as server.replicas, so each pod refuses the same
+# at start. To run turns on more pods, use `worker` below.
 replicaCount: 1
 
 image:
@@ -155,6 +158,8 @@ system:
     #                   unenforced_pids: true
     #                   resources: {cpu_millis: 1000, memory_bytes: 1073741824}
     #   local       host processes in this pod, not isolated; development only.
+    # Multiple processes using an isolated sandbox require
+    # execution.isolated_working_files: true for shared session files.
     sandbox:
       kind: unisolated
 

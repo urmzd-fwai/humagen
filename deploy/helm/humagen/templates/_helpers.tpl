@@ -107,6 +107,18 @@ same database. A bus kind set in the values wins. */}}
 {{- if and (not $bus.kind) (eq (($spec.stores | default dict).kind | default "") "postgres") -}}
 {{- $_ := set $spec "bus" (merge (dict "kind" "postgres") $bus) -}}
 {{- end -}}
+{{/* Every process reads server.replicas, the processes the release runs on
+these stores and this bus, and refuses at start what it would keep to
+itself (docs/reference/spec.md#process-roles). A larger number in the values
+is kept. */}}
+{{- $processes := include "humagen.processes" . | int -}}
+{{- if gt $processes 1 -}}
+{{- $server := $spec.server | default dict -}}
+{{- if lt (int ($server.replicas | default 0)) $processes -}}
+{{- $_ := set $server "replicas" $processes -}}
+{{- $_ := set $spec "server" $server -}}
+{{- end -}}
+{{- end -}}
 {{- if eq $kind "oidc" -}}
 {{- $oidc := $auth.oidc | default dict -}}
 {{- $_ := required "system.spec.auth.oidc.issuer is required" $oidc.issuer -}}
@@ -245,6 +257,40 @@ that listener, so the probes run inside the pod.
 {{/* The blobs kind the spec selects; humagen's default is disk. */}}
 {{- define "humagen.blobsKind" -}}
 {{- dig "spec" "blobs" "kind" "disk" (.Values.system | default dict) | default "disk" -}}
+{{- end -}}
+
+{{/* How many humagen processes the release runs at most on these stores and
+this bus: the server's replicas (replicaCount, or autoscaling.maxReplicas
+with the autoscaler on) and the workers' (worker.replicas, or
+worker.keda.maxReplicaCount with KEDA on), at least one of each that runs. */}}
+{{- define "humagen.processes" -}}
+{{- $hpa := .Values.autoscaling | default dict -}}
+{{- $servers := int .Values.replicaCount -}}
+{{- if $hpa.enabled -}}
+{{- $servers = int $hpa.maxReplicas -}}
+{{- end -}}
+{{- $workers := 0 -}}
+{{- $w := .Values.worker | default dict -}}
+{{- if $w.enabled -}}
+{{- $k := $w.keda | default dict -}}
+{{- if $k.enabled -}}
+{{- $workers = int ($k.maxReplicaCount | default 1) -}}
+{{- else -}}
+{{- $workers = int ($w.replicas | default 1) -}}
+{{- end -}}
+{{- $workers = max $workers 1 -}}
+{{- end -}}
+{{- add (max $servers 1) $workers -}}
+{{- end -}}
+
+{{/* "true" when a session's working files are where every pod reads them:
+tools run in the pod (sandbox.kind unisolated), or an isolated sandbox keeps
+them as versioned files (execution.isolated_working_files). humagen's
+default sandbox is docker, which isolates. */}}
+{{- define "humagen.sharedFiles" -}}
+{{- $sys := .Values.system | default dict -}}
+{{- $sandbox := dig "spec" "sandbox" "kind" "docker" $sys | default "docker" -}}
+{{- if or (eq $sandbox "unisolated") (dig "spec" "execution" "isolated_working_files" false $sys) -}}true{{- end -}}
 {{- end -}}
 
 {{/* The stores kind the spec selects; humagen's default is memory. */}}

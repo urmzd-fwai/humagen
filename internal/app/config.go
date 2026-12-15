@@ -19,6 +19,7 @@ import (
 
 	"github.com/urmzd/humagen-sdk/orchestration/bus"
 	"github.com/urmzd/humagen-sdk/orchestration/event"
+	"github.com/urmzd/humagen-sdk/orchestration/isolation"
 	"github.com/urmzd/humagen-sdk/orchestration/runtime"
 	"github.com/urmzd/humagen-sdk/orchestration/turn/native"
 	"github.com/urmzd/humagen/pkg/toolprovider"
@@ -27,11 +28,13 @@ import (
 	"github.com/urmzd/humagen/internal/platform"
 	"github.com/urmzd/humagen/internal/wire"
 	"github.com/urmzd/humagen/pkg/auth"
+	"github.com/urmzd/humagen/pkg/blob"
 	"github.com/urmzd/humagen/pkg/clients"
 	"github.com/urmzd/humagen/pkg/credref"
 	"github.com/urmzd/humagen/pkg/projects"
 	"github.com/urmzd/humagen/pkg/settings"
 	"github.com/urmzd/humagen/pkg/spec"
+	"github.com/urmzd/humagen/pkg/state"
 )
 
 // Factory builds a registered kind from its block. What it returns depends on
@@ -369,18 +372,42 @@ func openBus(ctx context.Context, o Options, l loaded, kind string, backends pla
 	}
 }
 
-// checkReplicas refuses a deployment of more than one replica on the
-// in-memory bus, which a nil bus means to the platform. It runs at start,
-// on the bus that was opened, because the flags and $HUMAGEN_POSTGRES_URL
-// can choose a bus the spec file does not name.
-func checkReplicas(replicas int, broker bus.Bus) error {
+// opened is what a start opened that its processes may or may not share.
+type opened struct {
+	// broker nil is the in-memory bus, to the platform.
+	broker bus.Bus
+	// state nil is memory stores.
+	state state.Store
+	// blobs nil is a directory under the workspace, on this process's disk.
+	blobs                blob.Store
+	sandbox              isolation.Sandbox
+	isolatedWorkingFiles bool
+}
+
+// shared is what o keeps where every process of the deployment reads it.
+func (o opened) shared() spec.Shared {
+	s := spec.Shared{Bus: o.broker != nil, Stores: o.state != nil, Blobs: true}
+	switch o.blobs.(type) {
+	case nil, *blob.Disk:
+		s.Blobs, s.BlobsKind = false, "disk"
+	case *blob.Memory:
+		s.Blobs, s.BlobsKind = false, "memory"
+	}
+	s.Files = !o.sandbox.Isolated() || o.isolatedWorkingFiles
+	return s
+}
+
+// checkReplicas refuses a deployment of more than one process on anything
+// one process keeps to itself (spec.CheckReplicas): the in-memory bus,
+// memory stores, blobs on its disk or in its memory, and a session's files
+// in an isolated sandbox without execution.isolated_working_files. It runs at
+// start, on what was opened, because the flags and $HUMAGEN_POSTGRES_URL can
+// choose what the spec file does not name.
+func checkReplicas(replicas int, o opened) error {
 	if replicas < 1 {
-		return fmt.Errorf("-replicas=%d: give the number of server processes the deployment runs, 1 or more", replicas)
+		return fmt.Errorf("-replicas=%d: give the number of processes the deployment runs, servers and workers together, 1 or more", replicas)
 	}
-	if broker != nil {
-		return nil
-	}
-	return spec.MemoryBusReplicas(replicas)
+	return spec.CheckReplicas(replicas, o.shared())
 }
 
 // fileExtensions are the Platform documents' models and tools, as the
