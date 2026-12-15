@@ -250,6 +250,11 @@ func (s *slackApp) env(ctx context.Context, url, publicURL string, lookup func(s
 			env = append(env, k+"="+v)
 		}
 	}
+	// A projected Secret belongs to exactly one workspace. Never forward
+	// another team's path into a second Slack process.
+	if path, ok := lookup("SLACK_BOT_TOKEN_FILE_" + s.choice.Team); ok && path != "" {
+		env = append(env, "SLACK_BOT_TOKEN_FILE="+path)
+	}
 	bot, err := s.keys.Resolve(ctx, s.choice.BotToken.Ref)
 	if err != nil {
 		return nil, fmt.Errorf("bot token: %w", err)

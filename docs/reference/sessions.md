@@ -3,9 +3,38 @@
 A session is the conversation people have with agents
 ([Vocabulary](../architecture/vocabulary.md)). `POST /api/v1/sessions` starts
 one; [Conversations](../api/conversations.md) lists the routes. This page
-says where a session's agents work: in the conversation's own working
-directory, with the session's repositories beside it, or in a directory on
-the person's machine.
+says how a session is found by its key, and where a session's agents work:
+in the conversation's own working directory, with the session's
+repositories beside it, or in a directory on the person's machine.
+
+## Session keys and IDs
+
+A session that a place or a parent opens has a key: the place or parent
+session, the agent, and a label. The session's ID comes from its key. The
+Humagen SDK changed how it makes that ID on 2026-12-04, so a session opened
+before then keeps its earlier ID, the key's legacy ID
+(`session.Key.LegacyID`).
+
+One rule decides which session a key names. Opening the key, and every
+lookup by key, use it (`sessionstate.Store.Holder`):
+
+1. The session under the key's ID: a conversation adopted under that ID,
+   else the session opened under it.
+2. If there is none, the session under the key's legacy ID: a conversation
+   adopted under it, else the session opened under it. A legacy adoption
+   whose conversation was removed is ignored.
+3. If there is neither, opening the key starts a session under its ID.
+
+A session found under the legacy ID is used as it is. Nothing is copied
+or renamed, so its history and its runs stay where they are.
+
+Between 2026-12-04 and this rule, opening a key could miss its legacy
+session and start another one under the new ID. Such a key holds two
+sessions. The session under the key's ID is used, because the conversation
+continued there. The legacy session keeps its history, but the key no
+longer opens it. The server logs one warning for each such key, with both
+session IDs and the key. `humagenctl migrate sessions` lists them as
+`key holds a legacy session too`, and changes nothing.
 
 ## Repositories in the sandbox
 

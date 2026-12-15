@@ -31,7 +31,9 @@ import (
 func TestTheSlackAppIsGivenOnlyWhatItNeeds(t *testing.T) {
 	process := map[string]string{
 		"PATH": "/usr/bin", "HOME": "/home/humagen", "HTTPS_PROXY": "http://proxy:3128",
-		"NODE_EXTRA_CA_CERTS": "/etc/ca.pem",
+		"NODE_EXTRA_CA_CERTS":     "/etc/ca.pem",
+		"SLACK_BOT_TOKEN_FILE_T1": "/run/slack/token",
+		"SLACK_BOT_TOKEN_FILE_T2": "/other",
 		// What the server keeps for itself.
 		"HUMAGEN_POSTGRES_URL":       "postgres://humagen:pw@db/humagen",
 		"HUMAGEN_OIDC_CLIENT_SECRET": "the-servers-own-secret",
@@ -68,7 +70,8 @@ func TestTheSlackAppIsGivenOnlyWhatItNeeds(t *testing.T) {
 		got[k] = v
 	}
 	want := map[string]string{
-		"PATH": "/usr/bin", "HOME": "/home/humagen", "HTTPS_PROXY": "http://proxy:3128", "NODE_EXTRA_CA_CERTS": "/etc/ca.pem",
+		"SLACK_BOT_TOKEN_FILE": "/run/slack/token",
+		"PATH":                 "/usr/bin", "HOME": "/home/humagen", "HTTPS_PROXY": "http://proxy:3128", "NODE_EXTRA_CA_CERTS": "/etc/ca.pem",
 		"SLACK_BOT_TOKEN": "xoxb-1", "SLACK_APP_TOKEN": "xapp-1", "SLACK_TEAM_ID": "T1", "SLACK_OPERATORS": "U1,U2",
 		"HUMAGEN_URL": "http://127.0.0.1:8080", "HUMAGEN_TENANT": "acme", "HUMAGEN_PUBLIC_URL": "https://humagen.example.com",
 		"HUMAGEN_OIDC_TOKEN_URL": "https://login.example.com/token", "HUMAGEN_OIDC_CLIENT_ID": "humagen-slack",

@@ -169,7 +169,7 @@ func TestAWorkloadIdentityResponsesModelSendsTheExchangedToken(t *testing.T) {
 	f := newFakeOpenAI(t)
 	u, _ := url.Parse(f.URL)
 	viaFake := openai.WithRequestOptions(option.WithHTTPClient(&http.Client{Transport: toFake{u}}))
-	p, err := openaiAdapter(openai.Config{Identity: id, Model: "gpt-6.2-sol"}, b, viaFake)
+	p, err := openaiAdapter(KindOpenAI, openai.Config{Identity: id, Model: "gpt-6.2-sol"}, b, "", viaFake)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,5 +217,72 @@ func TestEveryBuiltinChainModelTakesARequestWithTools(t *testing.T) {
 				t.Fatal("no request reached the provider")
 			}
 		})
+	}
+}
+
+func TestFireworksUsesOwnCatalog(t *testing.T) {
+	b := spec.ModelDefaults(KindFireworks, spec.ModelBlock{})
+	if b.BaseURL != "https://api.fireworks.ai/inference/v1" || b.Key.Ref != "env:FIREWORKS_API_KEY" {
+		t.Fatalf("defaults: %+v", b)
+	}
+	t.Setenv("OPENAI_ORG_ID", "other")
+	for _, model := range []sdktypes.ModelID{"glm-5p3-flash", "GLM-5P3-FLASH", "accounts/fireworks/models/glm-5p3-flash", "accounts/fireworks/models/GLM-5P3-FLASH", "accounts/custom/deployments/private"} {
+		fake := newFakeOpenAI(t)
+		p, err := openaiAdapter(KindFireworks, openai.Config{APIKey: "test", Model: model}, b, "", openai.WithBaseURL(fake.URL))
+		if err != nil {
+			t.Fatal(err)
+		}
+		caps := p.(sdktypes.CapabilityReporter).Capabilities()
+		want := "accounts/fireworks/models/glm-5p3-flash"
+		if model == "accounts/custom/deployments/private" {
+			want = string(model)
+		} else if !caps.Known || caps.Provider != KindFireworks {
+			t.Fatalf("catalog: %+v", caps)
+		}
+		_ = askWithAToolErr(t, p)
+		call := fake.only(t)
+		if call.body["model"] != want || call.auth != "Bearer test" || call.org != "" || call.path != "/chat/completions" {
+			t.Fatalf("unexpected Fireworks request: %+v", call)
+		}
+		if _, sent := call.body["reasoning_effort"]; sent {
+			t.Fatalf("%s: sent an effort no agent asked for: %+v", model, call.body)
+		}
+	}
+	if checkProviderShape(ModelProvider{Kind: KindFireworks}) == nil {
+		t.Fatal("accepted missing workspace key")
+	}
+	if err := checkProviderShape(ModelProvider{Kind: KindFireworks, KeyStored: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An agent's reasoning effort reaches Fireworks as reasoning_effort when the
+// catalog lists it for the model, and is dropped otherwise: for an effort the
+// model does not take, a custom deployment the catalog does not know, and any
+// kind but fireworks.
+func TestFireworksSendsTheEffortTheCatalogLists(t *testing.T) {
+	b := spec.ModelDefaults(KindFireworks, spec.ModelBlock{})
+	for _, c := range []struct {
+		kind   string
+		model  sdktypes.ModelID
+		effort string
+		want   any
+	}{
+		{KindFireworks, "glm-5p3-flash", "high", "high"},
+		{KindFireworks, "GLM-5P3-FLASH", "low", "low"},
+		{KindFireworks, "glm-5p3-flash", "none", nil},
+		{KindFireworks, "glm-5p3-flash", "", nil},
+		{KindFireworks, "accounts/custom/deployments/private", "high", nil},
+		{KindOpenAI, "gpt-5-mini", "high", nil},
+	} {
+		fake := newFakeOpenAI(t)
+		p, err := openaiAdapter(c.kind, openai.Config{APIKey: "test", Model: c.model}, b, c.effort, openai.WithBaseURL(fake.URL))
+		if err != nil {
+			t.Fatalf("%s %s %q: %v", c.kind, c.model, c.effort, err)
+		}
+		_ = askWithAToolErr(t, p)
+		if got := fake.only(t).body["reasoning_effort"]; got != c.want {
+			t.Errorf("%s %s %q: reasoning_effort = %v, want %v", c.kind, c.model, c.effort, got, c.want)
+		}
 	}
 }

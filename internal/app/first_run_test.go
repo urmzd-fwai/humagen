@@ -295,3 +295,14 @@ func (l *lockedBuffer) String() string {
 	defer l.mu.Unlock()
 	return l.b.String()
 }
+
+func TestSetupOmitsOptInFireworks(t *testing.T) {
+	for _, preset := range modelPresets {
+		if preset.kind == "fireworks" {
+			t.Fatal("Fireworks alone cannot start the built-in agent")
+		}
+	}
+	if slices.Contains(modelKeysSet(func(string) string { return "set" }), "FIREWORKS_API_KEY") {
+		t.Fatal("first run must not enable Fireworks automatically")
+	}
+}

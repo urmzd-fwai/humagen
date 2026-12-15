@@ -6,10 +6,13 @@ export const POLICY = "policy";
 /** The most fallbacks a chain may hold. The platform refuses more. */
 export const MAX_FALLBACKS = 4;
 
+const fireworksFlash = "glm-5p3-flash";
+
 /** A model each provider kind starts on when picked. */
 export const defaultModel: Record<string, string> = {
   anthropic: "claude-sonnet-5-5",
   openai: "gpt-6.2-sol",
+  fireworks: fireworksFlash,
 };
 
 /** A provider as a person picks it: its name, the models offered under it, and a note. */
@@ -40,6 +43,14 @@ export const providerCatalog: ProviderInfo[] = [
     name: "OpenAI",
     hint: "Or a server that speaks its API",
     models: [{ id: "gpt-6.2-sol", name: "GPT-6.2 Sol" }],
+  },
+  {
+    id: "fireworks",
+    name: "Fireworks",
+    models: [
+      { id: fireworksFlash, name: "GLM 5.3 Flash" },
+      { id: "kimi-k3p1-pro", name: "Kimi K3.1 Pro" },
+    ],
   },
   {
     id: "google",

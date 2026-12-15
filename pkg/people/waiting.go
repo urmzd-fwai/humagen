@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/urmzd/humagen/pkg/state"
@@ -24,8 +27,11 @@ const waitingNamespace = "people.waiting"
 
 // Bounds on the people a workspace keeps waiting.
 const (
-	// MaxWaiting is the most people a workspace keeps waiting. A new one
-	// past it takes the place of whoever signed in longest ago.
+	// MaxWaiting is the most people a workspace keeps waiting by default
+	// (Limits.Waiting, workspace.limits.waiting). Up to the limit everyone
+	// stays. At it, a new one takes the place of someone not seen within
+	// WaitingFor, who is no longer listed anyway, and only when there is
+	// none, of whoever signed in longest ago (Wait).
 	MaxWaiting = 50
 	// WaitingFor is how long someone stays listed after they last signed in
 	// with no role.
@@ -49,6 +55,17 @@ func (w Waiting) ShownSubject() string { return Person{Subject: w.Subject}.Shown
 // Wait records that subject signed in, named name, holding no role. A
 // sighting within Quiet of the last one that changes nothing writes nothing,
 // so it is cheap on every request.
+//
+// A new person waiting is always listed. With the tenant's waiting limit
+// already kept, someone makes room: first whoever has not signed in within
+// WaitingFor, who is no longer listed anyway, and only when everyone kept
+// is recent, whoever signed in longest ago, which is logged. The newest
+// person is the one an admin is most likely about to grant, so refusing
+// them would hide exactly the person being let in; whoever made room is
+// listed again the next time they sign in.
+//
+// A new person waiting reads everyone kept: the waiting limit bounds that
+// read, so raising it makes each new person waiting read more.
 func (s *Store) Wait(tenantName, subject, name string, when time.Time) error {
 	if !validSubject(subject) {
 		return fmt.Errorf("%w: a subject is one line of at most %d characters", ErrInvalid, MaxSubject)
@@ -72,30 +89,38 @@ func (s *Store) Wait(tenantName, subject, name string, when time.Time) error {
 			}
 			return nil
 		}
-		held, err := s.waitingRecords(c, tenantName)
+		most := s.limitsOf(tenantName).Waiting
+		held, err := s.waitingRecords(c, tenantName, state.MaxConfiguredLimit)
 		if err != nil {
 			return err
 		}
 		ops := []state.Op{put(tenantName, subject, Waiting{Subject: subject, Name: name, FirstSeen: when, SeenAt: when}, 0)}
-		if len(held) >= MaxWaiting {
-			// Whoever signed in longest ago makes room.
+		recent := false
+		if len(held) >= most {
 			oldest := slices.MinFunc(held, func(a, b waitingRecord) int { return a.w.SeenAt.Compare(b.w.SeenAt) })
+			recent = when.Sub(oldest.w.SeenAt) <= WaitingFor
 			ops = append(ops, state.DeleteAt(tenantName, oldest.w.Subject, oldest.version))
 		}
 		if err := s.st.Write(c, waitingNamespace, ops...); err != nil {
 			return writeErr(err)
+		}
+		if recent {
+			slog.Warn("people: the waiting list is full, so whoever signed in longest ago left it; raise workspace.limits.waiting or grant the people waiting a role",
+				"tenant", tenantName, "limit", most)
 		}
 		return nil
 	})
 }
 
 // Waiting lists a workspace's people waiting at now, whoever signed in most
-// recently first: at most MaxWaiting, each seen within WaitingFor, leaving
-// out anyone the directory has seen holding a role since.
+// recently first: at most the tenant's waiting limit, each seen within
+// WaitingFor, leaving out anyone the directory has seen holding a role
+// since. It reads everyone kept, as the order is by when each last signed
+// in.
 func (s *Store) Waiting(tenantName string, now time.Time) ([]Waiting, error) {
 	c, cancel := ctx()
 	defer cancel()
-	held, err := s.waitingRecords(c, tenantName)
+	held, err := s.waitingRecords(c, tenantName, state.MaxConfiguredLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -133,6 +158,49 @@ func (s *Store) Waiting(tenantName string, now time.Time) ([]Waiting, error) {
 	return out, nil
 }
 
+// WaitingPage is one page of Waiting: at most limit people (at most
+// MaxPage, which is also the page when it is zero), starting after the
+// cursor before, "" for the first page. next is the cursor of the page
+// after it, "" when there is none, and total is how many are waiting in
+// all. The cursor contains the last timestamp and the number already
+// returned at that time. It carries no value derived from a person's identity.
+func (s *Store) WaitingPage(tenantName string, now time.Time, limit int, before string) (page []Waiting, next string, total int, err error) {
+	if limit <= 0 || limit > MaxPage {
+		limit = MaxPage
+	}
+	all, err := s.Waiting(tenantName, now)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	start := 0
+	if before != "" {
+		nanos, index, ok := strings.Cut(before, ".")
+		n, e1 := strconv.ParseInt(nanos, 10, 64)
+		skip, e2 := strconv.Atoi(index)
+		if !ok || e1 != nil || e2 != nil || skip < 1 {
+			return nil, "", 0, fmt.Errorf("%w: invalid waiting cursor", ErrInvalid)
+		}
+		at := time.Unix(0, n)
+		for start < len(all) && all[start].SeenAt.After(at) {
+			start++
+		}
+		for start < len(all) && skip > 0 && all[start].SeenAt.Equal(at) {
+			start++
+			skip--
+		}
+	}
+	end := min(start+limit, len(all))
+	if end < len(all) {
+		at := all[end-1].SeenAt
+		first := end - 1
+		for first > 0 && all[first-1].SeenAt.Equal(at) {
+			first--
+		}
+		next = strconv.FormatInt(at.UnixNano(), 10) + "." + strconv.Itoa(end-first)
+	}
+	return all[start:end], next, len(all), nil
+}
+
 // waitingRecord is a person waiting as kept, with the version they were
 // read at.
 type waitingRecord struct {
@@ -140,20 +208,28 @@ type waitingRecord struct {
 	version int64
 }
 
-// waitingRecords reads every person a tenant keeps waiting, at most
-// MaxWaiting and a few a write in flight may add.
-func (s *Store) waitingRecords(c context.Context, tenantName string) ([]waitingRecord, error) {
-	recs, _, err := s.st.List(c, waitingNamespace, tenantName, state.Query{Limit: 2 * MaxWaiting})
-	if err != nil {
-		return nil, fmt.Errorf("people: read: %w", err)
-	}
-	out := make([]waitingRecord, 0, len(recs))
-	for _, r := range recs {
-		var w Waiting
-		if err := json.Unmarshal(r.Value, &w); err != nil || w.Subject != r.Key {
-			return nil, errors.Join(ErrInvalid, fmt.Errorf("people: %q is not someone waiting", r.Key))
+// waitingRecords reads every person a tenant keeps waiting, a page at a
+// time: at most most, and as many again as writes in flight may add, since
+// two new people waiting at once may both find room.
+func (s *Store) waitingRecords(c context.Context, tenantName string, most int) ([]waitingRecord, error) {
+	var out []waitingRecord
+	after := ""
+	for len(out) < 2*most {
+		recs, next, err := s.st.List(c, waitingNamespace, tenantName, state.Query{After: after, Limit: min(2*most-len(out), state.MaxList)})
+		if err != nil {
+			return nil, fmt.Errorf("people: read: %w", err)
 		}
-		out = append(out, waitingRecord{w: w, version: r.Version})
+		for _, r := range recs {
+			var w Waiting
+			if err := json.Unmarshal(r.Value, &w); err != nil || w.Subject != r.Key {
+				return nil, errors.Join(ErrInvalid, fmt.Errorf("people: %q is not someone waiting", r.Key))
+			}
+			out = append(out, waitingRecord{w: w, version: r.Version})
+		}
+		if next == "" {
+			break
+		}
+		after = next
 	}
 	return out, nil
 }

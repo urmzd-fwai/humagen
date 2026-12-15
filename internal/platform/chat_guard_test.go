@@ -32,7 +32,7 @@ func TestGuardedFactoriesRequireGuardBeforeReadingKeys(t *testing.T) {
 	if err := (&ProtectedChat{}).configure(&cfg); err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range []string{"openai", "anthropic", "google", "groq"} {
+	for _, kind := range []string{"openai", "anthropic", "google", "groq", "fireworks"} {
 		build := cfg.ModelKinds.Build(kind, kind, spec.ModelBlock{}, func(context.Context) (string, error) {
 			t.Fatal("read a key before guard configuration")
 			return "", nil

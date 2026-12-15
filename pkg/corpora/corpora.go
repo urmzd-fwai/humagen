@@ -14,6 +14,7 @@ package corpora
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,7 +28,8 @@ import (
 	"github.com/urmzd/humagen/pkg/state"
 )
 
-// Bounds on one workspace's corpora.
+// Bounds on one workspace's corpora. MaxCorpora is the default of a
+// workspace's limit (WithLimit, workspace.limits.corpora).
 const (
 	MaxCorpora     = 200
 	MaxMembers     = 50
@@ -255,7 +257,7 @@ type record struct {
 //
 //	c/<name>  a corpus
 //	h         a stamp every new corpus moves, so two processes creating
-//	          corpora at once cannot both count under MaxCorpora
+//	          corpora at once cannot both count under the limit
 const (
 	namespace = "corpora"
 	headKey   = "h"
@@ -269,6 +271,27 @@ func key(name string) string { return prefix + name }
 type Store struct {
 	kept *state.Table[record]
 	dir  *state.Tenants
+	// limit is each tenant's most corpora, nil for MaxCorpora.
+	limit func(tenant string) int
+}
+
+// Option configures a Store.
+type Option func(*Store)
+
+// WithLimit gives each tenant a most corpora of its own: fn returns it, and
+// zero keeps MaxCorpora. Listing a tenant's corpora reads every one, so the
+// limit bounds that read, and raising it makes every list read more. fn must
+// be cheap and must not call the store.
+func WithLimit(fn func(tenant string) int) Option {
+	return func(s *Store) { s.limit = fn }
+}
+
+// most is a tenant's most corpora.
+func (s *Store) most(tenant string) int {
+	if s.limit == nil {
+		return MaxCorpora
+	}
+	return cmp.Or(s.limit(tenant), MaxCorpora)
 }
 
 // New returns a store in this process's memory.
@@ -282,7 +305,7 @@ func New() *Store {
 
 // Open returns a store on st, which may be shared with other processes. A
 // nil st keeps corpora in this process's memory.
-func Open(st state.Store) (*Store, error) {
+func Open(st state.Store, opts ...Option) (*Store, error) {
 	if st == nil {
 		st = state.NewMemory()
 	}
@@ -290,7 +313,11 @@ func Open(st state.Store) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("corpora: tenants: %w", err)
 	}
-	return &Store{kept: state.NewTable[record](st, namespace), dir: dir}, nil
+	s := &Store{kept: state.NewTable[record](st, namespace), dir: dir}
+	for _, o := range opts {
+		o(s)
+	}
+	return s, nil
 }
 
 // EachTenant calls fn for every tenant that has ever made a corpus.
@@ -337,7 +364,7 @@ func (s *Store) Get(tenant, name string) (Corpus, error) {
 
 // List reads a tenant's corpora by name.
 func (s *Store) List(tenant string) ([]Corpus, error) {
-	items, err := s.kept.All(tenant, prefix, MaxCorpora+1)
+	items, err := s.kept.All(tenant, prefix, state.MaxConfiguredLimit+1)
 	if err != nil {
 		return nil, err
 	}
@@ -367,7 +394,7 @@ func (s *Store) Containing(tenant string, m Member) ([]string, error) {
 }
 
 // Create adds a corpus. It fails with ErrExists when the name is taken and
-// ErrLimit at MaxCorpora.
+// ErrLimit at the tenant's limit.
 func (s *Store) Create(tenant string, c Corpus, at time.Time) (Corpus, error) {
 	if tenant == "" {
 		return Corpus{}, fmt.Errorf("%w: no tenant", ErrInvalid)
@@ -394,12 +421,13 @@ func (s *Store) Create(tenant string, c Corpus, at time.Time) (Corpus, error) {
 		} else if !errors.Is(err, state.ErrNotFound) {
 			return err
 		}
-		have, err := s.kept.All(tenant, prefix, MaxCorpora+1)
+		most := s.most(tenant)
+		have, err := s.kept.All(tenant, prefix, most+1)
 		if err != nil {
 			return err
 		}
-		if len(have) >= MaxCorpora {
-			return fmt.Errorf("%w: at most %d corpora", ErrLimit, MaxCorpora)
+		if len(have) >= most {
+			return fmt.Errorf("%w: at most %d corpora", ErrLimit, most)
 		}
 		b := s.kept.Batch()
 		b.Create(tenant, key(c.Name), record{Corpus: &c})

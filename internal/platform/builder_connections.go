@@ -11,6 +11,7 @@ import (
 	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/personctx"
 	"github.com/urmzd/humagen/pkg/prompts"
+	"github.com/urmzd/humagen/pkg/toolprovider"
 )
 
 const (
@@ -68,9 +69,9 @@ func (p *Platform) connectionsOffered(t *ToolTurn) error {
 }
 
 func (p *Platform) builderConnectionsTool(req runtime.Request, connect bool) types.Tool {
-	name, description := ToolConnections, "List connection presets, current consent and which personal plugins still need tool review. Use this to diagnose missing Slack, Drive, Calendar or cloud tools. A reviewed list does not prove a live call succeeded."
+	name, description := ToolConnections, "List connection presets, current consent and which personal plugins still need tool review. Pass a provider id to see its reviewed MCP tool names and classes. This saved list does not prove live availability or grant access."
 	required := []string{}
-	params := map[string]string{}
+	params := map[string]string{"provider": "Optional connection preset id for a detailed inventory"}
 	if connect {
 		name, description = ToolConnect, "Prepare a secure connection link for the current person. They must open the link and explicitly authorize access in the browser."
 		required = []string{"provider"}
@@ -85,7 +86,7 @@ func (p *Platform) builderConnectionsTool(req runtime.Request, connect bool) typ
 		if connect {
 			out, err = p.BeginConnection(ctx, who, arg(args, "provider"))
 		} else {
-			out, err = p.connectionToolStatus(who)
+			out, err = p.connectionToolStatus(who, strings.TrimSpace(arg(args, "provider")))
 		}
 		if err != nil {
 			return "", err
@@ -100,12 +101,19 @@ func (p *Platform) builderConnectionsTool(req runtime.Request, connect bool) typ
 	}}
 }
 
+type reviewedTool struct {
+	Name  string             `json:"name"`
+	Class toolprovider.Class `json:"class"`
+}
+
 type connectionToolStatus struct {
+	Reviewed  []reviewedTool `json:"reviewed_tools,omitempty"`
+	Truncated bool           `json:"truncated,omitempty"`
 	ConnectionPreset
 	ToolReview string `json:"tool_review,omitempty"`
 }
 
-func (p *Platform) connectionToolStatus(who auth.Principal) ([]connectionToolStatus, error) {
+func (p *Platform) connectionToolStatus(who auth.Principal, provider string) ([]connectionToolStatus, error) {
 	presets, err := p.ConnectionPresets(who)
 	if err != nil {
 		return nil, err
@@ -116,21 +124,51 @@ func (p *Platform) connectionToolStatus(who auth.Principal) ([]connectionToolSta
 	}
 	out := make([]connectionToolStatus, 0, len(presets))
 	for _, preset := range presets {
-		out = append(out, connectionToolStatus{ConnectionPreset: preset, ToolReview: toolReviewStatus(preset, own.ToolServers)})
+		if provider != "" && provider != preset.ID {
+			continue
+		}
+		out = append(out, reviewedConnection(preset, own.ToolServers, provider != ""))
 	}
 	return out, nil
 }
 
-func toolReviewStatus(preset ConnectionPreset, servers []personctx.ToolServer) string {
+// Use the saved review only. Listing a connection must never contact its MCP
+// or disclose credentials, schemas or instructions from tool descriptions.
+func reviewedConnection(preset ConnectionPreset, servers []personctx.ToolServer, detail bool) connectionToolStatus {
+	status := connectionToolStatus{ConnectionPreset: preset}
 	if preset.Kind != "oauth" || !preset.Available || !preset.Connected || preset.ReconnectRequired {
-		return ""
+		return status
 	}
+	status.ToolReview = "required"
+	// A review can cover multiple servers. Bound the encoded inventory even
+	// when a server advertises unusually long tool names.
+	remaining := 8000
+	seen := map[reviewedTool]bool{}
 	for _, server := range servers {
-		if server.OAuth == preset.ID && server.URL == preset.Endpoint && len(server.Tools) > 0 {
-			return "reviewed"
+		if server.OAuth != preset.ID || server.URL != preset.Endpoint || len(server.Tools) == 0 {
+			continue
+		}
+		status.ToolReview = "reviewed"
+		if !detail {
+			return status
+		}
+		for _, tool := range server.Tools {
+			entry := reviewedTool{Name: tool.Name, Class: tool.Class}
+			if seen[entry] {
+				continue
+			}
+			raw, _ := json.Marshal(entry)
+			cost := requestBytes(string(raw)) + 1
+			if cost > remaining {
+				status.Truncated = true
+				continue
+			}
+			remaining -= cost
+			seen[entry] = true
+			status.Reviewed = append(status.Reviewed, entry)
 		}
 	}
-	return "required"
+	return status
 }
 
 // sharedPromptApproval is the approval the tools that change shared

@@ -2,7 +2,7 @@
   "display_information": {
     "name": "Humagen",
     "description": "Mention @Humagen in any channel, thread or DM. It brings in the right agents and answers where you asked.",
-    "long_description": "Humagen puts your workspace's agents in Slack. Mention @Humagen in a channel, a thread or a direct message. It brings in the agents that fit the question and answers in the thread where you asked.\n\n*How to ask*\n@Humagen [your question or task]\n\n*Example*\n@Humagen summarize this thread and list the open questions\n\nAnswers stream in as the agents work, and a Stop button ends a run early. Attach files, images or a voice clip and the agents read them. Use the \"Ask about this\" shortcut on any message to get an answer in that message's thread.\n\nThe Home tab shows what is waiting on you and what is new in your projects. Like or dislike an answer to say how it did.",
+    "long_description": "Humagen puts your workspace's agents in Slack. Mention @Humagen in a channel, a thread or a direct message. It brings in the agents that fit the question and answers in the thread where you asked.\n\n*How to ask*\n@Humagen [your question or task]\n\n*Example*\n@Humagen summarize this thread and list the open questions\n\nDirect messages stream as the agents work. In channels, the app shows progress and posts one final answer. Use Stop to end a run early. Attach files, images or a voice clip and the agents read them.\n\nThe Home tab shows what is waiting on you and what is new in your projects. Like or dislike an answer to say how it did.",
     "background_color": "#2b50c8"
   },
   "features": {
@@ -16,14 +16,6 @@
       "display_name": "Humagen",
       "always_online": true
     },
-    "shortcuts": [
-      {
-        "name": "Ask about this",
-        "type": "message",
-        "callback_id": "aui_ask_about",
-        "description": "Answers in this message's thread, with the message as the question."
-      }
-    ],
     "agent_view": {
       "agent_description": "Ask anything. Humagen brings in the right agents and answers here.",
       "suggested_prompts": []
@@ -35,9 +27,9 @@
         "app_mentions:read",
         "assistant:write",
         "channels:history",
+        "channels:read",
         "chat:write",
         "chat:write.customize",
-        "commands",
         "groups:history",
         "im:history",
         "mpim:history",

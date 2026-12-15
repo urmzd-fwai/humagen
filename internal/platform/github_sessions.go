@@ -202,7 +202,7 @@ func (p *Platform) acceptGitHubConversation(ctx context.Context, tag event.Envel
 // what it holds where it is, and the surface finds the new one from then
 // on (threads.Rehome).
 func (p *Platform) githubSession(ctx context.Context, tag event.Envelope, project, place string, sf threads.Surface, person string) (threads.Thread, error) {
-	got, held, ok, found, err := p.githubSessionAt(tag.Tenant, place, project, sf)
+	got, held, ok, found, err := p.githubSessionAt(ctx, tag.Tenant, place, project, sf)
 	if err != nil || ok {
 		return got, err
 	}
@@ -217,7 +217,7 @@ func (p *Platform) githubSession(ctx context.Context, tag event.Envelope, projec
 // there is one (ok): the session the surface finds when it is project's,
 // else the one at project's key (githubKey) for the agent owning the
 // session the surface finds. held is what the surface finds (found).
-func (p *Platform) githubSessionAt(tenant, place, project string, sf threads.Surface) (got, held threads.Thread, ok, found bool, err error) {
+func (p *Platform) githubSessionAt(ctx context.Context, tenant, place, project string, sf threads.Surface) (got, held threads.Thread, ok, found bool, err error) {
 	held, found, err = p.Threads.BySurface(tenant, sf)
 	if err != nil || !found {
 		return threads.Thread{}, held, false, found, err
@@ -226,7 +226,7 @@ func (p *Platform) githubSessionAt(tenant, place, project string, sf threads.Sur
 		return held, held, true, true, nil
 	}
 	if held.Session != nil && held.Session.Agent != "" {
-		if th, err := p.Threads.Get(tenant, githubKey(tenant, place, held.Session.Agent, project, githubOwner).ID()); err == nil && githubSessionIs(th, project, sf) {
+		if th, err := p.threadAtKey(ctx, tenant, githubKey(tenant, place, held.Session.Agent, project, githubOwner)); err == nil && githubSessionIs(th, project, sf) {
 			return th, held, true, true, nil
 		}
 	}
@@ -247,7 +247,7 @@ func githubSessionIs(th threads.Thread, project string, sf threads.Surface) bool
 // still finds, or else the place's root at its unlabelled key for owner
 // (one the API itself started), when who reads it. A run posted there is
 // filed in that root's project.
-func (p *Platform) githubPlaceSession(who auth.Principal, place, owner string, c *clients.Client) (threads.Thread, error) {
+func (p *Platform) githubPlaceSession(ctx context.Context, who auth.Principal, place, owner string, c *clients.Client) (threads.Thread, error) {
 	at, err := address.Parse(place)
 	if err != nil || at.Connector != runs.OriginGitHub || len(at.Path) != 3 {
 		return threads.Thread{}, threads.ErrNotFound
@@ -266,7 +266,7 @@ func (p *Platform) githubPlaceSession(who auth.Principal, place, owner string, c
 	var earlier []threads.Thread
 	for _, cl := range serving {
 		sf := threads.Surface{Client: cl.ID, Channel: at.Workspace + "/" + at.Path[0], TS: at.Path[1] + "/" + at.Path[2]}
-		got, held, ok, found, err := p.githubSessionAt(who.Tenant, place, cl.HomeOf().Project, sf)
+		got, held, ok, found, err := p.githubSessionAt(ctx, who.Tenant, place, cl.HomeOf().Project, sf)
 		switch {
 		case err != nil:
 			keyed = true // what cannot be read may be keyed: no earlier root is taken
@@ -285,7 +285,7 @@ func (p *Platform) githubPlaceSession(who auth.Principal, place, owner string, c
 		return threads.Thread{}, threads.ErrNotFound
 	}
 	if owner != "" {
-		if th, err := p.Threads.Get(who.Tenant, session.Key{Tenant: who.Tenant, Parent: place, Agent: owner}.ID()); err == nil {
+		if th, err := p.threadAtKey(ctx, who.Tenant, session.Key{Tenant: who.Tenant, Parent: place, Agent: owner}); err == nil {
 			earlier = append(earlier, th)
 		}
 	}

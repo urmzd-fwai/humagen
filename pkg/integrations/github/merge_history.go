@@ -55,9 +55,12 @@ type publicPull struct {
 	Number   int
 	Title    string
 	Merged   bool
-	At       time.Time          `json:"merged_at"`
-	MergedBy struct{ ID int64 } `json:"merged_by"`
-	Base     struct {
+	At       time.Time `json:"merged_at"`
+	MergedBy struct {
+		ID    int64
+		Login string
+	} `json:"merged_by"`
+	Base struct {
 		Repo struct {
 			Name    string `json:"full_name"`
 			Private *bool

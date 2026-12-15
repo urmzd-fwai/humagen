@@ -145,12 +145,12 @@ func TestTwoProcessesConvertOnce(t *testing.T) {
 
 func count(t *testing.T, st state.Store, tenant string) int {
 	t.Helper()
-	raw, err := st.Get(t.Context(), "read-audit", tenant, "count")
+	s, err := readaudit.Open(st)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var n int
-	if err := json.Unmarshal(raw, &n); err != nil {
+	n, _, err := s.Held(tenant)
+	if err != nil {
 		t.Fatal(err)
 	}
 	return n
