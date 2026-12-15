@@ -19,13 +19,19 @@ import (
 // last record. The audit is ordered newest first, then by ID from the
 // highest, so the next page holds what sorts after both.
 type AuditCursor struct {
-	At time.Time
-	ID string
+	// WindowEnd pins the original default upper bound across requests.
+	WindowEnd time.Time
+	At        time.Time
+	ID        string
 }
 
 // String is the cursor as a client passes it back: opaque, URL safe.
 func (c AuditCursor) String() string {
-	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(c.At.UnixNano(), 10) + ":" + c.ID))
+	data := strconv.FormatInt(c.At.UnixNano(), 10) + ":" + c.ID
+	if !c.WindowEnd.IsZero() {
+		data = "v2:" + strconv.FormatInt(c.WindowEnd.UnixNano(), 10) + ":" + data
+	}
+	return base64.RawURLEncoding.EncodeToString([]byte(data))
 }
 
 // ParseAuditCursor reads a cursor String wrote. Anything else is
@@ -35,12 +41,23 @@ func ParseAuditCursor(raw string) (AuditCursor, error) {
 	if err != nil || len(raw) > 512 {
 		return AuditCursor{}, audit.ErrInvalid
 	}
-	at, id, found := strings.Cut(string(b), ":")
+	var end time.Time
+	data := string(b)
+	if rest, ok := strings.CutPrefix(data, "v2:"); ok {
+		e, tail, found := strings.Cut(rest, ":")
+		ns, err := strconv.ParseInt(e, 10, 64)
+		if !found || err != nil {
+			return AuditCursor{}, audit.ErrInvalid
+		}
+		end = time.Unix(0, ns).UTC()
+		data = tail
+	}
+	at, id, found := strings.Cut(data, ":")
 	n, err := strconv.ParseInt(at, 10, 64)
 	if !found || err != nil || id == "" {
 		return AuditCursor{}, audit.ErrInvalid
 	}
-	return AuditCursor{At: time.Unix(0, n).UTC(), ID: id}, nil
+	return AuditCursor{WindowEnd: end, At: time.Unix(0, n).UTC(), ID: id}, nil
 }
 
 // after reports whether a record at at with id sorts after the cursor: the

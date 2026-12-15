@@ -44,8 +44,9 @@ func TestAuditPagesFollowEachOtherWithoutGapsOrRepeats(t *testing.T) {
 				break
 			}
 			// The cursor goes to a client and back.
+			next.WindowEnd = q.To
 			again, err := platform.ParseAuditCursor(next.String())
-			if err != nil || !again.At.Equal(next.At) || again.ID != next.ID {
+			if err != nil || !again.WindowEnd.Equal(q.To) || !again.At.Equal(next.At) || again.ID != next.ID {
 				t.Fatalf("cursor %q read back as %+v: %v", next.String(), again, err)
 			}
 			before = &again

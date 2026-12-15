@@ -57,6 +57,12 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request, who auth.Prin
 			return
 		}
 		before = &c
+		if r.URL.Query().Get("to") == "" && !c.WindowEnd.IsZero() {
+			to = c.WindowEnd
+			if r.URL.Query().Get("from") == "" {
+				from = to.Add(-24 * time.Hour)
+			}
+		}
 	}
 	rows, after, err := s.P.AuditPage(who, audit.Query{From: from, To: to, Limit: limit, Actor: r.URL.Query().Get("actor"), Resource: r.URL.Query().Get("resource")}, before)
 	if err != nil {
@@ -69,6 +75,7 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request, who auth.Prin
 	}
 	var next *string
 	if after != nil {
+		after.WindowEnd = to
 		cursor := after.String()
 		next = &cursor
 	}
