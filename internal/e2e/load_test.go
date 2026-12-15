@@ -358,9 +358,9 @@ type driver struct {
 	stats  *recorder
 	turns  *latencies
 	// What happened to the messages sent, besides how long their turns took.
-	turnsUnseen, turnsUnfinished atomic.Int64
-	signedIn                     atomic.Int64
-	streamDrops                  atomic.Int64
+	turnsCompleted, turnsUnseen, turnsUnfinished atomic.Int64
+	signedIn                                     atomic.Int64
+	streamDrops                                  atomic.Int64
 }
 
 func newDriver(cfg loadConfig, reps []*loadReplica) *driver {
@@ -491,6 +491,9 @@ func (d *driver) run(t *testing.T, model *fakeModel) loadResult {
 	}
 	res.probes, res.probeNote = d.probe(prober)
 	res.verdicts = verdicts(d.cfg.Limits, res.routes, res.people, res.signedIn)
+	if d.cfg.MessageEvery > 0 {
+		res.verdicts = append(res.verdicts, completionVerdict(d.turnsCompleted.Load()))
+	}
 	return res
 }
 
@@ -896,6 +899,9 @@ func (p *person) event(ctx context.Context, e streamEvent) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if e.Run != "" && e.Run == p.awaited && terminal(e.Type) {
+		if e.Type == "run.completed.v1" {
+			p.d.turnsCompleted.Add(1)
+		}
 		p.d.turns.add(time.Since(p.sentAt))
 		p.awaited = ""
 		close(p.answered)

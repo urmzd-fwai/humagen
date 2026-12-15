@@ -750,3 +750,7 @@ func writeLoadReport(w io.Writer, r loadResult) {
 		}
 	}
 }
+
+func completionVerdict(n int64) verdict {
+	return verdict{Name: "Completed turns observed on the stream", Limit: "at least 1", Measured: strconv.FormatInt(n, 10), Pass: n > 0}
+}

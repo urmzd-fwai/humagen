@@ -207,3 +207,9 @@ func TestLoadReportSaysWhatFailed(t *testing.T) {
 		t.Error("the report has an em dash")
 	}
 }
+
+func TestLoadNeedsACompletedTurn(t *testing.T) {
+	if completionVerdict(0).Pass || !completionVerdict(1).Pass {
+		t.Fatal("a messaging workload must observe at least one successful turn")
+	}
+}

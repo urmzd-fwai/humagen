@@ -148,7 +148,7 @@ writes. It also gives each replica's SQL statements per request and its
 connection pool use, read from its `/metrics` ([Metrics](../reference/metrics.md)).
 After the load, it sends ten requests of each route on their own and counts
 the statements each one took. The test fails when a person cannot sign in
-or a threshold is passed. These variables set the thresholds and the traffic:
+or a threshold is passed. When messaging is enabled, at least one person's stream must show a completed turn. A failed or stopped turn does not count. These variables set the thresholds and the traffic:
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
