@@ -171,8 +171,7 @@ type Store struct {
 	notices *notice.Hub[Notice]
 	// announce joins the write that opens a session (AnnounceSessions).
 	announce atomic.Pointer[func(tenant string, t Thread) state.Join]
-	// built holds the tenants whose membership index this process saw
-	// built (Members), so it asks once.
+	// built holds the time of each tenant’s last membership repair.
 	built sync.Map
 	// texts says the state store keeps each message's words beside it
 	// (state.Texts), so a search reads them and no word index is written.
@@ -569,7 +568,7 @@ func (s *Store) open(tenantName string, in Thread, m *Message, at time.Time, reh
 		if cv == 0 && w.texts {
 			// The tenant's first thread: every message it will hold is
 			// written with its text, so there is nothing to build.
-			w.put(tenantName, keyTexts, builtMark{At: at.UTC()})
+			w.put(tenantName, keyTexts, textBuildMark{At: at.UTC()})
 		}
 		w.at(tenantName, threadKey(t.ID), h, 0)
 		w.moved(tenantName, nil, h)

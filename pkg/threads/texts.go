@@ -28,6 +28,10 @@ import (
 // built, the word index is removed. A tenant whose first thread is written
 // by this release is built from the start.
 
+type textBuildMark struct {
+	At time.Time `json:"at"`
+}
+
 // Text build bounds.
 const (
 	// buildThreads is how many threads one step of a build gives texts.
@@ -155,7 +159,7 @@ func (s *Store) BuildTexts(tenantName string) error {
 		return err
 	}
 	w := s.write()
-	w.put(tenantName, keyTexts, builtMark{At: time.Now().UTC()})
+	w.put(tenantName, keyTexts, textBuildMark{At: time.Now().UTC()})
 	w.del(tenantName, keyTextsFrom)
 	if err := w.commit(s); err != nil {
 		return fmt.Errorf("threads: mark texts built: %w", err)
