@@ -130,8 +130,8 @@ func TestTwoReplicas(t *testing.T) {
 		persisted(t, b, run.ID)
 	})
 
-	// Each replica's pool holds at most -postgres-max-conns, and the
-	// replica three connections beside it: the bus's and the notices'
+	// Each replica has a separate lock pool and store pool. The
+	// replica also holds up to three other connections: the bus's and the notices'
 	// LISTEN, and the one its election and every lease share. A follower
 	// asks for the lock on that one connection, not on a new one each time.
 	t.Run("each replica keeps to its connection budget and asks for the lock on one connection", func(t *testing.T) {
@@ -140,9 +140,9 @@ func TestTwoReplicas(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = admin.Close(context.Background()) }()
-		count := func(r *replica) int {
+		count := func(name string) int {
 			var n int
-			if err := admin.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE application_name = $1`, r.appName()).Scan(&n); err != nil {
+			if err := admin.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE application_name = $1`, name).Scan(&n); err != nil {
 				t.Fatal(err)
 			}
 			return n
@@ -167,7 +167,10 @@ func TestTwoReplicas(t *testing.T) {
 		for range 5 {
 			time.Sleep(time.Second)
 			for _, r := range []*replica{a, b} {
-				if n := count(r); n > e2ePoolMax+3 {
+				if n := count("locks:" + r.appName()); n > max(e2ePoolMax, 4) {
+					t.Errorf("replica %s holds %d lock connections, limit %d", r.name, n, max(e2ePoolMax, 4))
+				}
+				if n := count(r.appName()); n > e2ePoolMax+3 {
 					t.Errorf("replica %s holds %d connections, more than its pool's %d and 3", r.name, n, e2ePoolMax)
 				}
 			}

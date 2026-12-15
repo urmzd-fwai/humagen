@@ -38,7 +38,8 @@ import (
 // in.
 //
 // The pool is apart from the stores' pool, so a holder never waits for a
-// connection the code it guards needs. It is as large as the stores' pool,
+// connection the code it guards needs. Its limit matches the store pool
+// with a minimum of four. It
 // opens connections only when they are used, and closes them after a minute
 // idle.
 type Postgres struct {
@@ -67,6 +68,9 @@ func OpenPostgres(ctx context.Context, from *pgxpool.Pool) (*Postgres, error) {
 	cfg.MinConns, cfg.MinIdleConns = 0, 0
 	cfg.MaxConns = max(cfg.MaxConns, 4)
 	cfg.MaxConnIdleTime = idleFor
+	// Separate lock connections from the store pool in pg_stat_activity.
+	params := cfg.ConnConfig.RuntimeParams
+	params["application_name"] = "locks:" + params["application_name"]
 	// A lock's transaction sits idle while the work it guards runs. A
 	// server that ends idle transactions would end the lock with it.
 	cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "0"

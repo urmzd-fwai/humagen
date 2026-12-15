@@ -77,8 +77,8 @@ the chart from `oci://ghcr.io/urmzd/charts`), start with [Install](install.md).
   second service to run. `bus.kind: memory` keeps it in the process. See
   [Storage](../architecture/overview.md#storage). The URL must reach
   Postgres in session mode, never through a pooler in transaction mode, and
-  `stores.postgres.max_conns` sizes each process's pool; each process holds
-  three connections more (see
+  `stores.postgres.max_conns` sizes the store pool. Allow for a separate lock pool
+  and three dedicated connections (see
   [Postgres connections](../reference/spec.md#postgres-connections)).
   **Published files** go to `blobs.kind: disk` (the workspace
   volume), `s3`, any S3-compatible bucket, or `gcs`, Google Cloud Storage

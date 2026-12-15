@@ -82,8 +82,8 @@ system:
     #
     # Each pod's connection pool, server and worker alike (docs/reference/
     # spec.md#postgres-connections). Left out, pool_max_conns in the URL, or
-    # the larger of 4 and the node's CPUs. Each pod holds 3 connections more
-    # than max_conns: keep (server pods + worker pods) x (max_conns + 3),
+    # the larger of 4 and the node's CPUs. Each pod also has a lock pool. Keep
+    # (server pods + worker pods) x (max_conns + max(4, max_conns) + 3),
     # plus one for KEDA, under the database's max_connections.
     #   postgres:
     #     url: {ref: env:HUMAGEN_POSTGRES_URL}

@@ -119,7 +119,7 @@ spec:
     kind: postgres
     postgres:
       url: {ref: env:HUMAGEN_POSTGRES_URL}   # in session mode, never a pooler in transaction mode (Postgres connections)
-      max_conns: 10         # the most connections one process's pool holds; it holds 3 more of its own. Left out: pool_max_conns in the URL, or the larger of 4 and the CPUs
+      max_conns: 10         # the most connections one process's pool holds; budget separately for locks and three dedicated connections. Left out: pool_max_conns in the URL, or the larger of 4 and the CPUs
       min_conns: 2          # connections the pool keeps open while idle. Left out: pool_min_conns in the URL, or none
 
   bus:                      # slot: memory | postgres. Leave it out and it
@@ -1083,7 +1083,12 @@ takes `pool_max_conns` and `pool_min_conns` from the URL when it has them,
 and otherwise pgx's defaults: the larger of 4 and the process's CPUs, and
 none kept open. The stores, the run queue and the bus share the pool.
 
-Each process holds three connections beside its pool:
+Each process uses a second pool for transaction locks. Its limit is
+`max(4, max_conns)`. It opens connections on demand and marks them with
+the prefix `locks:` in `pg_stat_activity`. The separate pool lets a lock
+holder use the stores while other requests wait for locks.
+
+Each process also uses up to three dedicated connections.
 
 | Connection | Held |
 |------------|------|
@@ -1091,12 +1096,12 @@ Each process holds three connections beside its pool:
 | The change notices' LISTEN | while anything watches a store |
 | Elections: the leader's lock and every lease (a Slack app's Socket Mode connection) | for as long as the process campaigns, one however many leases it holds |
 
-So one process opens at most `max_conns + 3` connections, and a deployment
+So one process opens at most `max_conns + max(4, max_conns) + 3` connections, and a deployment
 the sum over its server and worker processes, plus what runs beside them:
 KEDA's scaler, when the chart's `worker.keda` is on, and a scheduled
 directory sync while it runs. Keep that sum under the database's
 `max_connections` less its reserved connections. Four server replicas and
-three workers at `max_conns: 10` open at most 7 x 13 = 91.
+three workers at `max_conns: 10` open at most 7 × 23 = 161.
 
 `HUMAGEN_POSTGRES_URL` must reach Postgres in session mode: directly,
 through the Cloud SQL Auth Proxy, or through a pooler in session mode, such

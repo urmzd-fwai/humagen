@@ -417,7 +417,7 @@ type Mock struct {
 type URLBlock struct {
 	URL *Ref `json:"url"`
 	// MaxConns is the most connections one process's pool holds. Each
-	// process holds three more of its own beside the pool: the bus's
+	// process also uses up to max(4, MaxConns) lock connections, the bus's
 	// LISTEN, the change notices' LISTEN, and the one its leader election
 	// and every lease share. Left out, pool_max_conns in the URL, or else
 	// the larger of 4 and the process's CPUs.
