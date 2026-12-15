@@ -1,5 +1,27 @@
 # Changelog
 
+<!-- sr:release 0.299.0 -->
+## 0.299.0 (2026-12-15)
+
+### Features
+
+- **retention**: apply opt-in session and run retention with consistent totals (#910) ([f78454e](https://github.com/urmzd/humagen/commit/f78454e8384ef393fcc7cda357c4e648a7b53be3))
+- **console**: page alerts and audit records and search corpus readers (#909) ([35e7d2e](https://github.com/urmzd/humagen/commit/35e7d2e38dde1b1bc959381144d31d860321442c))
+- **platform**: coordinate locks and event consumers across replicas (#904) ([682a9ea](https://github.com/urmzd/humagen/commit/682a9eadc72b9c916b5e2fa9ba51d223b43d6cd2))
+- **sandbox**: support opt-in Kubernetes isolation with SDK v0.83.0 (#902) ([54216b7](https://github.com/urmzd/humagen/commit/54216b74905e72497b5c35e957c6e843e443cca7))
+- **scale**: bound replica capacity and test handover under load (#901) ([b7f409f](https://github.com/urmzd/humagen/commit/b7f409ffeefe992c8e6c8dad9792610056614f33))
+
+### Performance
+
+- **runs**: maintain bounded alert windows and run totals (#908) ([36c3b50](https://github.com/urmzd/humagen/commit/36c3b500dbed2db9915a3dcb3409621f628e39c3))
+- **search**: index message and run text with resumable backfill (#907) ([80e69a2](https://github.com/urmzd/humagen/commit/80e69a24ecab4b89e7be9bb615b23e26fcf17425))
+- **sessions**: page membership lists and repair legacy indexes (#906) ([daad823](https://github.com/urmzd/humagen/commit/daad8234dabc21a1ecff16d962a8cb8e4be611f4))
+- **search**: bound Drive reads and index directory lookups (#905) ([8241201](https://github.com/urmzd/humagen/commit/8241201ea93599dc626b80cb90c2ddb632fc0529))
+- **platform**: batch maintenance and deliver notifications by recipient (#903) ([9eef1a4](https://github.com/urmzd/humagen/commit/9eef1a415780c0ef6448fe53c0ce1a833ae29a0c))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.298.0...v0.299.0)
+
+
 <!-- sr:release 0.298.0 -->
 ## 0.298.0 (2026-12-15)
 
