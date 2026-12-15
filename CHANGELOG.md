@@ -1,5 +1,25 @@
 # Changelog
 
+<!-- sr:release 0.298.0 -->
+## 0.298.0 (2026-12-15)
+
+### Features
+
+- **spec**: apply workspace limits after the personal project migration (#897) ([5f0c798](https://github.com/urmzd/humagen/commit/5f0c7981bd6e482621df842027467fa1767ac57d))
+
+### Bug Fixes
+
+- **platform**: retain approval decisions and usage grants across workers (#896) ([b44e5c5](https://github.com/urmzd/humagen/commit/b44e5c5b3696ca44fb38e3140fddbadc2b013436))
+- **audit**: record egress per run and keep headroom under the record cap (#870) ([666ffaf](https://github.com/urmzd/humagen/commit/666ffaf0f9e8f1f2cc009628b7c1e7e1c462f653))
+- **slack**: answer public mentions without personal account access (#895) ([eb8d7af](https://github.com/urmzd/humagen/commit/eb8d7af96be75bf0b3d05ce368f8848f0ded3759))
+
+### Performance
+
+- **console**: apply run events to the lists the console holds (#872) ([b8efc51](https://github.com/urmzd/humagen/commit/b8efc51fa72a4070ee69fdc3dd1970196d4077a4))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.297.1...v0.298.0)
+
+
 <!-- sr:release 0.295.0 -->
 ## 0.295.0 (2026-12-14)
 
