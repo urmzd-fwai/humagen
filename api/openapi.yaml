@@ -11714,12 +11714,13 @@ paths:
         claim, since a grant names no tenant), at most
         `workspace.limits.people` a workspace (5,000 by default).
         `next` is the cursor for the page after this one, or null at the
-        end; pass it back as `before`.
+        end; pass it back as `before`. With `q`, people are ordered by the
+        text they were found at, then by handle.
       x-permission: people:read
       parameters:
         - name: q
           in: query
-          description: Keeps people whose name or handle holds it, ignoring case. Subjects are not searched.
+          description: Keeps people whose name or handle has it where a word starts, ignoring case and accents, so `scu` and `dana s` find Dana Scully and `ully` does not. Subjects are not searched.
           schema: {type: string, maxLength: 100}
         - name: limit
           in: query

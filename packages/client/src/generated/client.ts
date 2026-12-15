@@ -10135,7 +10135,8 @@ subject the policy grants a role to (unless tenants come from a
 claim, since a grant names no tenant), at most
 `workspace.limits.people` a workspace (5,000 by default).
 `next` is the cursor for the page after this one, or null at the
-end; pass it back as `before`.
+end; pass it back as `before`. With `q`, people are ordered by the
+text they were found at, then by handle.
  */
   async listPeople(q?: string, limit?: number, before?: string, view?: "waiting", options?: RequestOptions): Promise<ListPeopleResponse> {
     let path = "/api/v1/people";

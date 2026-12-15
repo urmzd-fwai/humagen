@@ -163,6 +163,9 @@ spec:
       # kind: hashing
       # hashing: {dimensions: 256}   # no model: matches words and word stems, not meaning
 
+  memory:
+    search_cache_bytes: 268435456   # 256 MiB of searched files each server keeps; left out, 128 MiB (Memory search)
+
   speech:                   # slot: none | groq | openai. Left out: none, a voice note stays an attachment no agent hears
     kind: groq              # transcribes voice notes before a run starts (Voice notes)
     groq:
@@ -634,6 +637,21 @@ model or its dimensions computes them again; until then those passages rank
 lexically. If the embedder fails, writes still succeed and search is lexical.
 Search sees exactly the documents it would without vectors: the same sources,
 exclusions, variants and access checks.
+
+### Memory search
+
+`memory.search_cache_bytes` bounds what each server process keeps in memory
+to search memory and files (`memory_search`, `GET /api/v1/memory/search`).
+The process keeps the words and text of each file it searched, by the file's
+content, and drops the least recently searched content first. Content never
+changes under its hash, so a tree changed since the last search reads only
+the files that changed, and content that several trees hold is read once.
+Left out, 128 MiB.
+
+One search reads at most 50 trees and only files of at most 64 KiB. When a
+search reads more than the cache holds, the next search reads again what the
+cache dropped. Raise the setting for drives with many large text files, and
+keep it within the server's memory limit.
 
 ### Voice notes
 

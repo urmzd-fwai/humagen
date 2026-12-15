@@ -302,7 +302,7 @@ func (p *Platform) openStores(cfg Config) error {
 	if _, inMemory := cfg.Blobs.(*blob.Memory); cfg.Blobs != nil && !inMemory {
 		driveBlobs = cfg.Blobs
 	}
-	p.Drive, err = drive.Open(driveState, driveBlobs, drive.WithScreen(memory.Screen), drive.WithClock(p.now))
+	p.Drive, err = drive.Open(driveState, driveBlobs, drive.WithScreen(memory.Screen), drive.WithClock(p.now), drive.WithSearchCache(cfg.MemorySearchCache))
 	keep("drive", err)
 	if err == nil {
 		p.Memory, err = memory.Open(driveState, p.Drive)

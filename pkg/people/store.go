@@ -102,6 +102,9 @@ func Open(st state.Store, opts ...Option) (*Store, error) {
 	if err := s.index(); err != nil {
 		return nil, fmt.Errorf("people: load: %w", err)
 	}
+	if err := s.searchIndex(); err != nil {
+		return nil, fmt.Errorf("people: index search: %w", err)
+	}
 	return s, nil
 }
 
@@ -316,6 +319,7 @@ func (s *Store) Seen(tenantName string, at Sighting, when time.Time) (Person, er
 		default:
 			ops = append(ops, put(tenantName, handleKey(next.Handle), next, hv))
 		}
+		ops = append(ops, searchOps(tenantName, &cur, next)...)
 		if err := s.st.Write(c, namespace, ops...); err != nil {
 			return writeErr(err)
 		}
@@ -359,10 +363,12 @@ func (s *Store) add(c context.Context, tenantName string, at Sighting, name stri
 	if at.Source == SignIn {
 		p.SeenAt = when
 	}
-	err = s.st.Write(c, namespace,
+	ops := append([]state.Op{
 		put(tenantName, at.Subject, p, 0),
 		put(tenantName, handleKey(handle), p, 0),
-		put(tenantName, count, n+1, cv))
+		put(tenantName, count, n+1, cv),
+	}, searchOps(tenantName, nil, p)...)
+	err = s.st.Write(c, namespace, ops...)
 	if err != nil {
 		return Person{}, writeErr(err)
 	}
@@ -417,8 +423,9 @@ func (s *Store) ByHandle(tenantName, handle string) (Person, error) {
 
 // Query is one page of the directory.
 type Query struct {
-	// Q keeps people whose name or handle holds it, ignoring case. Subjects
-	// are not searched: some hold an address.
+	// Q keeps people whose name or handle has it where a word starts in
+	// them, ignoring case and accents: "scu" and "dana s" find Dana Scully,
+	// "ully" does not. Subjects are not searched: some hold an address.
 	Q string
 	// Limit is the most to return: at most MaxPage, which is also the page
 	// when it is zero.
@@ -429,13 +436,10 @@ type Query struct {
 
 // List returns a page of a workspace's people, by handle, and the cursor of
 // the page after it, "" when there is none. A cursor that is not one is
-// ErrInvalid. A search reads the workspace's handles a page at a time, at
-// most the tenant's people limit of them: that limit bounds this read, so
-// raising it makes every search read more.
+// ErrInvalid. A search (Q) returns them by the text they were found at, then
+// by handle, and reads about a page of keys and the people they name, however
+// many people the workspace has (search).
 func (s *Store) List(tenantName string, q Query) ([]Person, string, error) {
-	if q.Before != "" && !ValidHandle(q.Before) {
-		return nil, "", fmt.Errorf("%w: that is not a cursor this list gave", ErrInvalid)
-	}
 	if len(q.Q) > MaxQuery {
 		return nil, "", fmt.Errorf("%w: a search is at most %d characters", ErrInvalid, MaxQuery)
 	}
@@ -443,9 +447,14 @@ func (s *Store) List(tenantName string, q Query) ([]Person, string, error) {
 	if limit <= 0 || limit > MaxPage {
 		limit = MaxPage
 	}
-	needle := strings.ToLower(strings.TrimSpace(q.Q))
 	c, cancel := ctx()
 	defer cancel()
+	if needle := folded(q.Q); needle != "" {
+		return s.search(c, tenantName, needle, q.Before, limit)
+	}
+	if q.Before != "" && !ValidHandle(q.Before) {
+		return nil, "", fmt.Errorf("%w: that is not a cursor this list gave", ErrInvalid)
+	}
 	page := []Person{}
 	after := ""
 	if q.Before != "" {
@@ -454,9 +463,6 @@ func (s *Store) List(tenantName string, q Query) ([]Person, string, error) {
 	for read, most := 0, state.MaxConfiguredLimit; read <= most; {
 		// One more than the page is read, to know whether another follows.
 		n := limit + 1 - len(page)
-		if needle != "" {
-			n = state.MaxList
-		}
 		recs, next, err := s.st.List(c, namespace, tenantName, state.Query{Prefix: byKey, After: after, Limit: n})
 		if err != nil {
 			return nil, "", fmt.Errorf("people: read: %w", err)
@@ -466,9 +472,6 @@ func (s *Store) List(tenantName string, q Query) ([]Person, string, error) {
 			var p Person
 			if err := json.Unmarshal(r.Value, &p); err != nil {
 				return nil, "", fmt.Errorf("people: %q: %w", r.Key, err)
-			}
-			if needle != "" && !strings.Contains(strings.ToLower(p.Name), needle) && !strings.Contains(p.Handle, needle) {
-				continue
 			}
 			if len(page) == limit {
 				return page, page[len(page)-1].Handle, nil

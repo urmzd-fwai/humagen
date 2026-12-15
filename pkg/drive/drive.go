@@ -35,9 +35,9 @@
 // cannot both win: the loser reads the new head and applies its change
 // again, or reports a conflict when a path it changed moved.
 //
-// What never changes once written is kept in a bounded cache: a version of
-// one generation of a tree, content by hash, and the search index built from
-// a version. A tree dropped and written again is a new generation, so
+// What never changes once written is kept in bounded caches: a version of
+// one generation of a tree, content by hash, and the words search found in a
+// content, by hash (WithSearchCache). A tree dropped and written again is a new generation, so
 // dropping the cache never changes an answer. The platform and the leases it
 // installs files into fetch a project's memory once, not once per run.
 //

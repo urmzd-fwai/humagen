@@ -20,6 +20,7 @@ import (
 	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/checkouts"
 	"github.com/urmzd/humagen/pkg/credentials"
+	"github.com/urmzd/humagen/pkg/drive"
 	"github.com/urmzd/humagen/pkg/readaudit"
 	"github.com/urmzd/humagen/pkg/rooms"
 	"github.com/urmzd/humagen/pkg/speech"
@@ -84,6 +85,8 @@ type SystemSpec struct {
 	Audit         AuditLimits          `json:"audit,omitzero"`
 	// Knowledge is how knowledge sources are searched (RFC 0005).
 	Knowledge Knowledge `json:"knowledge,omitzero"`
+	// Memory is how memory and files are searched on each server.
+	Memory Memory `json:"memory,omitzero"`
 	// Speech turns voice notes into text before a run starts: none (the
 	// default, audio stays an attachment no agent hears) or groq.
 	Speech Slot `json:"speech,omitzero"`
@@ -626,6 +629,22 @@ type Knowledge struct {
 	Embedder Slot `json:"embedder,omitzero"`
 }
 
+// Memory is how memory and files are searched on each server.
+type Memory struct {
+	// SearchCacheBytes is how many bytes of searched files each server
+	// process keeps in memory: each file's words and text, by its content,
+	// least recently searched dropped first. A tree changed since the last
+	// search reads only the files that changed. Left out, 128 MiB.
+	SearchCacheBytes int64 `json:"search_cache_bytes,omitempty"`
+}
+
+func (m Memory) check() error {
+	if m.SearchCacheBytes < 0 {
+		return fmt.Errorf("memory: search_cache_bytes %d is negative; give a number of bytes, or leave it out for %d", m.SearchCacheBytes, int64(drive.DefaultSearchCache))
+	}
+	return nil
+}
+
 // GroqSpeech is the block of the groq and openai speech kinds: an
 // OpenAI-compatible audio API, Groq's or OpenAI's. Every field has a
 // default, so `kind: groq` alone is enough with GROQ_API_KEY set, and
@@ -1144,6 +1163,9 @@ func (s System) check(kinds Kinds) error {
 		return fmt.Errorf("system: %w", err)
 	}
 	if err := sp.Maintenance.check(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if err := sp.Memory.check(); err != nil {
 		return fmt.Errorf("system: %w", err)
 	}
 	if err := sp.Audit.check(); err != nil {
