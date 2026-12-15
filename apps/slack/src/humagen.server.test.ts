@@ -297,6 +297,23 @@ async function finish(c: Humagen, run: { id: string; agent: string }, patience =
   return { turn: f.turn, kinds };
 }
 
+test("a replacement Slack client recovers only its own records", { skip: !enabled }, async () => {
+  const first = appHumagen().appState;
+  const key = "C01:1700000000.000100";
+  const value = { run: "r_example", channel: "C01" };
+  await first.put("T01", "runs", key, value);
+  const next = appHumagen().appState;
+  const records = await next.list("T01", "runs");
+  assert.deepEqual(
+    records.map(({ key, value }) => ({ key, value })),
+    [{ key, value }],
+  );
+  assert.deepEqual(await client().appState.list("T01", "runs"), []);
+  assert.deepEqual(await next.list("T02", "runs"), []);
+  await next.remove("T01", "runs", key);
+  assert.deepEqual(await first.list("T01", "runs"), []);
+});
+
 test("the stand-in client against the real routes", { skip: !enabled }, async () => {
   const c = client();
   const me = (await c.getMe()).principal;

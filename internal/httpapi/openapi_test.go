@@ -1446,6 +1446,20 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	c.call(ana, "DELETE", mine, "/api/me/credentials/issues", "", http.StatusNoContent)
 	c.call(ana, "DELETE", mine, "/api/me/credentials/issues", "", http.StatusNotFound)
 
+	// A program keeps what it needs to recover on another server; a person
+	// keeps none.
+	const appState = "/api/v1/me/app-state"
+	c.call(acme, "PUT", appState, appState, `{"scope":"T0CONTRACT","kind":"streams","key":"C1:1.1","value":{"channel":"C1","ts":"1.1"}}`, http.StatusOK)
+	if listed := c.call(acme, "GET", appState, appState+"?scope=T0CONTRACT&kind=streams", "", http.StatusOK); len(sliceOf(listed.field("records"))) != 1 {
+		t.Errorf("the app's streams = %s", listed.raw)
+	}
+	c.call(acme, "GET", appState, appState+"?scope=T0CONTRACT&kind=Streams", "", http.StatusBadRequest)
+	c.call(acme, "PUT", appState, appState, `{"scope":"T0CONTRACT","kind":"streams","key":"C1:1.1","value":{"open":`, http.StatusBadRequest)
+	c.call(acme, "DELETE", appState, appState+"?scope=T0CONTRACT&kind=streams&key=C1:1.1", "", http.StatusNoContent)
+	c.call(acme, "DELETE", appState, appState+"?scope=T0CONTRACT&kind=streams&key=C1:1.1", "", http.StatusNoContent)
+	c.call(acme, "DELETE", appState, appState+"?scope=T0CONTRACT&kind=streams&key=a%20b", "", http.StatusBadRequest)
+	c.call(ana, "GET", appState, appState+"?scope=T0CONTRACT&kind=streams", "", http.StatusForbidden)
+
 	// A Snowflake warehouse holds no credential: each person keeps their own
 	// login to it, and a value never comes back out.
 	const login = "/api/catalog/connectors/{name}/login"
@@ -3543,6 +3557,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 // it is documented anyway. Keep it short: an entry is a code the server can
 // send that is hard to provoke in a test, never a guess.
 var unexercised = map[string]string{
+	"PUT /api/v1/me/app-state 429":                                    "a new key in a group of 1000 records, covered by TestAProgramsAppStateIsBounded",
 	"POST /api/v1/library/skills/{id}/versions/{version}/propose 429": "a project holds at most 3 open proposals and a workspace 50; TestProposalsAreCappedPerProject in pkg/library fills the cap",
 	"POST /api/v1/files/shares 409":                                   "an opaque share ID collided during its atomic creation",
 	"DELETE /api/v1/files/shares/{id} 409":                            "concurrent revocation lost the write after reading the grant",

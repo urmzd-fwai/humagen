@@ -20,6 +20,7 @@ import (
 	"github.com/urmzd/humagen/pkg/agentcolors"
 	"github.com/urmzd/humagen/pkg/agentlooks"
 	"github.com/urmzd/humagen/pkg/alerts"
+	"github.com/urmzd/humagen/pkg/appstate"
 	"github.com/urmzd/humagen/pkg/artifacts"
 	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/auditrefs"
@@ -222,6 +223,7 @@ func (p *Platform) openStores(cfg Config) error {
 	keep("agent looks", err)
 	p.Images = images.Open(perRequest)
 	p.Scratchpads = scratchpads.Open(perRequest)
+	p.AppState = appstate.Open(perRequest)
 	p.Runs, err = runs.Open(perRequest)
 	keep("runs", err)
 	p.Schedules, err = OpenSchedules(perRequest)

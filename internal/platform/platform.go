@@ -65,6 +65,7 @@ import (
 	"github.com/urmzd/humagen/pkg/agentcolors"
 	"github.com/urmzd/humagen/pkg/agentlooks"
 	"github.com/urmzd/humagen/pkg/alerts"
+	"github.com/urmzd/humagen/pkg/appstate"
 	"github.com/urmzd/humagen/pkg/artifacts"
 	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/auditrefs"
@@ -520,6 +521,10 @@ type Platform struct {
 	Images *images.Store
 	// Scratchpads keeps each conversation's named scratchpads.
 	Scratchpads *scratchpads.Store
+	// AppState keeps what a program that calls the API as itself needs to
+	// recover on another server: the Slack app's open streams, the runs it
+	// follows and its plan canvases.
+	AppState *appstate.Store
 	// Projects is each tenant's tree of projects.
 	Projects     *projects.Store
 	ProjectForks *projectforks.Store

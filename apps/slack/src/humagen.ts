@@ -406,6 +406,35 @@ export interface Humagen {
    * in the generated client.
    */
   inbox: Transport;
+  /**
+   * What this app keeps on the server to recover when it starts again on
+   * another one (`appstate.ts`): its own records, grouped by a scope (its
+   * Slack team) and a kind.
+   */
+  appState: AppStateApi;
+}
+
+/** One record the app keeps on the server. */
+export interface AppRecord {
+  key: string;
+  value: unknown;
+  updated_at: string;
+}
+
+/**
+ * The app's own records on the server. A server older than the routes
+ * answers 404, which `appstate.ts` reads as "keep them on this machine".
+ */
+export interface AppStateApi {
+  list(scope: string, kind: string, options?: CallOptions): Promise<AppRecord[]>;
+  put(
+    scope: string,
+    kind: string,
+    key: string,
+    value: unknown,
+    options?: CallOptions,
+  ): Promise<void>;
+  remove(scope: string, kind: string, key: string, options?: CallOptions): Promise<void>;
 }
 
 /** Where a bearer token comes from. Called before every request, so it may refresh. */
@@ -535,6 +564,7 @@ const sleep = (ms: number, signal: AbortSignal) =>
  * | inboxFor | `GET /api/v1/inbox` with `act_as_client` and `act_as_user` |
  * | projectsFor | `GET /api/v1/projects` with `act_as_client` and `act_as_user`, every page |
  * | inbox | `GET /api/v1/inbox`, `GET /api/v1/inbox/{id}`, `POST /api/v1/inbox/{id}/read`, `/dismiss`, `/snooze`, `/parts/{part}/resolve` |
+ * | appState | `GET`, `PUT` and `DELETE /api/v1/me/app-state` |
  */
 export function httpHumagen(cfg: {
   baseUrl: string;
@@ -835,5 +865,18 @@ export function httpHumagen(cfg: {
       return all;
     },
     inbox: mailTransport(http as Http),
+    appState: {
+      list: (scope, kind) =>
+        http<{ records: AppRecord[] }>(
+          "GET",
+          `/api/v1/me/app-state?${new URLSearchParams({ scope, kind })}`,
+        ).then((r) => r.records ?? []),
+      put: (scope, kind, key, value) =>
+        http<void>("PUT", "/api/v1/me/app-state", { scope, kind, key, value }).then(
+          () => undefined,
+        ),
+      remove: (scope, kind, key) =>
+        http<void>("DELETE", `/api/v1/me/app-state?${new URLSearchParams({ scope, kind, key })}`),
+    },
   };
 }

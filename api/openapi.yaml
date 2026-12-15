@@ -100,6 +100,16 @@ tags:
       name is stored, or, where the workspace allows it, a value, which is
       stored in the secrets store client secrets are kept in and never
       answered back. Every route acts on the caller and takes no subject.
+  - name: app-state
+    x-displayName: App state
+    description: |
+      What a program that signs in as itself keeps to recover when it starts
+      again on another server: the Slack app's streams left open in Slack,
+      the runs it follows and each code channel's plan canvas. A record is
+      the caller's own, kept under its workspace and subject, so one program
+      reads none of another's. Records are grouped by a scope (the Slack
+      team) and a kind; a group holds at most 1000 records of at most 16 KiB
+      each. A person is refused (403).
   - name: agents
     x-displayName: Agents
     description: Agent definitions, their revisions and what they remember.
@@ -181,7 +191,7 @@ x-tagGroups:
   - name: Workspace
     tags: [settings, people, clients, billing, alerts, housekeeping, observe]
   - name: You
-    tags: [session, preferences, credentials, connections, voice]
+    tags: [session, preferences, credentials, connections, voice, app-state]
   - name: Sign-in and health
     tags: [auth, health]
 security:
@@ -2978,6 +2988,92 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/ServerError"}
+  /api/v1/me/app-state:
+    get:
+      operationId: listAppState
+      tags: [app-state]
+      summary: The caller's records of one kind
+      description: >-
+        Every record the calling program keeps of a kind in a scope, by key:
+        at most 1000. The records are the caller's alone, read under its
+        workspace and subject: no scope or kind names another program's. A
+        group with none is an empty list.
+      x-permission: runs:read
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          description: What the program serves, such as a Slack team id.
+          schema: {type: string, pattern: "^[A-Za-z0-9_-]{1,64}$"}
+        - name: kind
+          in: query
+          required: true
+          description: What the records are, such as `streams`, `runs` or `plans`.
+          schema: {type: string, pattern: "^[a-z0-9-]{1,32}$"}
+      responses:
+        "200":
+          description: The records.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AppStateList"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/ServerError"}
+    put:
+      operationId: putAppState
+      tags: [app-state]
+      summary: Keep one of the caller's records
+      description: >-
+        Keeps a value under a key of the caller's own, in place of the one
+        there. A new key in a group that holds 1000 records is 429; a key
+        already held is replaced whatever the group holds.
+      x-permission: runs:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AppStateInput"}
+      responses:
+        "200":
+          description: The record as kept.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AppStateRecord"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/ServerError"}
+    delete:
+      operationId: deleteAppState
+      tags: [app-state]
+      summary: Remove one of the caller's records
+      description: Removes the caller's record under a key. A key with no record is removed already, 204 all the same.
+      x-permission: runs:write
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          description: What the program serves, such as a Slack team id.
+          schema: {type: string, pattern: "^[A-Za-z0-9_-]{1,64}$"}
+        - name: kind
+          in: query
+          required: true
+          description: What the records are, such as `streams`, `runs` or `plans`.
+          schema: {type: string, pattern: "^[a-z0-9-]{1,32}$"}
+        - name: key
+          in: query
+          required: true
+          description: The record's key within its kind.
+          schema: {type: string, pattern: "^[A-Za-z0-9._:-]{1,128}$"}
+      responses:
+        "204": {description: Removed.}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/ServerError"}
 
   /api/health:
@@ -16461,6 +16557,43 @@ components:
       description: How a credential is held. A `reference` is a name, and only the name is stored; a `value` is the secret itself, stored in the secrets store client secrets are kept in.
       type: string
       enum: [reference, value]
+    AppStateRecord:
+      description: One record a program keeps.
+      type: object
+      required: [key, value, updated_at]
+      properties:
+        key: {type: string, maxLength: 128}
+        value:
+          description: What the program kept, as it sent it. Any JSON value of at most 16 KiB.
+        updated_at: {type: string, format: date-time}
+    AppStateList:
+      description: A program's records of one kind in one scope, by key.
+      type: object
+      required: [records]
+      properties:
+        records:
+          type: array
+          maxItems: 1000
+          items: {$ref: "#/components/schemas/AppStateRecord"}
+    AppStateInput:
+      description: What a put keeps, and under which of the caller's keys.
+      type: object
+      required: [scope, kind, key, value]
+      properties:
+        scope:
+          description: What the program serves, such as a Slack team id.
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+        kind:
+          description: What the records are, such as `streams`, `runs` or `plans`.
+          type: string
+          pattern: "^[a-z0-9-]{1,32}$"
+        key:
+          description: The record's key within its kind.
+          type: string
+          pattern: "^[A-Za-z0-9._:-]{1,128}$"
+        value:
+          description: Any JSON value of at most 16 KiB.
     ToolCredentialInput:
       description: A reference (`env:NAME`, `keychain:SERVICE[/ACCOUNT]` or `op://VAULT/ITEM/FIELD`) or a value, exactly one. A value is stored and never answered back.
       type: object

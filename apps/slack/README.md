@@ -413,8 +413,9 @@ the session stays processing, the thread is free for the next message, and the
 run's record is read less and less often (at most every 3 minutes) until it
 ends, when its answer is posted once in the thread. A message sent meanwhile
 follows it in the conversation, as Humagen orders any turn sent after one
-that is still running. The slow follow does not survive a restart; the stop
-button still finds the run.
+that is still running. The run stays among those the app follows (below)
+until its end is posted, so a process that starts after this one stopped
+follows it on; the stop button still finds the run.
 
 ## What survives a restart
 
@@ -428,24 +429,50 @@ Slack redelivery joins the run it started, and the app asks Humagen before
 starting it. The stop button asks Humagen which runs in the thread are still
 going.
 
-Two things are kept on disk. The first is the Slack streams this process has
-open, and the sessions it set working (channel, message and thread, nothing
-else), in `SLACK_STREAM_JOURNAL`, by default
-`$XDG_STATE_HOME/humagen-slack/streams-<team>.json` (`~/.local/state` when
-unset). A session is kept apart from its stream because a turn opens a stream
-only when it has something to show. A process that crashes or is killed
-mid-turn leaves its streams open and its sessions working; the next one closes
-each stream with a note that the answer was cut off and asks again, which
-sets the thread's session to active, and sets any session still working to
-active, before it connects. A stream Slack already closed (Stop, or its 10
-minutes) is let go and its session left as it is. A close that fails for want
-of the network is tried again at the next start. One journal file serves one
-process.
+Three things are kept on the Humagen server, under the app's own credential
+and its Slack team (`/api/v1/me/app-state?scope=<team>&kind=<kind>`, each
+record the app's alone): Slack ids and run ids only. The app runs on whichever server
+holds its Socket Mode lease, and the lease moves when that server stops, so
+what one process kept is found by the next one wherever it starts. Each is
+held in memory and written to the server in the background: a write never
+holds a turn, and one the server refuses is logged and costs nothing. A group
+holds at most 1,000 records.
 
-Beside it, in `plan-canvases-<team>.json`, is which canvas is each code
-channel's plan and which of its comments the agent has been shown: Slack ids
-only. Without it the next plan takes up the channel's Plan tab again or makes a
-new canvas for it, and open comments are shown to the agent once more.
+- `streams`: the Slack streams this process has open, and the sessions it set
+  working (channel, message and thread). A session is kept apart from its
+  stream because a turn opens a stream only when it has something to show.
+- `runs`: the runs it follows, with the channel and thread each answers in,
+  from the run's start until its end is shown in Slack.
+- `plans`: which canvas is each code channel's plan and which of its comments
+  the agent has been shown. Without it the next plan takes up the channel's
+  Plan tab again or makes a new canvas for it, and open comments are shown to
+  the agent once more.
+
+A process that crashes, is killed or loses its lease mid-turn leaves its
+streams open and its sessions working. Before the next one connects, it
+reads the runs the last one followed. A stream whose run has ended, or that
+no run it followed answers, is closed with a note that the answer was cut off
+and asks again, which sets the thread's session to active, and any other
+session still working is set active. A stream whose run is still going is
+closed with a note that the agent is still working, and its session stays
+working, so Stop stays available. A stream Slack already closed (Stop, or its
+10 minutes) is let go and its session left as it is. A close that fails for
+want of the network is tried again at the next start.
+
+Then it follows on each run the last one followed. One that ended meanwhile
+has its end posted in its thread and its session settled. One still going is
+read as a quiet run is, its events folded from its first so its code
+channel's plan canvas stays current, and its end is posted in its thread, and
+its session settled, when it comes. A run Humagen no longer has is let go.
+The new process opens no stream for it: its answer arrives as one message at
+the end.
+
+A server older than these routes answers 404, and the app keeps its streams
+and plan canvases on disk as it did before: the streams in
+`SLACK_STREAM_JOURNAL`, by default
+`$XDG_STATE_HOME/humagen-slack/streams-<team>.json` (`~/.local/state` when
+unset), and the plan canvases beside it in `plan-canvases-<team>.json`. It
+then follows no run on after a restart. One journal file serves one process.
 
 Kept in memory, and lost on restart:
 

@@ -64,6 +64,7 @@ import {
   suggestedPrompts,
 } from "@humagen/renderslack";
 import { BUILDER, choose, mayRoute, namesAgent, type Routing, tagLeading } from "./agents.ts";
+import { type Follows, memoryFollows, type RunFollow } from "./appstate.ts";
 import { type Branding, brandedCopy, brandedWords, DEFAULT_BRANDING } from "./branding.ts";
 import { bridgePolicy, subscribed } from "./bridge.ts";
 import { CodeChannels } from "./codechannel.ts";
@@ -170,6 +171,12 @@ export interface AppOptions {
   catchUpRetryMs?: number;
   /** Which canvas is each code channel's plan. Left out, kept in memory. */
   plans?: PlanStore;
+  /**
+   * The runs being followed, kept until each one's end is shown in Slack,
+   * so a process that starts after this one follows them on (`resume`).
+   * Left out, kept in memory.
+   */
+  follows?: Follows;
   log?: (line: string) => void;
 }
 
@@ -617,6 +624,8 @@ export class App {
   private readonly chrome: CodeChannels;
   /** The plan tab of each code channel, and people's comments on it. */
   private readonly plans: PlanCanvas;
+  /** The runs being followed, kept where the next process finds them. */
+  private readonly follows: Follows;
 
   /**
    * Slack, with blocks it refuses as invalid sent again without its own
@@ -657,6 +666,7 @@ export class App {
       log: (line) => this.log(line),
       ...(opts.titleWaits ? { titleWaits: opts.titleWaits } : {}),
     });
+    this.follows = opts.follows ?? memoryFollows();
     this.plans = new PlanCanvas(slack, opts.plans ?? memoryPlanStore(), {
       botUser: opts.botUser,
       names: this.names,
@@ -1536,6 +1546,13 @@ export class App {
       items.push({ type: "stopped", run: told });
     }
     outputRun = run.id;
+    // Kept until its end is shown, so the next process follows it on if this one stops first.
+    this.follows.add({
+      run: run.id,
+      channel: job.session.channel,
+      threadTs: job.session.threadTs,
+      at: new Date(this.opts.now?.() ?? Date.now()).toISOString(),
+    });
     const owner = job.requester === undefined ? job.user : job.requester;
     if (owner) this.requesters.set(run.id, owner);
     this.log(`run ${run.id} for ${job.user} in ${job.session.channel}, answered by ${run.agent}`);
@@ -1561,11 +1578,19 @@ export class App {
     if (this.chrome.has(job.session.channel)) void this.chrome.settle(job.session.channel, run);
     if (stalled) {
       this.slowIn.set(run.id, sessionName(job.session));
-      this.track(this.later(run, following, presenter));
+      this.track(
+        this.later(run, async (record) => {
+          following.settle(record);
+          await presenter.conclude(following.turn);
+          await this.plans.settle(run.id, following.turn);
+          this.log(`run ${run.id} ended ${following.turn.status}, after it went quiet`);
+        }),
+      );
       // The thread is not held for it. A later message follows it in the conversation,
       // as humagen orders any turn sent after one that is still running.
       return "done" as const;
     }
+    this.follows.remove(run.id);
     this.log(`run ${run.id} ended ${turn.status}`);
     return turn.status === "done" ? "done" : turn.status === "stopped" ? "stopped" : "failed";
   }
@@ -1709,9 +1734,11 @@ export class App {
 
   /**
    * Follow a quiet run by its record, less and less often, until it ends, then
-   * post its end in the thread. A stop pressed meanwhile confirms it instead.
+   * show its end (`end`). A stop pressed meanwhile confirms it instead. The run
+   * stays among those followed until its end is shown, so a shutdown before
+   * then leaves it to the next process.
    */
-  private async later(run: Run, following: Follower, presenter: Presenter): Promise<void> {
+  private async later(run: Run, end: (record: Run) => Promise<void>): Promise<void> {
     let wait = this.pollMs;
     try {
       while (!this.closing.signal.aborted) {
@@ -1721,17 +1748,98 @@ export class App {
         if (this.closing.signal.aborted) return;
         const record = await this.humagen.getRun(run.id).catch(() => null);
         if (!record || !terminal(record.status)) continue;
-        if (!this.claim(run.id)) return;
-        following.settle(record);
-        await presenter.conclude(following.turn);
-        await this.plans.settle(run.id, following.turn);
-        this.log(`run ${run.id} ended ${following.turn.status}, after it went quiet`);
+        if (!this.claim(run.id)) {
+          this.follows.remove(run.id);
+          return;
+        }
+        await end(record);
+        this.follows.remove(run.id);
         return;
       }
     } finally {
       this.slow.delete(run.id);
       this.slowIn.delete(run.id);
     }
+  }
+
+  /**
+   * Follow on the runs a process before this one was following, read with
+   * their records before its streams were closed. A run that ended meanwhile
+   * has its end posted in its thread and its session settled; one still going
+   * is followed on (`followOn`). A run humagen no longer has is let go.
+   */
+  async resume(found: { follow: RunFollow; run: Run | null }[]): Promise<void> {
+    for (const { follow: f, run } of found) {
+      const session: Session = { team: this.opts.team, channel: f.channel, threadTs: f.threadTs };
+      if (!run) {
+        this.follows.remove(f.run);
+        continue;
+      }
+      if (terminal(run.status)) {
+        if (this.claim(run.id)) await this.endFollowedOn(session, run);
+        this.follows.remove(run.id);
+        continue;
+      }
+      this.log(`following on run ${run.id} in ${f.channel}, which the last process followed`);
+      this.track(this.followOn(run, session));
+    }
+  }
+
+  /**
+   * Follow on a run still going that the last process followed: its events
+   * from its first are folded into its turn, so its code channel's plan
+   * canvas stays current, until the run goes quiet for as long as a live turn
+   * may; its record is read slowly, as a quiet run's is, and its end is
+   * posted in its thread when it comes. The stream it had is closed already
+   * (`recoverStreams`), so nothing streams in its thread meanwhile.
+   */
+  private async followOn(run: Run, session: Session): Promise<void> {
+    const following = follow(run, { href: this.href });
+    const quiet = new AbortController();
+    const hush = () => quiet.abort();
+    this.closing.signal.addEventListener("abort", hush, { once: true });
+    const folding = (async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const heard = () => {
+        clearTimeout(timer);
+        timer = setTimeout(hush, this.stallMs);
+      };
+      heard();
+      try {
+        for await (const item of this.humagen.runEvents(run, { signal: quiet.signal })) {
+          if (item.type !== "event" || item.event.run !== run.id) continue;
+          heard();
+          following.apply(item.event);
+          this.plans.offer(run.id, following.turn);
+        }
+      } catch (e) {
+        if (!quiet.signal.aborted)
+          this.log(`events of ${run.id} not read: ${(e as Error).message}`);
+      } finally {
+        clearTimeout(timer);
+      }
+    })();
+    this.plans.follow(run.id, session.channel);
+    this.slowIn.set(run.id, sessionName(session));
+    try {
+      await this.later(run, async (record) => {
+        hush();
+        await folding;
+        await this.endFollowedOn(session, record, following);
+      });
+    } finally {
+      hush();
+      this.closing.signal.removeEventListener("abort", hush);
+    }
+  }
+
+  /** Post the end of a run followed on after a restart, keep its plan, and settle its session. */
+  private async endFollowedOn(session: Session, record: Run, following?: Follower): Promise<void> {
+    const turn = following ? following.settle(record) : undefined;
+    const shown = await this.showEnd(session, record, turn);
+    await this.plans.settle(record.id, shown);
+    if (!this.threads.get(sessionName(session))?.live) await this.settleSession(session);
+    this.log(`run ${record.id} ended ${record.status}, followed on after a restart`);
   }
 
   /** Wait, until the time is up, the app closes, or the run is nudged. Reports whether it was nudged. */
@@ -1950,7 +2058,18 @@ export class App {
     if (!this.claim(run.id)) return;
     if (run.status !== "stopped")
       this.log(`run ${run.id} ended ${run.status} before the stop reached it`);
-    const turn = follow(run, { href: this.href }).settle(run);
+    await this.showEnd(session, run);
+  }
+
+  /**
+   * Post a run's end in its thread, as its record tells it unless a turn
+   * folded from its events is given, and answer the turn posted.
+   */
+  private async showEnd(
+    session: Session,
+    run: Run,
+    turn: Turn = follow(run, { href: this.href }).settle(run),
+  ): Promise<Turn> {
     await this.postView(
       session,
       renderToSlack(
@@ -1962,6 +2081,7 @@ export class App {
         />,
       ),
     ).catch((e: Error) => this.log(`the end of run ${run.id} was not posted: ${e.message}`));
+    return turn;
   }
 
   /**
