@@ -46,6 +46,8 @@ export type Locks = {
 export type StreamOptions = {
   /** Read the state again: called while the stream waits for a slot. */
   poll?: () => void;
+  /** A hidden tab closed its stream without an EventSource error. */
+  onPause?: () => void;
   page?: Visibility;
   locks?: Locks;
   graceMs?: number;
@@ -146,6 +148,7 @@ export function openStream(
     grace = undefined;
     if (stopped || page?.visibilityState !== "hidden") return;
     close();
+    options.onPause?.();
     missed = true;
   };
   const changed = () => {
