@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -163,6 +164,8 @@ type Store struct {
 	notices *notice.Hub[Notice]
 	// announce joins the write that opens a session (AnnounceSessions).
 	announce atomic.Pointer[func(tenant string, t Thread) state.Join]
+	// built holds the time of each tenant’s last membership repair.
+	built sync.Map
 }
 
 // AnnounceSessions names a function whose Join is made with the first
@@ -528,6 +531,7 @@ func (s *Store) open(tenantName string, in Thread, m *Message, at time.Time, reh
 		w.at(tenantName, keyCounts, c, cv)
 		w.at(tenantName, threadKey(t.ID), h, 0)
 		w.moved(tenantName, nil, h)
+		w.listed(tenantName, nil, h)
 		if t.Surface != nil {
 			w.at(tenantName, surfaceKey(*t.Surface), t.ID, held)
 		}
@@ -630,6 +634,7 @@ func (s *Store) edit(tenantName, id string, fn func(h *head, w *write) error) (h
 		w := s.write()
 		w.at(tenantName, threadKey(id), next, v)
 		w.moved(tenantName, &cur, next)
+		w.listed(tenantName, &cur, next)
 		w.then(extra)
 		if err := w.commit(s); err != nil {
 			return err
@@ -899,6 +904,7 @@ func (s *Store) Post(tenantName, id string, m Message, at time.Time) (Message, b
 		w := s.write()
 		w.at(tenantName, threadKey(id), rec, v)
 		w.moved(tenantName, &cur, rec)
+		w.listed(tenantName, &cur, rec)
 		w.at(tenantName, messageKey(id, n), next, 0)
 		if next.SurfaceID != "" {
 			w.at(tenantName, postedKey(id, next.SurfaceID), n, 0)

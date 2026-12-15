@@ -1031,6 +1031,13 @@ func namedIDs(w http.ResponseWriter, r *http.Request) ([]string, bool) {
 // maxNamedID bounds one id a list request names.
 const maxNamedID = 200
 
+// maxRunList is how many runs GET /api/v1/runs lists, and runListScan how
+// many of the newest it reads at most to find them.
+const (
+	maxRunList  = 200
+	runListScan = 5000
+)
+
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request, who auth.Principal) {
 	ids, named := namedIDs(w, r)
 	if !named {
@@ -1041,7 +1048,23 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request, who auth.Princ
 	seer := s.P.Seer(who).Snapshot()
 	var list []runs.Run
 	if ids == nil {
-		list = s.P.Runs.List(who.Tenant, 200)
+		// The 200 newest the reader may see, read a page at a time from the
+		// newest, so another person's work does not push the reader's own
+		// out of the list, among at most runListScan. A page's threads are
+		// read together.
+		var err error
+		list, err = s.P.Runs.Newest(who.Tenant, maxRunList, maxRunList, runListScan, func(page []runs.Run) []runs.Run {
+			threads := make([]string, len(page))
+			for i, r := range page {
+				threads[i] = r.Thread
+			}
+			seer.Read(threads...)
+			return slices.DeleteFunc(page, func(r runs.Run) bool { return !seer.Run(r) || platform.IsEvaluation(r) })
+		})
+		if err != nil {
+			s.problem(w, err)
+			return
+		}
 	} else {
 		found, err := s.P.Runs.Many(who.Tenant, ids)
 		if err != nil {

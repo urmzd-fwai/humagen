@@ -26,6 +26,7 @@ import (
 	"github.com/urmzd/humagen/pkg/operations"
 	"github.com/urmzd/humagen/pkg/projects"
 	"github.com/urmzd/humagen/pkg/runs"
+	"github.com/urmzd/humagen/pkg/state"
 	"github.com/urmzd/humagen/pkg/threads"
 )
 
@@ -2704,17 +2705,19 @@ func (p *Platform) threadPage(tenant string, q runs.ThreadQuery, seer *Seer, kee
 		limit = runs.DefaultThreadPage
 	}
 	limit = min(limit, runs.MaxThreadPage)
-	var afterAt int64
-	var afterID string
+	var cursorAt int64
+	var cursorID string
+	from := placed{}
 	if q.Before != "" {
 		var err error
-		if afterAt, afterID, err = decodeThreadCursor(q.Before); err != nil {
+		if cursorAt, cursorID, err = decodeThreadCursor(q.Before); err != nil {
 			return nil, "", err
 		}
+		from = placed{id: cursorID, at: time.Unix(0, cursorAt)}
 	}
-	// A record says where its conversation is, so only the records the
-	// query keeps are copied, and a conversation whose record is elsewhere
-	// is left out.
+	// A record says where its conversation is, so the query's project and
+	// channel are judged by the record's, and a conversation whose record
+	// is elsewhere is left out.
 	var in map[string]bool
 	if q.Projects != nil {
 		in = make(map[string]bool, len(q.Projects))
@@ -2722,87 +2725,130 @@ func (p *Platform) threadPage(tenant string, q runs.ThreadQuery, seer *Seer, kee
 			in[name] = true
 		}
 	}
-	recs, elsewhere, err := p.Threads.Summaries(tenant, func(th threads.Thread) bool {
-		// An archived conversation leaves every list until it comes back.
-		return th.Archive == nil && (in == nil || in[th.Project]) && (q.Channel == "" || th.Channel == q.Channel)
-	})
-	if err != nil {
-		return nil, "", err
-	}
-	listed, err := p.Runs.ListThreads(tenant, 0)
-	if err != nil {
-		return nil, "", err
-	}
-	byID := map[string]*ThreadSummary{}
-	var order []*ThreadSummary
-	for _, s := range listed {
-		if elsewhere[s.ID] || s.Origin == OriginEval {
-			continue
-		}
-		sum := &ThreadSummary{ThreadSummary: s, Visibility: threads.Shared}
-		byID[s.ID] = sum
-		order = append(order, sum)
-	}
-	for _, rec := range recs {
-		if seer != nil {
-			seer.Hold(rec.Thread)
-		}
-		sum, ok := byID[rec.ID]
-		if !ok {
-			sum = &ThreadSummary{ThreadSummary: recordOnlySummary(rec)}
-			byID[rec.ID] = sum
-			order = append(order, sum)
-		}
-		withRecord(sum, rec)
-	}
-	order = slices.DeleteFunc(order, func(s *ThreadSummary) bool {
-		if q.Before != "" {
-			at := s.UpdatedAt.UnixNano()
-			if at > afterAt || (at == afterAt && s.ID <= afterID) {
-				return true
-			}
-		}
-		return in != nil && !in[s.Project] ||
-			q.Origin != "" && s.Origin != q.Origin ||
-			q.Agent != "" && !slices.Contains(s.Agents, q.Agent) ||
-			q.Standing == runs.StandingRunning && s.Active == 0 ||
-			q.Standing == runs.StandingFailed && s.Failed == 0 ||
-			q.Channel != "" && s.Channel != q.Channel ||
-			keep != nil && !keep(*s)
-	})
-	slices.SortFunc(order, func(a, b *ThreadSummary) int {
-		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), strings.Compare(a.ID, b.ID))
-	})
+	// The conversations are read in activity order, a batch at a time, and
+	// each batch's records and summaries together, until the page is full.
+	conversations := p.conversationsFrom(tenant, from)
 	page := []ThreadSummary{}
-	// Only the first run can identify an evaluation or place a housekeeping
-	// conversation. Read candidates together, stopping when the page is full.
-	for batch := range slices.Chunk(order, limit+1) {
-		ids := make([]string, len(batch))
-		for i, s := range batch {
-			ids[i] = s.ID
-		}
-		firsts, err := p.Runs.Many(tenant, ids)
+	for n := firstBatch(limit); ; n = min(n*4, state.MaxList) {
+		batch, cut, err := conversations.take(n)
 		if err != nil {
 			return nil, "", err
 		}
-		if seer != nil {
-			seer.Read(ids...)
+		ids := make([]string, len(batch))
+		for i, c := range batch {
+			ids[i] = c.id
 		}
-		for _, s := range batch {
-			first, ok := firsts[s.ID]
-			if ok && IsEvaluation(first) {
+		found, err := p.threadSummaries(tenant, ids, seer)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, id := range ids {
+			h, ok := found[id]
+			if !ok {
 				continue
 			}
-			if seer != nil && !seer.Place(conversationPlace(s.ID, s.Project, first)) {
+			s := h.summary
+			// A conversation met in the record order after the cursor that
+			// the run index places above it was on an earlier page.
+			if q.Before != "" && !after(s.UpdatedAt, s.ID, cursorAt, cursorID) {
+				continue
+			}
+			if in != nil && !in[s.Project] ||
+				q.Origin != "" && s.Origin != q.Origin ||
+				q.Agent != "" && !slices.Contains(s.Agents, q.Agent) ||
+				q.Standing == runs.StandingRunning && s.Active == 0 ||
+				q.Standing == runs.StandingFailed && s.Failed == 0 ||
+				q.Channel != "" && s.Channel != q.Channel ||
+				keep != nil && !keep(s) {
+				continue
+			}
+			if seer != nil && !seer.Place(conversationPlace(s.ID, s.Project, h.first)) {
 				continue
 			}
 			if len(page) == limit {
 				return page, encodeThreadCursor(page[len(page)-1]), nil
 			}
-			page = append(page, *s)
+			page = append(page, s)
+		}
+		if cut {
+			// The orders were read as far as one page may: the next page
+			// goes on from the last conversation looked at.
+			return page, encodeThreadCursor(ThreadSummary{ThreadSummary: runs.ThreadSummary{ID: conversations.last.id, UpdatedAt: conversations.last.at}}), nil
+		}
+		if len(batch) < n {
+			return page, "", nil
 		}
 	}
-	return page, "", nil
+}
+
+// listedThread is one conversation as a list shows it, and its first run,
+// which identifies an evaluation's conversation or places a housekeeping
+// one.
+type listedThread struct {
+	summary ThreadSummary
+	first   runs.Run
+}
+
+// threadSummaries is each of several conversations at a glance, by id, as a
+// list of conversations shows it: what the run index keeps of it with what
+// its record adds. One archived, an evaluation's, or not there is left out.
+// It reads a few statements for all of them. With a seer, it gives the seer
+// the records read, so deciding who sees them reads nothing more for most.
+func (p *Platform) threadSummaries(tenant string, ids []string, seer *Seer) (map[string]listedThread, error) {
+	out := make(map[string]listedThread, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	recs, err := p.Threads.ManySummaries(tenant, ids)
+	if err != nil {
+		return nil, err
+	}
+	kept, err := p.Runs.ConversationSummaries(tenant, ids)
+	if err != nil {
+		return nil, err
+	}
+	firsts, err := p.Runs.Many(tenant, ids)
+	if err != nil {
+		return nil, err
+	}
+	byRec := make(map[string]threads.Summary, len(recs))
+	var parents []string
+	for _, rec := range recs {
+		byRec[rec.ID] = rec
+		if seer != nil {
+			seer.Hold(rec.Thread)
+		}
+		if rec.Session != nil && threads.SessionParent(rec.Session.Parent) {
+			parents = append(parents, rec.Session.Parent)
+		}
+	}
+	if seer != nil {
+		// Who sees a session is decided by the sessions above it too.
+		seer.Read(append(slices.Clone(ids), parents...)...)
+	}
+	for _, id := range ids {
+		rec, recorded := byRec[id]
+		k, indexed := kept[id]
+		switch {
+		case !recorded && !indexed,
+			recorded && rec.Archive != nil,
+			indexed && k.Origin == OriginEval:
+			continue
+		}
+		first, hasFirst := firsts[id]
+		if hasFirst && IsEvaluation(first) {
+			continue
+		}
+		sum := ThreadSummary{ThreadSummary: k, Visibility: threads.Shared}
+		if !indexed {
+			sum.ThreadSummary = recordOnlySummary(rec)
+		}
+		if recorded {
+			withRecord(&sum, rec)
+		}
+		out[id] = listedThread{summary: sum, first: first}
+	}
+	return out, nil
 }
 
 // recordOnlySummary is a conversation no run is in yet, as its record says:
@@ -2844,53 +2890,17 @@ const MaxByID = 50
 // conversation changed reads that one again, not the list.
 func (p *Platform) ThreadSummariesAs(who auth.Principal, ids []string) ([]ThreadSummary, error) {
 	ids = distinctIDs(ids, MaxByID)
-	if len(ids) == 0 {
-		return []ThreadSummary{}, nil
-	}
-	tenant := who.Tenant
-	recs, err := p.Threads.ManySummaries(tenant, ids)
-	if err != nil {
-		return nil, err
-	}
-	kept, err := p.Runs.ConversationSummaries(tenant, ids)
-	if err != nil {
-		return nil, err
-	}
-	firsts, err := p.Runs.Many(tenant, ids)
-	if err != nil {
-		return nil, err
-	}
 	seer := p.Seer(who).Snapshot()
-	byRec := make(map[string]threads.Summary, len(recs))
-	for _, rec := range recs {
-		byRec[rec.ID] = rec
-		seer.Hold(rec.Thread)
+	found, err := p.threadSummaries(who.Tenant, ids, seer)
+	if err != nil {
+		return nil, err
 	}
-	seer.Read(ids...)
 	out := []ThreadSummary{}
 	for _, id := range ids {
-		rec, recorded := byRec[id]
-		k, indexed := kept[id]
-		switch {
-		case !recorded && !indexed,
-			recorded && rec.Archive != nil,
-			indexed && k.Origin == OriginEval:
-			continue
+		h, ok := found[id]
+		if ok && seer.Place(conversationPlace(id, h.summary.Project, h.first)) {
+			out = append(out, h.summary)
 		}
-		if first, ok := firsts[id]; ok && IsEvaluation(first) {
-			continue
-		}
-		sum := ThreadSummary{ThreadSummary: k, Visibility: threads.Shared}
-		if !indexed {
-			sum.ThreadSummary = recordOnlySummary(rec)
-		}
-		if recorded {
-			withRecord(&sum, rec)
-		}
-		if !seer.Place(conversationPlace(id, sum.Project, firsts[id])) {
-			continue
-		}
-		out = append(out, sum)
 	}
 	return out, nil
 }
