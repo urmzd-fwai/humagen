@@ -1,6 +1,6 @@
 {
   "name": "@humagen/client",
-  "version": "0.301.1",
+  "version": "0.301.2",
   "private": true,
   "description": "TypeScript client for the humagen HTTP API, generated from api/openapi.yaml by oag.",
   "license": "Apache-2.0",
