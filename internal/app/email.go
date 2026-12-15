@@ -34,5 +34,5 @@ func emailConfiguration(system spec.System, publicURL string, keys credref.Resol
 	if email == nil {
 		return nil
 	}
-	return &platform.EmailConfig{Sender: configuredEmail{spec: *email, keys: keys}, PublicURL: publicURL, Recipients: email.Recipients}
+	return &platform.EmailConfig{Sender: configuredEmail{spec: *email, keys: keys}, PublicURL: publicURL, Recipients: email.Recipients, Workers: email.Workers}
 }

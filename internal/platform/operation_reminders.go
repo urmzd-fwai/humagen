@@ -43,6 +43,13 @@ func (p *Platform) operationReminderDelay(tenant, agent string, blocked bool) ti
 
 // reconcileOperationReminders uses persisted inbox causes as its durable
 // timers. It neither invents a question nor approves or restarts any work.
+//
+// A pass reads one page of each workspace's open messages and decides from
+// the page alone which could be due: one Remind would change (MayRemind),
+// whose time plus its agent's delay has passed. Only for those does it read
+// more: whether the run still waits on the question, or whether the
+// operation still needs a person. A message reminded once, or not due yet,
+// costs nothing beyond its row in the page.
 func (p *Platform) reconcileOperationReminders(ctx context.Context) {
 	at := p.now()
 	tenants, err := p.Inbox.Tenants()
@@ -60,7 +67,22 @@ func (p *Platform) reconcileOperationReminders(ctx context.Context) {
 			continue
 		}
 		p.operationReminderCursor.Store(tenant, next)
+		// Each agent's delay is read once a pass, however many messages
+		// name it.
+		delays := map[reminderFor]time.Duration{}
+		delay := func(agent string, blocked bool) time.Duration {
+			k := reminderFor{agent, blocked}
+			d, ok := delays[k]
+			if !ok {
+				d = p.operationReminderDelay(tenant, agent, blocked)
+				delays[k] = d
+			}
+			return d
+		}
 		for _, message := range messages {
+			if !message.MayRemind(at) {
+				continue
+			}
 			for _, part := range message.Parts {
 				if part.State != inbox.PartOpen {
 					continue
@@ -71,6 +93,22 @@ func (p *Platform) reconcileOperationReminders(ctx context.Context) {
 				switch {
 				case part.Question != nil:
 					q := part.Question
+					agent = q.Agent
+					if agent == "" {
+						agent = message.Source.Agent
+					}
+					// The run's question was asked at AskedAt (the inbox
+					// copies it from the question), and the message was
+					// raised after. A reminder cannot be due before the
+					// earlier of the two plus the delay, so the run's open
+					// questions are read only once one may be.
+					earliest := message.At
+					if !q.AskedAt.IsZero() && q.AskedAt.Before(earliest) {
+						earliest = q.AskedAt
+					}
+					if d := delay(agent, false); d <= 0 || at.Before(earliest.Add(d)) {
+						continue
+					}
 					// A run parked on a batch waits on several questions at
 					// once: the reminder is for this one while it is open.
 					open, err := p.rt.PendingQuestions(ctx, tenant, q.Run)
@@ -79,10 +117,6 @@ func (p *Platform) reconcileOperationReminders(ctx context.Context) {
 						continue
 					}
 					pending := open[i]
-					agent = q.Agent
-					if agent == "" {
-						agent = message.Source.Agent
-					}
 					if !pending.At.IsZero() {
 						base = pending.At
 					} else if !q.AskedAt.IsZero() {
@@ -115,8 +149,8 @@ func (p *Platform) reconcileOperationReminders(ctx context.Context) {
 				default:
 					continue
 				}
-				delay := p.operationReminderDelay(tenant, agent, blocked)
-				if delay <= 0 || at.Before(base.Add(delay)) {
+				d := delay(agent, blocked)
+				if d <= 0 || at.Before(base.Add(d)) {
 					continue
 				}
 				if _, _, err := p.Inbox.Remind(tenant, message.ID, at); err != nil {
@@ -126,4 +160,11 @@ func (p *Platform) reconcileOperationReminders(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// reminderFor is whose reminder delay a pass has read: an agent's, for a
+// question or for blocked work.
+type reminderFor struct {
+	agent   string
+	blocked bool
 }
