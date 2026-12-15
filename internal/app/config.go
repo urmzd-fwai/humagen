@@ -380,7 +380,7 @@ func fileExtensions(ctx context.Context, o Options, cfg spec.Config, keys credre
 				continue // the same model, declared by another workspace
 			}
 			switch m.Kind {
-			case "anthropic", "openai", "google", "groq":
+			case "anthropic", "openai", "google", "groq", "fireworks":
 				b, err := spec.Block[spec.ModelBlock](m.Slot)
 				if err != nil {
 					return ext, err

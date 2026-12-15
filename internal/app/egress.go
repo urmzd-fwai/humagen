@@ -71,6 +71,10 @@ func startEgress(ctx context.Context, g spec.EgressGate, decisions *egressLog, l
 		AllowNonPublic: g.AllowNonPublic,
 		OnDecision:     func(d egress.Decision) { decisions.add(gateCtx, d) },
 	})
+	var leased poolleaser.Gate = gate
+	if decisions != nil {
+		leased = endingGate{Gate: gate, decisions: decisions}
+	}
 	srv := &http.Server{Handler: gate, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		defer cancelGate()
@@ -86,12 +90,29 @@ func startEgress(ctx context.Context, g spec.EgressGate, decisions *egressLog, l
 		defer cancel()
 		_ = srv.Shutdown(ctx)
 	}
-	return runningGate{egress: &poolleaser.Egress{Gate: gate, Address: addr}, stop: stop}, nil
+	return runningGate{egress: &poolleaser.Egress{Gate: leased, Address: addr}, stop: stop}, nil
 }
 
-// egressLog carries the gate's decisions to the audit log. Its bounded queue
-// applies backpressure to the gate when the audit log falls behind, so a full
-// queue cannot discard a decision and its attribution.
+// endingGate is the gate as the leaser grants and revokes through it. A
+// revoked grant is a destroyed instance, so its run makes no more requests
+// and the audit log is told to record what the run did.
+type endingGate struct {
+	*egress.Gate
+	decisions *egressLog
+}
+
+func (g endingGate) Revoke(id string) {
+	req, known := g.decisions.granted(id)
+	g.Gate.Revoke(id)
+	if known {
+		g.decisions.end(req)
+	}
+}
+
+// egressLog carries the gate's decisions to the audit log, which counts
+// them per run and destination, and tells it when a run's grant ends. Its
+// bounded queue applies backpressure to the gate when the audit log falls
+// behind, so a full queue cannot discard a decision and its attribution.
 type egressLog struct {
 	log    *slog.Logger
 	queue  chan egressDecision
@@ -107,6 +128,16 @@ type egressDecision struct {
 	req   isolation.Request
 	known bool
 	d     egress.Decision
+	// ended marks the end of req's grant in place of a decision.
+	ended bool
+}
+
+// egressSink is where decisions go: the platform's audit log.
+type egressSink interface {
+	// AuditEgress counts one decision for the run req was leased for.
+	AuditEgress(req isolation.Request, d egress.Decision) error
+	// EndEgress records what req's run did: its grant has ended.
+	EndEgress(req isolation.Request) error
 }
 
 // maxEgressQueue bounds the decisions waiting for the audit log.
@@ -123,6 +154,24 @@ func (e *egressLog) from(l granter) {
 	}
 }
 
+// granted is the request grant id was made for, while its lease is out.
+func (e *egressLog) granted(id string) (isolation.Request, bool) {
+	if l := e.leaser.Load(); l != nil && id != "" {
+		return (*l).Granted(id)
+	}
+	return isolation.Request{}, false
+}
+
+// end queues the end of req's grant behind the decisions already queued.
+// It never waits: with the queue full, the run's records are written when
+// their window passes instead.
+func (e *egressLog) end(req isolation.Request) {
+	select {
+	case e.queue <- egressDecision{req: req, known: true, ended: true}:
+	default:
+	}
+}
+
 // add is the gate's OnDecision. It finds the run the decision's grant was
 // made for while the lease is still out. Stopping the gate releases calls
 // waiting for a consumer that may already have stopped.
@@ -131,9 +180,7 @@ func (e *egressLog) add(ctx context.Context, d egress.Decision) {
 		return
 	}
 	x := egressDecision{d: d}
-	if l := e.leaser.Load(); l != nil && d.Grant != "" {
-		x.req, x.known = (*l).Granted(d.Grant)
-	}
+	x.req, x.known = e.granted(d.Grant)
 	select {
 	case e.queue <- x:
 	case <-ctx.Done():
@@ -141,20 +188,25 @@ func (e *egressLog) add(ctx context.Context, d egress.Decision) {
 	}
 }
 
-// run records decisions with record until ctx ends.
-func (e *egressLog) run(ctx context.Context, record func(isolation.Request, egress.Decision) error) {
+// run hands decisions and ended grants to sink until ctx ends.
+func (e *egressLog) run(ctx context.Context, sink egressSink) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case x := <-e.queue:
-			if !x.known {
+			switch {
+			case x.ended:
+				if err := sink.EndEgress(x.req); err != nil {
+					e.log.Warn("egress: a run's requests were not audited", "run", x.req.Run, "error", err)
+				}
+			case !x.known:
 				// No grant: a token that was never valid or was revoked.
 				e.log.Warn("egress: a request with no valid grant was refused", "method", x.d.Method, "host", x.d.Host, "port", x.d.Port, "reason", x.d.Reason)
-				continue
-			}
-			if err := record(x.req, x.d); err != nil {
-				e.log.Warn("egress: a decision was not audited", "run", x.req.Run, "host", x.d.Host, "error", err)
+			default:
+				if err := sink.AuditEgress(x.req, x.d); err != nil {
+					e.log.Warn("egress: requests were not audited", "run", x.req.Run, "error", err)
+				}
 			}
 		}
 	}

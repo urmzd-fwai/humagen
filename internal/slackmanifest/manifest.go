@@ -31,7 +31,7 @@ type Manifest struct {
 			DisplayName  string `json:"display_name"`
 			AlwaysOnline bool   `json:"always_online"`
 		} `json:"bot_user"`
-		Shortcuts     []Shortcut `json:"shortcuts"`
+		Shortcuts     []Shortcut `json:"shortcuts,omitempty"`
 		SlashCommands []Command  `json:"slash_commands,omitempty"`
 		AgentView     struct {
 			Description      string   `json:"agent_description"`
@@ -97,7 +97,7 @@ type CodeChannelsFeature struct {
 // CodeChannelScopes are what opening a code channel adds to the bot's
 // scopes: creating one, and reading a channel's record to tell a code channel
 // and where it was opened from (apps/slack/src/codechannel-open.ts).
-var CodeChannelScopes = []string{"code_channels:manage", "channels:read", "groups:read"}
+var CodeChannelScopes = []string{"code_channels:manage", "groups:read"}
 
 type Command struct {
 	Command      string `json:"command"`
@@ -109,7 +109,7 @@ type Command struct {
 // Build builds the manifest for an app called name. Socket Mode is
 // always on: the app dials out, so the platform needs no public endpoint.
 // People mention the app (or DM it) and the entry agent brings in the agents
-// that fit, so the manifest offers no slash commands and one message shortcut.
+// that fit, so the manifest offers neither slash commands nor shortcuts.
 // Copy is what the manifest says about the app beyond its name: the Slack
 // surface's own fields, each Humagen's when empty.
 type Copy struct {
@@ -147,8 +147,7 @@ func Build(name string, c Copy) Manifest {
 		"Mention @" + name + " in a channel, a thread or a direct message. It brings in the agents that fit the question and answers in the thread where you asked.\n\n" +
 		"*How to ask*\n@" + name + " [your question or task]\n\n" +
 		"*Example*\n@" + name + " summarize this thread and list the open questions\n\n" +
-		"Answers stream in as the agents work, and a Stop button ends a run early. Attach files, images or a voice clip and the agents read them. " +
-		"Use the \"Ask about this\" shortcut on any message to get an answer in that message's thread.\n\n" +
+		"Direct messages stream as the agents work. In channels, the app shows progress and posts one final answer. Use Stop to end a run early. Attach files, images or a voice clip and the agents read them.\n\n" +
 		"The Home tab shows what is waiting on you and what is new in your projects. Like or dislike an answer to say how it did."
 	m.DisplayInformation.BackgroundColor = "#2b50c8"
 	if c.BackgroundColor != "" {
@@ -156,13 +155,10 @@ func Build(name string, c Copy) Manifest {
 	}
 	m.Features.AppHome.HomeTab, m.Features.AppHome.MessagesTab, m.Features.AppHome.AgentTasks = true, true, true
 	m.Features.BotUser.DisplayName, m.Features.BotUser.AlwaysOnline = name, true
-	m.Features.Shortcuts = []Shortcut{
-		{Name: "Ask about this", Type: "message", CallbackID: "aui_ask_about", Description: "Answers in this message's thread, with the message as the question."},
-	}
 	m.Features.AgentView.Description = "Ask anything. " + name + " brings in the right agents and answers here."
 	m.Features.AgentView.SuggestedPrompts = []Prompt{}
 	m.OAuth.Scopes.Bot = []string{
-		"app_mentions:read", "assistant:write", "channels:history", "chat:write", "chat:write.customize", "commands",
+		"app_mentions:read", "assistant:write", "channels:history", "channels:read", "chat:write", "chat:write.customize",
 		"groups:history", "im:history", "mpim:history", "reactions:write", "users:read",
 		"files:read", "files:write", "canvases:write",
 	}

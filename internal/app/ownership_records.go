@@ -88,7 +88,7 @@ func ownershipHash(s string) string {
 // component. An unfamiliar key containing the exact old identity fails closed.
 func ownershipKey(namespace, key string, move ownershipMove) (string, error) {
 	switch namespace {
-	case "people", "prefs", "prefs.photo", "marks", "personctx":
+	case "people", "prefs", "prefs.photo", "marks", "personctx", "projects.personal":
 		if key == move.Legacy {
 			return move.Person, nil
 		}
@@ -143,7 +143,7 @@ func ownershipFields(namespace, key string) []string {
 		}
 	case "runs", "runs.v2":
 		return runOwnerFields
-	case "linked_accounts", "people":
+	case "linked_accounts", "people", "projects.personal":
 		return []string{"subject"}
 	case "session-audiences":
 		return []string{"members.*"}

@@ -33,8 +33,19 @@ Keep a durable tenant-and-subject association and an opaque immutable project
 ID. A display name or an email address is not an identity key. Concurrent
 first visits and subsequent sign-ins find the same project; machines do not
 receive one. Provision at a trusted membership boundary, with an idempotent
-first-use path for existing members. Existing limits still apply: a failed
-provisioning attempt must not silently file private work in Company.
+first-use path for existing members. A failed provisioning attempt must not
+silently file private work in Company.
+
+The association is an owner index: one record per person in its own
+namespace (`projects.personal`), keyed by subject and naming the project, so
+a later sign-in finds the project with two keyed reads and no read of the
+tree. The tree stays the truth. A person's first call makes the project in
+one write at the tenant's head, which returns the person's project instead
+when another process made it first, and then writes the index; a project
+made before the index is found once by reading the tree and indexed then.
+Personal projects count toward neither the workspace's project cap nor the
+root's sub-projects. They have their own cap, one per person the workspace
+holds (5,000).
 
 Home's composer starts new internal conversations in that person's project,
 private to their participants. Company agents remain available there through

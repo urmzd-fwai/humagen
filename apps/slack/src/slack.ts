@@ -17,7 +17,11 @@ export class SlackError extends Error {
 }
 
 export interface SlackApi {
-  call<T = Record<string, unknown>>(method: string, args?: Record<string, unknown>): Promise<T>;
+  call<T = Record<string, unknown>>(
+    method: string,
+    args?: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<T>;
   /** Answer a slash command or a shortcut through the address Slack gave for it. */
   respond(url: string, body: Record<string, unknown>): Promise<void>;
 }
@@ -35,7 +39,7 @@ function slackHook(url: string): boolean {
 }
 
 /** Read methods that take a form, not JSON. */
-const FORM = new Set(["conversations.replies", "users.info"]);
+const FORM = new Set(["conversations.info", "conversations.replies", "users.info"]);
 
 function formOf(args: Record<string, unknown>): URLSearchParams {
   const form = new URLSearchParams();
@@ -57,26 +61,51 @@ export function warningsOf(body: Record<string, unknown>): string[] {
   return [...new Set([...one, ...listed].map((w) => w.trim()).filter(Boolean))];
 }
 
+// Kubernetes atomically replaces the projected file. Check the bot identity
+// before sending any workspace data with a replacement credential.
+export function rotatingBot(read: () => Promise<string>, team: string, request = fetch) {
+  let verified = "";
+  let user = "";
+  return async () => {
+    const token = (await read()).trim();
+    if (!token || /\s/.test(token)) throw new Error("Invalid Slack bot token file");
+    if (token !== verified) {
+      const who = await slackClient(token, { fetch: request, retries: 0 }).call<{
+        team_id: string;
+        user_id: string;
+        bot_id: string;
+      }>("auth.test");
+      if (!who.bot_id || !who.user_id || who.team_id !== team || (user && user !== who.user_id)) {
+        throw new Error("Unexpected Slack bot identity");
+      }
+      user = who.user_id;
+      verified = token;
+    }
+    return token;
+  };
+}
+
 export function slackClient(
-  token: string,
+  token: string | (() => Promise<string>),
   opts: { fetch?: typeof fetch; retries?: number; log?: (line: string) => void } = {},
 ): SlackApi {
   const call = opts.fetch ?? fetch;
   return {
-    async call(method, args = {}) {
+    async call(method, args = {}, signal) {
       for (let attempt = 0; ; attempt++) {
-        const authorization = `Bearer ${token}`;
+        const authorization = `Bearer ${typeof token === "string" ? token : await token()}`;
         const res = await call(
           `https://slack.com/api/${method}`,
           FORM.has(method)
-            ? { method: "POST", headers: { authorization }, body: formOf(args) }
+            ? { method: "POST", headers: { authorization }, body: formOf(args), signal }
             : {
                 method: "POST",
+                signal,
                 headers: { "content-type": "application/json; charset=utf-8", authorization },
                 body: JSON.stringify(args),
               },
         );
-        if (res.status === 429 && attempt < (opts.retries ?? 3)) {
+        if (!signal && res.status === 429 && attempt < (opts.retries ?? 3)) {
           await wait(Number(res.headers.get("retry-after") ?? "1") * 1000);
           continue;
         }

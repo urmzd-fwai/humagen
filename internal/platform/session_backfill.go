@@ -80,6 +80,11 @@ const (
 	// The session's record a stopped apply wrote for a conversation that
 	// was archived since, removed.
 	BackfillAdoptionRemoved = "unfinished adoption removed"
+	// A key that holds a session under its ID and another under its legacy
+	// ID (sessionstate.Store.Holder): the one under its ID is used, and the
+	// legacy one is left as it is. The backfill reports it and changes
+	// nothing.
+	BackfillSessionPair = "key holds a legacy session too"
 )
 
 // BackfillReport is what a backfill did, or with Apply unset would do, in
@@ -149,7 +154,40 @@ func (p *Platform) BackfillSessions(ctx context.Context, tenant string, apply bo
 	if err := p.backfillThreads(ctx, tenant, apply, &rep); err != nil {
 		return rep, err
 	}
+	if err := p.backfillSessionPairs(ctx, tenant, &rep); err != nil {
+		return rep, err
+	}
 	return rep, nil
+}
+
+// sessionPairs is a session store that lists its keys that hold two
+// sessions (sessionstate.Store.Pairs).
+type sessionPairs interface {
+	Pairs(ctx context.Context, tenant string) ([]sessionstate.Pair, error)
+}
+
+// backfillSessionPairs reports each key that holds a session under its ID
+// and another under its legacy ID. Nothing is written: the session under
+// the key's ID is the one the key names, and the legacy one keeps its
+// history where it is.
+func (p *Platform) backfillSessionPairs(ctx context.Context, tenant string, rep *BackfillReport) error {
+	ps, ok := p.Sessions.(sessionPairs)
+	if !ok {
+		return nil
+	}
+	pairs, err := ps.Pairs(ctx, tenant)
+	if err != nil {
+		return fmt.Errorf("backfill: list keys with two sessions: %w", err)
+	}
+	for _, pr := range pairs {
+		detail := fmt.Sprintf("the key (parent %s, agent %s", pr.Key.Parent, pr.Key.Agent)
+		if pr.Key.Label != "" {
+			detail += ", label " + pr.Key.Label
+		}
+		detail += ") holds session " + pr.Session + " under its ID and " + pr.Legacy + " under its legacy ID: the key opens " + pr.Session + ", and " + pr.Legacy + " keeps its history unchanged"
+		rep.add(BackfillSessionPair, pr.Legacy, pr.Session, detail)
+	}
+	return nil
 }
 
 // backfillGitHub files the tenant's past GitHub runs in their sessions.
@@ -283,7 +321,15 @@ func (p *Platform) backfillGitHubPlace(ctx context.Context, tenant string, apply
 			}
 			return nil
 		}
-		id = session.Key{Tenant: tenant, Parent: first.place, Agent: owner}.Normalize().ID()
+		// The session the key names: the one an Open of the key gives,
+		// which keeps a session opened under the key's LegacyID.
+		key := session.Key{Tenant: tenant, Parent: first.place, Agent: owner}.Normalize()
+		id = key.ID()
+		if rec, err := p.sessionAtKey(ctx, tenant, key); err == nil {
+			id = rec.ID
+		} else if !errors.Is(err, session.ErrNotFound) {
+			return err
+		}
 		here := first.sf.Client + "/" + first.sf.Channel + "/" + first.sf.TS
 		held := claimed[id] != "" && claimed[id] != here
 		if !held {
@@ -825,26 +871,30 @@ func (p *Platform) adoptionOf(ctx context.Context, tenant string, th threads.Thr
 		return a, nil
 	}
 	key := session.Key{Tenant: tenant, Parent: a.parent, Agent: a.agent}.Normalize()
-	if rec, err := p.Sessions.Get(ctx, tenant, key.ID()); err == nil {
-		a.left = "session " + rec.ID + " holds its place already"
-		return a, nil
+	// The session the key names (sessionAtKey): one opened under its ID or
+	// its LegacyID, or another conversation of the place adopted under
+	// either, through another app of its team. It may be this conversation's
+	// own adoption, which an apply stopped before it finished: that one is
+	// finished, not left.
+	id := key.ID()
+	if rec, err := p.sessionAtKey(ctx, tenant, key); err == nil {
+		switch {
+		case rec.ID == th.ID:
+		case rec.ID != key.ID() && rec.ID != key.LegacyID():
+			a.left = "conversation " + rec.ID + " holds its place for " + a.agent + " already, and one place is one session"
+			return a, nil
+		default:
+			a.left = "session " + rec.ID + " holds its place already"
+			return a, nil
+		}
+		id = rec.ID
 	} else if !errors.Is(err, session.ErrNotFound) {
 		return a, err
 	}
-	// Another conversation of the place, through another app of its team,
-	// may be adopted under the key, or have an adoption yet to finish.
-	if adopter, ok := p.Sessions.(threadAdopter); ok {
-		if holder, err := adopter.Adoption(ctx, tenant, key.ID()); err == nil && holder != th.ID {
-			a.left = "conversation " + holder + " holds its place for " + a.agent + " already, and one place is one session"
-			return a, nil
-		} else if err != nil && !errors.Is(err, session.ErrNotFound) {
-			return a, err
-		}
-	}
-	if _, err := p.Threads.Get(tenant, key.ID()); err == nil {
-		a.left = "conversation " + key.ID() + " holds its place already"
+	if held, err := p.Threads.Get(tenant, id); err == nil && held.ID != th.ID {
+		a.left = "conversation " + held.ID + " holds its place already"
 		return a, nil
-	} else if !errors.Is(err, threads.ErrNotFound) {
+	} else if err != nil && !errors.Is(err, threads.ErrNotFound) {
 		return a, err
 	}
 	return a, nil

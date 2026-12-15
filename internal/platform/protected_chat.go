@@ -60,7 +60,7 @@ func (c *ProtectedChat) configure(cfg *Config) error {
 	cfg.Ext.Native = make(map[string]NativeModel)
 	for name, d := range c.declared {
 		switch d.kind {
-		case "openai", "anthropic", "google", "groq":
+		case "openai", "anthropic", "google", "groq", "fireworks":
 		default:
 			return errors.New("model: custom providers lack a guarded transport")
 		}

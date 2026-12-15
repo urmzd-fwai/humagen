@@ -81,8 +81,8 @@ func TestTwoProcessesAgree(t *testing.T) {
 				t.Fatalf("not newest first: %+v", rows)
 			}
 		}
-		if n, _, err := two.count("acme"); err != nil || n != writers+1 {
-			t.Fatalf("count %d, %v", n, err)
+		if n, err := two.count("acme"); err != nil || n.Total != writers+1 {
+			t.Fatalf("count %d, %v", n.Total, err)
 		}
 
 		for _, s := range []*Store{one, two, one, two} {
@@ -108,8 +108,8 @@ func TestTwoProcessesAgree(t *testing.T) {
 		if err := one.Finish("acme", first.ID, nil, now.Add(time.Second)); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("retained record still readable: %v", err)
 		}
-		if n, _, err := one.count("acme"); err != nil || n != len(rows) {
-			t.Fatalf("count %d, holds %d, %v", n, len(rows), err)
+		if n, err := one.count("acme"); err != nil || n.Total != len(rows) {
+			t.Fatalf("count %d, holds %d, %v", n.Total, len(rows), err)
 		}
 		var tenants []string
 		if err := two.EachTenant(func(tenant string) error { tenants = append(tenants, tenant); return nil }); err != nil || len(tenants) != 1 || tenants[0] != "acme" {
@@ -167,8 +167,8 @@ func TestTwoProcessesConvertOnce(t *testing.T) {
 			if _, err := stores[2].Begin(tenant, "ada", Change{Action: "source.create", Resource: "source", ID: "new"}, now); err != nil {
 				t.Fatal(err)
 			}
-			if n, _, err := stores[0].count(tenant); err != nil || n != 16 {
-				t.Fatalf("%s: count %d, %v", tenant, n, err)
+			if n, err := stores[0].count(tenant); err != nil || n.Total != 16 {
+				t.Fatalf("%s: count %d, %v", tenant, n.Total, err)
 			}
 			copies, _, err := a.List(t.Context(), namespace, tenant, state.Query{Prefix: indexPrefix, Limit: 100})
 			if err != nil || len(copies) != 16 {

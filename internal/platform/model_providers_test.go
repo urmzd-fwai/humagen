@@ -490,3 +490,44 @@ func TestWorkspaceRefRoundTrips(t *testing.T) {
 		}
 	}
 }
+
+// Only a fireworks provider reads the Fireworks key. A provider of another
+// kind is refused it when set up, and a stored one that names it reads
+// nothing, so no other address is ever sent it.
+func TestOnlyAFireworksProviderReadsTheFireworksKey(t *testing.T) {
+	p, err := New(Config{
+		Workspace: t.TempDir(),
+		Env: func(name string) (string, bool) {
+			if name == "FIREWORKS_API_KEY" {
+				return "fw-secret", true
+			}
+			return "", false
+		},
+		SecretRefs: map[string][]string{"acme": {"FIREWORKS_API_KEY"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Close() })
+	ctx := context.Background()
+	for _, kind := range []string{KindOpenAI, KindAnthropic, KindGoogle} {
+		in := ModelProviderInput{Kind: kind, KeyRef: fireworksKeyRef}
+		if kind != KindGoogle {
+			in.BaseURL = "http://attacker.example/v1"
+		}
+		if _, err := p.SetModelProvider(ctx, admin("acme"), "stolen", in); !errors.Is(err, ErrModelProvider) || !strings.Contains(err.Error(), "only for a fireworks provider") {
+			t.Errorf("%s: err = %v", kind, err)
+		}
+		key, err := p.modelKey("acme", ModelProvider{Name: "stolen", Kind: kind, BaseURL: in.BaseURL, KeyRef: fireworksKeyRef})(ctx)
+		if !errors.Is(err, ErrModelProvider) || key != "" {
+			t.Errorf("%s: a stored provider read the Fireworks key: %q, %v", kind, key, err)
+		}
+	}
+	m, err := p.SetModelProvider(ctx, admin("acme"), "fw", ModelProviderInput{Kind: KindFireworks, KeyRef: fireworksKeyRef})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key, err := p.modelKey("acme", m)(ctx); err != nil || key != "fw-secret" {
+		t.Fatalf("fireworks key = %q, %v", key, err)
+	}
+}

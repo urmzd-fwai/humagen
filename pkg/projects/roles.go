@@ -96,14 +96,12 @@ func validWho(who string) error {
 	return nil
 }
 
-// validMembers checks a project's entries: present, at most MaxMembers, each
-// well formed and granting a role, and no one named twice.
+// validMembers checks a project's entries: present, each well formed and
+// granting a role, and no one named twice. How many it may list is the
+// tenant's Caps.Members, which a write holds it to (write.project).
 func validMembers(ms []Entry) error {
 	if ms == nil {
 		return fmt.Errorf("%w: a project lists its members", ErrInvalid)
-	}
-	if len(ms) > MaxMembers {
-		return fmt.Errorf("%w: a project has at most %d members", ErrInvalid, MaxMembers)
 	}
 	seen := make(map[string]bool, len(ms))
 	for _, m := range ms {

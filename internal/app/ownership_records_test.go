@@ -45,6 +45,12 @@ func TestOwnershipRecordMovesAccountIndexAndRefusesUnknownIndex(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("got %q: %v", got, err)
 	}
+	// The owner index of personal projects is keyed by the person, and
+	// names them.
+	row := ownershipRow{namespace: "projects.personal", key: move.Legacy, value: []byte(`{"project":"personal-0a","subject":"tailscale:fixture@github"}`)}
+	if got, raw, changed, err := ownershipRecord(row, move); err != nil || !changed || got != move.Person || string(raw) != `{"project":"personal-0a","subject":"person:ABCDEFGHIJKLMNOPQRSTUVWXYZ"}` {
+		t.Fatalf("personal project index: got %q %s changed=%t: %v", got, raw, changed, err)
+	}
 	if _, err := ownershipKey("unknown", "owner/"+move.Legacy, move); err == nil {
 		t.Fatal("accepted an unknown owner index")
 	}

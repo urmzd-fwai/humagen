@@ -110,7 +110,7 @@ func declaredKinds(cfg spec.Config) map[string]string {
 	for _, p := range cfg.Platforms {
 		for _, m := range p.Spec.Models {
 			switch m.Kind {
-			case "anthropic", "google", "openai":
+			case "anthropic", "fireworks", "google", "openai":
 				out[m.Name] = m.Kind
 			case "groq":
 				out[m.Name] = "openai"

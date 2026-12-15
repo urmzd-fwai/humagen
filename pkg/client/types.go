@@ -402,13 +402,14 @@ type VoiceUsage struct {
 
 // SessionPosted is what a message posted from a chat surface did.
 type SessionPosted struct {
-	Message  PostedMessage `json:"message"`
-	Runs     []Run         `json:"runs"`
-	Notified []string      `json:"notified"`
-	Refused  []Mention     `json:"refused"`
-	Rule     string        `json:"rule"`
-	Reason   string        `json:"reason,omitempty"`
-	Repeated bool          `json:"repeated,omitempty"`
+	PublicReply string        `json:"public_reply,omitempty"`
+	Message     PostedMessage `json:"message"`
+	Runs        []Run         `json:"runs"`
+	Notified    []string      `json:"notified"`
+	Refused     []Mention     `json:"refused"`
+	Rule        string        `json:"rule"`
+	Reason      string        `json:"reason,omitempty"`
+	Repeated    bool          `json:"repeated,omitempty"`
 }
 
 // PostedMessage is a posted message's id and its text as read.

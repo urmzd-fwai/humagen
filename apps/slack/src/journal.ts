@@ -5,15 +5,17 @@ import { words } from "./host.ts";
 import { type SlackApi, SlackError } from "./slack.ts";
 
 /**
- * Streams this process opened in Slack and has not closed yet, kept in a
- * small file so the next process can close them. A stream left open after a
- * crash, a kill or a lost machine shows as still typing in its thread until
- * Slack gives up on it. Humagen's API has nowhere to keep this, so the app
- * keeps it beside itself.
+ * Streams this process opened in Slack and has not closed yet, kept so the
+ * next process can close them. A stream left open after a crash, a kill, a
+ * lost machine or a lease that moved shows as still typing in its thread
+ * until Slack gives up on it.
  *
- * The file holds only Slack coordinates: a channel, a message and its
- * thread. It is rewritten whole on every change, through a rename, so a
- * crash mid-write leaves the previous version. One file serves one process.
+ * The journal holds only Slack coordinates: a channel, a message and its
+ * thread. Humagen keeps it for the app (`appstate.ts`), so the next process
+ * finds it on whichever server it starts. A server that keeps none leaves
+ * it in a small file beside the app (`fileJournal`), rewritten whole on
+ * every change, through a rename, so a crash mid-write leaves the previous
+ * version. One file serves one process.
  */
 
 export interface OpenStream {
@@ -41,7 +43,8 @@ export interface Journal {
   list(): OpenStream[];
 }
 
-const keyOf = (channel: string, ts: string) => `${channel}/${ts}`;
+/** Where an entry is kept: its channel and message. */
+export const keyOf = (channel: string, ts: string) => `${channel}/${ts}`;
 
 /** Where the journal lives by default: the user's state directory, one file per team. */
 export function defaultJournalPath(team: string, env = process.env): string {
@@ -181,43 +184,57 @@ function gone(e: unknown): boolean {
  * refuses outright is let go, since asking again would fail the same way,
  * and its session is left as it is: Slack closed it, and whoever did set the
  * session after. A session left working with no stream is set active.
+ *
+ * A thread whose run is still going (`working`) is followed on by the new
+ * process, which posts the run's end there when it comes: its stream is
+ * closed with a note that says so, and its session stays working, so Stop
+ * stays available, until the end is posted.
  */
 export async function recoverStreams(
   slack: SlackApi,
   journal: Journal,
   log: (line: string) => void = () => {},
+  working: (channel: string, threadTs?: string) => boolean = () => false,
 ): Promise<number> {
   let closed = 0;
   const entries = journal.list();
   // Streams first: closing one settles its session, which then needs nothing more.
   for (const s of entries.filter((e) => !e.session)) {
     const at = { channel: s.channel, ts: s.ts };
+    const goingOn = working(s.channel, s.threadTs);
+    const note = goingOn ? words.resumed : words.interrupted;
     try {
       try {
         await slack.call("chat.stopStream", {
           ...at,
-          chunks: [{ type: "markdown_text", text: words.interrupted }],
-          session_status: "active",
+          chunks: [{ type: "markdown_text", text: note }],
+          session_status: goingOn ? "processing" : "active",
         });
       } catch (e) {
         if (gone(e)) throw e;
         if (!(e instanceof SlackError)) throw e;
         // The workspace would not take the note on the stream: stop it bare, and say so beside it.
-        await slack.call("chat.stopStream", { ...at, session_status: "active" });
+        await slack.call("chat.stopStream", {
+          ...at,
+          session_status: goingOn ? "processing" : "active",
+        });
         if (s.threadTs) {
           await slack
             .call("chat.postMessage", {
               channel: s.channel,
               thread_ts: s.threadTs,
-              text: words.interrupted,
+              text: note,
             })
             .catch(() => {});
         }
       }
       closed += 1;
       log(`closed a stream left open in ${s.channel} at ${s.ts} (opened ${s.at})`);
-      journal.close(s.channel, sessionKey(s.threadTs));
-      journal.close(s.channel, sessionKey());
+      // A session still working is kept: the process that follows its run on settles it.
+      if (!goingOn) {
+        journal.close(s.channel, sessionKey(s.threadTs));
+        journal.close(s.channel, sessionKey());
+      }
     } catch (e) {
       if (!(e instanceof SlackError)) {
         log(
@@ -229,7 +246,7 @@ export async function recoverStreams(
     }
     journal.close(s.channel, s.ts);
   }
-  for (const s of journal.list().filter((e) => e.session)) {
+  for (const s of journal.list().filter((e) => e.session && !working(e.channel, e.threadTs))) {
     const args = { channel_id: s.channel, status: "active" };
     try {
       try {

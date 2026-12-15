@@ -548,7 +548,7 @@ export interface Marks {
 }
 
 /** A provider kind an administrator may set up. */
-export type ModelProviderKind = "anthropic" | "google" | "openai";
+export type ModelProviderKind = "anthropic" | "fireworks" | "google" | "openai";
 
 /** A provider agents may run on: the deployment's, or one the workspace set up. */
 export interface ModelProviderChoice {
@@ -1751,9 +1751,21 @@ export const api = {
     call<ProjectAgentsView>("GET", `/api/v1/projects/${projectPath(name)}/agents`),
   setProjectAgents: (name: string, input: ProjectAgentsInput) =>
     call<ProjectAgentsView>("PUT", `/api/v1/projects/${projectPath(name)}/agents`, input),
-  /** Who signed in holding no role, newest first, and the groups that grant each role (people:read). */
-  peopleWaiting: () =>
-    call<{ waiting?: WaitingPerson[]; grants?: RoleGrant[] }>("GET", "/api/v1/people?view=waiting"),
+  /**
+   * One page of who signed in holding no role, newest first, how many wait in
+   * all, and the groups that grant each role (people:read). `next` is the
+   * cursor for the page after, null at the end.
+   */
+  peopleWaiting: (before?: string) =>
+    call<{
+      waiting?: WaitingPerson[];
+      grants?: RoleGrant[];
+      next?: string | null;
+      total?: number;
+    }>(
+      "GET",
+      `/api/v1/people?view=waiting${before ? `&before=${encodeURIComponent(before)}` : ""}`,
+    ),
   /** Tell the workspace's admins its agents cannot answer: once a day for each person, 409 once they can. */
   tellAdmin: () => call<{ cause: string; at: string }>("POST", "/api/v1/me/tell-admin"),
   /** One page of the directory, by handle. `next` is the cursor for the page after, null at the end. */
