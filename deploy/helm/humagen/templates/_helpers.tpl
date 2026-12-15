@@ -27,6 +27,29 @@ app.kubernetes.io/version: {{ .Values.image.tag | default .Chart.AppVersion | qu
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 
+{{/*
+"true" when the spec's sandbox is the kubernetes kind: the server and the
+worker then create sandbox pods through the Kubernetes API.
+*/}}
+{{- define "humagen.kubernetesSandbox" -}}
+{{- $sandbox := ((.Values.system | default dict).spec | default dict).sandbox | default dict -}}
+{{- if eq ($sandbox.kind | default "") "kubernetes" -}}true{{- end -}}
+{{- end -}}
+
+{{/* The namespace sandbox pods run in, as humagen reads it from the spec. */}}
+{{- define "humagen.sandboxNamespace" -}}
+{{- $sandbox := ((.Values.system | default dict).spec | default dict).sandbox | default dict -}}
+{{- ($sandbox.kubernetes | default dict).namespace | default "humagen-sandbox" -}}
+{{- end -}}
+
+{{/*
+Whether the server's and the worker's pods get a service account token. They
+call the Kubernetes API only to run sandbox pods.
+*/}}
+{{- define "humagen.automountToken" -}}
+{{- if include "humagen.kubernetesSandbox" . -}}true{{- else -}}{{ .Values.serviceAccount.automountToken }}{{- end -}}
+{{- end -}}
+
 {{- define "humagen.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create -}}
 {{- default (include "humagen.fullname" .) .Values.serviceAccount.name -}}

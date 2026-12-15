@@ -1,0 +1,101 @@
+{{- if include "humagen.kubernetesSandbox" . }}
+{{- $ns := include "humagen.sandboxNamespace" . }}
+{{- $block := .Values.system.spec.sandbox.kubernetes | default dict }}
+{{- $account := $block.service_account | default "sandbox" }}
+{{- $values := .Values.kubernetesSandbox }}
+{{- if eq $ns .Release.Namespace }}{{ fail "the kubernetes sandbox needs a namespace of its own (system.spec.sandbox.kubernetes.namespace), not the release's" }}{{ end }}
+{{- if not $values.quota }}{{ fail "kubernetesSandbox.quota is the sandbox capacity: give at least pods" }}{{ end }}
+{{- if $values.createNamespace }}
+# Sandbox pods only. The restricted Pod Security standard refuses any pod
+# here that is privileged, runs as root or mounts the host.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  labels:
+    {{- include "humagen.labels" . | nindent 4 }}
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+{{- end }}
+# The sandbox pods' own account. Its token is never mounted; give it no
+# roles and no cloud identity.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $account }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "humagen.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+# No traffic in or out of any pod in the namespace. humagen refuses to start
+# a sandbox pod unless the namespace's policies deny it everything; the
+# cluster's network plugin enforces them (GKE Dataplane V2).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-deny-all
+  namespace: {{ $ns }}
+  labels:
+    {{- include "humagen.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# The deployment's sandbox capacity: every server and worker pod shares it,
+# and the API server enforces it.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: sandbox
+  namespace: {{ $ns }}
+  labels:
+    {{- include "humagen.labels" . | nindent 4 }}
+spec:
+  hard:
+    {{- toYaml $values.quota | nindent 4 }}
+---
+# What the server and the worker do in the namespace: run sandbox pods, read
+# the network policies they check, and keep the owner Leases that let one
+# process remove the pods of another that died.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "humagen.fullname" . }}-sandbox-driver
+  namespace: {{ $ns }}
+  labels:
+    {{- include "humagen.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, delete]
+  # An exec over WebSocket is a GET; newer API servers also check create.
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create, get]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [list]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [list, create, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "humagen.fullname" . }}-sandbox-driver
+  namespace: {{ $ns }}
+  labels:
+    {{- include "humagen.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "humagen.fullname" . }}-sandbox-driver
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "humagen.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

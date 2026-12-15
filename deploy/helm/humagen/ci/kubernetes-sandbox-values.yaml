@@ -1,0 +1,22 @@
+# The kubernetes sandbox: a pod per run in the humagen-sandbox namespace,
+# with the settings GKE Autopilot needs (no podPidsLimit setting, at least
+# 1 GiB of memory per CPU).
+system:
+  spec:
+    auth:
+      oidc:
+        issuer: https://idp.example.com
+        client_id: humagen
+        audience: humagen
+    sandbox:
+      kind: kubernetes
+      kubernetes:
+        unenforced_pids: true
+        resources: {cpu_millis: 1000, memory_bytes: 1073741824}
+kubernetesSandbox:
+  quota:
+    pods: "64"
+    requests.cpu: "72"
+    requests.memory: 72Gi
+    limits.cpu: "72"
+    limits.memory: 72Gi

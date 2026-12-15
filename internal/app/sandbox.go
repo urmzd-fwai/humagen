@@ -15,6 +15,7 @@ import (
 
 	"github.com/urmzd/humagen-sdk/sandbox/isolate"
 	"github.com/urmzd/humagen-sdk/sandbox/isolate/docker"
+	"github.com/urmzd/humagen-sdk/sandbox/isolate/kubernetes"
 	"github.com/urmzd/humagen-sdk/sandbox/isolate/local"
 
 	"github.com/urmzd/humagen-sdk/orchestration/isolation"
@@ -36,10 +37,10 @@ func addSandboxFlags(fs *flag.FlagSet, runtime string, insecure bool) sandboxFla
 		runtime = spec.RuntimeGVisor
 	}
 	return sandboxFlags{
-		kind:            fs.String("sandbox", "docker", `where a run's tools execute: "docker", an isolated instance per run; "local" or "unisolated", on this host, for development only`),
+		kind:            fs.String("sandbox", "docker", `where a run's tools execute: "docker", an isolated instance per run; "kubernetes", a pod per run, set in the spec's sandbox block; "local" or "unisolated", on this host, for development only`),
 		runtime:         fs.String("sandbox-runtime", runtime, `with -sandbox=docker, the OCI runtime: "runsc" (gVisor) or "runc", which shares the host's kernel and is refused without -sandbox-insecure-development-runtime`),
 		insecure:        fs.Bool("sandbox-insecure-development-runtime", insecure, `with -sandbox=docker, accept a runtime that shares the host's kernel, such as runc. For development machines without gVisor, running your own code`),
-		image:           fs.String("sandbox-image", spec.DefaultSandboxImage, "with -sandbox=docker, the image a run's shell and files are in"),
+		image:           fs.String("sandbox-image", spec.DefaultSandboxImage, "with -sandbox=docker or kubernetes, the image a run's shell and files are in"),
 		connectorsImage: fs.String("sandbox-connectors-image", "", "with -sandbox=docker, the image stdio MCP servers run in. Empty means -sandbox-image"),
 		host:            fs.String("sandbox-host", "", `with -sandbox=docker, a Docker daemon on a sandbox host ("tcp://sandbox:2376", "ssh://user@sandbox" or "unix:///path"), so this server holds no Docker socket. Empty is the local daemon`),
 		tlsDir:          fs.String("sandbox-tls-dir", "", "with -sandbox-host, the directory with ca.pem, cert.pem and key.pem; a tcp:// host requires it"),
@@ -49,12 +50,13 @@ func addSandboxFlags(fs *flag.FlagSet, runtime string, insecure bool) sandboxFla
 }
 
 // contained reports whether the sandbox the flags name keeps a command away
-// from this host: the docker sandbox, on any runtime. The local sandbox's
-// instances are host processes, and a kind a downstream program adds has
-// made no such promise, so neither lets a person run a command of their own.
+// from this host: the docker sandbox, on any runtime, or the kubernetes
+// sandbox's pods. The local sandbox's instances are host processes, and a
+// kind a downstream program adds has made no such promise, so neither lets
+// a person run a command of their own.
 func (f sandboxFlags) contained() bool {
 	kind := strings.TrimSpace(*f.kind)
-	return kind == "" || kind == "docker"
+	return kind == "" || kind == "docker" || kind == "kubernetes"
 }
 
 // onHost reports whether the sandbox the flags name runs tools as
@@ -75,7 +77,9 @@ func (f sandboxFlags) images() *platform.ImageConfig {
 		image = spec.DefaultSandboxImage
 	}
 	c := &platform.ImageConfig{Default: image, Registries: []string{}}
-	if !f.contained() {
+	// Workspace images are pulled and pinned through a Docker daemon, so
+	// only the docker sandbox takes them.
+	if kind := strings.TrimSpace(*f.kind); kind != "" && kind != "docker" {
 		return c
 	}
 	for _, r := range strings.Split(*f.imageRegistries, ",") {
@@ -190,6 +194,11 @@ func openSandbox(ctx context.Context, o Options, l loaded, f sandboxFlags, log *
 		leaser.check = dockerDaemon(host, dcfg.TLSDir)
 		decisions.from(leaser)
 		return isolation.Sandbox{Leaser: leaser, Name: name, Egress: gated}, both(closer(leaser), stop), nil
+	case "kubernetes":
+		if gated {
+			log.Warn("egress: the gate is not started: the kubernetes sandbox gives its pods no route, and none to a gate")
+		}
+		return openKubernetesSandbox(ctx, l, f, log)
 	default:
 		if gated {
 			log.Warn("egress: the gate is not started: sandbox kind " + kind + " does not take one")
@@ -201,8 +210,96 @@ func openSandbox(ctx context.Context, o Options, l loaded, f sandboxFlags, log *
 			}
 			return isolation.Sandbox{Leaser: leaser, Name: kind}, none, nil
 		}
-		return isolation.Sandbox{}, none, fmt.Errorf("sandbox: -sandbox=%q is not docker, local or unisolated", kind)
+		return isolation.Sandbox{}, none, fmt.Errorf("sandbox: -sandbox=%q is not docker, kubernetes, local or unisolated", kind)
 	}
+}
+
+// openKubernetesSandbox builds the kubernetes sandbox from the spec's
+// block: a pod per run, in the block's namespace, created with this pod's
+// service account. Its driver renews this process's owner Lease and sweeps
+// orphaned pods until the returned stop runs. A driver that cannot be built
+// does not stop the server: every tool that needs an instance refuses with
+// the reason, as with docker.
+func openKubernetesSandbox(ctx context.Context, l loaded, f sandboxFlags, log *slog.Logger) (isolation.Sandbox, func(), error) {
+	none := func() {}
+	var b spec.KubernetesSandbox
+	if l.cfg.System.Spec.Sandbox.Kind == "kubernetes" {
+		b, _ = spec.Block[spec.KubernetesSandbox](l.cfg.System.Spec.Sandbox)
+	}
+	dcfg, err := kubernetesConfig(b, os.Hostname)
+	if err != nil {
+		return isolation.Sandbox{}, none, fmt.Errorf("sandbox: kubernetes: %w", err)
+	}
+	name := "kubernetes/" + dcfg.Namespace
+	dcfg.Log = warnWriter{log: log, sandbox: name}
+	d, err := kubernetes.New(dcfg)
+	if err != nil {
+		log.Error("sandbox: kubernetes is unavailable: tools that need a sandbox will refuse until it is", "error", err)
+		return isolation.Sandbox{Leaser: unavailable{err: fmt.Errorf("sandbox %s is unavailable: %w", name, err)}, Name: name}, none, nil
+	}
+	cfg := poolleaser.Config{Image: strings.TrimSpace(*f.image), Resources: isolate.Resources{
+		CPUMillis: b.Resources.CPUMillis, MemoryBytes: b.Resources.MemoryBytes, PIDs: b.Resources.PIDs,
+		DiskBytes: b.Resources.DiskBytes, WorkBytes: b.Resources.WorkBytes, PersonBytes: b.Resources.PersonBytes,
+	}}
+	if cfg.Image == "" {
+		cfg.Image = spec.DefaultSandboxImage
+	}
+	cfg.Labels = map[string]string{"humagen.deployment": l.cfg.System.Metadata.Name}
+	if cfg.Labels["humagen.deployment"] == "" {
+		delete(cfg.Labels, "humagen.deployment")
+	}
+	cfg.Pool = isolate.PoolConfig{Max: b.Max}
+	if cfg.Pool.Max == 0 {
+		cfg.Pool.Max = spec.DefaultKubernetesSandboxMax
+	}
+	cfg.Pool.OnError = func(err error) { log.Warn("sandbox: background work failed", "sandbox", name, "error", err) }
+	leaser, err := newImageLeaser(d, cfg)
+	if err != nil {
+		return isolation.Sandbox{}, none, fmt.Errorf("sandbox: kubernetes: %w", err)
+	}
+	leaser.check = d.Check
+	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = d.Run(runCtx, func(err error) {
+			log.Warn("sandbox: kubernetes: owner lease or sweep failed", "sandbox", name, "error", err)
+		})
+	}()
+	stop := func() { cancel(); <-done }
+	return isolation.Sandbox{Leaser: leaser, Name: name}, both(closer(leaser), stop), nil
+}
+
+// kubernetesConfig is the driver's configuration for the spec's block.
+// The owner is this process's host name, which Kubernetes sets to the
+// pod's name: unique among live pods, and the same after a container
+// restart, so the driver removes what the previous container left.
+func kubernetesConfig(b spec.KubernetesSandbox, hostname func() (string, error)) (kubernetes.Config, error) {
+	owner, err := hostname()
+	if err != nil {
+		return kubernetes.Config{}, fmt.Errorf("owner: %w", err)
+	}
+	start, lifetime, err := b.Durations()
+	if err != nil {
+		return kubernetes.Config{}, err
+	}
+	namespace := b.Namespace
+	if namespace == "" {
+		namespace = spec.DefaultSandboxNamespace
+	}
+	return kubernetes.Config{
+		Namespace:                  namespace,
+		Owner:                      strings.ToLower(owner),
+		RuntimeClass:               b.RuntimeClass,
+		InsecureDevelopmentRuntime: b.InsecureDevelopmentRuntime,
+		ServiceAccount:             b.ServiceAccount,
+		SeccompProfile:             b.SeccompProfile,
+		NodeSelector:               b.NodeSelector,
+		PodPIDsLimit:               b.PodPIDsLimit,
+		UnenforcedPIDs:             b.UnenforcedPIDs,
+		StartTimeout:               start,
+		MaxLifetime:                lifetime,
+	}, nil
 }
 
 // sandboxWorkRoot is where runs' work directories are made: dir, or one

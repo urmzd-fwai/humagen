@@ -53,7 +53,7 @@ var Builtin = map[string][]string{
 	SlotEmbedder:   {"none", "hashing", "openai", "vertex"},
 	SlotExtensions: {},
 	SlotDeploy:     {"local", "compose", "kubernetes"},
-	SlotSandbox:    {"docker", "local", "unisolated"},
+	SlotSandbox:    {"docker", "kubernetes", "local", "unisolated"},
 	SlotEgress:     {"none", "gate"},
 	SlotModels:     {"anthropic", "openai", "google", "groq", "fireworks"},
 	SlotTools:      {"mcp"},
@@ -507,6 +507,91 @@ type DockerSandbox struct {
 	Warm int `json:"warm,omitempty"`
 	// Max bounds starting and running sandboxes on this process. Zero uses the default.
 	Max int `json:"max,omitempty"`
+}
+
+// KubernetesSandbox is the kubernetes sandbox kind's block. Each run's
+// tools execute in a pod of their own, which this server creates through
+// the Kubernetes API with its own service account, in a namespace kept for
+// sandboxes. Capacity grows with the cluster's nodes; the namespace's
+// ResourceQuota is the one limit, for every server and worker pod at once.
+type KubernetesSandbox struct {
+	// Namespace is where sandbox pods run. Empty is
+	// DefaultSandboxNamespace, which the chart creates.
+	Namespace string `json:"namespace,omitempty"`
+	// Image is the workload's image: it must have sh, env, sleep and the
+	// file utilities. Empty is DefaultSandboxImage.
+	Image string `json:"image,omitempty"`
+	// RuntimeClass is the pods' RuntimeClass. Empty is gvisor, GKE
+	// Sandbox's.
+	RuntimeClass string `json:"runtime_class,omitempty"`
+	// InsecureDevelopmentRuntime starts pods with no RuntimeClass, on the
+	// node's kernel. Set it only for a development cluster, such as kind,
+	// where the code that runs is your own. runtime_class must be empty.
+	InsecureDevelopmentRuntime bool `json:"insecure_development_runtime,omitempty"`
+	// ServiceAccount is the pods' own service account, in Namespace. Its
+	// token is never mounted. Empty is "sandbox", which the chart creates.
+	ServiceAccount string `json:"service_account,omitempty"`
+	// SeccompProfile is RuntimeDefault (empty) or localhost/PATH.
+	SeccompProfile string `json:"seccomp_profile,omitempty"`
+	// NodeSelector places the pods, for example on a node pool kept for
+	// sandboxes.
+	NodeSelector map[string]string `json:"node_selector,omitempty"`
+	// PodPIDsLimit is the nodes' per-pod PIDs limit (the kubelet's
+	// podPidsLimit). Kubernetes has no per-pod field, so a pod starts
+	// only when this is at most the instance's PIDs limit, or with
+	// UnenforcedPIDs.
+	PodPIDsLimit int64 `json:"pod_pids_limit,omitempty"`
+	// UnenforcedPIDs starts pods whose PIDs limit nothing enforces: the
+	// pod's memory limit is then the only bound on its processes. GKE
+	// Autopilot has no setting for podPidsLimit.
+	UnenforcedPIDs bool `json:"unenforced_pids,omitempty"`
+	// Resources bound each instance. Left out, each is the Humagen SDK's
+	// small default (1 CPU, 512 MiB). GKE Autopilot raises memory to at
+	// least 1 GiB per CPU, which the driver refuses as a change to the
+	// limits, so give at least that there.
+	Resources SandboxResources `json:"resources,omitzero"`
+	// StartTimeout bounds a start, waiting for quota and for a node
+	// included. Empty is 5m.
+	StartTimeout string `json:"start_timeout,omitempty"`
+	// MaxLifetime ends a pod this long after it starts, whatever holds it.
+	// Empty is 24h.
+	MaxLifetime string `json:"max_lifetime,omitempty"`
+	// Max bounds starting and running sandboxes on this process, a guard
+	// for one process. The deployment's limit is the namespace's
+	// ResourceQuota. Zero is DefaultKubernetesSandboxMax.
+	Max int `json:"max,omitempty"`
+}
+
+// SandboxResources bound an instance. A zero field is the Humagen SDK's
+// default for it.
+type SandboxResources struct {
+	CPUMillis   int64 `json:"cpu_millis,omitempty"`
+	MemoryBytes int64 `json:"memory_bytes,omitempty"`
+	PIDs        int64 `json:"pids,omitempty"`
+	DiskBytes   int64 `json:"disk_bytes,omitempty"`
+	WorkBytes   int64 `json:"work_bytes,omitempty"`
+	PersonBytes int64 `json:"person_bytes,omitempty"`
+}
+
+// Defaults of the kubernetes sandbox kind.
+const (
+	DefaultSandboxNamespace     = "humagen-sandbox"
+	DefaultKubernetesSandboxMax = 64
+)
+
+// Durations reads start_timeout and max_lifetime, zero for each left out.
+func (b KubernetesSandbox) Durations() (start, lifetime time.Duration, err error) {
+	if b.StartTimeout != "" {
+		if start, err = time.ParseDuration(b.StartTimeout); err != nil || start < 10*time.Second || start > time.Hour {
+			return 0, 0, fmt.Errorf("start_timeout %q is 10s to 1h", b.StartTimeout)
+		}
+	}
+	if b.MaxLifetime != "" {
+		if lifetime, err = time.ParseDuration(b.MaxLifetime); err != nil || lifetime < time.Minute || lifetime > 7*24*time.Hour {
+			return 0, 0, fmt.Errorf("max_lifetime %q is 1m to 168h", b.MaxLifetime)
+		}
+	}
+	return start, lifetime, nil
 }
 
 // LocalSandbox is the local sandbox kind's block. Its instances are NOT
@@ -1128,6 +1213,8 @@ func builtinBlock(slot, kind string) (any, bool) {
 		return &MCP{}, true
 	case "sandbox.docker":
 		return &DockerSandbox{}, true
+	case "sandbox.kubernetes":
+		return &KubernetesSandbox{}, true
 	case "sandbox.local":
 		return &LocalSandbox{}, true
 	case "egress.gate":
@@ -1159,6 +1246,36 @@ func (k Kinds) check(slot string, s Slot) error {
 		}
 	}
 	return fmt.Errorf("kind %q is not one this binary has (%s)", s.Kind, strings.Join(append(append([]string{}, Builtin[slot]...), k[slot]...), ", "))
+}
+
+// kubeName is a Kubernetes object's name: a DNS subdomain.
+var kubeName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$`)
+
+// checkKubernetesSandbox enforces what the kubernetes sandbox needs. The
+// Humagen SDK's driver checks the rest when it is built.
+func checkKubernetesSandbox(b *KubernetesSandbox) error {
+	for name, v := range map[string]string{"namespace": b.Namespace, "runtime_class": b.RuntimeClass, "service_account": b.ServiceAccount} {
+		if v != "" && !kubeName.MatchString(v) {
+			return fmt.Errorf("%s %q is not a Kubernetes name", name, v)
+		}
+	}
+	if len(b.Namespace) > 63 {
+		return fmt.Errorf("namespace %q is longer than 63 characters", b.Namespace)
+	}
+	if b.InsecureDevelopmentRuntime && b.RuntimeClass != "" {
+		return errors.New("insecure_development_runtime runs pods without a RuntimeClass; leave runtime_class out")
+	}
+	if p := b.SeccompProfile; p != "" && p != "RuntimeDefault" && (!strings.HasPrefix(p, "localhost/") || p == "localhost/" || strings.Contains(p, "..")) {
+		return fmt.Errorf("seccomp_profile %q is RuntimeDefault or localhost/PATH", p)
+	}
+	r := b.Resources
+	if b.PodPIDsLimit < 0 || b.Max < 0 || r.CPUMillis < 0 || r.MemoryBytes < 0 || r.PIDs < 0 || r.DiskBytes < 0 || r.WorkBytes < 0 || r.PersonBytes < 0 {
+		return errors.New("pod_pids_limit, max and resources are not negative")
+	}
+	if _, _, err := b.Durations(); err != nil {
+		return err
+	}
+	return nil
 }
 
 // checkBlock enforces what a decoded built-in block needs.
@@ -1196,6 +1313,10 @@ func checkBlock(where string, blk any) error {
 			return fmt.Errorf("%s: max must be a non-negative count", where)
 		}
 		if err := checkSandboxHost(b.Host, b.TLSDir); err != nil {
+			return fmt.Errorf("%s: %w", where, err)
+		}
+	case *KubernetesSandbox:
+		if err := checkKubernetesSandbox(b); err != nil {
 			return fmt.Errorf("%s: %w", where, err)
 		}
 	case *EgressGate:

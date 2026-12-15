@@ -592,6 +592,37 @@ func TestTheReferenceWorkloadIdentityExampleLoads(t *testing.T) {
 	}
 }
 
+// The reference's kubernetes sandbox example loads and checks, so it cannot
+// drift from the block it describes.
+func TestTheReferenceKubernetesSandboxExampleLoads(t *testing.T) {
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference", "spec.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile("(?s)```yaml title=\"Kubernetes sandbox\"\n(.*?)```").FindStringSubmatch(string(doc))
+	if m == nil {
+		t.Fatal("docs/reference/spec.md has no kubernetes sandbox example")
+	}
+	block := regexp.MustCompile(`(?m)^`).ReplaceAllString(strings.TrimRight(m[1], "\n"), "  ")
+	path := filepath.Join(t.TempDir(), "humagen.yaml")
+	writeFile(t, path, "api_version: humagen/v1\nkind: System\nspec:\n"+block+"\n")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Check(Kinds{}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Block[KubernetesSandbox](cfg.System.Spec.Sandbox)
+	if err != nil || cfg.System.Spec.Sandbox.Kind != "kubernetes" || b.Namespace != DefaultSandboxNamespace || b.Image != DefaultSandboxImage ||
+		b.RuntimeClass != "gvisor" || b.ServiceAccount != "sandbox" || !b.UnenforcedPIDs || b.Resources.MemoryBytes != 1<<30 || b.Max != DefaultKubernetesSandboxMax {
+		t.Fatalf("the example's sandbox = %+v, %v", b, err)
+	}
+	if start, lifetime, err := b.Durations(); err != nil || start != 5*time.Minute || lifetime != 24*time.Hour {
+		t.Fatalf("durations %s %s, %v", start, lifetime, err)
+	}
+}
+
 // The reference's .agent.md example reads as the agent it describes.
 func TestTheReferenceAgentFileReads(t *testing.T) {
 	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference", "spec.md"))

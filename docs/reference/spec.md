@@ -195,7 +195,7 @@ spec:
     # administrator-enabled provider answers. execution.builtin is no longer
     # read: a file that sets it still starts, with a load note.
 
-  sandbox:                  # slot: docker | local | unisolated. Where a run's tools execute
+  sandbox:                  # slot: docker | kubernetes | local | unisolated. Where a run's tools execute
     kind: docker            # the default: an instance per run, destroyed when the run ends
     docker:
       runtime: runsc        # gVisor, the default; runc shares the host's kernel and is for trusted tools
@@ -323,11 +323,12 @@ follow-up turn sees what the last one wrote.
 | `sandbox.kind` | Where tools run | Use |
 |----------------|-----------------|-----|
 | `docker` (default) | Containers with no network, a read-only root, no capabilities, a non-root user, a seccomp profile stricter than Docker's default and resource limits, on `runtime: runsc` (gVisor) unless it says `runc` with `insecure_development_runtime: true` | Production |
+| `kubernetes` | A pod per run, created through the Kubernetes API in a namespace kept for sandboxes, on the `gvisor` RuntimeClass: no route out, a read-only root, no capabilities, a non-root user and resource limits ([Kubernetes sandbox](#kubernetes-sandbox)) | Production on a cluster, where capacity grows with nodes |
 | `local` | Host processes, with the server's privileges, in a directory laid out like an instance. The shell works | Development without Docker |
 | `unisolated` | This host, as before the sandbox: files in the conversation's directory, stdio servers as host processes. The shell is refused | Development and tests |
 
 A person's own command, from a session's Terminal tab, runs only on the
-`docker` kind, in an instance started for that one command. `local` and
+`docker` and `kubernetes` kinds, in an instance started for that one command. `local` and
 `unisolated` would run it on this host, so they refuse it and the console
 shows no command line.
 
@@ -426,6 +427,66 @@ instances are outside both, and nothing caps them across the deployment:
 they grow with the number of workspaces, up to three warm images times
 `warm` times the two shapes for each. Size a sandbox host for twice `max`
 plus those.
+
+#### Kubernetes sandbox
+
+`kubernetes` runs each run's instance as a pod of its own. The server and
+the worker create the pods through the Kubernetes API with their own
+service account, in `namespace`, so more sandboxes need only more nodes. The
+namespace's ResourceQuota is the one limit for every server and worker pod
+at once: a start the quota refuses waits for room, and so does a pod no
+node can take yet, which is when a cluster autoscaler adds a node. Both
+waits end at `start_timeout`, and the tool says the sandbox has no
+capacity. `max` is a guard for one process, not the deployment's limit.
+
+```yaml title="Kubernetes sandbox"
+sandbox:
+  kind: kubernetes
+  kubernetes:
+    namespace: humagen-sandbox  # the default; the chart creates it with its quota and policy
+    image: python:3.13-alpine   # needs sh, env, sleep, cat, mkdir, dirname, rm, find and stat
+    runtime_class: gvisor       # the default, GKE Sandbox's RuntimeClass
+    service_account: sandbox    # the pods' own, in namespace; its token is never mounted
+    unenforced_pids: true       # GKE Autopilot has no podPidsLimit; or pod_pids_limit: 256
+    resources: {cpu_millis: 1000, memory_bytes: 1073741824}  # Autopilot keeps at least 1 GiB per CPU
+    start_timeout: 5m           # quota and a node included; the default
+    max_lifetime: 24h           # a pod ends this long after it starts; the default
+    max: 64                     # instances one process holds at once; the default
+```
+
+Each pod has a non-root user, a read-only root filesystem, no capabilities,
+no privilege escalation, the RuntimeDefault seccomp profile (or
+`seccomp_profile: localhost/PATH`), no service account token, and CPU and
+memory requests equal to its limits. `/tmp`, `/work` and `/me` are
+memory-backed and count against the pod's memory. After the cluster admits
+a pod, the server reads it back and refuses it if admission changed a
+limit, a security field, a container or a volume: GKE Autopilot raises
+memory to at least 1 GiB per CPU, so ask for that there.
+
+What Kubernetes cannot express is refused, never started weaker:
+
+- **Network.** A pod always has a network interface. A pod starts only when
+  the namespace's NetworkPolicies deny it all ingress and egress, and the
+  cluster's network plugin must enforce them (GKE Dataplane V2 does). The
+  egress gate is not started.
+- **Tool servers.** A pod's containers share one network namespace, so the
+  compartment for a person's stdio MCP servers would share loopback with the
+  workload. A run granted tool servers is refused its sandbox, with the
+  reason.
+- **Processes.** Kubernetes has no per-pod process limit. Set
+  `pod_pids_limit` to the nodes' `podPidsLimit` when it is at most the
+  instance's limit (`resources.pids`, 256 by default), or set
+  `unenforced_pids` to accept that the pod's memory limit is the only bound.
+  With neither, every start is refused.
+
+The server names itself by its pod's name and keeps a Lease of that name
+renewed in `namespace`. Any server or worker deletes the pods of one whose
+Lease expired, so a pod that crashed leaves nothing running for long, and
+`max_lifetime` ends any pod in the end. Workspace images
+(`image_registries`) are a `docker` feature: every session runs `image`.
+The chart's `kubernetesSandbox` values create the namespace, its quota, its
+default-deny NetworkPolicy, the pods' service account, and the Role that
+lets the server and the worker manage pods there.
 
 Flags override the block: `-sandbox`, `-sandbox-runtime`,
 `-sandbox-insecure-development-runtime`, `-sandbox-image`,
