@@ -202,7 +202,7 @@ func openaiAdapter(kind string, cfg openai.Config, b spec.ModelBlock, effort str
 	if kind == KindFireworks {
 		vendor = KindFireworks
 		opts = append(opts, openai.WithBaseURL(spec.FireworksBaseURL))
-		if cfg.APIKey == "" || cfg.Identity != nil {
+		if (cfg.APIKey == "" && b.WorkloadIdentity == nil) || cfg.Identity != nil {
 			return nil, errors.New("fireworks requires its own API key")
 		}
 		const prefix = "accounts/fireworks/models/"
@@ -356,10 +356,20 @@ func modelProviderKey(kind, name string, b spec.ModelBlock, keyOf KeyFunc, id *w
 				return nil, fmt.Errorf("%w: agent %q: the %s provider cannot send native tools", native.ErrInvalid, s.Name, name)
 			}
 			var opts []openai.Option
+			if kind == KindFireworks && id != nil {
+				if key != "" {
+					return nil, errors.New("fireworks cannot combine a key with workload identity")
+				}
+				guarded = fireworksClient(id, guarded)
+			}
 			if guarded != nil {
 				opts = append(opts, openai.WithRequestOptions(openaioption.WithHTTPClient(guarded)))
 			}
-			p, err = openaiAdapter(kind, openai.Config{APIKey: key, Identity: id, Model: sdktypes.ModelID(s.Model)}, b, s.Effort, opts...)
+			cfg := openai.Config{APIKey: key, Identity: id, Model: sdktypes.ModelID(s.Model)}
+			if kind == KindFireworks {
+				cfg.Identity = nil
+			}
+			p, err = openaiAdapter(kind, cfg, b, s.Effort, opts...)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%w: agent %q: %w", native.ErrInvalid, s.Name, err)

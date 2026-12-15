@@ -614,8 +614,12 @@ func TestTheReferenceWorkloadIdentityExampleLoads(t *testing.T) {
 		t.Fatal(err)
 	}
 	models := cfg.Platforms[0].Spec.Models
-	if len(models) != 2 {
+	if len(models) != 3 {
 		t.Fatalf("models = %+v", models)
+	}
+	fw, err := Block[ModelBlock](models[2].Slot)
+	if w := fw.WorkloadIdentity; err != nil || w == nil || w.IdentityProvider != "accounts/example/workloadIdentityBindings/inference" || w.AudienceFor(models[2].Kind) != "https://api.fireworks.ai" {
+		t.Fatalf("fireworks = %+v %v", w, err)
 	}
 	claude, err := Block[ModelBlock](models[0].Slot)
 	if w := claude.WorkloadIdentity; err != nil || w == nil || w.Source != WorkloadSourceGCP || w.FederationRule != "fdrl_YOUR_RULE" ||
@@ -747,16 +751,18 @@ func TestModelWorkloadIdentity(t *testing.T) {
 		"anthropic from a file": {"anthropic", claude(func(w *WorkloadIdentity) {
 			w.Source, w.TokenFile = "file", "/var/run/secrets/tokens/anthropic"
 		}), true},
-		"openai on gcp":             {"openai", gpt(nil), true},
-		"key and identity":          {"anthropic", both, false},
-		"identity with base_url":    {"anthropic", gateway, false},
-		"identity on google":        {"google", claude(nil), false},
-		"identity on groq":          {"groq", gpt(nil), false},
-		"identity on fireworks":     {"fireworks", gpt(nil), false},
-		"no source":                 {"anthropic", claude(func(w *WorkloadIdentity) { w.Source = "" }), false},
-		"an unknown source":         {"anthropic", claude(func(w *WorkloadIdentity) { w.Source = "aws" }), false},
-		"file with no path":         {"anthropic", claude(func(w *WorkloadIdentity) { w.Source = "file" }), false},
-		"file with a relative path": {"anthropic", claude(func(w *WorkloadIdentity) { w.Source, w.TokenFile = "file", "token" }), false},
+		"openai on gcp":                {"openai", gpt(nil), true},
+		"key and identity":             {"anthropic", both, false},
+		"identity with base_url":       {"anthropic", gateway, false},
+		"identity on google":           {"google", claude(nil), false},
+		"identity on groq":             {"groq", gpt(nil), false},
+		"fireworks binding":            {"fireworks", ModelBlock{WorkloadIdentity: &WorkloadIdentity{Source: "gcp", IdentityProvider: "accounts/example/workloadIdentityBindings/inference"}}, true},
+		"fireworks key and binding":    {"fireworks", ModelBlock{Key: key, WorkloadIdentity: &WorkloadIdentity{Source: "gcp", IdentityProvider: "accounts/example/workloadIdentityBindings/inference"}}, false},
+		"openai identity on fireworks": {"fireworks", gpt(nil), false},
+		"no source":                    {"anthropic", claude(func(w *WorkloadIdentity) { w.Source = "" }), false},
+		"an unknown source":            {"anthropic", claude(func(w *WorkloadIdentity) { w.Source = "aws" }), false},
+		"file with no path":            {"anthropic", claude(func(w *WorkloadIdentity) { w.Source = "file" }), false},
+		"file with a relative path":    {"anthropic", claude(func(w *WorkloadIdentity) { w.Source, w.TokenFile = "file", "token" }), false},
 		"file with an audience": {"anthropic", claude(func(w *WorkloadIdentity) {
 			w.Source, w.TokenFile, w.Audience = "file", "/t", "https://api.anthropic.com"
 		}), false},

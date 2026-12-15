@@ -501,7 +501,7 @@ type ModelBlock struct {
 	// (NativeToolNames). Each runs only on a model whose catalog entry
 	// lists it. Left out, none: every tool runs in Humagen.
 	NativeTools []string `json:"native_tools,omitempty"`
-	// WorkloadIdentity authenticates kind anthropic or openai with workload
+	// WorkloadIdentity authenticates kind anthropic, fireworks or openai with workload
 	// identity federation in place of a key: the process proves who it is
 	// with an identity token, and the provider's SDK exchanges it for a
 	// short-lived access token. Left out, the block needs a key.
@@ -552,12 +552,12 @@ const (
 // WorkloadIdentity is where a model's identity token comes from and who the
 // provider maps it to. The IDs are the ones the provider's console shows:
 // Anthropic's federation rule, organization, service account and workspace,
-// or OpenAI's identity provider and service account.
+// OpenAI's identity provider and service account, or a Fireworks binding.
 type WorkloadIdentity struct {
 	// Source is gcp or file. Required.
 	Source string `json:"source"`
 	// Audience is the aud a gcp source asks the metadata server for. Left
-	// out: AnthropicAudience or OpenAIAudience. A file's token carries its
+	// out: AudienceDefault(kind). A file's token carries its
 	// own.
 	Audience string `json:"audience,omitempty"`
 	// TokenFile is the absolute path a file source reads. Required for
@@ -573,8 +573,7 @@ type WorkloadIdentity struct {
 	// Workspace is an Anthropic workspace ("wrkspc_..." or "default").
 	// Left out, the federation rule decides.
 	Workspace string `json:"workspace,omitempty"`
-	// IdentityProvider is OpenAI's workload identity provider. Required for
-	// openai.
+	// IdentityProvider names an OpenAI identity provider or Fireworks binding.
 	IdentityProvider string `json:"identity_provider,omitempty"`
 }
 
@@ -592,8 +591,13 @@ func AudienceDefault(kind string) string {
 	if kind == "openai" {
 		return OpenAIAudience
 	}
+	if kind == "fireworks" {
+		return "https://api.fireworks.ai"
+	}
 	return AnthropicAudience
 }
+
+var fireworksBinding = regexp.MustCompile(`^accounts/[a-zA-Z0-9_-]+/workloadIdentityBindings/[a-zA-Z0-9_-]+$`)
 
 // uuidPattern is a UUID in its canonical form, as an Anthropic organization
 // ID is written.
@@ -601,8 +605,8 @@ var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]
 
 func (w WorkloadIdentity) check(kind string, b ModelBlock) error {
 	switch {
-	case kind != "anthropic" && kind != "openai":
-		return fmt.Errorf("workload_identity is for kind anthropic or openai")
+	case kind != "anthropic" && kind != "openai" && kind != "fireworks":
+		return fmt.Errorf("workload_identity is for kind anthropic, fireworks or openai")
 	case b.Key.Set():
 		return fmt.Errorf("set key or workload_identity, not both")
 	case b.BaseURL != "":
@@ -627,6 +631,12 @@ func (w WorkloadIdentity) check(kind string, b ModelBlock) error {
 		}
 	default:
 		return fmt.Errorf("workload_identity: source is gcp or file")
+	}
+	if kind == "fireworks" {
+		if !fireworksBinding.MatchString(w.IdentityProvider) || w.ServiceAccount != "" || w.FederationRule != "" || w.Organization != "" || w.Workspace != "" {
+			return fmt.Errorf("workload_identity: fireworks requires only identity_provider accounts/<account>/workloadIdentityBindings/<binding> alongside the token source")
+		}
+		return nil
 	}
 	if kind == "anthropic" {
 		switch {
@@ -1296,7 +1306,7 @@ const FireworksBaseURL = "https://api.fireworks.ai/inference/v1"
 
 // ModelDefaults fills in the hosted endpoint and credential reference.
 func ModelDefaults(kind string, b ModelBlock) ModelBlock {
-	if kind == "fireworks" {
+	if kind == "fireworks" && b.WorkloadIdentity == nil {
 		b.BaseURL = FireworksBaseURL
 		if !b.Key.Set() {
 			b.Key = &Ref{Ref: "env:FIREWORKS_API_KEY"}

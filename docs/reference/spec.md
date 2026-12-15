@@ -695,9 +695,8 @@ what each call costs in the workspace's usage
 
 For Fireworks, set `kind: fireworks` under `models`. Humagen uses
 `https://api.fireworks.ai/inference/v1` and reads `env:FIREWORKS_API_KEY`
-unless you supply a `key` reference. Use `glm-5p3-flash` or its full
-serverless ID `accounts/fireworks/models/glm-5p3-flash`. Fireworks does not accept
-`workload_identity` in Humagen.
+unless you supply a `key` reference or `workload_identity`. Use `glm-5p3-flash` or its full
+serverless ID `accounts/fireworks/models/glm-5p3-flash`. For [Fireworks workload identity](https://docs.fireworks.ai/accounts/workload-identity-federation), set `identity_provider` to the full binding name. Humagen requests a five-minute key and refreshes it on demand after half its lifetime.
 
 A model can be Groq too: `kind: groq` under `models` is `openai` with Groq's
 base URL and `env:GROQ_API_KEY` filled in, and an agent names it as its
@@ -1479,9 +1478,9 @@ tools the model has, which the provider allows, and which a turn would use.
 
 ### Workload identity
 
-A model of kind `anthropic` or `openai` can authenticate with workload
+A model of kind `anthropic`, `fireworks` or `openai` can authenticate with workload
 identity federation in place of `key`. The process proves who it is with an
-identity token, and the provider's SDK exchanges that token for a short-lived
+identity token, and the adapter exchanges that token for a short-lived
 access token and refreshes it. No API key is stored.
 
 ```yaml title="Models with workload identity"
@@ -1502,18 +1501,24 @@ models:
         source: gcp
         identity_provider: YOUR_IDENTITY_PROVIDER
         service_account: YOUR_SERVICE_ACCOUNT
+  - name: fireworks
+    kind: fireworks
+    fireworks:
+      workload_identity:
+        source: gcp
+        identity_provider: accounts/example/workloadIdentityBindings/inference
 ```
 
 | Field | Kinds | Required | Left out |
 |-------|-------|----------|----------|
-| `source` | both | yes: `gcp` or `file` | |
-| `audience` | both, `gcp` only | no, an https URL | `https://api.anthropic.com` for anthropic, `https://api.openai.com/v1` for openai |
-| `token_file` | both, `file` only | yes, an absolute path | |
+| `source` | all | yes: `gcp` or `file` | |
+| `audience` | all, `gcp` only | no, an https URL | `https://api.anthropic.com` for anthropic, `https://api.openai.com/v1` for openai, `https://api.fireworks.ai` for fireworks |
+| `token_file` | all, `file` only | yes, an absolute path | |
 | `federation_rule` | anthropic | yes, `fdrl_...` | |
 | `organization` | anthropic | yes, a UUID | |
 | `service_account` | anthropic: `svac_...`; openai | openai only | anthropic: the rule's target |
 | `workspace` | anthropic | no, `wrkspc_...` or `default` | the rule decides |
-| `identity_provider` | openai | yes | |
+| `identity_provider` | openai, fireworks | yes | |
 
 A refused exchange reports its cause to `fallback_on`: `auth` when the
 provider or the metadata server refuses the identity, `rate_limit` for a 429,
