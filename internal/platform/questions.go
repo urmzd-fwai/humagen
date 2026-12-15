@@ -1245,9 +1245,14 @@ func (p *Platform) answerFirst(ctx context.Context, who auth.Principal, m inbox.
 	defer p.answers.Unlock()
 	// An approved call to an agent is noted before the runtime is told,
 	// because the runtime wakes the run, and the call it lets through checks
-	// for the note. It is dropped again unless this approval is the one
-	// recorded.
-	approved := ans.Decision == event.DecisionApprove && p.noteApprovedCall(who.Tenant, q, ans)
+	// for the note, on whichever process resumes it. It is dropped again
+	// unless this approval is the one recorded.
+	approved := false
+	if ans.Decision == event.DecisionApprove {
+		if approved, err = p.noteApprovedCall(who.Tenant, q, ans); err != nil {
+			return inbox.Message{}, false, err
+		}
+	}
 	// A grant is counted before the runtime is told, because the runtime
 	// wakes the run and its next call is judged with it. It is written to
 	// the ledger only if this approval is the one recorded.

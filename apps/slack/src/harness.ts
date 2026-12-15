@@ -15,6 +15,8 @@ import { App, type AppOptions } from "./app.tsx";
 import {
   type ActAs,
   type Agent,
+  type AppRecord,
+  type AppStateApi,
   type Binding,
   type ClientRecord,
   type Humagen,
@@ -87,6 +89,7 @@ export interface SessionChange {
  * - An append or a stop that names no message is refused.
  */
 export class FakeSlack implements SlackApi {
+  readonly channels = new Map<string, Record<string, unknown>>();
   readonly calls: Call[] = [];
   readonly responses: { url: string; body: Record<string, unknown> }[] = [];
   /** Methods that fail, by error code. A function decides per call. */
@@ -193,6 +196,10 @@ export class FakeSlack implements SlackApi {
     const code = typeof fail === "function" ? fail(args) : fail;
     if (code) throw new SlackError(method, code);
     this.keep(method, args);
+    if (method === "conversations.history")
+      return { ok: true, messages: this.replies.get(String(args.channel)) ?? [] } as T;
+    if (method === "conversations.info")
+      return { ok: true, channel: this.channels.get(String(args.channel)) } as T;
     if (method === "conversations.replies") {
       return { ok: true, messages: this.replies.get(`${args.channel}/${args.ts}`) ?? [] } as T;
     }
@@ -271,7 +278,56 @@ class Feed<T> {
 const terminalStatus = (s: Run["status"]) => s === "completed" || s === "failed" || s === "stopped";
 
 /** A humagen that keeps runs, conversations and an inbox in memory, shaped like the real API. */
+/**
+ * The server's app state, as `/api/v1/me/app-state` keeps it: one app's
+ * records by scope, kind and key. Two FakeHumagens given one are two
+ * processes of the app on one server, before and after a lease moves.
+ */
+export class FakeAppState {
+  readonly records = new Map<string, AppRecord>();
+  /** Set to answer as a server older than the routes: 404. */
+  missing = false;
+  /** Set to refuse every write, as a database that cannot be reached would. */
+  failWrites = false;
+  /** Every write, in order: "PUT scope/kind/key" or "DELETE scope/kind/key". */
+  readonly writes: string[] = [];
+
+  api(): AppStateApi {
+    const at = (scope: string, kind: string) => `${scope}/${kind}/`;
+    const gone = () => new HumagenError(404, "no such route", undefined, "no_such_route");
+    return {
+      list: async (scope, kind) => {
+        if (this.missing) throw gone();
+        return [...this.records]
+          .filter(([k]) => k.startsWith(at(scope, kind)))
+          .map(([, r]) => structuredClone(r));
+      },
+      put: async (scope, kind, key, value) => {
+        if (this.missing) throw gone();
+        this.writes.push(`PUT ${at(scope, kind)}${key}`);
+        if (this.failWrites) throw new HumagenError(500, "app state could not be read or kept");
+        this.records.set(`${at(scope, kind)}${key}`, {
+          key,
+          value: structuredClone(value),
+          updated_at: new Date().toISOString(),
+        });
+      },
+      remove: async (scope, kind, key) => {
+        if (this.missing) throw gone();
+        this.writes.push(`DELETE ${at(scope, kind)}${key}`);
+        if (this.failWrites) throw new HumagenError(500, "app state could not be read or kept");
+        this.records.delete(`${at(scope, kind)}${key}`);
+      },
+    };
+  }
+}
+
 export class FakeHumagen implements Humagen {
+  /** The server's app state. Give two of them one to share it. */
+  appStore = new FakeAppState();
+  get appState(): AppStateApi {
+    return this.appStore.api();
+  }
   async getRunFor(id: string, _as: ActAs) {
     return this.runs.get(id) ?? null;
   }

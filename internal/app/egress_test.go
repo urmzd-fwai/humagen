@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -52,12 +53,12 @@ func TestALocalSandboxGoesOutThroughTheGate(t *testing.T) {
 	var got []string
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	go decisions.run(ctx, func(req isolation.Request, d egress.Decision) error {
+	go decisions.run(ctx, decisionsOnly(func(req isolation.Request, d egress.Decision) error {
 		mu.Lock()
 		got = append(got, req.Tenant+"/"+req.Run+" "+d.Host+" "+map[bool]string{true: "allowed", false: "denied"}[d.Allowed])
 		mu.Unlock()
 		return nil
-	})
+	}))
 
 	inst, err := s.Leaser.Lease(t.Context(), isolation.Request{Tenant: "acme", Run: "r1", Egress: []string{"api.example.com"}})
 	if err != nil {
@@ -124,6 +125,84 @@ func TestTheGateIsRefusedWhereItCouldNotWork(t *testing.T) {
 	}
 }
 
+// decisionsOnly is a sink that hands each decision to fn and ignores
+// ended grants.
+type decisionsOnly func(isolation.Request, egress.Decision) error
+
+func (f decisionsOnly) AuditEgress(req isolation.Request, d egress.Decision) error { return f(req, d) }
+func (decisionsOnly) EndEgress(isolation.Request) error                            { return nil }
+
+// endsSink records the decisions and the ended grants it is handed, in
+// order.
+type endsSink struct {
+	mu  sync.Mutex
+	got []string
+}
+
+func (s *endsSink) AuditEgress(req isolation.Request, d egress.Decision) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.got = append(s.got, req.Run+" "+d.Host)
+	return nil
+}
+
+func (s *endsSink) EndEgress(req isolation.Request) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.got = append(s.got, req.Tenant+"/"+req.Run+" ended")
+	return nil
+}
+
+func (s *endsSink) seen() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.got)
+}
+
+// Destroying a run's instance revokes its grant, and the audit log is told
+// the run ended after the decisions the gate made for it, so it writes what
+// the run did then rather than when the window passes.
+func TestDestroyingAnInstanceEndsItsRunsEgress(t *testing.T) {
+	decisions := newEgressLog(slog.New(slog.DiscardHandler))
+	s, closeIt, err := openSandbox(t.Context(), Options{}, gated(`{"listen":"127.0.0.1:0"}`), sandboxArgs(t, "-sandbox=local", "-sandbox-work-root="+t.TempDir()), slog.New(slog.DiscardHandler), decisions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(closeIt)
+	sink := &endsSink{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go decisions.run(ctx, sink)
+
+	inst, err := s.Leaser.Lease(t.Context(), isolation.Request{Tenant: "acme", Run: "r1", Egress: []string{"api.example.com"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if _, err := inst.Exec(t.Context(), isolation.Command{Argv: []string{"sh", "-c", `printf %s "$HTTP_PROXY"`}}, isolation.Stdio{Stdout: &out}); err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := url.Parse(out.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxy)}}
+	resp, err := c.Get("http://elsewhere.example/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if err := inst.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"r1 elsewhere.example", "acme/r1 ended"}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && len(sink.seen()) < len(want); time.Sleep(10 * time.Millisecond) {
+	}
+	if got := sink.seen(); !slices.Equal(got, want) {
+		t.Fatalf("the audit log was handed %q, want %q", got, want)
+	}
+}
+
 type egressTestGranter map[string]isolation.Request
 
 func (g egressTestGranter) Granted(id string) (isolation.Request, bool) {
@@ -160,10 +239,10 @@ func TestTheGateBackpressuresWithoutDroppingAuditDecisions(t *testing.T) {
 	got := make(chan recorded, maxEgressQueue+1)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	go e.run(ctx, func(req isolation.Request, d egress.Decision) error {
+	go e.run(ctx, decisionsOnly(func(req isolation.Request, d egress.Decision) error {
 		got <- recorded{req: req, d: d}
 		return nil
-	})
+	}))
 
 	select {
 	case <-added:

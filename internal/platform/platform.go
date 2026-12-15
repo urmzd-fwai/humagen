@@ -65,6 +65,7 @@ import (
 	"github.com/urmzd/humagen/pkg/agentcolors"
 	"github.com/urmzd/humagen/pkg/agentlooks"
 	"github.com/urmzd/humagen/pkg/alerts"
+	"github.com/urmzd/humagen/pkg/appstate"
 	"github.com/urmzd/humagen/pkg/artifacts"
 	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/auditrefs"
@@ -214,11 +215,21 @@ type Config struct {
 	// inbox.DefaultRetention, and none keeps it less than
 	// inbox.MinRetention.
 	InboxRetention map[string]time.Duration
+	// AuditRecords is how many records each tenant's audit log keeps, and
+	// ReadAuditRecords its read audit: the System document's audit block.
+	// Zero keeps audit.DefaultMaxRecords and readaudit.DefaultMaxRecords.
+	// A log at its cap first removes records older than InboxRetention.
+	AuditRecords, ReadAuditRecords int
+	ShardAuditCounts               bool
 	// MentionKinds are the mention kinds each tenant's Platform document
 	// declares besides the built-in ones, by tenant, as
 	// workspace.mention_kinds sets them. The file owns them: nothing in the
 	// API changes them.
 	MentionKinds map[string][]MentionKind
+	// WorkspaceLimits is how much each tenant holds, by tenant, as its
+	// Platform document sets workspace.limits. A tenant with no entry, and a
+	// limit an entry leaves out, has the default (WorkspaceLimits).
+	WorkspaceLimits map[string]spec.Limits
 	// SlackAPI and GitHubAPI build the API a client writes through from its
 	// token. Nil means the real one over HTTP.
 	SlackAPI func(token string) slack.API
@@ -297,6 +308,11 @@ type Config struct {
 	// Concurrency is how many runs execute at once. Zero means
 	// defaultConcurrency.
 	Concurrency int
+	// ScheduleCatchUp is how far back a process that becomes the leader
+	// fires the schedule occurrences that fell due while no process led,
+	// each once (scheduleClock). Zero fires none of them and keeps no
+	// cursor, as a process did before the clock kept one.
+	ScheduleCatchUp time.Duration
 	// Role is which parts of the platform this process runs: all of them
 	// (the default), the API only, or the turns only. A role other than all
 	// shares the run queue with other processes, so it needs Backends'
@@ -409,6 +425,9 @@ type Platform struct {
 	// (egress_guard.go).
 	deliveryFailures *state.Table[deliveryFailure]
 	memoryFailures   *egressguard.MemoryFailures
+	// egressPauses keeps each client's rate-limit pause where every
+	// replica's guard reads it (egress_guard.go).
+	egressPauses *state.Table[egressguard.Pause]
 	// reactionOwners keeps which delivery added each of a GitHub App's
 	// status reactions (pkg/integrations/github/reactions.go).
 	reactionOwners reactionOwners
@@ -526,6 +545,10 @@ type Platform struct {
 	Images *images.Store
 	// Scratchpads keeps each conversation's named scratchpads.
 	Scratchpads *scratchpads.Store
+	// AppState keeps what a program that calls the API as itself needs to
+	// recover on another server: the Slack app's open streams, the runs it
+	// follows and its plan canvases.
+	AppState *appstate.Store
 	// Projects is each tenant's tree of projects.
 	Projects     *projects.Store
 	ProjectForks *projectforks.Store
@@ -554,6 +577,10 @@ type Platform struct {
 	Audit                      *audit.Store
 	Artifacts                  *artifacts.Index
 	setups                     *agentSetups
+
+	// egress is the sandbox egress this process counted and has not yet
+	// written to Audit (egress.go).
+	egress egressTallies
 
 	AuditReferences *auditrefs.Store
 	// Links seals the id a link posted outside the console names into an
@@ -646,14 +673,22 @@ type Platform struct {
 	// found missing and built, and before it is kept. Only tests set it, to
 	// answer in that moment.
 	beforeQuestionKept func()
+	// beforeFeedbackClaim, when set, runs after a client's feedback poll
+	// found its cursor due and before it claims the poll. Only tests set
+	// it, to have two processes read the cursor in that moment.
+	beforeFeedbackClaim func()
 	// halting holds runs being stopped at a limit, by run id, so a run is
 	// asked once however many of its calls cross it.
 	halting sync.Map
 	// holding holds the runs held at a limit for approval, by run id and
 	// hold id, so a run is held once per hold however many calls cross it.
 	holding sync.Map
-	// grants are budget grants being answered, until the ledger has them.
+	// grants are budget grants being answered, until the ledger has them,
+	// in the store every process shares (answer_notes.go).
 	grants pendingGrants
+	// heard are the runs this process heard of from another and waited for
+	// in vain (heard_runs.go).
+	heard unrecorded
 
 	// wakers are the timers that wake parked runs at their questions'
 	// deadlines, stopped with the platform.
@@ -692,8 +727,8 @@ type Platform struct {
 
 	// approved notes the calls to agents a person approved, until their run
 	// ends, so the call path can tell an approved call from one nobody was
-	// asked about.
-	approved approvals
+	// asked about, on whichever process resumes the run (answer_notes.go).
+	approved approvedCalls
 
 	// answers keeps a recorded decision and its surface provenance together
 	// before resumed or terminal events can settle the inbox question.
@@ -847,7 +882,7 @@ func New(cfg Config) (*Platform, error) {
 	// so a schedule created through the API takes effect without a restart.
 	// The clock runs one connector for each zone schedules are read in
 	// (schedule_clock.go).
-	clock := newScheduleClock(p.Schedules, log)
+	clock := newScheduleClock(p.Schedules, log, cfg.ScheduleCatchUp)
 	if err := p.sinks.Register(clock); err != nil {
 		return nil, fmt.Errorf("platform: register cron: %w", err)
 	}
@@ -1482,8 +1517,11 @@ func (p *Platform) runRecordOf(tenant, runID string) (runs.Run, error) {
 	if _, admitting := p.admitting.Load(runID); admitting {
 		p.admission.Lock()
 		defer p.admission.Unlock()
+		return p.Runs.Get(tenant, runID)
 	}
-	return p.Runs.Get(tenant, runID)
+	// A run admitted on another process, its turn claimed here before its
+	// record was written there, is waited for (heard_runs.go).
+	return p.recordHeard(tenant, runID)
 }
 
 // reserved reports whether an origin is one only the platform may use.
@@ -1771,14 +1809,17 @@ func (s *Stream) Recv(ctx context.Context) (event.Envelope, error) {
 	}
 }
 
-// originOf is the origin of a run: the path its trigger came through.
+// originOf is the origin of a run: the path its trigger came through. A run
+// another process is admitting is waited for (heard_runs.go), so its first
+// events are kept with their origin, and folded into its record, wherever
+// they are observed.
 func (p *Platform) originOf(tenant, runID string) string {
 	if a, ok := p.admitting.Load(runID); ok {
 		if a := a.(admitted); a.tenant == tenant {
 			return a.origin
 		}
 	}
-	if run, err := p.Runs.Get(tenant, runID); err == nil {
+	if run, err := p.recordHeard(tenant, runID); err == nil {
 		return run.Origin
 	}
 	return ""
@@ -1794,16 +1835,23 @@ func (p *Platform) Run(ctx context.Context) error {
 	defer p.stopWakers()
 	// An image check started while the platform ran ends with it.
 	defer p.imageChecks.stop()
-	indexCtx := ctx
-	if p.cfg.RequirePrimaryPerson {
-		indexCtx = egressscope.WithIndexOwnerCheck(ctx, p.People.RequireActive)
+	indexContext := func(ctx context.Context) context.Context {
+		if p.cfg.RequirePrimaryPerson {
+			return egressscope.WithIndexOwnerCheck(ctx, p.People.RequireActive)
+		}
+		return ctx
 	}
 	embedder := p.cfg.UnprotectedEmbedder
 	if p.cfg.Embedder != nil {
 		embedder = p.cfg.Embedder
 	}
-	p.Knowledge.UseEmbedder(indexCtx, embedder, p.log)
-	p.CatalogStore.UseEmbedder(indexCtx, embedder, p.log)
+	// Each process embeds what it wrote; the sweep of every tenant runs on
+	// the leader alone ("embedding sweeps" below), so N processes do not
+	// read every source and embed the same passages N times.
+	p.Knowledge.ShareSweeps()
+	p.CatalogStore.ShareSweeps()
+	p.Knowledge.UseEmbedder(indexContext(ctx), embedder, p.log)
+	p.CatalogStore.UseEmbedder(indexContext(ctx), embedder, p.log)
 
 	var wg sync.WaitGroup
 	errc := make(chan error, 8)
@@ -1878,12 +1926,26 @@ func (p *Platform) Run(ctx context.Context) error {
 		loop("threads notices", func() error { return p.Threads.Relay(ctx, r, report("threads")) })
 	}
 	// A process's own share: what it holds in memory or on its own disk.
-	// Pending connector renders are this process's egress (fed by the
-	// per-tenant loops above), and sandboxes are directories on this host.
-	loop("connector flush", func() error { return p.flushConnections(ctx) })
+	// Sandboxes are directories on this host.
 	// Every replica seats every client; a change made on another reaches
 	// this one's seats.
 	loop("client sync", func() error { return p.syncClientsLoop(ctx) })
+	// The egress gate serves this process's sandboxes, so what it counted
+	// is this process's to write: each window as it passes, and the rest
+	// when the platform stops.
+	loop("egress audit", func() error {
+		tick := time.NewTicker(egressFlushEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				p.flushEgress(true)
+				return nil
+			case <-tick.C:
+				p.flushEgress(false)
+			}
+		}
+	})
 	loop("sandbox sweep", func() error {
 		tick := time.NewTicker(time.Hour)
 		defer tick.Stop()
@@ -1936,6 +1998,22 @@ func (p *Platform) Run(ctx context.Context) error {
 		"catalog crawl":       p.crawlCatalog,
 		"knowledge graph":     p.refreshGraphs,
 		"working files":       p.retainWorkingFiles,
+		// Pending connector renders are kept in the delivery state every
+		// process shares, so one process writes them: every process
+		// flushing every client each second asked the same pending rows
+		// N times and waited on each other's row locks. A client's
+		// feedback poll is claimed as well (pollSurfaceFeedback).
+		"connector flush": p.flushConnections,
+		// Each process embeds what it wrote; the leader sweeps every
+		// tenant for what is left (knowledge.Store.ShareSweeps).
+		"embedding sweeps": func(ctx context.Context) error {
+			ctx = indexContext(ctx)
+			var sweeps sync.WaitGroup
+			sweeps.Go(func() { p.Knowledge.Sweeps(ctx) })
+			sweeps.Go(func() { p.CatalogStore.Sweeps(ctx) })
+			sweeps.Wait()
+			return nil
+		},
 		// Suggestions to the people who can act (workspace_maintenance.go).
 		"workspace maintenance": p.runWorkspaceMaintenance,
 		"inbox retention": func(ctx context.Context) error {
@@ -1971,7 +2049,7 @@ func (p *Platform) Run(ctx context.Context) error {
 		// trigger is a webhook surface, which must accept on every process
 		// a load balancer may send a delivery to.
 		if t.Name() == cron.Name {
-			singletons["trigger "+t.Name()] = func(ctx context.Context) error { return t.Ingest(ctx, publish) }
+			singletons["trigger "+t.Name()] = func(ctx context.Context) error { return t.Ingest(ctx, p.admitTick) }
 			continue
 		}
 		loop("trigger "+t.Name(), func() error { return t.Ingest(ctx, publish) })
@@ -2002,6 +2080,16 @@ func (p *Platform) Run(ctx context.Context) error {
 	wg.Wait()
 	close(errc)
 	return <-errc
+}
+
+// admitTick is how the schedule clock publishes: a tick is accepted before
+// the publish returns, so the clock keeps its place in a schedule only past
+// occurrences that started their runs, and a new leader fires again any the
+// last one may not have kept. The occurrence's id joins the run it started.
+// A term that ends meanwhile reports it, and the tick stays owed.
+func (p *Platform) admitTick(ctx context.Context, e event.Envelope) error {
+	p.ingest(ctx, e)
+	return ctx.Err()
 }
 
 // ingest accepts an event an ingress adapter published.

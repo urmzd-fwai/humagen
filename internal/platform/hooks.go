@@ -184,7 +184,12 @@ func (p *Platform) ended(ctx context.Context, run runs.Run) {
 			apply func() error
 		}{"working_files", func() error { return p.releaseWorkingFiles(ctx, run) }})
 	}
-	p.forgetApprovedCalls(run.Tenant, run.ID)
+	// What answers noted for the run is not needed once it has ended, on
+	// any process (answer_notes.go).
+	steps = append(steps, struct {
+		name  string
+		apply func() error
+	}{"answer_notes", func() error { return p.forgetAnswerNotes(run.Tenant, run.ID) }})
 	failed := false
 	for _, step := range steps {
 		if completion.Done(step.name) {

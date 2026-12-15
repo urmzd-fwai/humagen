@@ -17,8 +17,10 @@ import (
 	"github.com/urmzd/humagen-sdk/orchestration/bus"
 	"github.com/urmzd/humagen/internal/dataguard"
 	"github.com/urmzd/humagen/internal/legacy"
+	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/checkouts"
 	"github.com/urmzd/humagen/pkg/credentials"
+	"github.com/urmzd/humagen/pkg/readaudit"
 	"github.com/urmzd/humagen/pkg/rooms"
 	"github.com/urmzd/humagen/pkg/speech"
 )
@@ -53,7 +55,7 @@ var Builtin = map[string][]string{
 	SlotDeploy:     {"local", "compose", "kubernetes"},
 	SlotSandbox:    {"docker", "kubernetes", "local", "unisolated"},
 	SlotEgress:     {"none", "gate"},
-	SlotModels:     {"anthropic", "openai", "google", "groq"},
+	SlotModels:     {"anthropic", "openai", "google", "groq", "fireworks"},
 	SlotTools:      {"mcp"},
 	SlotConnectors: {"bigquery", "snowflake", "gcs", "s3"},
 	SlotSpeech:     {"none", "groq", "openai"},
@@ -79,6 +81,7 @@ type SystemSpec struct {
 	Stores        Slot                 `json:"stores,omitzero"`
 	Bus           Slot                 `json:"bus,omitzero"`
 	Blobs         Slot                 `json:"blobs,omitzero"`
+	Audit         AuditLimits          `json:"audit,omitzero"`
 	// Knowledge is how knowledge sources are searched (RFC 0005).
 	Knowledge Knowledge `json:"knowledge,omitzero"`
 	// Speech turns voice notes into text before a run starts: none (the
@@ -745,10 +748,68 @@ type Execution struct {
 	// IsolatedWorkingFiles enables durable file checkpoints in compatible
 	// isolated images when the platform has shared state and blobs.
 	IsolatedWorkingFiles bool `json:"isolated_working_files,omitempty"`
+	// ScheduleCatchUp is how far back a process that becomes the leader
+	// fires the schedule occurrences that fell due while no process led,
+	// such as during a handover, each once: a Go duration from 0 to 24h. 0
+	// fires none of them. Left out, 1h.
+	ScheduleCatchUp string `json:"schedule_catch_up,omitempty"`
 	// RetiredBuiltin is what execution.builtin held: the model the
 	// platform's agents once ran on. It is no longer read. A config that
 	// still has it loads with a note (Parse), and it is never written.
 	RetiredBuiltin json.RawMessage `json:"builtin,omitempty"`
+}
+
+// Bounds of execution.schedule_catch_up.
+const (
+	DefaultScheduleCatchUp = time.Hour
+	MaxScheduleCatchUp     = 24 * time.Hour
+)
+
+// CatchUp is how far back a new leader fires missed schedule occurrences
+// (ScheduleCatchUp): DefaultScheduleCatchUp when left out, 0 for none.
+func (e Execution) CatchUp() (time.Duration, error) {
+	if e.ScheduleCatchUp == "" {
+		return DefaultScheduleCatchUp, nil
+	}
+	d, err := time.ParseDuration(e.ScheduleCatchUp)
+	if err != nil || d < 0 || d > MaxScheduleCatchUp {
+		return 0, fmt.Errorf("execution: schedule_catch_up %q is not a duration from 0 to %s, such as 1h", e.ScheduleCatchUp, MaxScheduleCatchUp)
+	}
+	return d, nil
+}
+
+// AuditLimits is how many records each workspace's audit logs keep
+// (docs/reference/spec.md, Audit log capacity). A log at its cap first
+// removes records older than the workspace's retention
+// (workspace.inbox_retention), and refuses what it cannot record only when
+// every record it holds is younger: an audited change, or a read by
+// exception, is then refused, never made unrecorded.
+type AuditLimits struct {
+	ShardCounts bool `json:"shard_counts,omitempty"`
+	// MaxRecords is how many records of changes, a run's egress among
+	// them, one workspace's audit log keeps. Left out, 100000.
+	MaxRecords int `json:"max_records,omitempty"`
+	// MaxReadRecords is how many reads by exception (projects:govern) one
+	// workspace's read audit keeps. Left out, 100000.
+	MaxReadRecords int `json:"max_read_records,omitempty"`
+}
+
+// The bounds of an audit log's cap.
+const (
+	MinAuditRecords = 1000
+	MaxAuditRecords = 100_000_000
+)
+
+func (a AuditLimits) check() error {
+	for _, f := range []struct {
+		name string
+		n    int
+	}{{"max_records", a.MaxRecords}, {"max_read_records", a.MaxReadRecords}} {
+		if f.n != 0 && (f.n < MinAuditRecords || f.n > MaxAuditRecords) {
+			return fmt.Errorf("audit: %s: %d is outside %d to %d", f.name, f.n, MinAuditRecords, MaxAuditRecords)
+		}
+	}
+	return nil
 }
 
 // Rooms is how a conversation with many readers is read, and how fast runs
@@ -930,6 +991,9 @@ func (s *System) Defaults() {
 	if sp.Execution.Concurrency == 0 {
 		sp.Execution.Concurrency = 4
 	}
+	if sp.Execution.ScheduleCatchUp == "" {
+		sp.Execution.ScheduleCatchUp = DefaultScheduleCatchUp.String()
+	}
 	if sp.Server.DrainGrace == "" {
 		sp.Server.DrainGrace = DefaultDrainGrace.String()
 	}
@@ -956,6 +1020,12 @@ func (s *System) Defaults() {
 	}
 	if sp.DataGuard.MaxConns == 0 {
 		sp.DataGuard.MaxConns = DefaultDataGuardConns
+	}
+	if sp.Audit.MaxRecords == 0 {
+		sp.Audit.MaxRecords = audit.DefaultMaxRecords
+	}
+	if sp.Audit.MaxReadRecords == 0 {
+		sp.Audit.MaxReadRecords = readaudit.DefaultMaxRecords
 	}
 }
 
@@ -1021,6 +1091,12 @@ func (s System) check(kinds Kinds) error {
 		return fmt.Errorf("system: %w", err)
 	}
 	if _, err := sp.Checkouts.Limits(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if _, err := sp.Execution.CatchUp(); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
+	if err := sp.Audit.check(); err != nil {
 		return fmt.Errorf("system: %w", err)
 	}
 	if err := sp.Server.check(); err != nil {
@@ -1121,7 +1197,7 @@ func builtinBlock(slot, kind string) (any, bool) {
 		return &OpenAIEmbedder{}, true
 	case "embedder.vertex":
 		return &VertexEmbedder{}, true
-	case "models.anthropic", "models.openai", "models.google", "models.groq":
+	case "models.anthropic", "models.openai", "models.google", "models.groq", "models.fireworks":
 		return &ModelBlock{}, true
 	case "speech.groq", "speech.openai":
 		return &GroqSpeech{}, true

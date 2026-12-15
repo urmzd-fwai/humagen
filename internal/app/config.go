@@ -302,6 +302,7 @@ func loadFiles(ctx context.Context, o Options, paths []string, keys credref.Reso
 	set("concurrency", strconv.Itoa(sp.Execution.Concurrency))
 	set("max-depth", strconv.Itoa(sp.Execution.MaxDepth))
 	set("max-fan-out", strconv.Itoa(sp.Execution.MaxFanOut))
+	set("schedule-catch-up", sp.Execution.ScheduleCatchUp)
 	set("entry-agent", sp.Branding.EntryAgent)
 	set("room-coalesce-above", strconv.Itoa(sp.Rooms.CoalesceAbove))
 	set("room-tail-interval", sp.Rooms.TailInterval)
@@ -393,7 +394,7 @@ func fileExtensions(ctx context.Context, o Options, cfg spec.Config, keys credre
 				continue // the same model, declared by another workspace
 			}
 			switch m.Kind {
-			case "anthropic", "openai", "google", "groq":
+			case "anthropic", "openai", "google", "groq", "fireworks":
 				b, err := spec.Block[spec.ModelBlock](m.Slot)
 				if err != nil {
 					return ext, err

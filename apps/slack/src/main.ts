@@ -1,10 +1,12 @@
 #!/usr/bin/env node
+import { readFile } from "node:fs/promises";
 import { App } from "./app.tsx";
+import { followed, goingOn, openRecovery } from "./appstate.ts";
 import { NEEDED, readConfig, USEFUL } from "./config.ts";
 import { httpHumagen } from "./humagen.ts";
 import { fileJournal, journaled, recoverStreams } from "./journal.ts";
 import { filePlanStore, planStorePath } from "./plancanvas.ts";
-import { slackClient, socketMode } from "./slack.ts";
+import { rotatingBot, slackClient, socketMode } from "./slack.ts";
 
 const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
 
@@ -35,7 +37,11 @@ async function main() {
   }
 
   // The bot token decides the team in the same way.
-  const bot = slackClient(config.slack.botToken, { log });
+  const file = process.env.SLACK_BOT_TOKEN_FILE;
+  const bot = slackClient(
+    file ? rotatingBot(() => readFile(file, "utf8"), config.slack.team) : config.slack.botToken,
+    { log },
+  );
   const who = await bot.call<{ team_id: string; user_id: string }>("auth.test");
   if (who.team_id !== config.slack.team) {
     throw new Error(
@@ -43,9 +49,25 @@ async function main() {
     );
   }
 
+  // What the last process left is kept on the server, so it is found here
+  // whichever server the app's lease moved to. A server that keeps none for
+  // the app leaves it in files on this machine, as before.
+  const recovery = await openRecovery(
+    humagen.appState,
+    config.slack.team,
+    () => ({
+      journal: fileJournal(config.slack.streamJournal, log),
+      plans: filePlanStore(planStorePath(config.slack.streamJournal, config.slack.team), log),
+    }),
+    log,
+  );
+  log(`recovery state is kept on ${recovery.where === "server" ? "the server" : "this machine"}`);
+  const { journal } = recovery;
+  // The runs the last process followed are read first, so a stream whose run
+  // is still going is closed saying it goes on, and its session stays working.
+  const found = await followed((id) => humagen.getRun(id), recovery.follows, log);
   // Streams the last process left open are closed before any new one opens.
-  const journal = fileJournal(config.slack.streamJournal, log);
-  const recovered = await recoverStreams(bot, journal, log);
+  const recovered = await recoverStreams(bot, journal, log, goingOn(found));
   if (recovered > 0) log(`closed ${recovered} stream(s) the last run of the app left open`);
   const slack = journaled(bot, journal);
 
@@ -60,18 +82,24 @@ async function main() {
     publicUrl: config.humagen.publicUrl,
     branding: config.slack.branding,
     codeChannels: config.slack.codeChannels,
-    plans: filePlanStore(planStorePath(config.slack.streamJournal, config.slack.team), log),
+    plans: recovery.plans,
+    follows: recovery.follows,
     log,
   });
+  // The runs the last process followed are followed on from here.
+  await app.resume(found);
 
   const stop = new AbortController();
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => stop.abort());
   stop.signal.addEventListener("abort", () => {
     log("stopping");
     app.close();
-    // Turns in flight finish their Slack writes, then the process ends.
+    // Turns in flight finish their Slack writes, and what they kept reaches
+    // the server, then the process ends.
     const patience = new Promise((r) => setTimeout(r, 10_000));
-    Promise.race([app.idle(), patience]).finally(() => process.exit(0));
+    Promise.race([app.idle().then(() => recovery.settled()), patience]).finally(() =>
+      process.exit(0),
+    );
   });
 
   // The inbox is followed beside the socket. If humagen goes away it is followed

@@ -1061,7 +1061,9 @@ func (p *Platform) connectorTools(req runtime.Request, emit func(event.Action) e
 }
 
 // clientOf is the external client a run was raised by, or "". A run that has
-// been admitted and is not recorded yet is known from the admission.
+// been admitted and is not recorded yet is known from the admission on the
+// process admitting it, and waited for on any other (heard_runs.go), so its
+// first events go out through the client that raised it.
 func (p *Platform) clientOf(tenant, runID string) string {
 	if tenant == "" {
 		return ""
@@ -1073,6 +1075,9 @@ func (p *Platform) clientOf(tenant, runID string) string {
 		if a := v.(admitted); a.tenant == tenant {
 			return a.client
 		}
+	}
+	if run, err := p.recordHeard(tenant, runID); err == nil {
+		return run.Client
 	}
 	return ""
 }

@@ -17,6 +17,7 @@
 package knowledge
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -185,9 +186,32 @@ type Store struct {
 	kept *state.Table[stored]
 	dir  *state.Tenants
 	read *readCache
-	mu   sync.RWMutex // guards dense
+	mu   sync.RWMutex // guards dense and shared
 	// dense is the embedder and its background indexer; nil is lexical only.
 	dense *denseIndex
+	// shared leaves the sweep of every tenant to Sweeps (ShareSweeps).
+	shared bool
+	// limit is each tenant's most sources, nil for MaxSources.
+	limit func(tenant string) int
+}
+
+// Option configures a Store.
+type Option func(*Store)
+
+// WithLimit gives each tenant a most sources of its own: fn returns it, and
+// zero keeps MaxSources. Creating a source and each refresh pass read every
+// source a tenant has, so the limit bounds that read, and raising it makes
+// each of them read more. fn must be cheap and must not call the store.
+func WithLimit(fn func(tenant string) int) Option {
+	return func(s *Store) { s.limit = fn }
+}
+
+// most is a tenant's most sources.
+func (s *Store) most(tenant string) int {
+	if s.limit == nil {
+		return MaxSources
+	}
+	return cmp.Or(s.limit(tenant), MaxSources)
 }
 
 // stored is one record: a source, a document, a document's passages or
@@ -224,7 +248,8 @@ type stored struct {
 const (
 	namespace = "knowledge"
 	headKey   = "head"
-	// MaxSources bounds one tenant's sources.
+	// MaxSources bounds one tenant's sources by default (WithLimit,
+	// workspace.limits.knowledge_sources).
 	MaxSources = 200
 	// AttemptLease is how long a refresh attempt may run. One older than
 	// this, never finished, was cut short by the process running it ending.
@@ -268,7 +293,7 @@ func NewStore() *Store {
 // its last good copy is kept and an explicit retry is allowed, without
 // inventing successful work. An attempt younger than that may belong to
 // another process, and is left alone.
-func Open(st state.Store) (*Store, error) {
+func Open(st state.Store, opts ...Option) (*Store, error) {
 	if st == nil {
 		st = state.NewMemory()
 	}
@@ -277,6 +302,9 @@ func Open(st state.Store) (*Store, error) {
 		return nil, fmt.Errorf("knowledge: tenants: %w", err)
 	}
 	s := &Store{kept: state.NewTable[stored](st, namespace), dir: dir, read: newReadCache()}
+	for _, o := range opts {
+		o(s)
+	}
 	at := time.Now().UTC()
 	err = dir.Each(func(tenant string) error {
 		srcs, _, err := s.sources(tenant)
@@ -339,7 +367,7 @@ func (s *Store) sources(tenant string) ([]Source, int64, error) {
 	if err != nil && !errors.Is(err, state.ErrNotFound) {
 		return nil, 0, err
 	}
-	items, err := s.kept.All(tenant, "source/", MaxSources)
+	items, err := s.kept.All(tenant, "source/", state.MaxConfiguredLimit)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -520,8 +548,8 @@ func (s *Store) CreateWithConfig(tenant, name, description, by string, at time.T
 		if err != nil {
 			return err
 		}
-		if len(all) >= MaxSources {
-			return fmt.Errorf("%w: at most %d sources", ErrInvalid, MaxSources)
+		if most := s.most(tenant); len(all) >= most {
+			return fmt.Errorf("%w: at most %d sources", ErrInvalid, most)
 		}
 		if slices.ContainsFunc(all, func(x Source) bool { return x.Name == name }) {
 			return fmt.Errorf("%w: %q", ErrExists, name)
@@ -849,7 +877,7 @@ func (s *Store) add(tenant, name, title, uri, text, by string, at time.Time, exp
 	if err != nil {
 		return Document{}, writeErr(err)
 	}
-	s.nudge()
+	s.nudge(tenant)
 	return *doc, nil
 }
 
@@ -1022,7 +1050,7 @@ func (s *Store) replace(tenant, name, id, title, text, digest string, at time.Ti
 		return Document{}, writeErr(err)
 	}
 	if !restored {
-		s.nudge()
+		s.nudge(tenant)
 	}
 	return out, nil
 }

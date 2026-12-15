@@ -384,7 +384,7 @@ func (s *Store) CompleteSync(tenant, name, id string, docs []ImportDocument, by 
 	if err != nil {
 		return Source{}, err
 	}
-	s.nudge()
+	s.nudge(tenant)
 	return cloneSource(out), nil
 }
 

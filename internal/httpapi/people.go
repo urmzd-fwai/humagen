@@ -162,27 +162,28 @@ func (s *Server) personOf(tenant string, p people.Person) personView {
 
 // listPeople pages the directory by handle. q searches names and handles;
 // limit is at most 50, and before is the next of the page before. With
-// view=waiting it lists the people waiting instead (listWaiting).
+// view=waiting it pages the people waiting instead (listWaiting).
 func (s *Server) listPeople(w http.ResponseWriter, r *http.Request, who auth.Principal) {
 	q := r.URL.Query()
-	switch q.Get("view") {
-	case "":
-	case "waiting":
-		s.listWaiting(w, who)
-		return
-	default:
-		fail(w, http.StatusBadRequest, "view is waiting, or left out")
-		return
-	}
-	query := people.Query{Q: q.Get("q"), Before: q.Get("before")}
+	limit := 0
 	if raw := q.Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > people.MaxPage {
 			fail(w, http.StatusBadRequest, fmt.Sprintf("limit is a number from 1 to %d", people.MaxPage))
 			return
 		}
-		query.Limit = n
+		limit = n
 	}
+	switch q.Get("view") {
+	case "":
+	case "waiting":
+		s.listWaiting(w, who, limit, q.Get("before"))
+		return
+	default:
+		fail(w, http.StatusBadRequest, "view is waiting, or left out")
+		return
+	}
+	query := people.Query{Q: q.Get("q"), Before: q.Get("before"), Limit: limit}
 	page, next, err := s.P.People.List(who.Tenant, query)
 	if err != nil {
 		s.problem(w, err)
@@ -272,11 +273,12 @@ func roleGrants(pol *auth.Policy) []roleGrant {
 	return out
 }
 
-// listWaiting lists the people who signed in holding no role, whoever signed
-// in most recently first, at most people.MaxWaiting, with the group that
-// would grant each role. The directory's page is empty beside them.
-func (s *Server) listWaiting(w http.ResponseWriter, who auth.Principal) {
-	list, err := s.P.PeopleWaiting(who.Tenant)
+// listWaiting pages the people who signed in holding no role, whoever
+// signed in most recently first, with how many wait in all and the group
+// that would grant each role. next is the cursor of the page after, null at
+// the end. The directory's page is empty beside them.
+func (s *Server) listWaiting(w http.ResponseWriter, who auth.Principal, limit int, before string) {
+	list, next, total, err := s.P.PeopleWaiting(who.Tenant, limit, before)
 	if err != nil {
 		s.problem(w, err)
 		return
@@ -285,5 +287,9 @@ func (s *Server) listWaiting(w http.ResponseWriter, who auth.Principal) {
 	for i, p := range list {
 		out[i] = waitingView{Subject: p.ShownSubject(), Name: p.Name, FirstSeen: p.FirstSeen, SeenAt: p.SeenAt}
 	}
-	ok(w, http.StatusOK, map[string]any{"people": []personView{}, "next": nil, "waiting": out, "grants": roleGrants(who.Policy())})
+	var cursor *string
+	if next != "" {
+		cursor = &next
+	}
+	ok(w, http.StatusOK, map[string]any{"people": []personView{}, "next": cursor, "waiting": out, "total": total, "grants": roleGrants(who.Policy())})
 }

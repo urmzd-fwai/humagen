@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/urmzd/humagen-sdk/orchestration/event"
 	"github.com/urmzd/humagen-sdk/orchestration/runtime"
@@ -104,53 +103,44 @@ func budgetHoldID(scope policy.Scope, limit policy.Limit, n int) string {
 	return fmt.Sprintf("budget.%s.%d", hex.EncodeToString(sum[:8]), n)
 }
 
-// pendingGrants holds grants being answered, before their ledger entry is
-// written, so a run woken by the answer is judged with them.
-type pendingGrants struct {
-	mu sync.Mutex
-	by map[string]map[policy.Scope]policy.Grant
-}
-
-func (g *pendingGrants) add(run string, scope policy.Scope, grant policy.Grant) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.by == nil {
-		g.by = map[string]map[policy.Scope]policy.Grant{}
-	}
-	if g.by[run] == nil {
-		g.by[run] = map[policy.Scope]policy.Grant{}
-	}
-	cur := g.by[run][scope]
-	g.by[run][scope] = policy.Grant{Spend: cur.Spend + grant.Spend, Tokens: cur.Tokens + grant.Tokens}
-}
-
-func (g *pendingGrants) drop(run string, scope policy.Scope) {
-	delete(g.by[run], scope)
-	if len(g.by[run]) == 0 {
-		delete(g.by, run)
-	}
-}
-
 // granted is what people have granted a run beyond the limits of each policy
 // that applies to it and asks for approval, in that policy's period: the
 // usage ledger's grants and those being answered now. Nil when no policy
 // asks for approval.
+//
+// A grant being answered is noted in the store every process shares before
+// the runtime wakes the run, and written to the ledger before its note is
+// dropped (answer). So the notes are read first and the ledger after: a grant
+// is found in one or the other, whichever process judges the run, and a note
+// whose grant the ledger already has, named by its question, counts once.
 func (p *Platform) granted(run runs.Run, applied []policy.Applied) map[policy.Scope]policy.Grant {
-	var out map[policy.Scope]policy.Grant
-	p.grants.mu.Lock()
-	defer p.grants.mu.Unlock()
+	approve := make([]policy.Applied, 0, len(applied))
 	for _, a := range applied {
-		if a.Policy.Action != policy.Approve {
-			continue
+		if a.Policy.Action == policy.Approve {
+			approve = append(approve, a)
 		}
-		g, err := p.Usage.Granted(run.Tenant, run.ID, a.Policy.Scope, policy.PeriodStart(a.Policy.Period, p.now()))
-		if err != nil {
-			// Judged as if nothing were granted: a run is held for a person
-			// rather than let past its limit on a grant that cannot be read.
-			p.log.Error("platform: grants could not be read", "tenant", run.Tenant, "run", run.ID, "error", err)
+	}
+	if len(approve) == 0 {
+		return nil
+	}
+	// Judged as if nothing were granted when a grant cannot be read: a run
+	// is held for a person rather than let past its limit.
+	pending, err := p.grants.of(run.Tenant, run.ID)
+	if err != nil {
+		p.log.Error("platform: grants being answered could not be read", "tenant", run.Tenant, "run", run.ID, "error", err)
+	}
+	recorded, err := p.Usage.RunGrants(run.Tenant, run.ID)
+	if err != nil {
+		p.log.Error("platform: grants could not be read", "tenant", run.Tenant, "run", run.ID, "error", err)
+	}
+	var out map[policy.Scope]policy.Grant
+	for _, a := range approve {
+		g := recorded.In(a.Policy.Scope, policy.PeriodStart(a.Policy.Period, p.now()))
+		for question, n := range pending {
+			if n.Scope == a.Policy.Scope && !recorded.Has(grantKey(question)) {
+				g.Spend, g.Tokens = g.Spend+n.Grant.Spend, g.Tokens+n.Grant.Tokens
+			}
 		}
-		pending := p.grants.by[run.ID][a.Policy.Scope]
-		g.Spend, g.Tokens = g.Spend+pending.Spend, g.Tokens+pending.Tokens
 		if g == (policy.Grant{}) {
 			continue
 		}
@@ -161,6 +151,10 @@ func (p *Platform) granted(run runs.Run, applied []policy.Applied) map[policy.Sc
 	}
 	return out
 }
+
+// grantKey is the key of the ledger entry that grants what answering a
+// budget question granted.
+func grantKey(question string) string { return "question:" + question }
 
 // holdAtLimit holds a run that reached the limit of a policy that asks for
 // approval, once per scope, limit and grant while the request stands, and
@@ -291,10 +285,11 @@ func (p *Platform) budgetMessage(run runs.Run, q event.Question) inbox.Message {
 
 // heldGrant is a grant being answered.
 type heldGrant struct {
-	run    runs.Run
-	budget budgetHold
-	pol    policy.Policy
-	grant  policy.Grant
+	run      runs.Run
+	question string
+	budget   budgetHold
+	pol      policy.Policy
+	grant    policy.Grant
 }
 
 // beginGrant decides what approving a budget question grants, from the
@@ -316,22 +311,24 @@ func (p *Platform) beginGrant(tenant string, q inbox.QuestionPart) (heldGrant, e
 	if err != nil {
 		return heldGrant{}, err
 	}
-	p.grants.add(run.ID, b.Scope, g)
-	return heldGrant{run: run, budget: b, pol: pol, grant: g}, nil
+	if err := p.grants.add(tenant, run.ID, q.ID, b.Scope, g); err != nil {
+		return heldGrant{}, fmt.Errorf("platform: the grant could not be kept: %w", err)
+	}
+	return heldGrant{run: run, question: q.ID, budget: b, pol: pol, grant: g}, nil
 }
 
 // endGrant settles a grant being answered: written to the usage ledger, with
 // who granted it under which policy version, when the approval was the one
-// recorded, and forgotten otherwise.
+// recorded, and forgotten otherwise. The ledger entry is written before the
+// note is dropped, and names the question, so a process judging the run
+// meanwhile counts the grant once (granted).
 func (p *Platform) endGrant(g heldGrant, recorded bool, by string) {
-	p.grants.mu.Lock()
-	defer p.grants.mu.Unlock()
 	if recorded {
 		scope := g.pol.Scope
 		e := usage.Entry{
 			Kind: usage.Granted, Tenant: g.run.Tenant, Project: g.run.Project, Within: g.run.Within, Agent: g.run.Agent,
-			Client: g.run.Client, RunID: g.run.ID, At: p.now(), Scope: &scope, Version: g.pol.Version, Limit: g.budget.Limit,
-			Reason: grantNote(g.budget, g.grant), Grant: &g.grant, By: by,
+			Client: g.run.Client, RunID: g.run.ID, At: p.now(), Key: grantKey(g.question), Scope: &scope, Version: g.pol.Version,
+			Limit: g.budget.Limit, Reason: grantNote(g.budget, g.grant), Grant: &g.grant, By: by,
 		}
 		if _, _, err := p.Usage.Record(e); err != nil {
 			p.log.Error("platform: usage entry could not be written", "kind", usage.Granted, "run", g.run.ID, "error", err)
@@ -339,5 +336,9 @@ func (p *Platform) endGrant(g heldGrant, recorded bool, by string) {
 		p.log.Info("platform: a run held at a limit was granted more", "tenant", g.run.Tenant, "run", g.run.ID,
 			"scope", scope.String(), "limit", g.budget.Limit, "by", by, "spend", g.grant.Spend, "tokens", g.grant.Tokens)
 	}
-	p.grants.drop(g.run.ID, g.budget.Scope)
+	if err := p.grants.drop(g.run.Tenant, g.run.ID, g.question); err != nil {
+		// It counts no longer than pendingGrantKeep, and goes when the run
+		// ends.
+		p.log.Warn("platform: a grant being answered could not be dropped", "tenant", g.run.Tenant, "run", g.run.ID, "error", err)
+	}
 }

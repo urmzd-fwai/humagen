@@ -447,6 +447,9 @@ func (p *Platform) ModelEgressScope(ctx context.Context) egressscope.Scope {
 	if p == nil {
 		return egressscope.Scope{}
 	}
+	if ctx.Value(publicSlackKey{}) == true {
+		return egressscope.For(ctx)
+	}
 	if s, ok := ctx.Value(sessionModelKey{}).(sessionModel); ok {
 		return p.sessionModelScope(ctx, s.tenant, s.thread)
 	}

@@ -51,12 +51,28 @@ var (
 // The kinds of model provider an administrator may set up.
 const (
 	KindAnthropic = "anthropic"
+	KindFireworks = "fireworks"
 	KindGoogle    = "google"
 	KindOpenAI    = "openai"
 )
 
+// fireworksKeyRef is the Fireworks key a workspace may name. Only a
+// fireworks provider may name it: any other kind sends its key to a base URL
+// or to another vendor, which would hand the Fireworks key to that host.
+const fireworksKeyRef = "env:FIREWORKS_API_KEY"
+
+// checkKeyRefKind refuses a key reference that kind may not send.
+func checkKeyRefKind(kind, ref string) error {
+	if ref == fireworksKeyRef && kind != KindFireworks {
+		return fmt.Errorf("%w: %s is only for a fireworks provider", ErrModelProvider, fireworksKeyRef)
+	}
+	return nil
+}
+
 // ModelProviderKinds lists the kinds an administrator may set up, sorted.
-func ModelProviderKinds() []string { return []string{KindAnthropic, KindGoogle, KindOpenAI} }
+func ModelProviderKinds() []string {
+	return []string{KindAnthropic, KindFireworks, KindGoogle, KindOpenAI}
+}
 
 // ModelProvider is a model provider an administrator set up for a workspace.
 // Its key is kept apart from it and never returned: as a reference to an
@@ -247,6 +263,9 @@ func (p *Platform) modelKey(tenant string, m ModelProvider) KeyFunc {
 			}
 			return v, nil
 		case m.KeyRef != "":
+			if err := checkKeyRefKind(m.Kind, m.KeyRef); err != nil {
+				return "", err
+			}
 			v, ok := p.modelEnvSecret(tenant, m.KeyRef)
 			if !ok {
 				return "", fmt.Errorf("%w: %q: %w", ErrModelProvider, m.Name, errSecretRef)
@@ -411,6 +430,9 @@ func (p *Platform) checkProviderName(name string) error {
 // checkProviderShape holds a provider to what its kind needs.
 func checkProviderShape(m ModelProvider) error {
 	key := m.KeyRef != "" || m.KeyStored
+	if err := checkKeyRefKind(m.Kind, m.KeyRef); err != nil {
+		return err
+	}
 	if m.BaseURL != "" {
 		u, err := url.Parse(m.BaseURL)
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
@@ -418,6 +440,10 @@ func checkProviderShape(m ModelProvider) error {
 		}
 	}
 	switch m.Kind {
+	case KindFireworks:
+		if !key || m.BaseURL != "" {
+			return fmt.Errorf("%w: fireworks needs a key and takes no base URL", ErrModelProvider)
+		}
 	case KindAnthropic:
 		if !key {
 			return fmt.Errorf("%w: an anthropic provider needs a key", ErrModelProvider)

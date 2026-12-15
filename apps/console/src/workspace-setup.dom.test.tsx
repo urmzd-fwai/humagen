@@ -280,7 +280,7 @@ test("Set up: a provider is chosen from a list, and only then its form opens und
     }),
     "GET /api/v1/model-providers": () => ({
       providers: ready ? [{ name: "anthropic", declared: true, kind: "anthropic" }] : [],
-      kinds: ["anthropic", "openai", "google"],
+      kinds: ["anthropic", "openai", "google", "fireworks"],
       key_refs: [],
     }),
     "PUT /api/v1/model-providers/anthropic": (body) => {
@@ -290,6 +290,11 @@ test("Set up: a provider is chosen from a list, and only then its form opens und
   });
   render(<WorkspaceSetup me={admin} step="provider" />);
   const anthropic = await screen.findByRole("button", { name: "Anthropic" });
+  assert.equal(
+    screen.queryByRole("button", { name: "Fireworks" }),
+    null,
+    "an opt-in provider cannot start the built-in agent",
+  );
   assert.equal(screen.queryByLabelText(words.provider.key), null, "no form before a choice");
   assert.equal(anthropic.getAttribute("aria-expanded"), "false");
   fireEvent.click(anthropic);

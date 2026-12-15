@@ -31,6 +31,11 @@ var legacyPostgresTables = []legacyPostgresRename{
 	{"fiber_events", "orchestration_events"},
 	{"fiber_consumers", "orchestration_consumers"},
 	{"fiber_sink_state", "orchestration_sink_state"},
+	// toolprovider.NewPostgres, which a program built on humagen.Main may
+	// use (humagen.WithToolProviderStore), named its tables fiber_tool_*
+	// before #757.
+	{"fiber_tool_providers", "orchestration_tool_providers"},
+	{"fiber_tool_snapshots", "orchestration_tool_snapshots"},
 }
 
 func migrateLegacyPostgresTables(ctx context.Context, args []string, out io.Writer, getenv func(string) string) error {
