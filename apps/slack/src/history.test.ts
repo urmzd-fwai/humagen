@@ -8,6 +8,7 @@ import {
   mention,
   OTHER_USER,
   SUBJECT,
+  said,
   settle,
   TEAM,
   USER,
@@ -232,6 +233,7 @@ test("manifest: the app asks for what it uses, thread history included", async (
     "channels:history",
     "groups:history",
     "mpim:history",
+    "reactions:read",
     "im:history",
     "users:read",
   ]) {
@@ -248,6 +250,7 @@ test("manifest: the app asks for what it uses, thread history included", async (
     "message.channels",
     "message.groups",
     "message.mpim",
+    "reaction_added",
     "app_home_opened",
     "agent_session_stopped",
     "assistant_thread_started",
@@ -470,4 +473,49 @@ test("a public catch-up uses earlier human messages and posts one reply without 
   assert.equal(posts.length, 1);
   assert.equal(posts[0]?.args.thread_ts, ASK);
   assert.equal(w.slack.calls.filter((c) => c.method === "chat.startStream").length, 0);
+});
+
+test("a reaction answers in the original thread once and only the asker continues", async () => {
+  const w = coworking();
+  const prompts: string[] = [];
+  w.slack.replies.set(CHANNEL, [{ ts: ROOT, user: USER, text: "Staging is down" }]);
+  w.humagen.postSession = async (body) => {
+    assert.equal(body.surface.ts, ROOT);
+    prompts.push(body.text);
+    return {
+      thread: { id: "", project: "", channel: "", visibility: "" },
+      message: { id: "", text: "" },
+      runs: [],
+      refused: [],
+      notified: [],
+      rule: "",
+      public_reply: "Check the staging rollout.",
+    };
+  };
+  const reaction = {
+    type: "reaction_added",
+    item: { type: "message", channel: CHANNEL, ts: ROOT },
+    event_ts: ASK,
+    reaction: "mag",
+  };
+  for (const change of [
+    { user: "U999" },
+    { reaction: "thumbsup" },
+    { user_team: "TOTHER" },
+    { item: { ...reaction.item, channel: "D123" } },
+  ]) {
+    await w.app.handle(mention("", ASK, { ...reaction, ...change }));
+  }
+  assert.equal(w.slack.of("reactions.get").length, 0);
+  for (let i = 0; i < 2; i++) await w.app.handle(mention("", ASK, reaction));
+  await w.app.idle();
+  assert.equal(w.slack.of("reactions.get").length, 1);
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0] ?? "", /Investigate.*\n.*Staging is down/);
+  await w.app.handle(said("unrelated", "1700000010.000100", { thread_ts: ROOT, user: OTHER_USER }));
+  await w.app.handle(said("Which one?", "1700000011.000100", { thread_ts: ROOT }));
+  await w.app.idle();
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1] ?? "", /Which one\?[\s\S]*Check the staging rollout/);
+  assert.equal(w.slack.of("chat.startStream").length, 0);
 });

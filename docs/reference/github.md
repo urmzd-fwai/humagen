@@ -1046,6 +1046,16 @@ related concepts, and native feedback instructions. It is not a repository revie
 
 ## Event automations
 
+Set HUMAGEN_GITHUB_FAILED_WORKFLOWS to a comma-separated list of repositories
+(owner/repo). Subscribe the GitHub App to workflow_run. A failed pull_request
+workflow must identify one PR in the same repository with a matching head.
+Both the actor and the person who requested a rerun must pass the asker policy.
+With primary sign-in, both must have linked accounts and active run access.
+Humagen requests one comment per run attempt. It gives the agent the PR number,
+run ID, attempt and commit, without copying commands or logs from the event.
+Remove the repository from the list to stop reports.
+
+
 An event automation starts a session when GitHub sends a matching event. It
 is configured on the installation with `GET /api/v1/clients` and
 `PUT /api/v1/clients/{id}` (`github.automations`); it is not a schedule, so the

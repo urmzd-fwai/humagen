@@ -659,7 +659,7 @@ func (c Client) validateGitHub() error {
 			return bad("automations need unique bounded names and instructions")
 		}
 		names[a.Name] = true
-		if a.Event != "check_run" && a.Event != "issues" && a.Event != "pull_request" && a.Event != "push" {
+		if a.Event != "workflow_run" && a.Event != "check_run" && a.Event != "issues" && a.Event != "pull_request" && a.Event != "push" {
 			return bad("unsupported automation event")
 		}
 		if a.Shape != "" && a.Shape != "review" && a.Shape != "reply" {

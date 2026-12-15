@@ -150,6 +150,7 @@ func mentionReview(t *testing.T, p *platform.Platform, vars map[string]string) r
 // model request reaches the guard as the github project's.
 func TestTheEnvironmentsGitHubClientFilesRunsInTheGitHubProject(t *testing.T) {
 	vars := githubEnv("")
+	vars[EnvGitHubFailedWorkflows] = "acme/site"
 	p, m := guardedEnvPlatform(t, vars, nil)
 	project, err := p.GetProject(guardTenant, DefaultGitHubHome)
 	if err != nil {

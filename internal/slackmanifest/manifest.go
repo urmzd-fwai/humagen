@@ -159,7 +159,7 @@ func Build(name string, c Copy) Manifest {
 	m.Features.AgentView.SuggestedPrompts = []Prompt{}
 	m.OAuth.Scopes.Bot = []string{
 		"app_mentions:read", "assistant:write", "channels:history", "channels:read", "chat:write", "chat:write.customize",
-		"groups:history", "im:history", "mpim:history", "reactions:write", "users:read",
+		"groups:history", "im:history", "mpim:history", "reactions:read", "reactions:write", "users:read",
 		"files:read", "files:write", "canvases:write",
 	}
 	if c.CodeChannels {
@@ -170,7 +170,7 @@ func Build(name string, c Copy) Manifest {
 		m.OAuth.RedirectURLs = []string{c.RedirectURL}
 		m.OAuth.Scopes.User = append([]string(nil), LinkUserScopes...)
 	}
-	m.Settings.Events.Bot = []string{"agent_session_stopped", "app_home_opened", "app_mention", "assistant_thread_started", "message.channels", "message.groups", "message.im", "message.mpim"}
+	m.Settings.Events.Bot = []string{"agent_session_stopped", "app_home_opened", "app_mention", "assistant_thread_started", "message.channels", "message.groups", "message.im", "message.mpim", "reaction_added"}
 	m.Settings.Interactivity.Enabled = true
 	m.Settings.SocketMode = true
 	return m

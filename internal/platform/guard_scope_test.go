@@ -684,3 +684,39 @@ func TestASessionTitleRequestCarriesTheSessionsProject(t *testing.T) {
 		t.Fatalf("the title request reached the guard as %+v, want %+v", d.Scope, want)
 	}
 }
+
+func TestWorkflowFailureAccessAndRedelivery(t *testing.T) {
+	f := &fakes{}
+	p, m := guardedStage(t, f)
+	create(t, p, tenant, homedClient(func(c *clients.Client) {
+		c.GitHub.Askers = []string{"octocat"}
+		c.GitHub.Automations = []clients.GitHubAutomation{{Name: "ci", Event: "workflow_run", Action: "completed", Conclusion: "failure", Repository: "acme/site", Agent: platform.BuiltinEntry, Instructions: "Explain the failure."}}
+	}))
+	sha := strings.Repeat("a", 40)
+	body := `{"action":"completed","installation":{"id":101},"repository":{"full_name":"acme/site","name":"site","owner":{"login":"acme"}},"sender":{"login":"octocat","id":583231,"type":"User"},"workflow_run":{"event":"pull_request","name":"Untrusted title","id":21,"run_attempt":2,"actor":{"login":"octocat","id":583231,"type":"User"},"triggering_actor":{"login":"octocat","id":583231,"type":"User"},"head_sha":"` + sha + `","head_repository":{"full_name":"acme/site"},"pull_requests":[{"number":815,"head":{"sha":"` + sha + `"}}],"conclusion":"failure"}}`
+	id := runtime.RunID(tenant, "automation/gh/workflow-21-2/ci")
+	for k, bad := range map[string]string{
+		"unlinked":   strings.ReplaceAll(body, "583231", "999"),
+		"foreign":    strings.Replace(body, `"head_repository":{"full_name":"acme/site"`, `"head_repository":{"full_name":"other/site"`, 1),
+		"success":    strings.Replace(body, "failure", "success", 1),
+		"bot":        strings.ReplaceAll(body, "User", "Bot"),
+		"wrong-head": strings.Replace(body, sha, strings.Repeat("b", 40), 1),
+	} {
+		deliverGitHub(t, p, "workflow_run", k, bad)
+		if _, err := p.Runs.Get(tenant, id); !errors.Is(err, runs.ErrNotFound) {
+			t.Fatalf("%s started a run", k)
+		}
+	}
+	deliverGitHub(t, p, "workflow_run", "first", body)
+	run := await(t, p, id, runs.Completed)
+	if !strings.Contains(run.Text, "Failed Actions run: 21, attempt 2") || strings.Contains(run.Text, "Untrusted title") || run.Actor.User != "" {
+		t.Fatalf("bad workflow request: %s", run.Text)
+	}
+	eventually(t, "one failure report reaches the PR", func() bool { return len(f.githubFor("token-gh").Comments()) == 1 })
+	_, _, before := m.Snapshot()
+	deliverGitHub(t, p, "workflow_run", "second", body)
+	_, _, after := m.Snapshot()
+	if len(before) == 0 || len(after) != len(before) {
+		t.Fatal("duplicate workflow response")
+	}
+}

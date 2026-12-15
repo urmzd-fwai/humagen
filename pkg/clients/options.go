@@ -19,7 +19,7 @@ func EventIDs(surface Surface) []string {
 		return []string{"app_mention", "message", "slash_command", "reaction_added", "reaction_removed"}
 	}
 	if surface == GitHub {
-		return []string{"issue_comment", "pull_request_review_comment", "pull_request_review", "pull_request_review_thread", "reaction", "issues", "pull_request", "check_run", "push"}
+		return []string{"issue_comment", "pull_request_review_comment", "pull_request_review", "pull_request_review_thread", "reaction", "issues", "pull_request", "check_run", "workflow_run", "push"}
 	}
 	return []string{}
 }

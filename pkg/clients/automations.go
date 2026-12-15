@@ -10,6 +10,31 @@ import (
 	"github.com/urmzd/humagen/pkg/trigger"
 )
 
+// Only a completed, same-repository PR workflow has a place for an answer.
+// Never copy workflow titles, branch names, job commands or logs from the event.
+type workflowEvent struct {
+	ID             int64  `json:"id"`
+	RunAttempt     int    `json:"run_attempt"`
+	Event          string `json:"event"`
+	Conclusion     string `json:"conclusion"`
+	HeadSHA        string `json:"head_sha"`
+	HeadRepository struct {
+		FullName string `json:"full_name"`
+	} `json:"head_repository"`
+	PullRequests []struct {
+		Number int `json:"number"`
+		Head   struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+	} `json:"pull_requests"`
+}
+
+func (w workflowEvent) eligible(repo string) bool {
+	return w.ID > 0 && w.RunAttempt > 0 && w.Event == "pull_request" && w.Conclusion == "failure" &&
+		strings.EqualFold(w.HeadRepository.FullName, repo) && fullSHA(w.HeadSHA) &&
+		len(w.PullRequests) == 1 && w.PullRequests[0].Number > 0 && w.PullRequests[0].Head.SHA == w.HeadSHA
+}
+
 // MatchAutomations reads only a signature-verified payload. Rules cannot grant
 // repository access, credentials, or routing beyond their installation.
 func (c Client) MatchAutomations(kind string, body []byte) []GitHubAutomation {
@@ -32,7 +57,8 @@ func (c Client) MatchAutomations(kind string, body []byte) []GitHubAutomation {
 		Sender struct {
 			Login string `json:"login"`
 		} `json:"sender"`
-		HeadCommit *commit `json:"head_commit"`
+		Workflow   workflowEvent `json:"workflow_run"`
+		HeadCommit *commit       `json:"head_commit"`
 		CheckRun   struct {
 			Conclusion string `json:"conclusion"`
 			CheckSuite struct {
@@ -65,6 +91,12 @@ func (c Client) MatchAutomations(kind string, body []byte) []GitHubAutomation {
 			return nil
 		}
 	}
+	if kind == "workflow_run" {
+		if p.Action != "completed" || !p.Workflow.eligible(p.Repository.FullName) {
+			return nil
+		}
+		p.CheckRun.Conclusion = p.Workflow.Conclusion
+	}
 	head := p.HeadCommit
 	if kind == "check_run" {
 		head = p.CheckRun.CheckSuite.HeadCommit
@@ -92,9 +124,10 @@ func (c Client) MatchAutomations(kind string, body []byte) []GitHubAutomation {
 // webhook text, in the prompt that accompanies a rule's instructions.
 func AutomationContext(body []byte) string {
 	var p struct {
-		Number int    `json:"number"`
-		After  string `json:"after"`
-		Issue  struct {
+		Workflow workflowEvent `json:"workflow_run"`
+		Number   int           `json:"number"`
+		After    string        `json:"after"`
+		Issue    struct {
 			Number int `json:"number"`
 		} `json:"issue"`
 		CheckRun struct {
@@ -103,6 +136,9 @@ func AutomationContext(body []byte) string {
 	}
 	if json.Unmarshal(body, &p) != nil {
 		return ""
+	}
+	if w := p.Workflow; w.ID > 0 && w.RunAttempt > 0 && len(w.PullRequests) == 1 && fullSHA(w.HeadSHA) {
+		return fmt.Sprintf("\nPull request: #%d\nFailed Actions run: %d, attempt %d\nHead SHA: %s", w.PullRequests[0].Number, w.ID, w.RunAttempt, w.HeadSHA)
 	}
 	if p.Number == 0 {
 		p.Number = p.Issue.Number
@@ -129,6 +165,7 @@ func AutomationContext(body []byte) string {
 // pull request, has none.
 func AutomationThread(kind string, body []byte) (string, bool) {
 	var p struct {
+		Workflow    workflowEvent `json:"workflow_run"`
 		PullRequest *struct {
 			Number int `json:"number"`
 		} `json:"pull_request"`
@@ -145,6 +182,9 @@ func AutomationThread(kind string, body []byte) (string, bool) {
 		return "", false
 	}
 	switch {
+	case kind == "workflow_run" && len(p.Workflow.PullRequests) == 1 && p.Workflow.PullRequests[0].Number > 0:
+		// Use the issue-comment endpoint. A failure report is never a review.
+		return "issues/" + strconv.Itoa(p.Workflow.PullRequests[0].Number), true
 	case kind == "pull_request" && p.PullRequest != nil && p.PullRequest.Number > 0:
 		return "pull/" + strconv.Itoa(p.PullRequest.Number), true
 	case kind == "issues" && p.Issue != nil && p.Issue.Number > 0:

@@ -836,15 +836,23 @@ func (s *surface) hand(st *seat, w http.ResponseWriter, r *http.Request, body []
 			delivery := r.Header.Get("X-GitHub-Delivery")
 			if delivery != "" && len(delivery) <= 128 {
 				for _, rule := range current.MatchAutomations(kind, body) {
+					eventID := delivery
+					admission := githubAdmission{kind: admittedAutomation, by: rule.Name, repo: rule.Repository}
+					if kind == "workflow_run" {
+						eventID = s.p.workflowAdmission(current, body, &admission)
+						if eventID == "" {
+							continue
+						}
+					}
 					tag := wire.NewEvent(wire.Raise{
-						ID:     "automation/" + url.PathEscape(current.ID) + "/" + url.PathEscape(delivery) + "/" + url.PathEscape(rule.Name),
+						ID:     "automation/" + url.PathEscape(current.ID) + "/" + url.PathEscape(eventID) + "/" + url.PathEscape(rule.Name),
 						Tenant: current.Tenant, Origin: "github", Agent: rule.Agent,
 						Channel: automationChannel(rule, kind, body),
 						Text:    rule.Instructions + "\n\nRepository: " + rule.Repository + "\nEvent: " + kind + clients.AutomationContext(body),
 						At:      time.Now().UTC(),
 						Context: map[string]string{wire.MetaGitHubEvent: kind, wire.MetaGitHubOwner: strings.SplitN(rule.Repository, "/", 2)[0], wire.MetaGitHubRepo: strings.SplitN(rule.Repository, "/", 2)[1], wire.MetaAnswerShape: rule.AnswerShape()},
 					})
-					for _, raised := range s.stamp(r.Context(), st, tag, githubAdmission{kind: admittedAutomation, by: rule.Name, repo: rule.Repository}) {
+					for _, raised := range s.stamp(r.Context(), st, tag, admission) {
 						if _, err := s.p.Invoke(r.Context(), raised); err != nil {
 							http.Error(w, "automation admission failed", http.StatusServiceUnavailable)
 							return
@@ -892,6 +900,11 @@ func (s *surface) hand(st *seat, w http.ResponseWriter, r *http.Request, body []
 				}
 			}
 		}
+	}
+	if st.client.Surface == clients.GitHub && r.Header.Get("X-GitHub-Event") == "workflow_run" {
+		s.logDelivery(r, body, st.client, http.StatusOK, started)
+		w.WriteHeader(http.StatusOK)
+		return
 	}
 	if refused != "" {
 		s.logIgnored(r, body, &st.client, http.StatusOK, refused)
@@ -1138,4 +1151,33 @@ func (p *Platform) flushConnections(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+func (p *Platform) workflowAdmission(c clients.Client, body []byte, admission *githubAdmission) string {
+	type actor struct {
+		ID          int64
+		Login, Type string
+	}
+	var payload struct {
+		Workflow struct {
+			ID      int64
+			Attempt int `json:"run_attempt"`
+			Actor   actor
+			Trigger actor `json:"triggering_actor"`
+		} `json:"workflow_run"`
+	}
+	if json.Unmarshal(body, &payload) != nil {
+		return ""
+	}
+	run := payload.Workflow
+	for _, who := range []actor{run.Actor, run.Trigger} {
+		if who.Type != "User" || who.Login == "" || who.ID <= 0 || (p.cfg.RequirePrimaryPerson && !p.primaryGitHubAsker(c.Tenant, who.ID)) {
+			return ""
+		}
+		if len(c.GitHub.Askers) > 0 && !slices.ContainsFunc(c.GitHub.Askers, func(user string) bool { return strings.EqualFold(user, who.Login) }) {
+			return ""
+		}
+	}
+	admission.authorID, admission.triggerID = run.Actor.ID, run.Trigger.ID
+	return fmt.Sprintf("workflow-%d-%d", run.ID, run.Attempt)
 }

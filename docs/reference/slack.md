@@ -1000,3 +1000,17 @@ Delivery handles and native event IDs persist across connector rebuilds.
 Cross-surface `slack_post_message` actions require an explicit destination channel
 in `slack.action_channels`. This is an exact channel-ID list; project bindings,
 installation capabilities and runtime action policy still constrain the write.
+
+## Reactions and follow-up questions
+
+In an unbound channel or group DM, react to Humagen or a linked teammate.
+Use 🔍 to investigate, 📝 to summarize, or ☑️ to extract action items.
+The app needs reactions:read and reaction_added. Reactions never approve actions.
+Humagen quotes up to 3,000 characters from the selected message.
+The same person can follow up in the thread for 15 minutes after a shared answer.
+The app keeps only the latest reply per thread in a bounded, in-memory cache.
+Mention Humagen again after a restart or a timeout.
+
+Shared answers may include public issue or PR details for a GitHub link if the
+workspace allows cross-surface reads. The lookup uses no account credentials.
+Ask for personal data or recurring briefings in a DM. Confirm the schedule before it starts.

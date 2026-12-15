@@ -36,6 +36,7 @@ const (
 	metaGitHubAdmitted   = "_humagen.github_admitted"
 	metaGitHubAdmittedBy = "_humagen.github_admitted_by"
 	metaGitHubAdmittedID = "_humagen.github_admitted_id"
+	metaWorkflowTrigger  = "_humagen.workflow_trigger_id"
 	metaGitHubAuthorID   = "_humagen.github_author_id"
 	metaGitHubAdmittedIn = "_humagen.github_admitted_in"
 )
@@ -46,13 +47,14 @@ const (
 type githubAdmission struct {
 	kind, by, repo string
 	userID         int64
+	triggerID      int64
 	authorID       int64 // Only for access checks. Never authorizes a push.
 }
 
 // stampOn writes the reason on a tag, over whatever the tag said. Only a
 // GitHub client's run carries one.
 func (a githubAdmission) stampOn(tag *event.Envelope, surface clients.Surface) {
-	for _, key := range []string{metaGitHubAdmitted, metaGitHubAdmittedBy, metaGitHubAdmittedID, metaGitHubAdmittedIn, metaGitHubAuthorID} {
+	for _, key := range []string{metaGitHubAdmitted, metaGitHubAdmittedBy, metaGitHubAdmittedID, metaGitHubAdmittedIn, metaGitHubAuthorID, metaWorkflowTrigger} {
 		wire.DeleteMeta(tag, key)
 	}
 	if surface != clients.GitHub || a.kind == "" {
@@ -62,7 +64,10 @@ func (a githubAdmission) stampOn(tag *event.Envelope, surface clients.Surface) {
 	if a.by != "" {
 		wire.SetMeta(tag, metaGitHubAdmittedBy, a.by)
 	}
-	if a.kind == admittedAsker && a.authorID > 0 {
+	if a.triggerID > 0 {
+		wire.SetMeta(tag, metaWorkflowTrigger, strconv.FormatInt(a.triggerID, 10))
+	}
+	if a.authorID > 0 {
 		wire.SetMeta(tag, metaGitHubAuthorID, strconv.FormatInt(a.authorID, 10))
 	}
 	if a.kind == admittedAsker && a.userID > 0 {
@@ -103,6 +108,14 @@ func (p *Platform) githubClientOwns(owner runs.Run) bool {
 		return by != "" && (len(c.GitHub.Askers) == 0 || slices.ContainsFunc(c.GitHub.Askers, func(a string) bool { return strings.EqualFold(a, by) }))
 	case admittedAutomation:
 		return by != "" && slices.ContainsFunc(c.GitHub.Automations, func(a clients.GitHubAutomation) bool {
+			if a.Event == "workflow_run" && p.cfg.RequirePrimaryPerson {
+				for _, key := range []string{metaGitHubAuthorID, metaWorkflowTrigger} {
+					id, _ := strconv.ParseInt(meta[key], 10, 64)
+					if !p.primaryGitHubAsker(owner.Tenant, id) {
+						return false
+					}
+				}
+			}
 			return a.Name == by && !a.Paused && strings.EqualFold(a.Repository, repo) && c.Routes(a.Agent)
 		})
 	case admittedAutoReview:
