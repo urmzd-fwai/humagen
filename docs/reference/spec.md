@@ -2219,6 +2219,12 @@ and each job's last 7 days, `naming` ("Session naming") first.
 
 ### Workspace limits
 
+Deploy reader support on every server and worker before increasing a limit.
+Keep that release as the oldest rollback target. Older binaries can reject
+records above their original limits, even after you remove the setting.
+Before rolling back further, verify all counts against the older limits.
+Lowering admission limits does not delete existing records.
+
 `workspace.limits` is how much one workspace holds. Each limit left out is
 its default, which is what a workspace held before the limit was a setting.
 A limit is raised, never lowered: a value below its default, or above

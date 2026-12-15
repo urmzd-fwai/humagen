@@ -364,7 +364,7 @@ func (s *Store) Get(tenant, name string) (Corpus, error) {
 
 // List reads a tenant's corpora by name.
 func (s *Store) List(tenant string) ([]Corpus, error) {
-	items, err := s.kept.All(tenant, prefix, s.most(tenant)+1)
+	items, err := s.kept.All(tenant, prefix, state.MaxConfiguredLimit+1)
 	if err != nil {
 		return nil, err
 	}

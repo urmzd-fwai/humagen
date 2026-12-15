@@ -1,6 +1,10 @@
 package spec
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/urmzd/humagen/pkg/state"
+)
 
 // Limits is workspace.limits: how much one workspace holds. Each limit left
 // out, or zero, is its default, which is what the workspace held before the
@@ -68,7 +72,7 @@ const (
 )
 
 // MaxLimit is the most any limit may be set to.
-const MaxLimit = 1_000_000
+const MaxLimit = state.MaxConfiguredLimit
 
 // DefaultLimits is every limit at its default.
 func DefaultLimits() Limits {

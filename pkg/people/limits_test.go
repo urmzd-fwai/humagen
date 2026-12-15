@@ -128,3 +128,22 @@ func TestSomeoneLongGoneMakesRoomFirst(t *testing.T) {
 		t.Fatalf("the oldest recent one left: %s is last", got[len(got)-1].Subject)
 	}
 }
+
+func TestWaitingCursorUsesOnlyTimeAndPositionAfterLoweringLimit(t *testing.T) {
+	limit := 130
+	s := people.NewStore(people.WithLimits(func(string) people.Limits { return people.Limits{Waiting: limit} }))
+	for i := range limit {
+		if err := s.Wait("big", fmt.Sprintf("user%03d@example.org", i), "", t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	limit = people.MaxWaiting
+	first, next, total, err := s.WaitingPage("big", t0, 49, "")
+	if err != nil || total != 130 || len(first) != 49 || next != fmt.Sprintf("%d.49", t0.UnixNano()) {
+		t.Fatalf("waiting page %d %q %d %v", len(first), next, total, err)
+	}
+	second, _, _, err := s.WaitingPage("big", t0, 49, next)
+	if err != nil || len(second) != 49 || first[48].Subject >= second[0].Subject {
+		t.Fatal("tied page did not advance")
+	}
+}

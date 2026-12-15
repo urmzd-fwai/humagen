@@ -451,7 +451,7 @@ func (s *Store) List(tenantName string, q Query) ([]Person, string, error) {
 	if q.Before != "" {
 		after = handleKey(q.Before)
 	}
-	for read, most := 0, s.limitsOf(tenantName).People; read <= most; {
+	for read, most := 0, state.MaxConfiguredLimit; read <= most; {
 		// One more than the page is read, to know whether another follows.
 		n := limit + 1 - len(page)
 		if needle != "" {

@@ -270,3 +270,7 @@ func prefixEnd(prefix string) (string, bool) {
 	}
 	return "", false
 }
+
+// MaxConfiguredLimit bounds reads of previously admitted records when an
+// administrator reduces a workspace limit. New writes use the current limit.
+const MaxConfiguredLimit = 1_000_000

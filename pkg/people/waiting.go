@@ -3,8 +3,6 @@ package people
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -92,7 +90,7 @@ func (s *Store) Wait(tenantName, subject, name string, when time.Time) error {
 			return nil
 		}
 		most := s.limitsOf(tenantName).Waiting
-		held, err := s.waitingRecords(c, tenantName, most)
+		held, err := s.waitingRecords(c, tenantName, state.MaxConfiguredLimit)
 		if err != nil {
 			return err
 		}
@@ -122,7 +120,7 @@ func (s *Store) Wait(tenantName, subject, name string, when time.Time) error {
 func (s *Store) Waiting(tenantName string, now time.Time) ([]Waiting, error) {
 	c, cancel := ctx()
 	defer cancel()
-	held, err := s.waitingRecords(c, tenantName, s.limitsOf(tenantName).Waiting)
+	held, err := s.waitingRecords(c, tenantName, state.MaxConfiguredLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +153,7 @@ func (s *Store) Waiting(tenantName string, now time.Time) ([]Waiting, error) {
 		return ok && !at.Before(w.SeenAt)
 	})
 	slices.SortFunc(out, func(a, b Waiting) int {
-		return cmp.Or(b.SeenAt.Compare(a.SeenAt), cmp.Compare(waitingKey(a.Subject), waitingKey(b.Subject)))
+		return cmp.Or(b.SeenAt.Compare(a.SeenAt), cmp.Compare(a.Subject, b.Subject))
 	})
 	return out, nil
 }
@@ -164,19 +162,11 @@ func (s *Store) Waiting(tenantName string, now time.Time) ([]Waiting, error) {
 // MaxPage, which is also the page when it is zero), starting after the
 // cursor before, "" for the first page. next is the cursor of the page
 // after it, "" when there is none, and total is how many are waiting in
-// all. A cursor holds when the person it ends on last signed in and a hash
-// of their subject, never the subject, which may be an address. A cursor
-// that is not one is ErrInvalid.
+// all. The cursor contains the last timestamp and the number already
+// returned at that time. It carries no value derived from a person's identity.
 func (s *Store) WaitingPage(tenantName string, now time.Time, limit int, before string) (page []Waiting, next string, total int, err error) {
 	if limit <= 0 || limit > MaxPage {
 		limit = MaxPage
-	}
-	var at time.Time
-	var key string
-	if before != "" {
-		if at, key, err = readWaitingCursor(before); err != nil {
-			return nil, "", 0, err
-		}
 	}
 	all, err := s.Waiting(tenantName, now)
 	if err != nil {
@@ -184,45 +174,31 @@ func (s *Store) WaitingPage(tenantName string, now time.Time, limit int, before 
 	}
 	start := 0
 	if before != "" {
-		// The first person after the cursor in the list's order: signed in
-		// earlier, or at the same time with a later key.
-		start, _ = slices.BinarySearchFunc(all, struct{}{}, func(w Waiting, _ struct{}) int {
-			if c := at.Compare(w.SeenAt); c != 0 {
-				return c
-			}
-			if waitingKey(w.Subject) <= key {
-				return -1
-			}
-			return 1
-		})
+		nanos, index, ok := strings.Cut(before, ".")
+		n, e1 := strconv.ParseInt(nanos, 10, 64)
+		skip, e2 := strconv.Atoi(index)
+		if !ok || e1 != nil || e2 != nil || skip < 1 {
+			return nil, "", 0, fmt.Errorf("%w: invalid waiting cursor", ErrInvalid)
+		}
+		at := time.Unix(0, n)
+		for start < len(all) && all[start].SeenAt.After(at) {
+			start++
+		}
+		for start < len(all) && skip > 0 && all[start].SeenAt.Equal(at) {
+			start++
+			skip--
+		}
 	}
 	end := min(start+limit, len(all))
-	page = all[start:end]
 	if end < len(all) {
-		last := page[len(page)-1]
-		next = waitingCursor(last.SeenAt, waitingKey(last.Subject))
+		at := all[end-1].SeenAt
+		first := end - 1
+		for first > 0 && all[first-1].SeenAt.Equal(at) {
+			first--
+		}
+		next = strconv.FormatInt(at.UnixNano(), 10) + "." + strconv.Itoa(end-first)
 	}
-	return page, next, len(all), nil
-}
-
-// waitingKey orders people waiting who last signed in at one time, and
-// stands for one in a cursor: a hash of the subject.
-func waitingKey(subject string) string {
-	sum := sha256.Sum256([]byte(subject))
-	return hex.EncodeToString(sum[:8])
-}
-
-func waitingCursor(at time.Time, key string) string {
-	return strconv.FormatInt(at.UnixNano(), 10) + "." + key
-}
-
-func readWaitingCursor(cursor string) (time.Time, string, error) {
-	nanos, key, ok := strings.Cut(cursor, ".")
-	n, err := strconv.ParseInt(nanos, 10, 64)
-	if _, hexErr := hex.DecodeString(key); !ok || err != nil || len(key) != 16 || hexErr != nil {
-		return time.Time{}, "", fmt.Errorf("%w: that is not a cursor this list gave", ErrInvalid)
-	}
-	return time.Unix(0, n).UTC(), key, nil
+	return all[start:end], next, len(all), nil
 }
 
 // waitingRecord is a person waiting as kept, with the version they were

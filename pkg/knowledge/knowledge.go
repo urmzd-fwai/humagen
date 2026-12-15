@@ -365,7 +365,7 @@ func (s *Store) sources(tenant string) ([]Source, int64, error) {
 	if err != nil && !errors.Is(err, state.ErrNotFound) {
 		return nil, 0, err
 	}
-	items, err := s.kept.All(tenant, "source/", s.most(tenant))
+	items, err := s.kept.All(tenant, "source/", state.MaxConfiguredLimit)
 	if err != nil {
 		return nil, 0, err
 	}

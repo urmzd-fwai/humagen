@@ -164,8 +164,8 @@ const MaxHomes = 2000
 // makes every such read, in every process, read more.
 func (s *Store) most(tenantName string) int {
 	c := s.capsOf(tenantName)
-	projects := c.Projects + c.Personal + 1
-	return projects + MaxHistory + MaxTombstones + projects*MaxChannels + c.Homes + 2
+	projects := max(c.Projects, state.MaxConfiguredLimit) + max(c.Personal, state.MaxConfiguredLimit) + 1
+	return projects + MaxHistory + MaxTombstones + projects*MaxChannels + max(c.Homes, state.MaxConfiguredLimit) + 2
 }
 
 // capsOf is a tenant's caps: the store's, with what WithTenantCaps gives the
