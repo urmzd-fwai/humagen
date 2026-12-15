@@ -174,3 +174,55 @@ func TestTheLimitsHoldAcrossProcesses(t *testing.T) {
 		t.Fatalf("let in %d of a person's 3 and %d of a room's 5", people.Load(), rooms.Load())
 	}
 }
+
+// TakeAll counts against every key or none. Racers in two processes, each
+// its own pool on one database, take a person's and a project's rate at
+// once: exactly the limits are let in, and a take the project refused is
+// counted for no person.
+func TestTakeAllCountsEveryKeyOrNone(t *testing.T) {
+	pools := statetest.Pools(t, 2)
+	var counters []*PostgresCounters
+	for _, p := range pools {
+		c, err := OpenPostgres(t.Context(), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		counters = append(counters, c)
+	}
+	var passed atomic.Int64
+	var wg sync.WaitGroup
+	for i := range 40 {
+		wg.Go(func() {
+			person := []string{"ana", "bo"}[i%2]
+			refused, _, err := counters[i%2].TakeAll([]Rate{{Key: "person\x00" + person, Max: 10}, {Key: "project\x00globex", Max: 7}}, t0, time.Minute)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if refused < 0 {
+				passed.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if passed.Load() != 7 {
+		t.Fatalf("%d of 40 racers passed a project's limit of 7", passed.Load())
+	}
+	// The 33 the project refused counted for neither person: each of them
+	// still has their whole limit but what passed.
+	var counted int
+	if err := pools[0].QueryRow(t.Context(), `SELECT count(*) FROM humagen_room_rate WHERE key LIKE 'person:%'`).Scan(&counted); err != nil {
+		t.Fatal(err)
+	}
+	if counted != 7 {
+		t.Fatalf("the people were counted %d times, want the 7 that passed", counted)
+	}
+	refused, retry, err := counters[1].TakeAll([]Rate{{Key: "person\x00ana", Max: 10}, {Key: "project\x00globex", Max: 7}}, t0.Add(30*time.Second), time.Minute)
+	if err != nil || refused != 1 || retry != 30*time.Second {
+		t.Fatalf("the project's eighth = refused %d, retry %s, %v; want 1 and 30s", refused, retry, err)
+	}
+	refused, _, err = counters[0].TakeAll([]Rate{{Key: "person\x00ana", Max: 10}, {Key: "project\x00globex", Max: 7}}, t0.Add(time.Minute), time.Minute)
+	if err != nil || refused != -1 {
+		t.Fatalf("a take once the window moved on = refused %d, %v", refused, err)
+	}
+}

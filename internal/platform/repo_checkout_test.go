@@ -27,6 +27,7 @@ import (
 
 	"github.com/urmzd/humagen/internal/platform"
 	"github.com/urmzd/humagen/internal/wire"
+	"github.com/urmzd/humagen/pkg/checkouts"
 	"github.com/urmzd/humagen/pkg/clients"
 	"github.com/urmzd/humagen/pkg/integrations/github"
 	"github.com/urmzd/humagen/pkg/runs"
@@ -176,6 +177,13 @@ type checkoutStage struct {
 // it, so no token can be minted for it.
 func stageCheckouts(t *testing.T, app bool) *checkoutStage {
 	t.Helper()
+	return stageCheckoutsWithin(t, app, checkouts.Limits{})
+}
+
+// stageCheckoutsWithin is stageCheckouts with the deployment's checkout
+// limits.
+func stageCheckoutsWithin(t *testing.T, app bool, limits checkouts.Limits) *checkoutStage {
+	t.Helper()
 	f := &fakes{}
 	host := newCodeHost(t)
 	host.add("acme/web", "main", repoCommit, map[string]string{"README.md": "# web\n", "src/main.go": "package main\n"})
@@ -187,6 +195,7 @@ func stageCheckouts(t *testing.T, app bool) *checkoutStage {
 	cfg := f.config()
 	cfg.GitHubAPI = func(string) github.API { return gh }
 	cfg.Sandbox = isolation.Sandbox{Leaser: leaser, Name: "test"}
+	cfg.Checkouts = limits
 	cfg.Log = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	p := stage(t, &cast{says: map[string][][]sdktypes.Delta{"lead": {say("Done."), say("Done."), say("Done.")}}}, cfg)
 	create(t, p, tenant, platform.ClientInput{
@@ -481,5 +490,40 @@ func TestASessionPinsABranchTagOrCommitAndNeverAPullRequest(t *testing.T) {
 	}
 	if _, err := s.p.StartSession(t.Context(), admin, platform.SessionInput{Project: "~", Text: "look", Repos: []string{"stranger/secret@main"}}); !errors.Is(err, threads.ErrInvalid) {
 		t.Fatalf("a pinned repository no client reads was taken: %v", err)
+	}
+}
+
+// The bounds on a run's repositories are the deployment's checkouts
+// settings: a repository with more files than repo_files is not checked
+// out, and one that would take the run's repositories past run_bytes is
+// left out, while the rest are in the instance.
+func TestTheCheckoutLimitsAreTheDeploymentsSettings(t *testing.T) {
+	// The repositories are checked out when a tool first leases the run's
+	// instance.
+	lease := func(s *checkoutStage, req runtime.Request) {
+		t.Helper()
+		ctx, claim := s.p.Claim(t.Context(), req)
+		defer func() { _ = claim.Release(context.WithoutCancel(ctx)) }()
+		s.shell(t, ctx, req, "ls ../project/repos")
+	}
+	s := stageCheckoutsWithin(t, true, checkouts.Limits{RepoFiles: 1})
+	run, req := s.sessionRun(t, "co-files", "acme/web", "acme/api@release/1.0")
+	lease(s, req)
+	if web := repoRecord(t, s.p, run.ID, "acme/web"); web.Status != runs.RepoFailed || !strings.Contains(web.Reason, "larger than a checkout may be") {
+		t.Fatalf("acme/web, 2 files past repo_files 1 = %+v", web)
+	}
+	if api := repoRecord(t, s.p, run.ID, "acme/api"); api.Status != runs.RepoCheckedOut {
+		t.Fatalf("acme/api, 1 file = %+v", api)
+	}
+
+	// acme/web holds 19 bytes and acme/api 12.
+	s = stageCheckoutsWithin(t, true, checkouts.Limits{RunBytes: 25})
+	run, req = s.sessionRun(t, "co-run", "acme/web", "acme/api@release/1.0")
+	lease(s, req)
+	if web := repoRecord(t, s.p, run.ID, "acme/web"); web.Status != runs.RepoCheckedOut || web.Bytes != 19 {
+		t.Fatalf("acme/web, within run_bytes = %+v", web)
+	}
+	if api := repoRecord(t, s.p, run.ID, "acme/api"); api.Status != runs.RepoFailed || !strings.Contains(api.Reason, "more than 25 bytes") {
+		t.Fatalf("acme/api, past run_bytes 25 = %+v", api)
 	}
 }

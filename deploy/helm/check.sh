@@ -239,6 +239,38 @@ for request, limit, override in [
         "requests": {"cpu": request, "memory": "2Gi"},
         "limits": {"cpu": limit, "memory": "4Gi"},
     }, (override, pod["containers"][0]["resources"])
+# Sized by the values: replicas, gunicorn's workers and threads, the CPU
+# limit and memory. The defaults are one pod of one worker and one thread.
+def guard_pod(docs):
+    return next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == guard_name)
+docs = render(*guard)
+dep = guard_pod(docs)
+env = {e["name"]: e.get("value") for e in dep["spec"]["template"]["spec"]["containers"][0]["env"]}
+assert dep["spec"]["replicas"] == 1 and (env["GUARD_WORKERS"], env["GUARD_THREADS"]) == ("1", "1"), (dep["spec"], env)
+assert not any(d["kind"] == "HorizontalPodAutoscaler" and d["metadata"]["name"] == guard_name for d in docs)
+docs = render(*guard, "--set", "dataGuard.replicas=3", "--set", "dataGuard.workers=2", "--set", "dataGuard.threads=4",
+              "--set-string", "dataGuard.cpuRequest=1", "--set-string", "dataGuard.cpuLimit=4",
+              "--set", "dataGuard.memoryRequest=6Gi", "--set", "dataGuard.memoryLimit=8Gi")
+dep = guard_pod(docs)
+c = dep["spec"]["template"]["spec"]["containers"][0]
+env = {e["name"]: e.get("value") for e in c["env"]}
+assert dep["spec"]["replicas"] == 3 and (env["GUARD_WORKERS"], env["GUARD_THREADS"]) == ("2", "4"), (dep["spec"]["replicas"], env)
+assert c["resources"] == {"requests": {"cpu": "1", "memory": "6Gi"}, "limits": {"cpu": "4", "memory": "8Gi"}}, c["resources"]
+docs = render(*guard, "--set", "dataGuard.autoscaling.enabled=true", "--set", "dataGuard.autoscaling.maxReplicas=6")
+assert "replicas" not in guard_pod(docs)["spec"], "guard autoscaling: the Deployment sets replicas"
+hpa = next(d for d in docs if d["kind"] == "HorizontalPodAutoscaler" and d["metadata"]["name"] == guard_name)
+assert hpa["spec"]["scaleTargetRef"]["name"] == guard_name and (hpa["spec"]["minReplicas"], hpa["spec"]["maxReplicas"]) == (1, 6), hpa["spec"]
+docs = render(*guard, "--set", "dataGuard.workers=null", "--set", "dataGuard.threads=null", "--set", "dataGuard.replicas=null")
+env = {e["name"]: e.get("value") for e in guard_pod(docs)["spec"]["template"]["spec"]["containers"][0]["env"]}
+assert guard_pod(docs)["spec"]["replicas"] == 1 and (env["GUARD_WORKERS"], env["GUARD_THREADS"]) == ("1", "1"), "reused values: not one each"
+for setting, reason in [("dataGuard.workers=0", "dataGuard.workers"), ("dataGuard.replicas=0", "dataGuard.replicas"), ("dataGuard.threads=65", "dataGuard.threads"),
+                        ("dataGuard.cpuLimit=250m", "at least dataGuard.cpuRequest"),
+                        ("dataGuard.autoscaling.enabled=true,dataGuard.autoscaling.minReplicas=5,dataGuard.autoscaling.maxReplicas=2", "minReplicas")]:
+    bad = subprocess.run([helm, "template", "humagen", chart, "-f", chart + "/ci/default-values.yaml",
+                          *guard, "--set", setting], capture_output=True, text=True)
+    assert bad.returncode and reason in bad.stderr, (setting, bad.stderr)
+# The client's side is the spec's: each process's connections to the guard.
+assert system(render(*guard, "--set", "system.spec.data_guard.max_conns=16"))["spec"]["data_guard"] == {"max_conns": 16}
 guard_docs = render(*guard, "-f", chart + "/ci/scale-values.yaml")
 account = next(d for d in guard_docs if d["kind"] == "ServiceAccount" and d["metadata"]["name"] == guard_name)
 assert account["automountServiceAccountToken"] is False
@@ -354,6 +386,8 @@ assert data_volume(docs)["persistentVolumeClaim"]["claimName"] == "mine", "exist
 docs = render("--set", "system.spec.stores.kind=memory", "--set", "system.spec.stores.postgres=null")
 assert "bus" not in system(docs)["spec"], "memory stores: a bus was set"
 docs = render("-f", chart + "/ci/scale-values.yaml")
+pg = system(docs)["spec"]["stores"]["postgres"]
+assert (pg["max_conns"], pg["min_conns"]) == (10, 2), "the pool's size did not reach the spec: %r" % pg
 dep = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "humagen")
 assert "replicas" not in dep["spec"], "autoscaling: the Deployment sets replicas"
 worker = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "humagen-worker")
@@ -363,6 +397,15 @@ for kind in ("HorizontalPodAutoscaler", "ScaledObject", "TriggerAuthentication",
     assert kind in kinds(docs), kind
 so = next(d for d in docs if d["kind"] == "ScaledObject")
 assert "authenticationRef" in so["spec"]["triggers"][0], "keda: no TriggerAuthentication reference"
+# KEDA keeps one worker per execution.concurrency queued runs, unless
+# targetQueryValue names another number.
+assert system(docs)["spec"]["execution"]["concurrency"] == 4
+assert so["spec"]["triggers"][0]["metadata"]["targetQueryValue"] == "4"
+for args, want in [(["--set", "system.spec.execution.concurrency=12"], "12"),
+                   (["--set", "system.spec.execution.concurrency=null"], "4"),
+                   (["--set", "system.spec.execution.concurrency=12", "--set", "worker.keda.targetQueryValue=3"], "3")]:
+    t = next(d for d in render("-f", chart + "/ci/scale-values.yaml", *args) if d["kind"] == "ScaledObject")["spec"]["triggers"][0]
+    assert t["metadata"]["targetQueryValue"] == want, (args, t["metadata"])
 env = ["--set", "existingSecret=", "--set", "worker.keda.connectionFromEnv=HUMAGEN_POSTGRES_URL",
        "--set", "extraEnv[0].name=HUMAGEN_POSTGRES_URL", "--set", "extraEnv[0].value=postgres://u@proxy:5432/db"]
 docs = render("-f", chart + "/ci/scale-values.yaml", *env)

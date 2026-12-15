@@ -207,7 +207,7 @@ var problemKinds = []problemKind{
 	{"person_invalid", 400, "The person's details are not valid. `detail` says why."},
 	{"policy_limit", 429, "A policy's count limit refused the run: runs or tokens in the period, or runs in flight. The body is a `Refusal`."},
 	{"policy_set_by_admin", 409, "An admin set this policy."},
-	{"post_rate_limit", 429, "Too many messages. A person posts at most 30 a minute, and a project takes at most 120."},
+	{"post_rate_limit", 429, "Too many messages. A person posts at most 30 a minute, and a project takes at most 120, unless the deployment sets `rooms.max_messages_per_person` and `max_messages_per_project`."},
 	{"posted_by_person", 403, "A message is posted by a person."},
 	{"project_confinement", 409, "A members-only project needs read confinement, which is not built. `detail` says what is missing."},
 	{"project_deleted", 409, "The project was deleted."},

@@ -42,9 +42,31 @@ type Client struct {
 var errDenied = errors.New("data guard: request withheld by policy")
 var errUnavailable = errors.New("data guard: no verified decision")
 
+// DefaultMaxConns is how many connections one Client holds to the guard at
+// once when the deployment sets no other (data_guard.max_conns).
+const DefaultMaxConns = 4
+
+// MaxConns bounds what a deployment may set.
+const MaxConns = 1024
+
+// ClientOption configures a Client.
+type ClientOption func(*clientConfig)
+
+type clientConfig struct{ maxConns int }
+
+// WithMaxConns sets how many connections the Client holds to the guard at
+// once; a request past it waits for one. Zero is DefaultMaxConns.
+func WithMaxConns(n int) ClientOption {
+	return func(c *clientConfig) {
+		if n > 0 {
+			c.maxConns = min(n, MaxConns)
+		}
+	}
+}
+
 // ProtectEmbedding trusts only the guard CA in the workload's dedicated TLS
 // secret. The guard authenticates the workload certificate in return.
-func ProtectEmbedding(target EmbeddingTarget, endpoint, certificateDir string) (*Embedding, error) {
+func ProtectEmbedding(target EmbeddingTarget, endpoint, certificateDir string, opts ...ClientOption) (*Embedding, error) {
 	destination := target.Destination()
 	if destination != "local:hashing" {
 		dest, err := url.Parse(destination)
@@ -52,14 +74,20 @@ func ProtectEmbedding(target EmbeddingTarget, endpoint, certificateDir string) (
 			return nil, errors.New("data guard: embedding requires a fixed HTTPS destination")
 		}
 	}
-	client, err := NewClient(endpoint, certificateDir)
+	client, err := NewClient(endpoint, certificateDir, opts...)
 	if err != nil {
 		return nil, err
 	}
 	return &Embedding{target, client}, nil
 }
 
-func NewClient(endpoint, certificateDir string) (*Client, error) {
+// NewClient returns a client of the guard at endpoint, authenticated with
+// the workload identity in certificateDir.
+func NewClient(endpoint, certificateDir string, opts ...ClientOption) (*Client, error) {
+	cc := clientConfig{maxConns: DefaultMaxConns}
+	for _, o := range opts {
+		o(&cc)
+	}
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Path != "" && u.Path != "/") || certificateDir == "" {
 		return nil, errors.New("data guard: configure an HTTPS origin and client TLS directory")
@@ -73,7 +101,10 @@ func NewClient(endpoint, certificateDir string) (*Client, error) {
 	if err != nil || !roots.AppendCertsFromPEM(ca) {
 		return nil, errors.New("data guard: invalid trust root")
 	}
-	tr := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{cert}}, MaxConnsPerHost: 4, IdleConnTimeout: time.Minute}
+	// Idle connections are kept up to the limit, so a client raised past
+	// the default does not open and close a TLS session per request.
+	tr := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{cert}},
+		MaxConnsPerHost: cc.maxConns, MaxIdleConnsPerHost: cc.maxConns, IdleConnTimeout: time.Minute}
 	client := &http.Client{Transport: tr, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	chat := *client
 	chat.Timeout = 90 * time.Second

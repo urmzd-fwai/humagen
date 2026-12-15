@@ -263,6 +263,12 @@ func loadFiles(ctx context.Context, o Options, paths []string, keys credref.Reso
 		if err := secret(envPostgres, b.URL); err != nil {
 			return l, err
 		}
+		if b.MaxConns > 0 {
+			set("postgres-max-conns", strconv.Itoa(b.MaxConns))
+		}
+		if b.MinConns > 0 {
+			set("postgres-min-conns", strconv.Itoa(b.MinConns))
+		}
 	}
 	set("bus", declaredBus)
 
@@ -292,11 +298,15 @@ func loadFiles(ctx context.Context, o Options, paths []string, keys credref.Reso
 	set("concurrency", strconv.Itoa(sp.Execution.Concurrency))
 	set("max-depth", strconv.Itoa(sp.Execution.MaxDepth))
 	set("max-fan-out", strconv.Itoa(sp.Execution.MaxFanOut))
+	set("schedule-catch-up", sp.Execution.ScheduleCatchUp)
 	set("entry-agent", sp.Branding.EntryAgent)
 	set("room-coalesce-above", strconv.Itoa(sp.Rooms.CoalesceAbove))
 	set("room-tail-interval", sp.Rooms.TailInterval)
 	set("room-max-runs-per-minute", strconv.Itoa(sp.Rooms.MaxRunsPerMinute))
 	set("room-max-runs-per-person", strconv.Itoa(sp.Rooms.MaxRunsPerPerson))
+	set("room-max-messages-per-person", strconv.Itoa(sp.Rooms.MaxMessagesPerPerson))
+	set("room-max-messages-per-project", strconv.Itoa(sp.Rooms.MaxMessagesPerProject))
+	set("data-guard-max-conns", strconv.Itoa(sp.DataGuard.MaxConns))
 	if len(sp.SecretEnv) > 0 {
 		var parts []string
 		for _, t := range slices.Sorted(maps.Keys(sp.SecretEnv)) {

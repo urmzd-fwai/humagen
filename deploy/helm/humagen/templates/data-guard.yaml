@@ -1,10 +1,24 @@
 {{- if (default dict .Values.dataGuard).enabled }}
 {{- $name := include "humagen.dataGuardName" . }}
 {{- $g := .Values.dataGuard }}
-{{- /* The CPU limit is 2, or the request when it is larger. The detector runs one thread per whole CPU of the limit. */}}
+{{- /* The CPU limit is cpuLimit, or else 2, or the request when it is larger. The detector runs one thread per whole CPU of the limit, shared among the workers. */}}
 {{- $cpu := toString (default "500m" $g.cpuRequest) }}
 {{- $cores := ternary (divf (trimSuffix "m" $cpu) 1000) (float64 $cpu) (hasSuffix "m" $cpu) }}
 {{- $cpuLimit := ternary $cpu "2" (gt $cores 2.0) }}
+{{- with $g.cpuLimit }}
+{{- $cpuLimit = toString . }}
+{{- $limitCores := ternary (divf (trimSuffix "m" $cpuLimit) 1000) (float64 $cpuLimit) (hasSuffix "m" $cpuLimit) }}
+{{- if lt $limitCores $cores }}{{ fail "dataGuard.cpuLimit must be at least dataGuard.cpuRequest" }}{{ end }}
+{{- end }}
+{{- /* Left out (or reused values from before them), one each; a 0 written is refused. */}}
+{{- $workers := ternary 1 (int $g.workers) (kindIs "invalid" $g.workers) }}
+{{- $threads := ternary 1 (int $g.threads) (kindIs "invalid" $g.threads) }}
+{{- if or (lt $workers 1) (gt $workers 64) }}{{ fail "dataGuard.workers is 1 to 64" }}{{ end }}
+{{- if or (lt $threads 1) (gt $threads 64) }}{{ fail "dataGuard.threads is 1 to 64" }}{{ end }}
+{{- $replicas := ternary 1 (int $g.replicas) (kindIs "invalid" $g.replicas) }}
+{{- if lt $replicas 1 }}{{ fail "dataGuard.replicas is 1 or more" }}{{ end }}
+{{- $as := $g.autoscaling | default dict }}
+{{- if and $as.enabled (gt (int $as.minReplicas) (int $as.maxReplicas)) }}{{ fail "dataGuard.autoscaling.minReplicas must not exceed maxReplicas" }}{{ end }}
 {{- if not (regexMatch "^[^[:space:]@]+@sha256:[0-9a-f]{64}$" (default "" $g.image)) }}{{ fail "dataGuard.image must pin the tested image by SHA-256 digest" }}{{ end }}
 {{- if and $g.clientTLSSecret (eq $g.clientTLSSecret $g.serverTLSSecret) }}{{ fail "data guard requires distinct client and server TLS Secrets" }}{{ end }}
 {{- if not $g.destinations }}{{ fail "dataGuard.destinations must list allowed model destinations" }}{{ end }}
@@ -20,7 +34,9 @@ kind: Deployment
 metadata:
   name: {{ $name }}
 spec:
-  replicas: 1
+  {{- if not $as.enabled }}
+  replicas: {{ $replicas }}
+  {{- end }}
   selector:
     matchLabels: {app.kubernetes.io/name: {{ $name }}}
   template:
@@ -44,13 +60,15 @@ spec:
             - {name: GUARD_MODEL_DIR, value: /model}
             - name: GUARD_DESTINATIONS
               value: {{ toJson $g.destinations | quote }}
+            - {name: GUARD_WORKERS, value: {{ $workers | quote }}}
+            - {name: GUARD_THREADS, value: {{ $threads | quote }}}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           resources:
-            requests: {cpu: {{ $cpu | quote }}, memory: 2Gi}
-            limits: {cpu: {{ $cpuLimit | quote }}, memory: 4Gi}
+            requests: {cpu: {{ $cpu | quote }}, memory: {{ default "2Gi" $g.memoryRequest | quote }}}
+            limits: {cpu: {{ $cpuLimit | quote }}, memory: {{ default "4Gi" $g.memoryLimit | quote }}}
           readinessProbe:
             exec:
               command: ["python", "-c", "import os; os.kill(int(open('/tmp/guard-ready.pid').read()), 0)"]
@@ -80,6 +98,27 @@ spec:
             defaultMode: 0440
         - name: tmp
           emptyDir: {sizeLimit: 32Mi}
+{{- if $as.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  minReplicas: {{ int (default 1 $as.minReplicas) }}
+  maxReplicas: {{ int (default 4 $as.maxReplicas) }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ int (default 70 $as.targetCPUUtilizationPercentage) }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service

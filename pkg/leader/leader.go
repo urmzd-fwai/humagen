@@ -8,6 +8,11 @@
 // held by different processes, and WithDelay lets a process that already
 // holds many leave the next to another.
 //
+// The Postgres electors of one process campaign on one Session: one
+// connection holds the deployment's leadership and every lease the process
+// holds, and a follower asks for its lock on that connection rather than
+// on a new one each time.
+//
 // An Elector calls a term function each time this process becomes the
 // leader, with a context that ends when it stops being one. A term may be
 // cut short at any moment, by a lost connection or a shutdown, so the work
@@ -17,7 +22,6 @@ package leader
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -70,11 +74,16 @@ const (
 )
 
 // Postgres elects a leader with a session advisory lock held on a
-// connection of its own. The process whose connection holds the lock leads;
-// when that connection ends, for any reason, Postgres releases the lock and
-// another process takes it at its next try.
+// connection apart from any pool: its Session's. The process whose
+// connection holds the lock leads; when that connection ends, for any
+// reason, Postgres releases the lock and another process takes it at its
+// next try. The electors of one process share one Session, and so one
+// connection, however many keys they campaign for.
 type Postgres struct {
-	connect  func(context.Context) (*pgx.Conn, error)
+	session *Session
+	// owns is set for an elector NewPostgres made with a session of its
+	// own, which it hangs up when its campaign ends.
+	owns     bool
 	interval time.Duration
 	log      *slog.Logger
 	// class and key name the lock: LockClass and no key for the
@@ -83,6 +92,8 @@ type Postgres struct {
 	key   string
 	delay func() time.Duration
 }
+
+var discard = slog.New(slog.DiscardHandler)
 
 // Option configures a Postgres elector.
 type Option func(*Postgres)
@@ -126,28 +137,25 @@ func WithDelay(fn func() time.Duration) Option {
 	return func(e *Postgres) { e.delay = fn }
 }
 
-// NewPostgres returns an elector that opens its own connection from cfg,
-// apart from any pool, so the lock lives exactly as long as that session.
-// cfg's search_path decides the schema, and so the deployment, it elects in.
+// NewPostgres returns an elector on a session of its own, opened from cfg:
+// one process's elector, apart from every other. A process that campaigns
+// for more than one lock makes one Session and an Elector of it for each,
+// so they share one connection.
 func NewPostgres(cfg *pgx.ConnConfig, opts ...Option) (*Postgres, error) {
-	if cfg == nil {
-		return nil, errors.New("leader: no connection config")
+	s, err := NewSession(cfg)
+	if err != nil {
+		return nil, err
 	}
-	cfg = cfg.Copy()
-	e := &Postgres{
-		connect:  func(ctx context.Context) (*pgx.Conn, error) { return pgx.ConnectConfig(ctx, cfg) },
-		interval: DefaultInterval,
-		log:      slog.New(slog.DiscardHandler),
-		class:    LockClass,
-	}
-	for _, o := range opts {
-		o(e)
-	}
+	e := s.Elector(opts...)
+	e.owns = true
 	return e, nil
 }
 
 // Campaign implements Elector.
 func (e *Postgres) Campaign(ctx context.Context, term Term) error {
+	if e.owns {
+		defer e.session.hangUp()
+	}
 	for {
 		if e.delay != nil {
 			select {
@@ -156,12 +164,16 @@ func (e *Postgres) Campaign(ctx context.Context, term Term) error {
 			case <-time.After(max(e.delay(), 0)):
 			}
 		}
-		conn, err := e.try(ctx)
+		// A statement on the shared connection may take as long as a
+		// leader's check of it before the connection counts as lost.
+		h, err := e.session.try(lock{e.class, e.suffix()}, pingFor*e.interval)
 		switch {
+		case errors.Is(err, errClosed):
+			// The process is stopping: it asks for nothing more.
 		case err != nil && ctx.Err() == nil:
 			e.log.Warn("leader: could not ask for the lock", "error", err)
-		case conn != nil:
-			e.lead(ctx, conn, term)
+		case h != nil:
+			e.lead(ctx, h, term)
 		}
 		select {
 		case <-ctx.Done():
@@ -188,49 +200,26 @@ func (e *Postgres) suffix() string {
 	return "/" + e.key
 }
 
-// try opens a connection and asks for the lock on it. It returns the
-// connection when the lock is held, and closes it otherwise.
-func (e *Postgres) try(ctx context.Context) (*pgx.Conn, error) {
-	ask, cancel := context.WithTimeout(ctx, e.interval)
-	defer cancel()
-	conn, err := e.connect(ask)
-	if err != nil {
-		return nil, err
-	}
-	var held bool
-	if err := conn.QueryRow(ask, lockSQL, e.class, e.suffix()).Scan(&held); err != nil {
-		_ = conn.Close(context.Background())
-		return nil, fmt.Errorf("leader: lock: %w", err)
-	}
-	if !held {
-		_ = conn.Close(context.Background())
-		return nil, nil
-	}
-	return conn, nil
-}
-
-// grace waits out the old leader's last check, and reports whether conn
-// still holds the lock after it.
-func (e *Postgres) grace(ctx context.Context, conn *pgx.Conn) bool {
+// grace waits out the old leader's last check, and reports whether the
+// connection that holds the lock still answers after it.
+func (e *Postgres) grace(ctx context.Context, h *hold) bool {
 	select {
 	case <-ctx.Done():
 		return false
+	case <-h.lost:
+		return false
 	case <-time.After(graceFor * e.interval):
 	}
-	ping, stop := context.WithTimeout(ctx, pingFor*e.interval)
-	defer stop()
-	return conn.Ping(ping) == nil
+	return h.alive(pingFor*e.interval) == nil
 }
 
-// lead runs one term on conn, which holds the lock, and ends it when ctx
-// ends, the term returns, or the connection stops answering. The term has
-// returned by the time lead does, so two terms never overlap in one process.
-func (e *Postgres) lead(ctx context.Context, conn *pgx.Conn, term Term) {
-	if !e.grace(ctx, conn) {
-		bye, stop := context.WithTimeout(context.Background(), e.interval)
-		defer stop()
-		_, _ = conn.Exec(bye, unlockSQL, e.class, e.suffix())
-		_ = conn.Close(bye)
+// lead runs one term on h, a lock this process holds, and ends it when ctx
+// ends, the term returns, or the connection that holds the lock stops
+// answering. The term has returned by the time lead does, so two terms
+// never overlap in one process.
+func (e *Postgres) lead(ctx context.Context, h *hold, term Term) {
+	if !e.grace(ctx, h) {
+		h.release(e.interval)
 		return
 	}
 	tctx, cancel := context.WithCancel(ctx)
@@ -241,33 +230,34 @@ func (e *Postgres) lead(ctx context.Context, conn *pgx.Conn, term Term) {
 	}()
 	tick := time.NewTicker(e.interval)
 	defer tick.Stop()
-	end := func(release bool) {
+	end := func() {
 		cancel()
 		<-done
-		bye, stop := context.WithTimeout(context.Background(), e.interval)
-		defer stop()
-		if release {
-			_, _ = conn.Exec(bye, unlockSQL, e.class, e.suffix())
-		}
-		_ = conn.Close(bye)
+		// Nothing to give back when the connection is gone: its locks went
+		// with it.
+		h.release(e.interval)
 	}
 	for {
 		select {
 		case <-ctx.Done():
-			end(true)
+			end()
 			return
 		case <-done:
-			end(true)
+			end()
+			return
+		case <-h.lost:
+			// Another elector of this process found the connection gone.
+			if ctx.Err() == nil {
+				e.log.Warn("leader: lost the connection that holds the lock")
+			}
+			end()
 			return
 		case <-tick.C:
 			// While the session is alive it holds the lock: a session lock
 			// is released only by its owner or when the session ends.
-			ping, stop := context.WithTimeout(ctx, pingFor*e.interval)
-			err := conn.Ping(ping)
-			stop()
-			if err != nil && ctx.Err() == nil {
+			if err := h.alive(pingFor * e.interval); err != nil && ctx.Err() == nil {
 				e.log.Warn("leader: lost the connection that holds the lock", "error", err)
-				end(false)
+				end()
 				return
 			}
 		}

@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import NamedTuple
 import hashlib
 import json
+import os
 import re
 
 import numpy as np
@@ -36,18 +37,23 @@ INFERENCE_BATCH_TOKENS = 2048
 INFERENCE_BATCH_ROWS = 32
 
 
-def cpu_threads(cpu_max="/sys/fs/cgroup/cpu.max", unlimited=2):
-    """One inference thread per whole CPU of the container's cgroup v2 limit.
+def cpu_threads(cpu_max="/sys/fs/cgroup/cpu.max", unlimited=2, workers=None):
+    """One inference thread per whole CPU of the container's cgroup v2 limit,
+    shared among gunicorn's worker processes (GUARD_WORKERS).
 
-    The chart sets the limit from dataGuard.cpuRequest, so a larger request
-    gives the detector more threads. With no limit, or no cgroup v2 file, it
-    keeps two threads.
+    The chart sets the limit from dataGuard.cpuLimit, or else from
+    dataGuard.cpuRequest, so a larger one gives the detector more threads.
+    With no limit, or no cgroup v2 file, it keeps two threads. Each worker
+    takes its share, and at least one.
     """
+    if workers is None:
+        workers = int(os.environ.get("GUARD_WORKERS", "").strip() or "1")
     try:
         quota, period = Path(cpu_max).read_text().split()
-        return max(1, int(quota) // int(period))
+        cpus = int(quota) // int(period)
     except (OSError, ValueError, ZeroDivisionError):
-        return unlimited
+        cpus = unlimited
+    return max(1, cpus // max(1, workers))
 
 
 class Match(NamedTuple):

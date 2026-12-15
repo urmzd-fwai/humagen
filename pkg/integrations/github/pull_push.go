@@ -415,7 +415,7 @@ func (a *HTTPAPI) PushPullHead(ctx context.Context, ref Ref, push PullPush) (Pus
 	if head.Branch == head.DefaultBranch {
 		return PushResult{}, &PushRefusal{Rule: PushDefaultBranch, Reason: fmt.Sprintf("The pull request's head is %s, the default branch of %s. Humagen never pushes to a default branch.", head.Branch, head.Repository)}
 	}
-	token, err := a.app.repoToken(ctx, owner, name, pushTokenPermissions(need))
+	token, _, err := a.app.repoToken(ctx, owner, name, pushTokenPermissions(need))
 	if errors.Is(err, ErrNotCovered) {
 		return PushResult{}, &PushRefusal{Rule: PushFork, Reason: fmt.Sprintf("The GitHub App's installation does not reach %s, where the pull request's head is.", head.Repository)}
 	}
