@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.299.2 -->
+## 0.299.2 (2026-12-15)
+
+### Bug Fixes
+
+- **access**: require active Humagen access for shared Slack and GitHub prompts (#912) ([7984450](https://github.com/urmzd/humagen/commit/7984450adbd6686ada32be7a3c58a1818b4464a0))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.299.1...v0.299.2)
+
+
 <!-- sr:release 0.299.1 -->
 ## 0.299.1 (2026-12-15)
 
