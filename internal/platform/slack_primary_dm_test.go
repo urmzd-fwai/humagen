@@ -2,10 +2,12 @@ package platform
 
 import (
 	"errors"
+	"log/slog"
 	"maps"
 	"testing"
 
 	"github.com/urmzd/humagen-sdk/orchestration/runtime"
+	"github.com/urmzd/humagen/internal/guardtest"
 	"github.com/urmzd/humagen/internal/wire"
 	"github.com/urmzd/humagen/pkg/accounts"
 	"github.com/urmzd/humagen/pkg/auth"
@@ -31,9 +33,16 @@ func TestPrimarySlackDMUsesOnlyTheLinkedPersonalProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Primary sign-in routes only to configured providers. This test queues
+	// a run without starting a worker, so no model request is needed.
+	models := guardtest.Start(t)
+	registry := NewProtectedChat(models.Guard, nil, slog.New(slog.DiscardHandler), nil)
+	block, keys := models.Anthropic()
+	registry.Declare(KindAnthropic, KindAnthropic, block, keys)
 	p, _ := linkFixture(t, func(c *Config) {
 		c.RequirePrimaryPerson, c.Backends.Shared, c.Policy = true, st, pol
-		c.TestBuiltinProvider, c.TestBuiltinModel = "offline", "offline"
+		c.ProtectedChat = registry
+		c.TestBuiltinProvider, c.TestBuiltinModel = KindAnthropic, "claude-sonnet-5-5"
 	})
 	const user, team = "U0ANA", "T0TEAM"
 	machine := SlackAppMachine(team)

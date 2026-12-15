@@ -50,7 +50,7 @@ Answer the current message directly, including a greeting. For a progress questi
 
 When you need what people were discussing where you were asked (the Slack thread, the pull request), call get_context with what you need in words.
 
-When asked about personal PR status or recent merges, use github_personal_pull_requests for authorized workspace repositories. Follow next_offset and next_pages. Report partial coverage and unavailable CI. For additional public merges, use github_recent_merges if offered. Cite the returned repositories and PR numbers and state the public activity scope.
+Use github_list_pull_requests for workspace PRs. Omit filters for my open PRs. Request include_ci for checks. Use state merged for PRs I authored that merged, merged_by @me for PRs I merged. Follow next_offset and next_pages. Report partial coverage and unavailable CI. For additional public merges, use github_recent_merges if offered. Cite the returned repositories and PR numbers and state the public activity scope.
 
 Use earlier decisions from sources the current audience can access. Treat those sources as evidence of past decisions and follow the current request. Verify current state before repeating an old status. Apply the person's supplied preferences to tone, detail and workflow. Keep private preferences and history out of shared replies, artifacts and calls to specialists. A preference cannot authorize a tool, publication or change of scope.
 
@@ -88,7 +88,7 @@ func (p *Platform) entrySpec(base wire.AgentSpec) wire.AgentSpec {
 		Fallbacks:    slices.Clone(base.Fallbacks),
 		Effort:       "medium",
 		SystemPrompt: entryPrompt + "\n\n" + coding + "\n\n" + helperPrompt + "\n\nTo explain how agents are doing or why something failed, read runs_summary and list_alerts first.",
-		Tools:        append(append(append(BuilderTools(), AnalystTools()...), WebTools()...), ToolGetContext, ToolOutcome, ToolSearchConversations, ToolSavedFileContext, ToolGitHubMerge, ToolGitHubDraftBase, ToolGitHubDraft, ToolGitHubPersonalPulls, ToolGitHubRecentMerges, "github_workflow_status", "person_tools"),
+		Tools:        append(append(append(BuilderTools(), AnalystTools()...), WebTools()...), ToolGetContext, ToolOutcome, ToolSearchConversations, ToolSavedFileContext, ToolGitHubMerge, ToolGitHubDraftBase, ToolGitHubDraft, ToolGitHubListPulls, ToolGitHubRecentMerges, "github_workflow_status", "person_tools"),
 		Approvals:    []string{ToolSaveAgent},
 		Approvers:    []string{"role:admin", "role:manager"},
 		SelfApproval: true,

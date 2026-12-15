@@ -300,23 +300,41 @@ reviewed commit. Opening, reopening or leaving draft also starts the count
 again. The count and the pause are kept per pull request in the shared store
 (`pull_reviews`), so every replica sees them.
 
-## Personal pull request status
+## Find pull requests
 
-In a private conversation or direct message, ask Humagen for your open pull
-requests, CI status, or recent merges. The coordinator uses
-`github_personal_pull_requests`. Each installation must allow the coordinator
-to read that repository from this conversation. GitHub must also confirm
-repository access for the numeric ID of your linked account. This includes
-private repositories. Supply an exact repository to narrow the lookup.
+In a private conversation or direct message, the coordinator uses
+`github_list_pull_requests`. Omit an optional argument or pass `null` to
+use its default.
 
-Each call examines up to eight configured repositories. Follow `next_offset`
-to continue. Per repository, it checks the five most recently updated open PRs
-you authored and five recently updated merged PRs from the last 30 days.
-Follow each repository in `next_pages` for more results, up to GitHub’s search limit.
-It verifies the author or merger against the linked account on each PR.
-When the installation grants workflow reads, the result includes observed
-workflow attempts on each open PR's current head. An empty workflow list means
-CI status is unknown. Partial results indicate unavailable or bounded data.
+| Request | Arguments |
+| --- | --- |
+| Find my open PRs | `{}` |
+| Check CI for my open PRs | `{"include_ci":true}` |
+| List all authors' open PRs in a repository | `{"repository":"acme/site","author":"*"}` |
+| Find PRs I authored that merged | `{"state":"merged"}` |
+| Find PRs I merged, whoever wrote them | `{"merged_by":"@me"}` |
+| Find PRs by Ana that I merged | `{"author":"ana","merged_by":"@me"}` |
+| Find my PRs closed without merging | `{"state":"closed"}` |
+
+The default author is the linked account. A merger filter implies merged
+PRs and defaults to any author. Merged results cover the last 30 days.
+CI applies only to open PRs. Missing workflows mean unknown status.
+
+A filter changes the results. The linked account remains the reader.
+Each installation must allow the coordinator to read the repository from
+this conversation. GitHub must confirm the linked account's repository
+permission before and after the search. This includes private repositories.
+
+Each call examines up to eight authorized workspace repositories. Follow
+`next_offset` for the next group. Each search reads five candidates per
+repository in order of most recent update. Humagen verifies each candidate
+against the filters, including the merger, before returning it. Even an
+empty page may have more matches. Pass the same filters with the exact
+`repository` and its `page` from `next_pages` to continue up to page 200.
+Partial results indicate unavailable or bounded data.
+
+Existing agents using `github_personal_pull_requests` keep the combined
+lookup of open PRs with CI and recent merges by the linked person.
 
 ## Personal merge history
 

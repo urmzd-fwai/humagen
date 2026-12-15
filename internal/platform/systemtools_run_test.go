@@ -33,7 +33,7 @@ var namedCategories = map[string]operations.Category{
 	"github_comment": operations.ExternalMessages, "github_create_fix_pr": operations.ExternalMessages, "github_create_review": operations.ExternalMessages,
 	"github_fix_base": operations.ReadContext, "github_read_context": operations.ReadContext, "github_read_file": operations.ReadContext,
 	"github_request_review": operations.ExternalMessages, "github_run_checks": operations.Other, "github_workflow_status": operations.ReadContext,
-	ToolGitHubMerge: operations.ExternalMessages, ToolGitHubDraft: operations.ExternalMessages, ToolGitHubPushPR: operations.ExternalMessages, ToolGitHubDraftBase: operations.ReadContext, ToolGitHubPersonalPulls: operations.ReadContext, ToolGitHubRecentMerges: operations.ReadContext,
+	ToolGitHubMerge: operations.ExternalMessages, ToolGitHubDraft: operations.ExternalMessages, ToolGitHubPushPR: operations.ExternalMessages, ToolGitHubDraftBase: operations.ReadContext, ToolGitHubListPulls: operations.ReadContext, ToolGitHubPersonalPulls: operations.ReadContext, ToolGitHubRecentMerges: operations.ReadContext,
 	"list_agents": operations.ReadContext, "list_alerts": operations.ReadContext, "list_connections": operations.Other, "memory_search": operations.Other,
 	"pause_agent": operations.Other, "preview_agent_change": operations.Other, "preview_workspace_prompt": operations.Other, "project_changes": operations.Other,
 	"publish_artifact": operations.PublishArtifacts, "read_agent": operations.ReadContext, "read_agent_evals": operations.Other, "record_outcome": operations.Other,

@@ -150,6 +150,7 @@ func (p *Platform) registerRunTools() error {
 		// (github_push_tool.go).
 		{Name: ToolGitHubPushPR, Category: operations.ExternalMessages, Also: write, Destructive: true, Offered: p.githubPushOffered, Run: acting(p.githubPushTool)},
 		reads(SystemTool{Name: ToolGitHubDraftBase, Category: read, ActsForPerson: true, Offered: p.slackDraftOffered, Run: of(p.slackDraftBaseTool)}),
+		reads(SystemTool{Name: ToolGitHubListPulls, Category: read, ActsForPerson: true, Offered: p.githubHistoryOffered, Run: of(p.githubListPullsTool)}),
 		reads(SystemTool{Name: ToolGitHubPersonalPulls, Category: read, ActsForPerson: true, Offered: p.githubHistoryOffered, Run: of(p.githubPersonalPullsTool)}),
 		reads(SystemTool{Name: ToolGitHubRecentMerges, Category: read, ActsForPerson: true, Offered: p.githubHistoryOffered, Run: of(p.githubHistoryTool)}),
 
