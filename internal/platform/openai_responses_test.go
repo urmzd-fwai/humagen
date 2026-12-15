@@ -12,9 +12,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/openai/openai-go/v3/option"
 	"github.com/urmzd/humagen-sdk/agent/provider/catalog"
 	"github.com/urmzd/humagen-sdk/agent/provider/openai"
+	"github.com/urmzd/humagen-sdk/agent/provider/workload"
 	sdktypes "github.com/urmzd/humagen-sdk/agent/types"
 	"github.com/urmzd/humagen-sdk/orchestration/turn/native"
 
@@ -79,6 +79,26 @@ func (t toFake) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.URL.Scheme, r.URL.Host, r.Host = t.target.Scheme, t.target.Host, t.target.Host
 	return http.DefaultTransport.RoundTrip(r)
+}
+
+func (f *fakeOpenAI) client(t *testing.T) *http.Client {
+	t.Helper()
+	u, err := url.Parse(f.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Transport: toFake{u}}
+}
+
+func TestFireworksRequiresOneCredential(t *testing.T) {
+	for _, cfg := range []openai.Config{
+		{Model: "glm-5p3-flash"},
+		{Model: "glm-5p3-flash", APIKey: "key", Identity: &workload.Identity{}},
+	} {
+		if _, err := openaiAdapter(KindFireworks, cfg, spec.ModelBlock{WorkloadIdentity: &spec.WorkloadIdentity{}}, "", nil); err == nil {
+			t.Fatal("accepted missing or conflicting Fireworks credentials")
+		}
+	}
 }
 
 // askWithAToolErr sends one message offering one tool and returns the error
@@ -167,9 +187,7 @@ func TestAWorkloadIdentityResponsesModelSendsTheExchangedToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := newFakeOpenAI(t)
-	u, _ := url.Parse(f.URL)
-	viaFake := openai.WithRequestOptions(option.WithHTTPClient(&http.Client{Transport: toFake{u}}))
-	p, err := openaiAdapter(KindOpenAI, openai.Config{Identity: id, Model: "gpt-6.2-sol"}, b, "", viaFake)
+	p, err := openaiAdapter(KindOpenAI, openai.Config{Identity: id, Model: "gpt-6.2-sol"}, b, "", f.client(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +246,7 @@ func TestFireworksUsesOwnCatalog(t *testing.T) {
 	t.Setenv("OPENAI_ORG_ID", "other")
 	for _, model := range []sdktypes.ModelID{"glm-5p3-flash", "GLM-5P3-FLASH", "accounts/fireworks/models/glm-5p3-flash", "accounts/fireworks/models/GLM-5P3-FLASH", "accounts/custom/deployments/private"} {
 		fake := newFakeOpenAI(t)
-		p, err := openaiAdapter(KindFireworks, openai.Config{APIKey: "test", Model: model}, b, "", openai.WithBaseURL(fake.URL))
+		p, err := openaiAdapter(KindFireworks, openai.Config{APIKey: "test", Model: model}, b, "", fake.client(t))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -241,7 +259,7 @@ func TestFireworksUsesOwnCatalog(t *testing.T) {
 		}
 		_ = askWithAToolErr(t, p)
 		call := fake.only(t)
-		if call.body["model"] != want || call.auth != "Bearer test" || call.org != "" || call.path != "/chat/completions" {
+		if call.body["model"] != want || call.auth != "Bearer test" || call.org != "" || call.path != "/inference/v1/chat/completions" {
 			t.Fatalf("unexpected Fireworks request: %+v", call)
 		}
 		if _, sent := call.body["reasoning_effort"]; sent {
@@ -276,7 +294,7 @@ func TestFireworksSendsTheEffortTheCatalogLists(t *testing.T) {
 		{KindOpenAI, "gpt-5-mini", "high", nil},
 	} {
 		fake := newFakeOpenAI(t)
-		p, err := openaiAdapter(c.kind, openai.Config{APIKey: "test", Model: c.model}, b, c.effort, openai.WithBaseURL(fake.URL))
+		p, err := openaiAdapter(c.kind, openai.Config{APIKey: "test", Model: c.model}, b, c.effort, fake.client(t))
 		if err != nil {
 			t.Fatalf("%s %s %q: %v", c.kind, c.model, c.effort, err)
 		}

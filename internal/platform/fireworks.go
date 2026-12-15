@@ -7,15 +7,44 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	openai "github.com/openai/openai-go/v3"
+	openaiapi "github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/option"
+	"github.com/urmzd/humagen-sdk/agent/provider/catalog"
+	"github.com/urmzd/humagen-sdk/agent/provider/openai"
 	"github.com/urmzd/humagen-sdk/agent/provider/workload"
 	sdktypes "github.com/urmzd/humagen-sdk/agent/types"
 	"github.com/urmzd/humagen/pkg/spec"
 )
+
+// fireworksModel uses short IDs for catalog lookup and full resource names
+// on the wire. Custom deployment IDs pass through unchanged.
+func fireworksModel(id sdktypes.ModelID, effort string) (sdktypes.ModelID, []openai.Option) {
+	opts := []openai.Option{
+		openai.WithProviderName(KindFireworks),
+		openai.WithBaseURL(spec.FireworksBaseURL),
+		openai.WithRequestOptions(option.WithHeaderDel("OpenAI-Organization"), option.WithHeaderDel("OpenAI-Project")),
+	}
+	const prefix = "accounts/fireworks/models/"
+	model := string(id)
+	if len(model) >= len(prefix) && strings.EqualFold(model[:len(prefix)], prefix) {
+		model = model[len(prefix):]
+	}
+	if model != "" && !strings.ContainsAny(model, "/#") {
+		model = strings.ToLower(model)
+		id = sdktypes.ModelID(model)
+		opts = append(opts, openai.WithRequestOptions(option.WithJSONSet("model", prefix+model)))
+	}
+	if caps, ok := catalog.Lookup(KindFireworks, string(id)); ok && effort != "" &&
+		caps.Supports(sdktypes.CapReasoningEffort) && slices.Contains(caps.ReasoningEfforts, effort) {
+		opts = append(opts, openai.WithReasoningEffort(effort))
+	}
+	return id, opts
+}
 
 // One cache per declared identity, shared by all turns. Only the fixed
 // exchange below receives the assertion. Chat still uses the guarded transport.
@@ -69,7 +98,7 @@ func (t fireworksTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		default:
 			return nil, errors.New("fireworks: workload identity failed")
 		}
-		return nil, &openai.Error{StatusCode: status, Message: "Fireworks workload identity failed"}
+		return nil, &openaiapi.Error{StatusCode: status, Message: "Fireworks workload identity failed"}
 	}
 	req := r.Clone(r.Context())
 	req.Header.Set("Authorization", "Bearer "+key)

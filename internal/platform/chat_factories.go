@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"slices"
-	"strings"
 
 	"cloud.google.com/go/auth/credentials"
 	anthropicoption "github.com/anthropics/anthropic-sdk-go/option"
@@ -185,55 +184,36 @@ func anthropicAdapter(cfg anthropic.Config, b spec.ModelBlock, effort, envBaseUR
 	return a, nil
 }
 
-// openaiAdapter builds the adapter an OpenAI model block asks for. A server
-// that speaks the OpenAI API uses OpenAI's catalog unless it is Fireworks.
-// A model the catalog says calls tools only through the Responses API,
-// such as gpt-6.2-sol, is served there for every request: Chat Completions
-// refuses its tools before the request is sent, and every built-in agent has
-// tools. Any other model stays on Chat Completions. This is the choice the Humagen SDK's
-// provider.Build makes, which Humagen cannot call: it takes no workload
-// identity. Both adapters take the same Config and options, so the identity,
-// address, environment headers and output cap reach either. effort is the
-// agent's reasoning effort, sent only to Fireworks. more is added last, for a
-// test that points the adapter at its own server.
-func openaiAdapter(kind string, cfg openai.Config, b spec.ModelBlock, effort string, more ...openai.Option) (sdktypes.Provider, error) {
+// openaiAdapter shares the OpenAI wire format and Responses selection across
+// compatible providers. Provider credentials stay bound to their own endpoint.
+func openaiAdapter(kind string, cfg openai.Config, b spec.ModelBlock, effort string, client *http.Client) (sdktypes.Provider, error) {
 	var opts []openai.Option
 	vendor := sdktypes.ProviderName(KindOpenAI)
 	if kind == KindFireworks {
 		vendor = KindFireworks
-		opts = append(opts, openai.WithBaseURL(spec.FireworksBaseURL))
-		if (cfg.APIKey == "" && b.WorkloadIdentity == nil) || cfg.Identity != nil {
-			return nil, errors.New("fireworks requires its own API key")
+		switch {
+		case cfg.Identity == nil && cfg.APIKey == "":
+			return nil, errors.New("fireworks requires an API key or workload identity")
+		case cfg.Identity != nil && cfg.APIKey != "":
+			return nil, errors.New("fireworks cannot combine a key with workload identity")
+		case cfg.Identity != nil:
+			// Fireworks exchanges the assertion itself. The OpenAI SDK
+			// would send it to auth.openai.com.
+			client = fireworksClient(cfg.Identity, client)
+			cfg.Identity = nil
 		}
-		const prefix = "accounts/fireworks/models/"
-		// Look up the short catalog ID, but send the full serverless resource
-		// name. Serverless IDs are lowercase, so GLM-5P3-FLASH is glm-5p3-flash.
-		// A custom ID, such as accounts/me/deployments/abc, is sent as given.
-		model := string(cfg.Model)
-		if len(model) >= len(prefix) && strings.EqualFold(model[:len(prefix)], prefix) {
-			model = model[len(prefix):]
-		}
-		if model != "" && !strings.ContainsAny(model, "/#") {
-			model = strings.ToLower(model)
-			cfg.Model = sdktypes.ModelID(model)
-			opts = append(opts, openai.WithRequestOptions(openaioption.WithJSONSet("model", prefix+model)))
-		}
-		// The agent's effort is sent as reasoning_effort to a model the
-		// catalog lists it for. Any other model runs at its default.
-		if caps, ok := catalog.Lookup(KindFireworks, string(cfg.Model)); ok && effort != "" &&
-			caps.Supports(sdktypes.CapReasoningEffort) && slices.Contains(caps.ReasoningEfforts, effort) {
-			opts = append(opts, openai.WithReasoningEffort(effort))
-		}
-		opts = append(opts, openai.WithProviderName(kind), openai.WithRequestOptions(openaioption.WithHeaderDel("OpenAI-Organization"), openaioption.WithHeaderDel("OpenAI-Project")))
+		cfg.Model, opts = fireworksModel(cfg.Model, effort)
 	} else {
 		opts = append(opts, openai.WithBaseURL(cmp.Or(b.BaseURL, native.DefaultOpenAIBaseURL)))
+	}
+	if client != nil {
+		opts = append(opts, openai.WithRequestOptions(openaioption.WithHTTPClient(client)))
 	}
 	// Sent as max_completion_tokens, or max_output_tokens to the Responses
 	// API.
 	if n, set := outputCap(b, outputLimit(vendor, string(cfg.Model))); set {
 		opts = append(opts, openai.WithMaxTokens(int64(n)))
 	}
-	opts = append(opts, more...)
 	a, err := openai.New(cfg, opts...)
 	if err != nil {
 		return nil, err
@@ -355,21 +335,8 @@ func modelProviderKey(kind, name string, b spec.ModelBlock, keyOf KeyFunc, id *w
 			if len(tools) > 0 {
 				return nil, fmt.Errorf("%w: agent %q: the %s provider cannot send native tools", native.ErrInvalid, s.Name, name)
 			}
-			var opts []openai.Option
-			if kind == KindFireworks && id != nil {
-				if key != "" {
-					return nil, errors.New("fireworks cannot combine a key with workload identity")
-				}
-				guarded = fireworksClient(id, guarded)
-			}
-			if guarded != nil {
-				opts = append(opts, openai.WithRequestOptions(openaioption.WithHTTPClient(guarded)))
-			}
 			cfg := openai.Config{APIKey: key, Identity: id, Model: sdktypes.ModelID(s.Model)}
-			if kind == KindFireworks {
-				cfg.Identity = nil
-			}
-			p, err = openaiAdapter(kind, cfg, b, s.Effort, opts...)
+			p, err = openaiAdapter(kind, cfg, b, s.Effort, guarded)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%w: agent %q: %w", native.ErrInvalid, s.Name, err)
