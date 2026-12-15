@@ -78,7 +78,9 @@ func TestBuiltinNamesAndReviewGrants(t *testing.T) {
 				// skill, which runs read-only as skill-runner.
 				// It submits its review with submit_review, which the host
 				// posts under the agent's review policy.
-				tools = append(tools, platform.ToolStartReview, platform.ToolSubmitReview, platform.ToolUseSkill)
+				// It looks up public facts, such as a model name or a
+				// version, with the web tools.
+				tools = append(append(tools, platform.WebTools()...), platform.ToolStartReview, platform.ToolSubmitReview, platform.ToolUseSkill)
 			}
 			slices.Sort(tools)
 			got := slices.Clone(r.Spec.Tools)

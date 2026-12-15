@@ -472,9 +472,23 @@ only when all of these hold, and refuses it with a reason otherwise:
 - The run is not a review yet. A run becomes a review once; a second call
   is refused and changes nothing.
 
-Of the built-in agents only `code-reviewer` has the tool. An admin may grant
-it to any agent in its `tools`, and the same conditions hold for it there;
-an agent without it answers a reply run in prose.
+Of the built-in agents, `code-reviewer` and the entry agent have the tool.
+The entry agent answers a pull request comment that tags nobody, so a
+person's "review this" reaches it first. It calls `start_review` on its own
+run, asks `code-reviewer` for the verdict, the summary and the findings with
+the agent tool, and submits them with `submit_review`. `code-reviewer`,
+called that way, answers in text and submits nothing. Where the workspace
+has no `code-reviewer`, the entry agent reviews the change itself. An admin
+may grant the tool to any agent in its `tools`, and the same conditions hold
+for it there; an agent without it answers a reply run in prose.
+
+Every reviewer checks before it writes. It settles what its tools can
+settle, such as another file that sets a changed value or a public model
+name or version, and says where it found it. It asks the person only for
+what no tool can reach. A finding outside the diff goes in the summary,
+because a line comment can only sit on a line of the diff. `code-reviewer`
+has `web_search` and `web_fetch` for public facts, and searches for the
+public name only, never with repository content.
 
 The switch is saved on the run's own record before the tool answers, beside
 the saved `answer_shape`, which stays `reply`. The format check and the
