@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.296.0 -->
+## 0.296.0 (2026-12-15)
+
+### Features
+
+- **github**: use one filtered PR lookup for the coordinator (#861) ([d5a5173](https://github.com/urmzd/humagen/commit/d5a5173db51a77252ed7ada76fa8e7bd41144f8e))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.295.0...v0.296.0)
+
+
 <!-- sr:release 0.295.0 -->
 ## 0.295.0 (2026-12-14)
 
