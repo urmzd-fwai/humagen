@@ -65,6 +65,7 @@ import (
 	"github.com/urmzd/humagen/pkg/agentcolors"
 	"github.com/urmzd/humagen/pkg/agentlooks"
 	"github.com/urmzd/humagen/pkg/alerts"
+	"github.com/urmzd/humagen/pkg/appstate"
 	"github.com/urmzd/humagen/pkg/artifacts"
 	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/auditrefs"
@@ -214,11 +215,21 @@ type Config struct {
 	// inbox.DefaultRetention, and none keeps it less than
 	// inbox.MinRetention.
 	InboxRetention map[string]time.Duration
+	// AuditRecords is how many records each tenant's audit log keeps, and
+	// ReadAuditRecords its read audit: the System document's audit block.
+	// Zero keeps audit.DefaultMaxRecords and readaudit.DefaultMaxRecords.
+	// A log at its cap first removes records older than InboxRetention.
+	AuditRecords, ReadAuditRecords int
+	ShardAuditCounts               bool
 	// MentionKinds are the mention kinds each tenant's Platform document
 	// declares besides the built-in ones, by tenant, as
 	// workspace.mention_kinds sets them. The file owns them: nothing in the
 	// API changes them.
 	MentionKinds map[string][]MentionKind
+	// WorkspaceLimits is how much each tenant holds, by tenant, as its
+	// Platform document sets workspace.limits. A tenant with no entry, and a
+	// limit an entry leaves out, has the default (WorkspaceLimits).
+	WorkspaceLimits map[string]spec.Limits
 	// SlackAPI and GitHubAPI build the API a client writes through from its
 	// token. Nil means the real one over HTTP.
 	SlackAPI func(token string) slack.API
@@ -534,6 +545,10 @@ type Platform struct {
 	Images *images.Store
 	// Scratchpads keeps each conversation's named scratchpads.
 	Scratchpads *scratchpads.Store
+	// AppState keeps what a program that calls the API as itself needs to
+	// recover on another server: the Slack app's open streams, the runs it
+	// follows and its plan canvases.
+	AppState *appstate.Store
 	// Projects is each tenant's tree of projects.
 	Projects     *projects.Store
 	ProjectForks *projectforks.Store
@@ -562,6 +577,10 @@ type Platform struct {
 	Audit                      *audit.Store
 	Artifacts                  *artifacts.Index
 	setups                     *agentSetups
+
+	// egress is the sandbox egress this process counted and has not yet
+	// written to Audit (egress.go).
+	egress egressTallies
 
 	AuditReferences *auditrefs.Store
 	// Links seals the id a link posted outside the console names into an
@@ -1911,6 +1930,22 @@ func (p *Platform) Run(ctx context.Context) error {
 	// Every replica seats every client; a change made on another reaches
 	// this one's seats.
 	loop("client sync", func() error { return p.syncClientsLoop(ctx) })
+	// The egress gate serves this process's sandboxes, so what it counted
+	// is this process's to write: each window as it passes, and the rest
+	// when the platform stops.
+	loop("egress audit", func() error {
+		tick := time.NewTicker(egressFlushEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				p.flushEgress(true)
+				return nil
+			case <-tick.C:
+				p.flushEgress(false)
+			}
+		}
+	})
 	loop("sandbox sweep", func() error {
 		tick := time.NewTicker(time.Hour)
 		defer tick.Stop()

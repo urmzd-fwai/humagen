@@ -26,7 +26,8 @@ const (
 	MaxPurpose     = 200
 	// MaxBindings is how many channels one Slack client is bound to.
 	MaxBindings = 200
-	// MaxChannelMembers is how many entries a restricted channel lists.
+	// MaxChannelMembers is how many entries a restricted channel lists by
+	// default (Caps.ChannelMembers).
 	MaxChannelMembers = 100
 )
 
@@ -202,16 +203,13 @@ func (c Channel) validate() error {
 	return CheckChannelMembers(c.Members)
 }
 
-// CheckChannelMembers checks a restricted channel's entries: at most
-// MaxChannelMembers, each a subject or role:<name>, none blank, "*" or
-// named twice. Nil, which inherits, and empty, which closes, are both well
-// formed.
+// CheckChannelMembers checks a restricted channel's entries: each a subject
+// or role:<name>, none blank, "*" or named twice. Nil, which inherits, and
+// empty, which closes, are both well formed. How many it may list is the
+// tenant's Caps.ChannelMembers, which a write holds it to (putChannel).
 func CheckChannelMembers(ms *[]string) error {
 	if ms == nil {
 		return nil
-	}
-	if len(*ms) > MaxChannelMembers {
-		return fmt.Errorf("%w: a channel lists at most %d members", ErrInvalid, MaxChannelMembers)
 	}
 	seen := map[string]bool{}
 	for _, who := range *ms {
@@ -442,6 +440,9 @@ func (t *tenant) channel(project, name string) (Channel, bool) {
 
 // putChannel writes a channel's record.
 func (w *write) putChannel(c Channel) {
+	if most := w.s.capsOf(w.name).ChannelMembers; c.Members != nil && len(*c.Members) > most && w.err == nil {
+		w.err = fmt.Errorf("%w: a channel lists at most %d members", ErrInvalid, most)
+	}
 	c = cloneChannel(c)
 	key := channelKey(c.Project, c.Name)
 	w.t.channels[key] = c

@@ -298,10 +298,11 @@ func (p *Platform) SeeWaiting(who auth.Principal) {
 	}
 }
 
-// PeopleWaiting is who signed in to tenant holding no role, whoever signed
-// in most recently first (people.Store.Waiting).
-func (p *Platform) PeopleWaiting(tenant string) ([]people.Waiting, error) {
-	return p.People.Waiting(tenant, p.now())
+// PeopleWaiting is one page of who signed in to tenant holding no role,
+// whoever signed in most recently first, the cursor of the next page, and
+// how many wait in all (people.Store.WaitingPage).
+func (p *Platform) PeopleWaiting(tenant string, limit int, before string) ([]people.Waiting, string, int, error) {
+	return p.People.WaitingPage(tenant, p.now(), limit, before)
 }
 
 // ModelKeyEnv are the environment variables humagenctl start reads model

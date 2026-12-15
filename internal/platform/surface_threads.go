@@ -35,6 +35,7 @@ import (
 
 // SurfaceRef is where a message was posted on a client's surface.
 type SurfaceRef struct {
+	PublicContext string `json:"public_context,omitempty"`
 	// Files asks the platform to ingest files from this verified Slack message.
 	Files bool `json:"files,omitempty"`
 	// Client is the client whose surface it is.

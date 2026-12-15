@@ -314,7 +314,12 @@ func TestASessionPageRecordsExactlyTheExceptionalReadsItShows(t *testing.T) {
 		exceptional := 0
 		for _, filter := range []string{"", "&roots=true", "&mine=true", "&status=done", "&project=launch"} {
 			after := ""
-			for page := 0; page < 3; page++ {
+			// Concurrent seeding changes which owners appear in the first
+			// three pages. Check every page, bounded by the fixture size.
+			for page := 0; ; page++ {
+				if page > len(owner) {
+					t.Fatalf("%q pagination did not end after %d sessions", filter, len(owner))
+				}
 				before := len(audited())
 				res, body := f.do(t, nil, "GET", "/api/sessions?limit=3"+filter+"&after="+after, tok, "")
 				if res.StatusCode != http.StatusOK {

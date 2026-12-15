@@ -191,7 +191,7 @@ export function WorkspaceSetup({
   );
   const [presets] = useRead<ConnectionPreset[]>(connectionApi.presets, can("clients:write"));
   const [waiting] = useRead(
-    () => api.peopleWaiting().then((r) => r.waiting?.length ?? 0),
+    () => api.peopleWaiting().then((r) => r.total ?? r.waiting?.length ?? 0),
     can("people:read"),
   );
 

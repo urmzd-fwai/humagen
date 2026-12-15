@@ -24,7 +24,7 @@ export interface Config {
     operators: string[];
     /** Name, tagline, disclaimer and suggested prompts, from the file `SLACK_BRANDING` names. */
     branding: Branding;
-    /** The file that records open streams, so the next start can close them. */
+    /** The file that records open streams when the server keeps none for the app (`appstate.ts`). */
     streamJournal: string;
     /** Socket Mode liveness: replace a silent connection, and how many failures in a row end the app. */
     socket: { idleMs?: number; maxAttempts?: number };

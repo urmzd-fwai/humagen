@@ -23,9 +23,12 @@ import (
 )
 
 const (
-	MaxRecords = 100000
-	MaxRows    = 500
-	MaxWindow  = 31 * 24 * time.Hour
+	// DefaultMaxRecords is how many records a tenant holds when Open is
+	// given no WithMaxRecords: the System document's audit.max_records
+	// left out.
+	DefaultMaxRecords = 100000
+	MaxRows           = 500
+	MaxWindow         = 31 * 24 * time.Hour
 )
 
 // namespace is where attempts are kept. The tenant is the shard key; within
@@ -35,16 +38,23 @@ const (
 //	                 older release)
 //	t:<at>:<id>      the same record, ordered by when it was attempted, which
 //	                 a window and retention page
-//	!n               how many records the tenant holds
+//	!n               how many records the tenant held when an older release
+//	                 kept the count in one record, less what retention took
+//	                 from it since
+//	!n:<shard>       the rest of the count, in shards (state.Capacity)
 //	!next            a counter an older release kept; no longer written
 //
 // <at> is the instant as a key that sorts in time order. A record and its
 // copy under t: change in one write, so they always agree. IDs are random,
-// so two processes beginning at the same instant never write one key.
+// so two processes beginning at the same instant never write one key, and
+// each adds to a shard of the count picked at random, so they rarely write
+// one count record either.
 const (
 	namespace   = "audit"
 	indexPrefix = "t:"
 	countKey    = "!n"
+	// countShards is how many records the count is spread over.
+	countShards = 32
 	// converted marks, in the tenant "", that records kept before the
 	// index existed have their copy under t:.
 	converted = "converted:v1"
@@ -111,8 +121,39 @@ type Query struct {
 
 // Store keeps audit records in a state.Store.
 type Store struct {
-	st      state.Store
-	tenants *state.Tenants
+	st        state.Store
+	tenants   *state.Tenants
+	max       int
+	sharded   bool
+	retention func(tenant string) time.Duration
+}
+
+// capacity is where a tenant's count is kept.
+var capacity = state.Capacity{Base: countKey, Prefix: countKey + ":", Shards: countShards}
+
+// Option configures a Store.
+type Option func(*Store)
+
+// WithSharding allows the first sharded write after all readers are upgraded.
+func WithSharding(enabled bool) Option { return func(s *Store) { s.sharded = enabled } }
+
+// WithMaxRecords sets how many records a tenant holds, the System
+// document's audit.max_records. Zero or less leaves DefaultMaxRecords.
+func WithMaxRecords(n int) Option {
+	return func(s *Store) {
+		if n > 0 {
+			s.max = n
+		}
+	}
+}
+
+// WithRetention gives how long each tenant's records are kept: its
+// workspace's inbox retention, which Retain is called with. A Begin that
+// finds the tenant's log full first removes records older than that, so the
+// cap refuses a change only when every record it holds is younger. Without
+// it, a full log refuses until Retain makes room.
+func WithRetention(fn func(tenant string) time.Duration) Option {
+	return func(s *Store) { s.retention = fn }
 }
 
 var namePattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
@@ -206,11 +247,14 @@ func clone(r Record) Record { r.Before = maps.Clone(r.Before); r.After = maps.Cl
 // Records kept by a release before the index are given their copy under t:
 // the first time any process opens the store; a process that opens it at
 // the same time finds them done.
-func Open(st state.Store) (*Store, error) {
+func Open(st state.Store, opts ...Option) (*Store, error) {
 	if st == nil {
 		st = state.NewMemory()
 	}
-	s := &Store{st: st}
+	s := &Store{st: st, max: DefaultMaxRecords}
+	for _, opt := range opts {
+		opt(s)
+	}
 	if err := s.convert(); err != nil {
 		return nil, err
 	}
@@ -305,47 +349,34 @@ func (s *Store) convert() error {
 	return nil
 }
 
-// count reads how many records a tenant holds, and the version of that
-// count: 0 when none is kept yet, in which case it counts the index,
-// reading at most MaxRecords.
-func (s *Store) count(tenant string) (int, int64, error) {
+// count reads how many records a tenant holds. When no count is kept yet
+// it counts the index, reading at most the cap and one more, and the next
+// write keeps what it found.
+func (s *Store) count(tenant string) (state.Count, error) {
 	c, cancel := ctx()
-	r, err := s.st.Lookup(c, namespace, tenant, countKey)
+	n, err := capacity.Read(c, s.st, namespace, tenant)
+	if !s.sharded {
+		n = n.Compatible()
+	}
 	cancel()
-	if err == nil {
-		var n int
-		if err := json.Unmarshal(r.Value, &n); err != nil {
-			return 0, 0, err
-		}
-		return n, r.Version, nil
+	if err != nil || n.Kept {
+		return n, err
 	}
-	if !errors.Is(err, state.ErrNotFound) {
-		return 0, 0, err
-	}
-	n := 0
+	held := 0
 	after := ""
 	for {
 		c, cancel := ctx()
 		recs, next, err := s.st.List(c, namespace, tenant, state.Query{Prefix: indexPrefix, After: after, Limit: state.MaxList})
 		cancel()
 		if err != nil {
-			return 0, 0, err
+			return state.Count{}, err
 		}
-		n += len(recs)
-		if next == "" || n > MaxRecords {
-			return n, 0, nil
+		held += len(recs)
+		if next == "" || held > s.max {
+			return n.Counted(held), nil
 		}
 		after = next
 	}
-}
-
-// countOp writes a tenant's count at the version read.
-func countOp(tenant string, n int, version int64) state.Op {
-	raw, _ := json.Marshal(n)
-	if version == 0 {
-		return state.Create(tenant, countKey, raw)
-	}
-	return state.PutAt(tenant, countKey, raw, version)
 }
 
 func (s *Store) write(ops ...state.Op) error {
@@ -355,46 +386,78 @@ func (s *Store) write(ops ...state.Op) error {
 }
 
 // Begin must succeed before a caller performs its already-authorized mutation.
+// When the tenant holds its cap of records, it first removes records older
+// than the tenant's retention (WithRetention), as Retain would, and refuses
+// with ErrCapacity only when none is that old.
 func (s *Store) Begin(tenant, actor string, change Change, at time.Time) (Attempt, error) {
 	checked, err := clean(change)
 	if err != nil {
 		return Attempt{}, err
 	}
-	if !validIdentity(tenant) || !validIdentity(actor) || at.IsZero() {
+	if at.IsZero() {
 		return Attempt{}, ErrInvalid
 	}
-	if err := s.tenants.Mark(tenant); err != nil {
+	id, err := s.add(tenant, actor, Record{Change: checked, At: at.UTC(), Outcome: Pending})
+	if err != nil {
 		return Attempt{}, err
 	}
-	var out Attempt
-	err = state.Retry(func() error {
-		n, version, err := s.count(tenant)
+	return Attempt{ID: id}, nil
+}
+
+// add writes r, given its ID here, with one more in the tenant's count, in
+// one write.
+func (s *Store) add(tenant, actor string, r Record) (string, error) {
+	if !validIdentity(tenant) || !validIdentity(actor) {
+		return "", ErrInvalid
+	}
+	if err := s.tenants.Mark(tenant); err != nil {
+		return "", err
+	}
+	r.Actor = actor
+	err := state.Retry(func() error {
+		n, err := s.count(tenant)
 		if err != nil {
 			return err
 		}
-		if n >= MaxRecords {
-			return ErrCapacity
+		ops, ok := n.Add(1, s.max)
+		if !ok {
+			return s.makeRoom(tenant, r.At)
 		}
 		// Public IDs must not reveal the number of hidden personal records.
 		var nonce [16]byte
 		if _, err := rand.Read(nonce[:]); err != nil {
 			return err
 		}
-		r := Record{Change: checked, ID: "a_" + hex.EncodeToString(nonce[:]), Actor: actor, At: at.UTC(), Outcome: Pending}
+		r.ID = "a_" + hex.EncodeToString(nonce[:])
 		raw, err := json.Marshal(r)
 		if err != nil {
 			return err
 		}
-		if err := s.write(countOp(tenant, n+1, version), state.Create(tenant, r.ID, raw), state.Create(tenant, indexKey(r), raw)); err != nil {
-			return err
-		}
-		out = Attempt{ID: r.ID}
-		return nil
+		return s.write(append(ops, state.Create(tenant, r.ID, raw), state.Create(tenant, indexKey(r), raw))...)
 	})
 	if err != nil {
-		return Attempt{}, err
+		return "", err
 	}
-	return out, nil
+	return r.ID, nil
+}
+
+// makeRoom is what a write that found the tenant's log full does: it
+// removes one batch of records older than the tenant's retention, as of now,
+// and returns state.ErrConflict, so the write reads the count again. When
+// there are none to remove, or no retention is known, the log is full:
+// ErrCapacity.
+func (s *Store) makeRoom(tenant string, now time.Time) error {
+	if s.retention == nil {
+		return ErrCapacity
+	}
+	removed, err := s.retainStep(tenant, now.Add(-s.retention(tenant)))
+	if err != nil {
+		return err
+	}
+	if removed == 0 {
+		return ErrCapacity
+	}
+	return state.ErrConflict
 }
 
 // Finish records an observed result once. A failed write leaves Pending intact.
@@ -443,11 +506,28 @@ func (s *Store) Finish(tenant, id string, result error, at time.Time) error {
 // Record appends an event whose outcome is already known. Use Begin/Finish
 // around a mutation when a failure to record the attempt must prevent it.
 func (s *Store) Record(tenant, actor string, change Change, at time.Time) error {
-	a, err := s.Begin(tenant, actor, change, at)
+	return s.Observed(tenant, actor, change, at, at, nil)
+}
+
+// Observed appends something already over, in one write: begun at at, its
+// outcome observed at finished, succeeded when result is nil and failed
+// otherwise. A summary of many attempts, such as a run's egress to one
+// host, is one record that spans from the first to the last. The cap and
+// its room are as for Begin.
+func (s *Store) Observed(tenant, actor string, change Change, at, finished time.Time, result error) error {
+	checked, err := clean(change)
 	if err != nil {
 		return err
 	}
-	return s.Finish(tenant, a.ID, nil, at)
+	if at.IsZero() || finished.Before(at) {
+		return ErrInvalid
+	}
+	outcome := Succeeded
+	if result != nil {
+		outcome = Failed
+	}
+	_, err = s.add(tenant, actor, Record{Change: checked, At: at.UTC(), FinishedAt: finished.UTC(), Outcome: outcome})
+	return err
 }
 
 // List filters before choosing the newest rows, so hidden records affect neither
@@ -508,38 +588,57 @@ func (s *Store) EachTenant(fn func(tenant string) error) error { return s.tenant
 // read, and lowers the count with them, so two processes retaining at once
 // remove each record once.
 func (s *Store) Retain(tenant string, cut time.Time) error {
-	end := indexPrefix + timeKey(cut)
 	for {
-		done := false
+		var removed int
 		err := state.Retry(func() error {
-			c, cancel := ctx()
-			rows, _, err := s.st.List(c, namespace, tenant, state.Query{Prefix: indexPrefix, Limit: retainBatch})
-			cancel()
-			if err != nil {
-				return err
-			}
-			var ops []state.Op
-			for _, row := range rows {
-				if row.Key >= end {
-					break
-				}
-				id := row.Key[strings.LastIndexByte(row.Key, ':')+1:]
-				ops = append(ops, state.DeleteAt(tenant, row.Key, row.Version), state.Delete(tenant, id))
-			}
-			if len(ops) == 0 {
-				done = true
-				return nil
-			}
-			n, version, err := s.count(tenant)
-			if err != nil {
-				return err
-			}
-			return s.write(append(ops, countOp(tenant, max(n-len(ops)/2, 0), version))...)
+			var err error
+			removed, err = s.retainStep(tenant, cut)
+			return err
 		})
-		if err != nil || done {
+		if err != nil || removed == 0 {
 			return err
 		}
 	}
+}
+
+// retainStep removes, in one write, up to retainBatch of the tenant's oldest
+// records from before cut, and returns how many. A record another process
+// removed or finished meanwhile fails the write with state.ErrConflict.
+func (s *Store) retainStep(tenant string, cut time.Time) (int, error) {
+	end := indexPrefix + timeKey(cut)
+	c, cancel := ctx()
+	rows, _, err := s.st.List(c, namespace, tenant, state.Query{Prefix: indexPrefix, Limit: retainBatch})
+	cancel()
+	if err != nil {
+		return 0, err
+	}
+	var ops []state.Op
+	for _, row := range rows {
+		if row.Key >= end {
+			break
+		}
+		id := row.Key[strings.LastIndexByte(row.Key, ':')+1:]
+		ops = append(ops, state.DeleteAt(tenant, row.Key, row.Version), state.Delete(tenant, id))
+	}
+	if len(ops) == 0 {
+		return 0, nil
+	}
+	n, err := s.count(tenant)
+	if err != nil {
+		return 0, err
+	}
+	removed := len(ops) / 2
+	if err := s.write(append(ops, n.Remove(removed, s.max)...)...); err != nil {
+		return 0, err
+	}
+	return removed, nil
+}
+
+// Held reports how many records a tenant holds and its cap, for an
+// operator told the log is nearly full.
+func (s *Store) Held(tenant string) (held, limit int, err error) {
+	n, err := s.count(tenant)
+	return n.Total, s.max, err
 }
 
 // RedactedSnapshot adapts a legacy explicit snapshot through the same bounds

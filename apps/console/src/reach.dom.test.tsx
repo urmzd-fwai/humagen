@@ -445,6 +445,41 @@ test("People: Waiting lists who signed in holding no role, with the groups that 
   assert.deepEqual(views, [undefined]);
 });
 
+test("People: Waiting reads one page at a time, and its tab counts everyone waiting", async () => {
+  net = stubFetch({
+    "GET /api/v1/people": (_, q) =>
+      q.get("before") === "c1"
+        ? {
+            people: [],
+            next: null,
+            total: 3,
+            waiting: [
+              { subject: "okta|walt", name: "Walter Skinner", first_seen: at, seen_at: at },
+            ],
+            grants: [],
+          }
+        : {
+            people: [],
+            next: "c1",
+            total: 3,
+            waiting: [
+              { subject: "okta|fox", name: "Fox Mulder", first_seen: at, seen_at: at },
+              { subject: "okta|dana", name: "Dana Scully", first_seen: at, seen_at: at },
+            ],
+            grants: [],
+          },
+  });
+  render(<DirectoryPage can={(p) => p === "people:read"} view="waiting" onView={() => {}} />);
+  assert.ok(await screen.findByText("Fox Mulder"));
+  assert.match(screen.getByRole("tab", { name: /^Waiting/ }).textContent ?? "", /3/);
+  assert.equal(screen.queryByText("Walter Skinner"), null);
+  fireEvent.click(screen.getByRole("button", { name: "Load More" }));
+  assert.ok(await screen.findByText("Walter Skinner"));
+  assert.ok(screen.getByText("Fox Mulder"));
+  assert.equal(screen.queryByRole("button", { name: "Load More" }), null);
+  assert.ok(net.seen.some((r) => r.path === "/api/v1/people?view=waiting&before=c1"));
+});
+
 test("People: nobody waiting says so, and People stays the list of everyone", async () => {
   net = stubFetch({
     "GET /api/v1/people": (_, q) =>
