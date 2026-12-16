@@ -3577,7 +3577,7 @@ test("private source history publishes only a reviewed summary and stale consent
   assert.equal(net.seen.filter((request) => request.method === "POST").length, 2);
 });
 
-test("human and completed-agent fork actions are in their message menus", async () => {
+test("human and completed-agent messages offer Fork directly in their action rows", async () => {
   const points: string[] = [];
   net = stubFetch({
     [`GET /api/v1/sessions/${page.thread.id}?view=thread`]: () => page,
@@ -3610,11 +3610,11 @@ test("human and completed-agent fork actions are in their message menus", async 
     name: defaultCopy.conversation.messageActions,
   });
   assert.ok(within(actions).getByRole("button", { name: defaultCopy.conversation.copyMessage }));
-  fireEvent.click(within(actions).getByRole("button", { name: "More message actions" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: defaultCopy.forking.fromHere }));
+  assert.equal(within(actions).queryByRole("button", { name: "More message actions" }), null);
+  fireEvent.click(within(actions).getByRole("button", { name: defaultCopy.forking.fromHere }));
   const agent = screen.getByRole("article", { name: "Answered by Helper" });
-  fireEvent.click(within(agent).getByRole("button", { name: "More message actions" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: defaultCopy.forking.fromHere }));
+  assert.equal(within(agent).queryByRole("button", { name: "More message actions" }), null);
+  fireEvent.click(within(agent).getByRole("button", { name: defaultCopy.forking.fromHere }));
   assert.deepEqual(points, ["m-1", "r1"]);
 });
 

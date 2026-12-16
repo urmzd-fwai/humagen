@@ -489,9 +489,23 @@ export function Composer({
   useLayoutEffect(() => {
     const el = input.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
-    el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
+    const fit = () => {
+      el.style.height = "auto";
+      const height = el.scrollHeight;
+      el.style.height = `${Math.min(height, MAX_HEIGHT)}px`;
+      el.style.overflowY = height > MAX_HEIGHT ? "auto" : "hidden";
+    };
+    fit();
+    // Opening a panel can rewrap the same draft without changing its value.
+    if (typeof ResizeObserver === "undefined") return;
+    let width = el.offsetWidth;
+    const observer = new ResizeObserver(() => {
+      if (width === el.offsetWidth) return;
+      width = el.offsetWidth;
+      fit();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [value]);
 
   // A centered stack would move the controls down by half the added height.
@@ -1135,7 +1149,7 @@ export function Composer({
           microphone. The row grows upward with the words; the buttons stay
           on its last line. Both are always there: talk or type at any time.
         */}
-        <div className="humagen-composer-row flex items-end gap-1">
+        <div className="humagen-composer-row flex items-center gap-1">
           <input
             ref={picker}
             type="file"

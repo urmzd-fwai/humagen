@@ -107,7 +107,8 @@ test("the composer floats over the conversation, and the list keeps room for it 
     assert.ok(layer, "the composer is in a dock over the list");
     assert.match(layer.className, /z-\(--aui-z-composer\)/);
     assert.match(layer.className, /absolute/);
-    assert.ok(container.querySelector('[data-layer="composer-fade"]'), "a fade above its edge");
+    const fade = container.querySelector<HTMLElement>('[data-layer="composer-fade"]');
+    assert.ok(fade?.classList.contains("absolute"), "the fade adds no height to the dock");
     // The message list is the one scrolling surface; the composer is not inside it.
     const log = screen.getByRole("log", { name: "Thread" });
     assert.ok(!log.contains(layer));
@@ -202,6 +203,7 @@ test("the box is one row: + then the words, then the microphone and Send, both a
     const box = screen.getByRole("textbox") as HTMLTextAreaElement;
     const row = box.closest(".humagen-composer-row") as HTMLElement;
     assert.ok(row, "the words sit in the row");
+    assert.ok(row.classList.contains("items-center"), "controls center against a multiline draft");
     const order = [...row.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
     assert.deepEqual(order, ["Attach files", "Dictate", "Send message"]);
     // Empty: the microphone is the action, Send waits dimmed.

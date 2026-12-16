@@ -137,6 +137,14 @@ test("while the runtime tries again the callout says which try, and a try that w
     defaultCopy.turnCallout.retrying(2, 5),
   );
   assert.equal(screen.queryByRole("button", { name: defaultCopy.retry }), null);
+  assert.equal(callout.dataset.tone, "info");
+  assert.equal(callout.getAttribute("aria-busy"), "true");
+  assert.equal(callout.querySelector("[data-callout-facts]"), null);
+  assert.equal(document.querySelector('[data-aui="turn-starting"]'), null);
+  fireEvent.click(
+    within(callout).getByRole("button", { name: defaultCopy.turnCallout.showDetails }),
+  );
+  assert.match(screen.getByTestId("tries").textContent ?? "", /529 overloaded/);
   unmount();
   show(
     <AgentMessage

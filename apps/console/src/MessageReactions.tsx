@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { MessageReaction } from "../../../packages/client/src/generated/types.ts";
 import { call } from "./api.ts";
 import { agentShown } from "./branding.ts";
-import { MoreMenu, Popover, Problem } from "./ui.tsx";
+import { Popover, Problem } from "./ui.tsx";
 
 const emojis = [
   ["👍", "Like"],
@@ -183,10 +183,15 @@ export function MessageReactions({
         </Popover>
       )}
       {onFork && (
-        <MoreMenu
-          label="More message actions"
-          items={[{ label: forkLabel, icon: <ForkIcon size={15} />, onSelect: onFork }]}
-        />
+        <button
+          type="button"
+          className={messageActionButton}
+          aria-label={forkLabel}
+          title={forkLabel}
+          onClick={onFork}
+        >
+          <ForkIcon size={16} aria-hidden />
+        </button>
       )}
       {error && <Problem message={error} />}
     </>

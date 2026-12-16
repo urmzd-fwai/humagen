@@ -7,7 +7,6 @@ import type { ProjectActionItem } from "../../../packages/client/src/generated/t
 import { actedFor, type Run, tryOf } from "./adapter.ts";
 import { ApiError, call } from "./api.ts";
 import { follow } from "./cards.tsx";
-import { ago } from "./format.ts";
 import { href } from "./route.ts";
 import { rebuildTurn, rebuiltTurn } from "./runTurns.ts";
 import type { SessionAttention } from "./SessionAlerts.tsx";
@@ -249,7 +248,8 @@ export function useFailureCard({
       </>
     ) : undefined;
     return {
-      facts: [<span key="when">{ago(run.updated_at)}</span>, alertFact],
+      // The message header already carries the keyboard-accessible timestamp.
+      facts: [alertFact],
       controls,
       more,
       retrying: retrying && failed,
