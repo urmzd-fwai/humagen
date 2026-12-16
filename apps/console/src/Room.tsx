@@ -97,6 +97,7 @@ import { LiveVoiceView } from "./pages.ts";
 import { openPane } from "./pane.ts";
 import { ConversationActivity, ResponseActivityPanel } from "./ResponseActivity.tsx";
 import { RunFeedbackHost } from "./RunFeedback.tsx";
+import { RunSteps } from "./RunSteps.tsx";
 import { useRunStop } from "./RunStop.tsx";
 import { useOnView, useRunTurn } from "./Runs.tsx";
 import { traceSource } from "./responseSource.ts";
@@ -824,6 +825,7 @@ function AnswerView({
             </RetryCallContext.Provider>
           )}
         </RunFeedbackHost>
+        <RunSteps turn={shown} />
       </AgentTint>
       {card.dialog}
       <AnswerRefs run={run} />

@@ -212,7 +212,13 @@ export function ActiveRuns({
   const ordered = [...rows.values()].sort((a, b) => priority[a.status] - priority[b.status]);
   return (
     <section className="min-w-0 rounded-aui-lg border border-aui-border bg-aui-bg px-2 py-1">
-      <p className="px-2 pt-1 font-medium text-aui-xs text-aui-muted">{words.label}</p>
+      <p
+        className={
+          ordered.length === 1 ? "sr-only" : "px-2 pt-1 font-medium text-aui-xs text-aui-muted"
+        }
+      >
+        {words.label}
+      </p>
       <ul
         aria-label={words.label}
         className="aui-scroll max-h-[min(18dvh,7rem)] overflow-y-auto overscroll-contain"

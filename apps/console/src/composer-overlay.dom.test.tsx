@@ -176,7 +176,7 @@ function Bar({
   );
 }
 
-test("while anything runs the box keeps its placeholder, Enter queues and Cmd+Enter sends now", () => {
+test("the placeholder names the queue, Enter queues and Cmd+Enter sends now", () => {
   const seen: Seen = { sent: [], now: [], stops: 0 };
   const idle = render(<Bar busy={false} seen={seen} />);
   const placeholder = (screen.getByRole("textbox") as HTMLTextAreaElement).placeholder;
@@ -184,7 +184,8 @@ test("while anything runs the box keeps its placeholder, Enter queues and Cmd+En
   render(<Bar busy seen={seen} />);
   const box = screen.getByRole("textbox") as HTMLTextAreaElement;
   // The box says nothing about keys: a message that waits is shown in the conversation.
-  assert.equal(box.placeholder, placeholder);
+  assert.equal(placeholder, "Reply");
+  assert.equal(box.placeholder, "Queue a reply");
   fireEvent.change(box, { target: { value: "use the staging branch" } });
   fireEvent.keyDown(box, { key: "Enter" });
   assert.deepEqual(seen.sent, ["use the staging branch"]);
@@ -235,6 +236,7 @@ test("the box is one row: + then the words, then the microphone and Send, both a
     const mic = screen.getByRole("button", { name: "Dictate" }) as HTMLButtonElement;
     assert.equal(send.disabled, true);
     assert.equal(mic.disabled, false);
+    assert.equal(mic.title, "Dictate into this draft");
     // Typed: Send is ready and the microphone stays, to switch between talking and typing.
     fireEvent.change(box, { target: { value: "check the repos" } });
     assert.equal(send.disabled, false);

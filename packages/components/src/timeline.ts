@@ -48,6 +48,7 @@ const live = (t: Task) => t.status === "in_progress" || t.status === "pending";
 
 /** A tool name as words, with a lower-case start, for "Used github comment". */
 function toolWords(t: Pick<Task, "tool" | "title">): string {
+  if (t.tool === "use_skill") return "a skill";
   const w = t.title || (t.tool ?? "").replace(/[._-]+/g, " ");
   return w.charAt(0).toLowerCase() + w.slice(1);
 }

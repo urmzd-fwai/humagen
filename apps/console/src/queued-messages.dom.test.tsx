@@ -43,6 +43,7 @@ test("a message sent while an agent works waits in the conversation, not in the 
   render(<Page seen={seen} />);
   type("check my repos");
   assert.deepEqual(seen.started, ["check my repos"], "nothing running: it starts");
+  assert.equal(screen.getByRole("textbox").getAttribute("placeholder"), "Queue a reply");
   type("then rebase");
   type("and on Windows");
   assert.deepEqual(seen.started, ["check my repos"], "Enter queues behind what runs");
