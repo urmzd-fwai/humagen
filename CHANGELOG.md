@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.302.0 -->
+## 0.302.0 (2026-12-16)
+
+### Features
+
+- **platform**: coordinate active agent runs and continue completed calls (#917) ([2187f03](https://github.com/urmzd/humagen/commit/2187f035b1ef80f987042859772ecc3909f38fb6))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.301.2...v0.302.0)
+
+
 <!-- sr:release 0.301.2 -->
 ## 0.301.2 (2026-12-15)
 
