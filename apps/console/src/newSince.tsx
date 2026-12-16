@@ -6,7 +6,7 @@ import { answeredAt } from "./format.ts";
 /*
  * Where a returning reader's new part of a session starts: the first thing
  * someone else said after they last read it (pkg/marks keeps when). The
- * thread draws "New since you looked" above it and opens there.
+ * thread opens at the boundary. A mark is not proof of what was on screen.
  */
 
 /** When a turn was said: a message when it was posted, an answer when it ended, or began while it runs. */
@@ -40,9 +40,9 @@ export function firstNewSince(
 }
 
 /**
- * Where the new part starts, worked out once for a visit, from the turns as
- * they stood when the reader's last read was known: what arrives while they
- * look is not new to them, and the rule does not move.
+ * ThreadRoom is keyed by session. Freeze its opening turns even when the
+ * marks request finishes after streaming or a history fetch has started.
+ * Live changes while scrolled up are handled by Jump to latest.
  */
 export function useNewSince(
   id: string,
@@ -50,15 +50,16 @@ export function useNewSince(
   seen: string | undefined,
   mine: (by: string) => boolean,
 ): string | undefined {
+  const [openingTurns] = useState(turns);
   const [placed, setPlaced] = useState<{ id: string; turn?: string }>();
   useEffect(() => {
     if (seen === undefined || placed?.id === id) return;
-    setPlaced({ id, turn: firstNewSince(turns, seen, mine) });
-  }, [id, turns, seen, mine, placed]);
+    setPlaced({ id, turn: firstNewSince(openingTurns, seen, mine) });
+  }, [id, openingTurns, seen, mine, placed]);
   return placed?.id === id ? placed.turn : undefined;
 }
 
-/** The rule over the first thing said since the reader last looked. It is still: it waits on nobody. */
+/** A named, non-interactive boundary. Streaming must not announce it repeatedly. */
 export function NewSinceRule() {
   const words = defaultCopy.supervision.newSince;
   return (
@@ -67,7 +68,8 @@ export function NewSinceRule() {
       className="flex items-center gap-3 font-medium text-[var(--humagen-unread)] text-aui-xs"
     >
       <span aria-hidden className="h-px min-w-6 flex-1 bg-[var(--humagen-unread)] opacity-60" />
-      <span>{words}</span>
+      <hr aria-label={words} className="sr-only" />
+      <span aria-hidden>{words}</span>
       <span aria-hidden className="h-px min-w-6 flex-1 bg-[var(--humagen-unread)] opacity-60" />
     </div>
   );
