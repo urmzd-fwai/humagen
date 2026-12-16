@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.306.0 -->
+## 0.306.0 (2026-12-16)
+
+### Features
+
+- **site**: launch the Humagen workspace tour with a real streamed revision (#941) ([73b31ba](https://github.com/urmzd/humagen/commit/73b31ba8210ca04da9392fcc935161c8f89ce1de))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.305.4...v0.306.0)
+
+
 <!-- sr:release 0.305.3 -->
 ## 0.305.3 (2026-12-16)
 
