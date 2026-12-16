@@ -18,12 +18,11 @@ import { Input } from "@humagen/renderweb/ui/input";
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from "react";
 import type { RunRepoCheckout } from "../../../packages/client/src/generated/types.ts";
 import type { Run } from "./adapter.ts";
-import { api, type Note, type ToolCredential } from "./api.ts";
+import { api, type Note, type ThreadUsage, type ToolCredential } from "./api.ts";
 import { Pill, Reference } from "./cards.tsx";
 import type { PaneTab } from "./pane.ts";
 import { href, type WorkbenchTabId } from "./route.ts";
 import {
-  type ContextUse,
   checkoutOf,
   contextUse,
   localChanges,
@@ -61,6 +60,7 @@ export function Row({
   testId,
   expanded,
   controls,
+  informational = false,
 }: {
   mark: ReactNode;
   label: ReactNode;
@@ -74,6 +74,7 @@ export function Row({
   expanded?: boolean;
   /** The part it opens. */
   controls?: string;
+  informational?: boolean;
 }) {
   const toggles = expanded !== undefined;
   const body = (
@@ -84,7 +85,11 @@ export function Row({
         </span>
         <span className="flex min-w-0 flex-col">
           <span className="min-w-0 truncate">{label}</span>
-          {sub && <span className="min-w-0 truncate text-aui-muted text-aui-xs">{sub}</span>}
+          {sub && (
+            <span className="min-w-0 whitespace-normal text-aui-muted text-aui-xs [overflow-wrap:anywhere]">
+              {sub}
+            </span>
+          )}
         </span>
       </span>
       <span className="flex min-w-0 max-w-[55%] shrink-0 items-center gap-1 text-aui-muted text-aui-xs">
@@ -104,6 +109,15 @@ export function Row({
     </>
   );
   const tall = sub ? "py-1.5" : "";
+  if (!link && !onOpen && informational)
+    return (
+      <li
+        className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-aui-sm"
+        data-testid={testId}
+      >
+        {body}
+      </li>
+    );
   if (link)
     return (
       <li>
@@ -255,7 +269,7 @@ function usePulls(pulls: readonly PullRef[]): Record<string, PullFacts | null | 
 /**
  * Environment: the sandbox and where it stands, its files, the browser when
  * the session used one, and the repositories and branches its pull requests
- * are on. The sandbox opens the Terminal, its files the Workspace pane.
+ * are on. The sandbox explains isolation before offering the Terminal.
  */
 export function EnvironmentSection({
   thread,
@@ -287,79 +301,112 @@ export function EnvironmentSection({
       .map((c) => ({ ...c, branches: [] as string[] })),
     ...fromPulls,
   ];
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
   const files = boxes?.session.files;
   const options = useSessionOptions();
   const image = chosenImage(chosen?.image, options);
+  const runtime = words.imageSub(image.pin, options?.sandbox ?? "");
   const managesImages = !!options?.imageRegistries?.length;
   return (
-    <Section label={defaultCopy.details.environment} testId="environment">
-      <Row
-        testId="panel-image"
-        mark={<LayersIcon size={16} />}
-        label={image.name}
-        sub={words.imageSub(image.pin, options?.sandbox ?? "")}
-        value={
-          managesImages ? <SettingsIcon size={14} aria-label={words.manageImages} /> : undefined
-        }
-        href={managesImages ? href({ page: "settings", section: "images" }) : undefined}
-      />
-      <Row
-        testId="panel-sandbox"
-        mark={<ServerIcon size={16} />}
-        label={words.sandbox}
-        sub={
-          state === "none"
-            ? words.sandboxHint.none
-            : state === "unreachable"
-              ? words.sandboxHint.unreachable
-              : undefined
-        }
-        value={
-          <span className="inline-flex items-center gap-1.5" data-state={state}>
-            <span aria-hidden className={`size-2 rounded-full ${stateTone[state]}`} />
-            {words.sandboxState[state]}
-          </span>
-        }
-        onOpen={() => open.tab("terminal")}
-      />
-      {state === "unreachable" && (
-        <li className="pl-9.5">
-          <button
-            type="button"
-            onClick={retry}
-            className="inline-flex min-h-9 pointer-coarse:min-h-11 items-center rounded-aui text-aui-sm text-aui-fg underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-aui-accent"
-          >
-            {words.retry}
-          </button>
-        </li>
-      )}
+    <>
       {open.workspace && state !== "unreachable" && (
-        <Row
-          testId="panel-files"
-          mark={<FolderIcon size={16} />}
-          label={words.files}
-          value={files === undefined ? undefined : defaultCopy.details.files(files)}
-          onOpen={() => open.workspace?.({ kind: "files" })}
-        />
+        <Section label="Working files" testId="working-files" quiet>
+          <Row
+            testId="panel-files"
+            mark={<FolderIcon size={16} />}
+            label="Working files"
+            sub={
+              boxes && boxes.session.files > 0 ? count(boxes.session.bytes) + " bytes" : undefined
+            }
+            value={files === undefined ? "Checking…" : defaultCopy.details.files(files)}
+            onOpen={() => open.workspace?.({ kind: "files" })}
+          />
+        </Section>
       )}
-      {browser && (
+      <Section label={defaultCopy.details.environment} testId="environment">
         <Row
-          testId="panel-browser"
-          mark={<MonitorIcon size={16} />}
-          label={words.browser}
-          onOpen={() => open.tab("browser")}
+          informational
+          testId="panel-image"
+          mark={<LayersIcon size={16} />}
+          label={
+            image.name === defaultCopy.sessionSetup.defaultImage ? "Default image" : image.name
+          }
+          sub={runtime && <span title={runtime}>{runtime}</span>}
+          value={
+            managesImages ? <SettingsIcon size={14} aria-label={words.manageImages} /> : undefined
+          }
+          href={managesImages ? href({ page: "settings", section: "images" }) : undefined}
         />
-      )}
-      {repos.map((r) => (
-        <RepoRows
-          key={r.repo}
-          repo={r.repo}
-          pin={r.ref}
-          checkout={checkoutOf(boxes, r.repo)}
-          branches={r.branches}
+        <Row
+          testId="panel-sandbox"
+          mark={<ServerIcon size={16} />}
+          label={words.sandbox}
+          sub={
+            state === "none"
+              ? words.sandboxHint.none
+              : state === "unreachable"
+                ? words.sandboxHint.unreachable
+                : undefined
+          }
+          value={
+            <span className="inline-flex items-center gap-1.5" data-state={state}>
+              <span aria-hidden className={`size-2 rounded-full ${stateTone[state]}`} />
+              {words.sandboxState[state]}
+            </span>
+          }
+          controls={id}
+          expanded={expanded}
+          onOpen={() => setExpanded(!expanded)}
         />
-      ))}
-    </Section>
+        {expanded && (
+          <li id={id} className="px-2.5 pb-2 pl-9.5 text-aui-xs text-aui-muted">
+            {runtime && <p className="mb-1 break-all">{runtime}</p>}
+            <p>
+              {boxes
+                ? boxes.session.isolated
+                  ? "Each run gets its own sandbox instance. Session files can carry over between runs."
+                  : "Tools run in a directory on the server. This session has no isolated instance."
+                : state === "loading"
+                  ? "Checking the session runtime…"
+                  : "Isolation could not be verified."}
+            </p>
+            {boxes?.session.commands && (
+              <p className="mt-1">{defaultCopy.workbenchTerminal.fresh}</p>
+            )}
+            {boxes?.session.isolated && (
+              <button type="button" className={textAction} onClick={() => open.tab("terminal")}>
+                {words.openTerminal}
+              </button>
+            )}
+          </li>
+        )}
+        {state === "unreachable" && (
+          <li className="flex justify-end">
+            <button type="button" onClick={retry} className={textAction}>
+              {words.retry}
+            </button>
+          </li>
+        )}
+        {browser && (
+          <Row
+            testId="panel-browser"
+            mark={<MonitorIcon size={16} />}
+            label={words.browser}
+            onOpen={() => open.tab("browser")}
+          />
+        )}
+        {repos.map((r) => (
+          <RepoRows
+            key={r.repo}
+            repo={r.repo}
+            pin={r.ref}
+            checkout={checkoutOf(boxes, r.repo)}
+            branches={r.branches}
+          />
+        ))}
+      </Section>
+    </>
   );
 }
 
@@ -430,46 +477,227 @@ function BranchMark() {
   );
 }
 
-/** Context: how full the window is at the latest model call, opening to what the session used. */
-export function ContextSection({ runs }: { runs: readonly Run[] }) {
-  const use = contextUse(runs);
+/** Only explicit MCP tool names in visible branches. Never infer a server from a connector. */
+function visibleMcpTools(responses: readonly ResponseState[] | undefined) {
+  const names = new Set<string>();
+  function visit(blocks: ResponseState["content"]) {
+    for (const block of blocks) {
+      if (block?.type !== "tool" || block.hidden) continue;
+      if (block.kind === "tool" && /^mcp__[^_].*__.+/.test(block.name)) names.add(block.name);
+      visit(block.content);
+    }
+  }
+  for (const reply of responses ?? []) visit(reply.content);
+  return Array.from(names);
+}
+
+/** The latest reported call is one agent's window. Session totals include delegated work. */
+export function ContextSection({
+  runs,
+  thread,
+  responses,
+}: {
+  runs: readonly Run[];
+  thread?: string;
+  responses?: readonly ResponseState[];
+}) {
+  const [report, setReport] = useState<ThreadUsage | null>();
+  const [attempt, reload] = useState(0);
+  const version = JSON.stringify(runs.map((r) => [r.id, r.status, r.usage]));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refresh when usage changes or the reader retries
+  useEffect(() => {
+    if (!thread) return;
+    let live = true;
+    setReport(undefined);
+    api.threadUsage(thread).then(
+      (data) => {
+        if (live) setReport(data?.usage && Array.isArray(data.agents) ? data : null);
+      },
+      () => {
+        if (live) setReport(null);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [thread, version, attempt]);
+  const fallback = report ? undefined : contextUse(runs);
+  const latest = report?.context;
+  const visible = [...runs].reverse().find((r) => r.usage?.context);
+  const current = latest ?? (report ? undefined : visible?.usage?.context);
+  const agent = latest?.agent ?? (!report ? visible?.agent : undefined);
+  const tokens = current?.tokens;
+  const window = current?.window;
+  const percent =
+    tokens != null && window && window > 0
+      ? Math.min(100, Math.round((100 * tokens) / window))
+      : null;
+  const total = report?.usage ?? fallback?.total;
+  const tools = visibleMcpTools(responses);
   const [expanded, setExpanded] = useState(false);
   const id = useId();
+  const show =
+    !!current ||
+    !!(total && Object.keys(total).length) ||
+    !!report?.agents.length ||
+    !!tools.length;
+  const calls = total?.model_calls;
+  const models = new Map<string, Set<string>>();
+  for (const run of runs) {
+    const model = run.usage?.context?.model;
+    if (!model) continue;
+    const seen = models.get(run.agent) ?? new Set<string>();
+    seen.add(model);
+    models.set(run.agent, seen);
+  }
   return (
     <Section label={words.context} testId="context" quiet>
       <Row
         testId="panel-context"
-        mark={<GaugeMark use={use} />}
+        mark={<GaugeMark percent={percent} />}
         label={words.context}
+        sub={current && [agent && "@" + agent, current.model].filter(Boolean).join(" · ")}
         value={
-          use?.percent != null ? (
+          percent !== null && window && tokens != null ? (
             <span className="inline-flex items-center gap-2">
-              <span className="tabular-nums">{words.contextOf(use.percent)}</span>
+              <span className="tabular-nums">{words.contextOf(percent)}</span>
               <span className="w-14">
                 <UsageMeter
                   size="mini"
                   label={words.context}
-                  spent={use.used}
-                  limit={use.window}
+                  spent={tokens}
+                  limit={window}
                   format={count}
                   testId="panel-context-meter"
                 />
               </span>
             </span>
+          ) : tokens != null ? (
+            count(tokens) + " tokens"
+          ) : calls != null ? (
+            count(calls) + (calls === 1 ? " call" : " calls")
+          ) : thread && report === undefined ? (
+            "Checking…"
           ) : (
             words.contextNone
           )
         }
-        expanded={use ? expanded : undefined}
+        expanded={show ? expanded : undefined}
         controls={id}
-        onOpen={use ? () => setExpanded((e) => !e) : undefined}
+        onOpen={show ? () => setExpanded(!expanded) : undefined}
       />
-      {use && expanded && <ContextBreakdown id={id} use={use} />}
+      {report === null && (
+        <li className="flex items-center justify-between gap-2 px-2.5 text-aui-sm">
+          <span className="text-aui-muted">Session usage unavailable.</span>
+          <button type="button" className={textAction} onClick={() => reload((n) => n + 1)}>
+            {words.retry}
+          </button>
+        </li>
+      )}
+      {show && expanded && (
+        <li
+          id={id}
+          data-testid="panel-context-breakdown"
+          className="space-y-2 px-2.5 pb-2 text-aui-sm [overflow-wrap:anywhere]"
+        >
+          {current && (
+            <div>
+              <p className="font-medium">Latest reported context {agent && "· @" + agent}</p>
+              {current.model && (
+                <p>
+                  {words.contextRows.model} · {current.model}
+                </p>
+              )}
+              <p className="text-aui-muted">
+                {tokens == null
+                  ? "Token count not reported"
+                  : window
+                    ? words.contextUsed(count(tokens), count(window))
+                    : count(tokens) + " tokens · window unknown"}
+              </p>
+            </div>
+          )}
+          {total && (
+            <div>
+              <p className="font-medium">
+                {report
+                  ? report.truncated
+                    ? "Session usage (partial)"
+                    : "Session usage"
+                  : "Visible answers"}
+              </p>
+              <UsageFacts usage={total} />
+            </div>
+          )}
+          {!!report?.agents.length && (
+            <div>
+              <p className="font-medium">Each agent’s own calls</p>
+              {report.agents.map((a) => (
+                <details key={a.agent}>
+                  <summary className="cursor-pointer py-1.5">
+                    @{a.agent} ·{" "}
+                    {a.usage.model_calls === 1
+                      ? "1 call"
+                      : a.usage.model_calls != null
+                        ? count(a.usage.model_calls) + " calls"
+                        : words.contextNone}
+                  </summary>
+                  {models.has(a.agent) && (
+                    <p className="text-aui-xs">
+                      Models reported in visible runs ·{" "}
+                      {Array.from(models.get(a.agent) ?? []).join(", ")}
+                    </p>
+                  )}
+                  <UsageFacts usage={a.usage} />
+                </details>
+              ))}
+              {report.agents.length >= 20 && <p>Up to 20 agents shown.</p>}
+            </div>
+          )}
+          {tools.length > 0 && (
+            <div>
+              <p className="font-medium">MCP tools in the trace</p>
+              {tools.map((name) => (
+                <p key={name}>{name}</p>
+              ))}
+            </div>
+          )}
+        </li>
+      )}
     </Section>
   );
 }
 
-function GaugeMark({ use }: { use: ContextUse | undefined }) {
+function UsageFacts({ usage: t }: { usage: ThreadUsage["usage"] }) {
+  const r = words.contextRows;
+  const rows: [string, number | undefined][] = [
+    [r.prompt, t.prompt_tokens],
+    [r.cached, t.cached_prompt_tokens],
+    [r.output, t.completion_tokens],
+    [r.calls, t.model_calls],
+  ];
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-aui-xs">
+      {rows.map(
+        ([key, value]) =>
+          value != null && (
+            <div key={key} className="contents">
+              <dt className="text-aui-muted">{key}</dt>
+              <dd className="text-right tabular-nums">{count(value)}</dd>
+            </div>
+          ),
+      )}
+      {t.cost || t.other_costs?.length || t.unpriced_calls ? (
+        <>
+          <dt className="text-aui-muted">{r.cost}</dt>
+          <dd className="text-right">{costWords(t)}</dd>
+        </>
+      ) : null}
+    </dl>
+  );
+}
+
+function GaugeMark({ percent }: { percent: number | null }) {
   return (
     <span aria-hidden className="text-aui-muted">
       <svg
@@ -481,46 +709,17 @@ function GaugeMark({ use }: { use: ContextUse | undefined }) {
         strokeWidth={2}
       >
         <circle cx="12" cy="12" r="9" opacity={0.35} />
-        {use?.percent != null && use.percent > 0 && (
+        {percent != null && percent > 0 && (
           <circle
             cx="12"
             cy="12"
             r="9"
-            strokeDasharray={`${(use.percent / 100) * 56.5} 56.5`}
+            strokeDasharray={`${(percent / 100) * 56.5} 56.5`}
             transform="rotate(-90 12 12)"
           />
         )}
       </svg>
     </span>
-  );
-}
-
-function ContextBreakdown({ id, use }: { id: string; use: ContextUse }) {
-  const t = use.total;
-  const r = words.contextRows;
-  const rows: [string, string][] = [
-    [
-      r.window,
-      use.window ? words.contextUsed(count(use.used), count(use.window)) : count(use.used),
-    ],
-    ...(use.model ? ([[r.model, use.model]] as [string, string][]) : []),
-    [r.prompt, count(t.prompt_tokens ?? 0)],
-    [r.cached, count(t.cached_prompt_tokens ?? 0)],
-    [r.output, count(t.completion_tokens ?? 0)],
-    [r.calls, count(t.model_calls ?? 0)],
-    [r.cost, costWords(t)],
-  ];
-  return (
-    <li id={id} data-testid="panel-context-breakdown">
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 px-2.5 pt-1 pb-2 pl-9.5 text-aui-sm">
-        {rows.map(([k, v]) => (
-          <div key={k} className="contents">
-            <dt className="text-aui-muted">{k}</dt>
-            <dd className="min-w-0 truncate text-right tabular-nums text-aui-fg">{v}</dd>
-          </div>
-        ))}
-      </dl>
-    </li>
   );
 }
 
@@ -747,6 +946,9 @@ export function MemorySection({ thread }: { thread: string | undefined }) {
   const kept = notes.filter((n) => n.status === "approved").length;
   return (
     <Section label={words.memory} testId="memory">
+      <li className="px-2.5 pb-1 text-aui-xs text-aui-muted">
+        Agents answering here receive kept notes. Proposals need approval.
+      </li>
       {memory === undefined ? (
         <li className="px-2.5">
           <SkeletonRows count={2} />
@@ -765,50 +967,52 @@ export function MemorySection({ thread }: { thread: string | undefined }) {
               {words.memoryEmpty}
             </li>
           )}
-          {notes.map((n) => (
-            <li
-              key={n.id}
-              className="flex gap-2 px-2.5 py-1.5 text-aui-sm"
-              data-testid="memory-note"
-              data-status={n.status}
-            >
-              <span className="flex size-5 shrink-0 items-start justify-center pt-0.5 text-aui-muted">
-                <BrainIcon size={16} aria-hidden />
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="line-clamp-4 break-words text-aui-fg">{n.text}</span>
-                {(n.status === "pending" || memory.canWrite) && (
-                  <span className="-ml-1 flex flex-wrap items-center gap-1">
-                    {n.status === "pending" && (
-                      <span className="ml-1">
-                        <Pill size="compact">{words.memoryProposed}</Pill>
-                      </span>
-                    )}
-                    {memory.canWrite && n.status === "pending" && (
-                      <button
-                        type="button"
-                        className={textAction}
-                        disabled={busy}
-                        onClick={() => void change(() => sessionMemory.approve(thread, [n.id]))}
-                      >
-                        {words.memoryApprove}
-                      </button>
-                    )}
-                    {memory.canWrite && (
-                      <button
-                        type="button"
-                        className={textAction}
-                        disabled={busy}
-                        onClick={() => void change(() => sessionMemory.forget(thread, n.id))}
-                      >
-                        {n.status === "pending" ? words.memoryDiscard : words.memoryRemove}
-                      </button>
-                    )}
-                  </span>
-                )}
-              </span>
-            </li>
-          ))}
+          <ShowMoreList items={notes} shown={3}>
+            {(n) => (
+              <li
+                key={n.id}
+                className="flex gap-2 px-2.5 py-1.5 text-aui-sm"
+                data-testid="memory-note"
+                data-status={n.status}
+              >
+                <span className="flex size-5 shrink-0 items-start justify-center pt-0.5 text-aui-muted">
+                  <BrainIcon size={16} aria-hidden />
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="whitespace-pre-wrap break-words text-aui-fg">{n.text}</span>
+                  {(n.status === "pending" || memory.canWrite) && (
+                    <span className="-ml-1 flex flex-wrap items-center gap-1">
+                      {n.status === "pending" && (
+                        <span className="ml-1">
+                          <Pill size="compact">{words.memoryProposed}</Pill>
+                        </span>
+                      )}
+                      {memory.canWrite && n.status === "pending" && (
+                        <button
+                          type="button"
+                          className={textAction}
+                          disabled={busy}
+                          onClick={() => void change(() => sessionMemory.approve(thread, [n.id]))}
+                        >
+                          {words.memoryApprove}
+                        </button>
+                      )}
+                      {memory.canWrite && (
+                        <button
+                          type="button"
+                          className={textAction}
+                          disabled={busy}
+                          onClick={() => void change(() => sessionMemory.forget(thread, n.id))}
+                        >
+                          {n.status === "pending" ? words.memoryDiscard : words.memoryRemove}
+                        </button>
+                      )}
+                    </span>
+                  )}
+                </span>
+              </li>
+            )}
+          </ShowMoreList>
           {memory.canWrite && (
             <li className="px-2.5 pt-1">
               <form className="flex items-center gap-2" onSubmit={(e) => void keep(e)}>
@@ -969,19 +1173,27 @@ export function SessionSections({
   const facts = usePulls(pulls);
   return (
     <>
-      <EnvironmentSection
-        thread={thread}
-        summary={summary}
-        pulls={pulls}
-        facts={facts}
-        open={open}
-        chosen={chosen}
-      />
-      <div className="-my-1 flex flex-col border-[var(--humagen-rule)] border-y py-1">
-        <ContextSection runs={runs} />
-        <ConnectorsSection summary={summary} origin={origin} />
+      <div className="@container">
+        <div className="grid min-w-0 gap-4 @min-[42rem]:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-3">
+            <div className="flex flex-col border-b border-aui-border pb-1">
+              <ContextSection key={thread} runs={runs} thread={thread} responses={responses} />
+              <ConnectorsSection summary={summary} origin={origin} />
+            </div>
+            <EnvironmentSection
+              thread={thread}
+              summary={summary}
+              pulls={pulls}
+              facts={facts}
+              open={open}
+              chosen={chosen}
+            />
+          </div>
+          <div className="min-w-0">
+            <MemorySection key={thread} thread={thread} />
+          </div>
+        </div>
       </div>
-      <MemorySection thread={thread} />
       {outputs}
       <PanelChanges
         pulls={pulls}

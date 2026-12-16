@@ -1086,6 +1086,69 @@ test("a room offers Retry only to whom the inbox would, and says who may to anyo
   }
 });
 
+test("a Retry that cannot start keeps the keyboard on Retry, says why, and leaves the tries' details below it", async () => {
+  const restore = stubEventSource();
+  try {
+    const ana = { id: "ana", display: "Ana", user: "ana" };
+    const failed = {
+      ...page.turns[1]?.run,
+      origin: "api",
+      status: "failed",
+      answer: "",
+      error: "provider: 529 overloaded",
+      actor: ana,
+    } as never;
+    const shown: ThreadPage = {
+      ...page,
+      turns: [page.turns[0] as ThreadTurn, { kind: "run", run: failed }],
+    };
+    net = stubFetch({
+      "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => shown,
+      "GET /api/v1/projects/Globex/agents": () => ({
+        version: 1,
+        available: { all: true, names: [] },
+        homes: [],
+        default_resolved: null,
+      }),
+      "GET /api/v1/runs/r1/events": () => ({ events: [] }),
+      "POST /api/v1/runs/r1/retry": () =>
+        new Response(JSON.stringify({ error: "the run is already being retried" }), {
+          status: 409,
+        }),
+    });
+    render(
+      <ThreadRoom
+        id="th-0123456789abcdef"
+        me="ana"
+        initial={shown}
+        tick={0}
+        agents={[helper]}
+        projects={tree}
+        root={null}
+        workspaceName="Acme"
+        canRun
+        onOpenChannel={() => {}}
+        onChanged={() => {}}
+      />,
+    );
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    // Opening the tries puts them under the actions: Retry stays where it was.
+    const details = screen.getByRole("button", { name: defaultCopy.turnCallout.showDetails });
+    fireEvent.click(details);
+    const tries = screen.getByTestId("tries");
+    assert.match(tries.className, /order-last/);
+    retry.focus();
+    fireEvent.click(retry);
+    assert.equal(retry.getAttribute("aria-disabled"), "true", "busy while it starts");
+    assert.equal(document.activeElement, retry, "a busy Retry keeps the keyboard");
+    await screen.findByText(/already being retried/);
+    assert.equal(document.activeElement, retry, "a refused Retry keeps the keyboard");
+    assert.equal(retry.getAttribute("aria-disabled"), null);
+  } finally {
+    restore();
+  }
+});
+
 test("a failed turn that acted for nobody is retried here by anyone who may start runs, and nobody else", async () => {
   const restore = stubEventSource();
   try {
@@ -3577,7 +3640,7 @@ test("private source history publishes only a reviewed summary and stale consent
   assert.equal(net.seen.filter((request) => request.method === "POST").length, 2);
 });
 
-test("human and completed-agent fork actions are in their message menus", async () => {
+test("human and completed-agent messages offer Fork directly in their action rows", async () => {
   const points: string[] = [];
   net = stubFetch({
     [`GET /api/v1/sessions/${page.thread.id}?view=thread`]: () => page,
@@ -3610,11 +3673,11 @@ test("human and completed-agent fork actions are in their message menus", async 
     name: defaultCopy.conversation.messageActions,
   });
   assert.ok(within(actions).getByRole("button", { name: defaultCopy.conversation.copyMessage }));
-  fireEvent.click(within(actions).getByRole("button", { name: "More message actions" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: defaultCopy.forking.fromHere }));
+  assert.equal(within(actions).queryByRole("button", { name: "More message actions" }), null);
+  fireEvent.click(within(actions).getByRole("button", { name: defaultCopy.forking.fromHere }));
   const agent = screen.getByRole("article", { name: "Answered by Helper" });
-  fireEvent.click(within(agent).getByRole("button", { name: "More message actions" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: defaultCopy.forking.fromHere }));
+  assert.equal(within(agent).queryByRole("button", { name: "More message actions" }), null);
+  fireEvent.click(within(agent).getByRole("button", { name: defaultCopy.forking.fromHere }));
   assert.deepEqual(points, ["m-1", "r1"]);
 });
 

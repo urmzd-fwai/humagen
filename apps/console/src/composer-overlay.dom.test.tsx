@@ -107,7 +107,8 @@ test("the composer floats over the conversation, and the list keeps room for it 
     assert.ok(layer, "the composer is in a dock over the list");
     assert.match(layer.className, /z-\(--aui-z-composer\)/);
     assert.match(layer.className, /absolute/);
-    assert.ok(container.querySelector('[data-layer="composer-fade"]'), "a fade above its edge");
+    const fade = container.querySelector<HTMLElement>('[data-layer="composer-fade"]');
+    assert.ok(fade?.classList.contains("absolute"), "the fade adds no height to the dock");
     // The message list is the one scrolling surface; the composer is not inside it.
     const log = screen.getByRole("log", { name: "Thread" });
     assert.ok(!log.contains(layer));
@@ -125,6 +126,37 @@ test("the composer floats over the conversation, and the list keeps room for it 
     if (height) Object.defineProperty(proto, "offsetHeight", height);
     globalThis.ResizeObserver = RealObserver;
   }
+});
+
+test("scrolled up, the way back to the latest sits on the composer's band, never over the conversation", () => {
+  const { container } = render(
+    <Thread label="Thread" footer={<form aria-label="Message" />}>
+      <p>An answer</p>
+    </Thread>,
+  );
+  const log = screen.getByRole("log", { name: "Thread" });
+  Object.defineProperty(log, "scrollHeight", { configurable: true, value: 2000 });
+  Object.defineProperty(log, "clientHeight", { configurable: true, value: 400 });
+  act(() => {
+    fireEvent.scroll(log);
+  });
+  const jump = screen.getByRole("button", { name: defaultCopy.latest.jump });
+  const band = container.querySelector<HTMLElement>('[data-layer="composer-above"]');
+  assert.ok(band?.contains(jump), "the control is on the dock's own band");
+  assert.ok(container.querySelector('[data-layer="composer-dock"]')?.contains(band));
+  assert.match(band.className, /bg-aui-bg/, "the band is the composer's surface");
+  assert.ok(!log.contains(jump));
+  assert.doesNotMatch(
+    jump.className,
+    /\babsolute\b/,
+    "it is in the band's flow, not over the list",
+  );
+  // Back at the end, the band goes with the control.
+  Object.defineProperty(log, "scrollTop", { configurable: true, value: 1600 });
+  act(() => {
+    fireEvent.scroll(log);
+  });
+  assert.equal(container.querySelector('[data-layer="composer-above"]'), null);
 });
 
 test("a thread with no composer keeps its own end padding and the jump control's fade", () => {
@@ -147,10 +179,12 @@ function Bar({
   busy,
   seen,
   tags,
+  draftKey,
 }: {
   busy: boolean;
   seen: Seen;
   tags?: Parameters<typeof Composer>[0]["tags"];
+  draftKey?: string;
 }) {
   const queue = useQueue({ onStart: () => {}, onInterrupt: () => {} });
   const spy = {
@@ -166,6 +200,7 @@ function Bar({
       placeholder="Reply"
       queue={spy}
       tags={tags}
+      draftKey={draftKey}
       stopAll={{ busy, pending: false, onStop: () => seen.stops++ }}
       footer={<div data-testid="footer">footer</div>}
     />
@@ -193,6 +228,27 @@ test("while anything runs the box keeps its placeholder, Enter queues and Cmd+En
   assert.ok(screen.getByTestId("footer"), "the footer sits under the box");
 });
 
+test("an unsent draft comes back when its conversation opens again, and sending forgets it", () => {
+  sessionStorage.clear();
+  const seen: Seen = { sent: [], now: [], stops: 0 };
+  const first = render(<Bar busy={false} seen={seen} draftKey="s1" />);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "half a thought" } });
+  first.unmount();
+  const other = render(<Bar busy={false} seen={seen} draftKey="s2" />);
+  assert.equal(
+    (screen.getByRole("textbox") as HTMLTextAreaElement).value,
+    "",
+    "another conversation starts empty",
+  );
+  other.unmount();
+  render(<Bar busy={false} seen={seen} draftKey="s1" />);
+  const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+  assert.equal(box.value, "half a thought");
+  fireEvent.keyDown(box, { key: "Enter" });
+  assert.deepEqual(seen.now, ["half a thought"]);
+  assert.equal(sessionStorage.getItem("humagen.draft.s1"), null);
+});
+
 test("the box is one row: + then the words, then the microphone and Send, both always there", () => {
   const g = globalThis as Record<string, unknown>;
   g.SpeechRecognition = class {};
@@ -202,6 +258,7 @@ test("the box is one row: + then the words, then the microphone and Send, both a
     const box = screen.getByRole("textbox") as HTMLTextAreaElement;
     const row = box.closest(".humagen-composer-row") as HTMLElement;
     assert.ok(row, "the words sit in the row");
+    assert.ok(row.classList.contains("items-center"), "controls center against a multiline draft");
     const order = [...row.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
     assert.deepEqual(order, ["Attach files", "Dictate", "Send message"]);
     // Empty: the microphone is the action, Send waits dimmed.
