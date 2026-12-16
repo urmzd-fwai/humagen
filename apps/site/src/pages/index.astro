@@ -63,22 +63,21 @@ const chapters = journey.chapters.map((chapter) => ({
           <p>{demo.body}</p>
           <a class="site-link" href="#draft">Read the draft</a>
         </div>
-        <figure class="landing-figure">
-          <div class="essay-player">
-            <video class="essay-film" controls playsinline preload="none" width="1460" height="1250"
-              poster="/demo/essay.png" src="/demo/essay.mp4" aria-label="An editor requests and revises a short essay in Humagen" aria-describedby="film-note">
-              <a href="/demo/essay.mp4">Download the video</a>
-            </video>
-            <button type="button" hidden class={primaryButton} aria-label="Play the essay demo">Play demo · 0:34</button>
+        <div class="essay-player">
+          <video class="essay-film" controls playsinline preload="none" width="1460" height="1386"
+            poster="/demo/essay.png" src="/demo/essay.mp4" aria-label="An editor requests and revises a short essay in Humagen" aria-describedby="film-note">
+            <a href="/demo/essay.mp4">Download the video</a>
+          </video>
+          <button type="button" hidden class={primaryButton} aria-label="Play the essay demo">Play demo · 0:30</button>
+        </div>
+        <div class="essay-notes">
+          <p id="film-note">{demo.setup}</p>
+          <div class="landing-actions landing-caption-links">
+            <a class="site-link" href="#transcript">Read transcript</a>
+            <a class="site-link" href="/demo/essay.mp4">Full-size video</a>
+            <a class="site-link" href="/demo/essay.gif">View GIF</a>
           </div>
-          <figcaption>
-            <p id="film-note">{demo.setup}</p>
-            <div class="landing-actions landing-caption-links">
-              <a class="site-link" href="#transcript">Transcript</a>
-              <a class="site-link" href="/demo/essay.gif">View GIF</a>
-            </div>
-          </figcaption>
-        </figure>
+        </div>
       </div>
     </section>
     {
@@ -147,10 +146,10 @@ const chapters = journey.chapters.map((chapter) => ({
           <h2 id="workspace-title" class="humagen-display">{ownership.heading}</h2>
         </div>
         <div class="workspace-guide">
-          <p>{ownership.body}</p>
-          <p>{ownership.feedback}</p>
-          <h3>Our vision</h3>
-          <p>{ownership.vision}</p>
+          {ownership.choices.map(({ title, body }) => (
+            <div><h3>{title}</h3><p>{body}</p></div>
+          ))}
+          <div class="workspace-vision"><h3>Our vision</h3><p>{ownership.vision}</p></div>
           <div class="landing-actions">
             <a class="site-link" href={docs.href}>Set up your workspace</a>
             <a class="site-link" href={site.repo}>Explore the code</a>

@@ -47,9 +47,7 @@ export function llmsTxt(): string {
   out.push(
     `## ${ownership.heading}`,
     "",
-    ownership.body,
-    "",
-    ownership.feedback,
+    ...ownership.choices.flatMap(({ title, body }) => [`### ${title}`, body, ""]),
     "",
     "### Our vision",
     ownership.vision,
