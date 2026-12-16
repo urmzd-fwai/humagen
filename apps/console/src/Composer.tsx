@@ -54,8 +54,6 @@ import {
   withVoiceNote,
 } from "./voice.ts";
 
-const MAX_HEIGHT = 200;
-
 export { readAttached, withAttached } from "./attachments.ts";
 
 import { type Attached, readAttached, uploadsOf, withAttached } from "./attachments.ts";
@@ -484,16 +482,14 @@ export function Composer({
     caretAfter.current = null;
   }, [value]);
 
-  // Grow with the text up to a cap, then scroll.
+  // Let CSS cap the measured draft for the available space and scroll any excess.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure whenever the text changes
   useLayoutEffect(() => {
     const el = input.current;
     if (!el) return;
     const fit = () => {
       el.style.height = "auto";
-      const height = el.scrollHeight;
-      el.style.height = `${Math.min(height, MAX_HEIGHT)}px`;
-      el.style.overflowY = height > MAX_HEIGHT ? "auto" : "hidden";
+      el.style.height = `${el.scrollHeight}px`;
     };
     fit();
     // Opening a panel can rewrap the same draft without changing its value.
@@ -1235,7 +1231,7 @@ export function Composer({
             aria-activedescendant={
               tags && open && current >= 0 ? `composer-tag-${current}` : undefined
             }
-            className={`humagen-composer-input relative max-h-[200px] min-h-9 pointer-coarse:min-h-11 min-w-0 flex-1 resize-none self-center bg-transparent px-1 py-1.5 text-aui-base leading-6 text-aui-fg outline-none placeholder:text-aui-muted pointer-coarse:py-2.5${held ? " opacity-60" : ""}`}
+            className={`humagen-composer-input relative overflow-y-auto max-h-[200px] min-h-9 pointer-coarse:min-h-11 min-w-0 flex-1 resize-none self-center bg-transparent px-1 py-1.5 text-aui-base leading-6 text-aui-fg outline-none placeholder:text-aui-muted pointer-coarse:py-2.5${held ? " opacity-60" : ""}`}
           />
           {inputEnd}
           {onLiveVoice && (
