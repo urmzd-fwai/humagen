@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, call, type ThreadSummary } from "./api.ts";
 import { applyNamed, type SessionNews } from "./runNews.ts";
-import { sessionCenter, sessionThread } from "./sessionCenter.ts";
+import { recentRoots, sessionCenter, sessionThread } from "./sessionCenter.ts";
 import { startedPage } from "./started.ts";
 import { within } from "./timeout.ts";
 
@@ -14,10 +14,9 @@ const keep = (t: ThreadSummary, agent: string, standing: Standing) =>
   (!agent || t.agents.includes(agent)) &&
   (standing === "" || (standing === "running" ? t.active > 0 : t.failed > 0));
 
-/** What Recents lists: the reader's own sessions that people started, as filtered. */
+/** What Recents lists: personal, shared and ownerless automated roots, as filtered. */
 const sessionFilters = (agent: string, standing: Standing): Record<string, string> => ({
-  roots: "true",
-  mine: "true",
+  ...recentRoots,
   ...(agent ? { agent } : {}),
   ...(standing ? { status: standing === "running" ? "working" : "failed" } : {}),
 });

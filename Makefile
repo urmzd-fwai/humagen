@@ -116,7 +116,7 @@ screens: build
 showcase:
 	pnpm --filter @humagen/screens showcase
 
-# Capture the four real sessions named in SHOWCASE_SESSIONS, then run teasr.
+# Capture the four real sessions named in SHOWCASE_SESSIONS, then run anyshot.
 showcase-frames:
 	pnpm --filter @humagen/screens showcase-frames
 

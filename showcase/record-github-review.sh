@@ -24,4 +24,4 @@ printf '%s\n' "$report" | awk '
     printf "%-12s %s\n", $0, title
   }
 ' >> "$capture"
-HUMAGEN_REVIEW_CAPTURE="$capture" teasr run --config showcase/github-review.toml --scene github-review
+HUMAGEN_REVIEW_CAPTURE="$capture" anyshot run --config showcase/github-review.toml --scene github-review

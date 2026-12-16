@@ -98,11 +98,11 @@ func (p *Platform) runWorkflow(ctx context.Context, t *ToolTurn, caller wire.Age
 	}
 	// One execution slot is held by the caller, regardless of how many of
 	// its children are runnable in the current wave.
-	if int(p.waiting.Add(1)) >= p.slots() {
-		p.waiting.Add(-1)
-		return "", ErrBusy
+	release, ok := p.waitFor(t.Request.Tenant, t.Request.RunID)
+	if !ok {
+		return "", fmt.Errorf("%w, so the workflow cannot start right now. %s", ErrBusy, busyPasses)
 	}
-	defer p.waiting.Add(-1)
+	defer release()
 	r := workflowRunner{p: p, parent: t.Request, caller: caller, report: t.Action, callID: callID, input: input}
 	if r.report == nil {
 		r.report = func(event.Action) error { return nil }

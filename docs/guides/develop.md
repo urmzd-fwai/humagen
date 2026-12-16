@@ -198,7 +198,7 @@ Pass the four resulting conversation IDs to the capture host:
 SHOWCASE_SESSIONS='{"request":"s_…","parallel":"s_…","approval":"th-…","record":"th-…"}' make showcase-frames
 ```
 
-With the host still running, run `teasr run` with teasr 0.24 or later.
+With the host still running, run `anyshot run` with anyshot 0.25 or later.
 It writes the two themes and sizes for each chapter and the current Agents,
 Usage and Policies screens in `apps/site/src/assets/demo/`. The site and
 README share those images. Set `CHROMIUM` if the capture host should run an

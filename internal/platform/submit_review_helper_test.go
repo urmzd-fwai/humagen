@@ -34,15 +34,21 @@ func submitArgs(report presentation.ReviewReport) map[string]any {
 // verdict the refusal names. It returns the refusal, if there was one.
 func submitAsTheModel(t *testing.T, p *Platform, to reviewSubmitter, run runs.Run, report presentation.ReviewReport) (refusal string, err error) {
 	t.Helper()
+	return submitAsTheModelIn(context.Background(), p, to, run, report)
+}
+
+// submitAsTheModelIn is submitAsTheModel with the context of the tool call,
+// such as one made at a turn's wrap-up step (atWrapUpStep).
+func submitAsTheModelIn(ctx context.Context, p *Platform, to reviewSubmitter, run runs.Run, report presentation.ReviewReport) (refusal string, err error) {
 	args := submitArgs(report)
-	_, err = p.submitReview(context.Background(), to, run, args)
+	_, err = p.submitReview(ctx, to, run, args)
 	if err != nil && strings.HasPrefix(err.Error(), "approve refused") {
 		refusal = err.Error()
 		args["verdict"] = "comment"
 		if strings.Contains(refusal, "verdict request_changes") {
 			args["verdict"] = "request_changes"
 		}
-		_, err = p.submitReview(context.Background(), to, run, args)
+		_, err = p.submitReview(ctx, to, run, args)
 	}
 	return refusal, err
 }

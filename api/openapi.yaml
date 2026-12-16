@@ -279,6 +279,7 @@ paths:
         - {name: channel, in: query, required: false, description: "With `view=thread`: only conversations in this channel of their project.", schema: {type: string, maxLength: 40}}
         - {name: view, in: query, required: false, description: "Left out for sessions, `thread` for threads, `message` for root messages.", schema: {type: string, enum: [thread, message]}}
         - {name: id, in: query, required: false, description: "Repeated, at most 50 times: only these sessions, or these conversations with `view=thread`, each as a page shows it, in the order named. One the query leaves out, the reader may not read, or that is archived or not there is left out, so a client reads again only what an event named. Sessions take the other filters and no `after` or `limit`; `view=thread` takes no other filter or cursor. `next` is empty.", style: form, explode: true, schema: {type: array, maxItems: 50, items: {type: string, minLength: 1, maxLength: 200}}}
+        - {name: include_shared, in: query, required: false, description: "With roots=true and mine=true on the session listing, also include shared sessions and ownerless automation the reader may read. Excludes private sessions belonging to other people.", schema: {type: boolean}}
       responses:
         "200":
           description: "One page: of sessions, of threads with `view=thread`, of root messages with `view=message`."
@@ -24613,6 +24614,9 @@ components:
           type: string
         label:
           type: string
+        automated:
+          type: boolean
+          description: The platform verified an automation trigger when opening this session.
         source_alert:
           type: string
           description: The readable session alert that anchors this fix conversation.

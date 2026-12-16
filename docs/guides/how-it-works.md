@@ -40,7 +40,7 @@ flowchart LR
 | API | Sign-in, the HTTP API, `/api/mcp`, connector webhooks | Inside `humagenctl`; `-webhook-addr` puts webhooks on a listener of their own |
 | Turns | The agents' work: each turn of a conversation, a schedule or a call between agents | Inside `humagenctl`, on the same process as the API unless you split them (below) |
 | Console | The web app, plain static files | Served by `humagenctl` from the copy inside a release binary or image, `apps/console/dist` in a checkout, or `HUMAGEN_WEB_DIR` |
-| Slack app | A Node program, bundled into one file | Started by `humagenctl` as a child process when a workspace turns on `surfaces.slack`; needs Node.js 22+ ([Slack](slack.md)) |
+| Slack app | A Node program, bundled into one file | Started by `humagenctl` as a child process when a workspace turns on `surfaces.slack`; needs Node.js 22.21 or a later 22, or 24.5 or later ([Slack](slack.md)) |
 | Sandboxes | Where a run's tools and shell execute | A Docker container per run by default, or `local`; `sandbox.kind` in [the spec](../reference/spec.md) |
 | Postgres | Conversations, settings, the run queue, the event bus and leader election | A database you run; without it state is in memory and one process is the limit |
 | Files | Conversation files and attachments | Disk, or a bucket (`gcs`) for more than one replica ([Blobs and the volume](deploy.md#blobs-and-the-volume)) |

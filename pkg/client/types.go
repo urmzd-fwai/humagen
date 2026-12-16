@@ -340,6 +340,7 @@ type Thread struct {
 // SessionIdentity is what a session was started as: its agent, which never
 // changes, and its parent.
 type SessionIdentity struct {
+	Automated   bool     `json:"automated,omitempty"`
 	Agent       string   `json:"agent"`
 	Parent      string   `json:"parent"`
 	Label       string   `json:"label,omitempty"`

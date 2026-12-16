@@ -26,7 +26,14 @@ const reviewedHead = "abababababababababababababababababababab"
 func reviewStage(t *testing.T, script ...[]sdktypes.Delta) (*platform.Platform, *github.Fake) {
 	t.Helper()
 	f := &fakes{}
-	p := stage(t, &cast{says: map[string][][]sdktypes.Delta{"reviewer": script}}, f.config())
+	return reviewStageWith(t, f, &cast{says: map[string][][]sdktypes.Delta{"reviewer": script}}, f.config())
+}
+
+// reviewStageWith is reviewStage with the reviewer's cast and the
+// platform's configuration given, built on f.
+func reviewStageWith(t *testing.T, f *fakes, c *cast, cfg platform.Config) (*platform.Platform, *github.Fake) {
+	t.Helper()
+	p := stage(t, c, cfg)
 	create(t, p, tenant, platform.ClientInput{
 		Client: clients.Client{ID: "gh", Name: "GitHub", Surface: clients.GitHub, Enabled: true, Identity: clients.Identity{Owners: []string{"acme"}, Installation: "101"}, DefaultAgent: "reviewer", GitHub: &clients.GitHubOptions{Login: "humagen[bot]"}},
 		Token:  clients.SecretInput{Value: "token-gh"}, SigningSecret: clients.SecretInput{Value: "secret-gh"},

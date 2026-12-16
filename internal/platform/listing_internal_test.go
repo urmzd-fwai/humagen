@@ -348,3 +348,28 @@ func TestListingsPagedByActivityAreTheListingsThatReadEverything(t *testing.T) {
 		}
 	})
 }
+
+func TestRecentRootsKeepOtherPeoplePrivate(t *testing.T) {
+	q := SessionQuery{Roots: true, Mine: true, IncludeShared: true}
+	th := threads.Thread{CreatedBy: "someone", Visibility: threads.Private, Session: &threads.SessionIdentity{Parent: "github://sample/library/pull/24"}}
+	check := func(name string, want bool) {
+		t.Helper()
+		if q.selects(th, "reader") != want {
+			t.Errorf("%s: want selected=%t", name, want)
+		}
+	}
+	check("another person's private session", false)
+	th.Visibility = threads.Shared
+	check("shared", true)
+	th.Visibility = threads.Private
+	th.CreatedBy = ""
+	check("unmapped author", false)
+	th.Session.Automated = true
+	check("verified automation", true)
+	th.Participants = []threads.Participant{{Kind: threads.Person, Name: "someone"}}
+	check("a person has since joined", false)
+	th.Participants[0].Name = "reader"
+	check("joined", true)
+	th.Session.Parent = "s_parent"
+	check("child", false)
+}

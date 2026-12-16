@@ -1,5 +1,5 @@
 # Start make dev-live and make web, then make showcase-frames for the four
-# recorded conversations. Run teasr run from the repository root.
+# recorded conversations. Run anyshot run from the repository root.
 [output]
 dir = "./apps/site/src/assets/demo"
 formats = [{ output_type = "png" }]

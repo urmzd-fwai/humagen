@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -127,7 +128,7 @@ func (e *Embedding) Embed(ctx context.Context, texts []string) ([][]float32, err
 		return nil, dense.ErrWithheld
 	}
 	batch := slices.Clone(texts)
-	bytesLeft := 65536
+	bytesLeft := MaxBytes
 	for _, text := range batch {
 		if len(text) > bytesLeft || !utf8.ValidString(text) {
 			return nil, dense.ErrWithheld
@@ -172,9 +173,21 @@ func (e *Client) decide(ctx context.Context, path, decision string, raw []byte) 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent || resp.Header.Get("Humagen-Guard-Decision") != decision {
-		return errUnavailable
+		return unverified(resp.StatusCode)
 	}
 	return nil
+}
+
+// unverified is the error for a guard answer that is not a decision: a
+// failure while it inspected (a 5xx), or an answer this client does not
+// accept.
+func unverified(status int) error {
+	r := refused(ReasonUnavailable)
+	r.detail = "the guard's answer could not be verified"
+	if status >= 500 {
+		r.detail = "the guard failed while inspecting the request"
+	}
+	return r
 }
 
 func (e *Client) decisionResponse(ctx context.Context, path string, raw []byte) (*http.Response, error) {
@@ -184,7 +197,7 @@ func (e *Client) decisionResponse(ctx context.Context, path string, raw []byte) 
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.endpoint+path, bytes.NewReader(raw))
 	if err != nil {
-		return nil, errUnavailable
+		return nil, refused(ReasonUnavailable)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
@@ -192,11 +205,27 @@ func (e *Client) decisionResponse(ctx context.Context, path string, raw []byte) 
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, errUnavailable
+		// The cause is not kept: a transport error can quote the address
+		// and the request, and the guard's answer is all that matters.
+		var timeout net.Error
+		if errors.As(err, &timeout) && timeout.Timeout() {
+			return nil, &Refusal{Reason: ReasonTimeout, Wait: client.Timeout}
+		}
+		return nil, refused(ReasonUnavailable)
 	}
-	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusRequestEntityTooLarge {
-		_ = resp.Body.Close()
-		return nil, errDenied
+	// The guard gives no reason with a refusal, so its status is the reason:
+	// 403 is its policy, 400 a request it cannot read, 413 one too large.
+	var reason Reason
+	switch resp.StatusCode {
+	case http.StatusForbidden:
+		reason = ReasonPolicy
+	case http.StatusBadRequest:
+		reason = ReasonUnreadable
+	case http.StatusRequestEntityTooLarge:
+		reason = ReasonSize
+	default:
+		return resp, nil
 	}
-	return resp, nil
+	_ = resp.Body.Close()
+	return nil, refused(reason)
 }

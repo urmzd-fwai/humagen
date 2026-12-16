@@ -1,5 +1,5 @@
 /**
- * Freeze chapter frames from four real runs so teasr can reproduce their exact
+ * Freeze chapter frames from four real runs so anyshot can reproduce their exact
  * state, including an approval waiting for a person. No prompts or actions are sent.
  */
 import { createServer } from "node:http";
@@ -120,4 +120,4 @@ createServer((request, response) => {
         `<!doctype html><meta charset="utf-8"><style>body{margin:0}img{display:block}</style><img src="/${name}.png" alt="">`,
       );
   }
-}).listen(4174, "127.0.0.1", () => console.log("Run teasr run in another terminal."));
+}).listen(4174, "127.0.0.1", () => console.log("Run anyshot run in another terminal."));

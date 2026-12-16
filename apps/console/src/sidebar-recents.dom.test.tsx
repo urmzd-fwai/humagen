@@ -482,7 +482,8 @@ test("Recents reads again only the sessions the news names, and its first page o
         named.push(q.getAll("id"));
         assert.equal(q.get("roots"), "true", "read with the list's own filters");
         assert.equal(q.get("mine"), "true", "read with the list's own filters");
-        // s_gone is no longer the reader's: it is not sent.
+        assert.equal(q.get("include_shared"), "true");
+        // s_gone is no longer readable.
         return {
           sessions: [
             row("s_kept", "Kept, renamed", newest, "working"),
@@ -538,4 +539,66 @@ test("Recents reads again only the sessions the news names, and its first page o
   await waitFor(() => assert.equal(pages.length, 2));
   assert.equal(named.length, 1);
   view.unmount();
+});
+
+test("Recent includes readable GitHub reviews beside Slack on load and when news arrives", async () => {
+  const review = (id: string, title: string, source: "github" | "slack") => ({
+    id,
+    parent: source === "github" ? "github://sample/library/pull/24" : "slack://demo/events/123",
+    agent: "lead",
+    project: "",
+    title,
+    status: "done",
+    updated_at: newest,
+    conversation: session(id, title, newest, {
+      origin: source,
+      source,
+      people: source === "github" ? [] : ["ada"],
+    }),
+  });
+  const slack = review("s_slack", "Plan the library event", "slack");
+  const github = review("s_review", "Review the accessibility fix", "github");
+  net = stubFetch({
+    "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
+    "GET /api/v1/sessions": (_body, q) => {
+      const rows = q.has("id")
+        ? [{ ...github, conversation: { ...github.conversation, title: "Review updated" } }]
+        : [slack, github];
+      return {
+        sessions:
+          q.get("include_shared") !== "true" ? rows.filter((s) => s.id === "s_slack") : rows,
+        next: "",
+      };
+    },
+  });
+  const sidebar = (news: { seq: number; sessions: string[]; whole: boolean }) => (
+    <Sidebar
+      open
+      sessionMode
+      changes={news}
+      onToggle={() => {}}
+      route={{ page: "sessions" }}
+      go={() => {}}
+      me={me}
+      prefs={prefs}
+      can={(p) => me.permissions.includes(p)}
+      threads={[]}
+      projects={[]}
+      pinned={[]}
+      onPin={async () => {}}
+      inboxCount={0}
+      live
+      onSignOut={() => {}}
+      sessionAlerts={[]}
+    />
+  );
+
+  const view = render(sidebar({ seq: 0, sessions: [], whole: false }));
+  await screen.findByRole("link", { name: /Plan the library event.*Slack/ });
+  const pr = screen.getByRole("link", { name: /Review the accessibility fix.*GitHub/ });
+  assert.equal(pr.getAttribute("href"), "/messages/s_review");
+  view.rerender(sidebar({ seq: 1, sessions: ["s_review"], whole: false }));
+  await screen.findByRole("link", { name: /Review updated.*GitHub/ });
+  assert.equal(screen.queryByRole("link", { name: /Review the accessibility fix/ }), null);
+  assert.ok(screen.getByRole("link", { name: /Plan the library event.*Slack/ }));
 });

@@ -25,7 +25,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/urmzd/humagen-sdk/durable"
@@ -402,6 +401,11 @@ type Config struct {
 	// (system_event_groups.go). A test shortens the backoff with them; a
 	// server leaves them out.
 	EventGroupOptions []bus.HandleOption
+	// FoldWait is how long one try of a system event group's handler waits
+	// for the run index to reach its event (untilFolded). Zero is
+	// defaultFoldWait; a negative value does not wait. A test shortens it; a
+	// server leaves it out.
+	FoldWait time.Duration
 	// EventPartitions is how many parts each tenant's run events are folded
 	// in, by run, as execution.event_partitions sets it (event_partitions.go).
 	// Every process on one bus must have the same. Zero is one.
@@ -645,8 +649,9 @@ type Platform struct {
 	// checkoutsState is this host's cache of checked-out commits
 	// (repo_checkout.go).
 	checkoutsState
-	// waiting counts runs that are waiting on a run attached to them.
-	waiting atomic.Int64
+	// waiting holds the places of runs that are waiting on a run attached
+	// to them (waitPlaces).
+	waiting waitPlaces
 	// workspaces serializes a conversation's scratch directory on this
 	// host: writes, a run's copy back, and the sweep (workspaceLock). The
 	// directory is on this host's disk, so the lock is this process's.
@@ -1017,7 +1022,7 @@ func New(cfg Config) (*Platform, error) {
 	// the extension's providers and with resolveProvider, which finds a
 	// workspace's own providers when a turn runs.
 	opts = append(opts,
-		runtime.WithSessions(p.Sessions), runtime.WithChildStarter(p.startSessionChild),
+		runtime.WithSessions(p.runtimeSessions()), runtime.WithChildStarter(p.startSessionChild),
 		runtime.WithChildRunID(func(parent runtime.Input, c runtime.SessionCall) string {
 			return runtime.RunID(parent.Trigger.Tenant, call.TagID(parent.Trigger.ID, c.ID))
 		}), runtime.WithLogger(log),
@@ -1087,12 +1092,20 @@ func (p *Platform) executor(groups runtime.ToolGroupSource) (turn.Runtime, error
 		// that agent's nodes, so there are as many as there are places.
 		runtime.WithReplicas(p.slots()),
 		runtime.WithAgentOptions(slices.Concat(p.nativeOptions(), p.cfg.AgentOptions, p.cfg.AgentTracing.NativeOptions(), []native.Option{native.WithAttachments(resolve.New(p.files))})...),
+		// A run asked for a review gets a wrap-up step before its step
+		// limit, and a guarded run with many tools sends a few of them;
+		// every other run is left as it was.
+		runtime.WithRequestAgentOptions(p.requestAgentOptions),
 		runtime.WithSandboxLogger(p.log),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("platform: sandbox: %w", err)
 	}
-	return callExecutor{protectedChat: p.cfg.ProtectedChat != nil, checkPerson: p.checkTurnPerson, inner: exec, resolve: p.resolveRevision, repository: p.loadRepositoryGuidance, bind: p.bindOperationContext, release: p.releaseTurn, mentioned: p.callMentioned, entry: p.entryTurn, hear: p.hearTurn, calledFailed: p.calledFailedForGood, reviewed: p.reviewedTurn}, nil
+	var watchTurn func(tenant, run, asked string, report func(dataguard.Cut)) func()
+	if p.cfg.ProtectedChat != nil {
+		watchTurn = p.cfg.ProtectedChat.watchTurn
+	}
+	return callExecutor{protectedChat: p.cfg.ProtectedChat != nil, watchTurn: watchTurn, checkPerson: p.checkTurnPerson, inner: exec, resolve: p.resolveRevision, repository: p.loadRepositoryGuidance, bind: p.bindOperationContext, release: p.releaseTurn, mentioned: p.callMentioned, entry: p.entryTurn, hear: p.hearTurn, calledFailed: p.calledFailedForGood, reviewed: p.reviewedTurn}, nil
 }
 
 // Invoke accepts an event for the one agent it names and starts its run. The
@@ -1279,6 +1292,10 @@ func (p *Platform) invoke(ctx context.Context, tag event.Envelope) (runs.Run, bo
 		switch {
 		case lookupErr != nil:
 			err = lookupErr
+		case github && wire.Meta(tag)[metaGitHubAdmitted] == admittedAutoReview:
+			// File the review with its PR, but keep each commit's inference
+			// separate from the PR discussion and earlier reviews.
+			acc, err = p.rt.AcceptOwn(ctx, tag, agent)
 		case github && !isTranscript:
 			// A GitHub run that is not the session's transcript keeps a
 			// conversation of its own there, keyed for its project.

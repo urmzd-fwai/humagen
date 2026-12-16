@@ -19,6 +19,7 @@ import {
   isRootSession,
   openAlert,
   orderAlerts,
+  recentRoots,
   sessionCenter,
   sessionSource,
 } from "./sessionCenter.ts";
@@ -194,8 +195,7 @@ export function SessionsPage({
   const [removed, setRemoved] = useState<Set<string>>(() => new Set());
   const { marks, archive } = useMarks(true);
   const filters = {
-    roots: "true",
-    mine: "true",
+    ...recentRoots,
     // What needs the reader is a waiting session whose question is theirs, read from its listing.
     ...(route.status ? { status: route.status === "needs" ? "waiting" : route.status } : {}),
     ...(route.project ? { project: route.project } : {}),

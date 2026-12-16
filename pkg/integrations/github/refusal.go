@@ -127,6 +127,9 @@ func refusalOf(req *http.Request, resp *http.Response, now time.Time, secrets ..
 	}
 	r.DocumentationURL = safeDocURL(body.DocumentationURL)
 	r.Class, r.Until = classify(r, now)
+	if resource := (Classifier{}).Resource(req); resource != "" && resource == r.RateLimitResource && primaryLimit(r) {
+		r.Resource = resource
+	}
 	if r.Class == egressguard.Permanent && r.Status == http.StatusForbidden && strings.Contains(strings.ToLower(r.Message), "not accessible by integration") {
 		r.Hint = permissionHint(r.Path)
 	}
@@ -174,6 +177,17 @@ func classify(r *egressguard.Refusal, now time.Time) (egressguard.Class, time.Ti
 	return egressguard.Permanent, time.Time{}
 }
 
+// primaryLimit reports whether a rate limit is GitHub's primary limit of the
+// resource it names: x-ratelimit-remaining 0, no retry-after, and not a
+// secondary limit. A secondary limit applies to the whole integration
+// whatever resource its headers name, and often carries retry-after with
+// quota left, so it pauses every write.
+func primaryLimit(r *egressguard.Refusal) bool {
+	text := strings.ToLower(r.Message + " " + r.DocumentationURL)
+	return r.Class == egressguard.RateLimited && r.RateLimitRemaining == "0" && r.RetryAfter == "" &&
+		!strings.Contains(text, "secondary") && !strings.Contains(text, "abuse")
+}
+
 // permissionHint names the repository permission a GitHub App needs for a
 // write to path, from GitHub's list of the permissions each endpoint needs
 // (https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps).
@@ -205,7 +219,36 @@ func permissionHint(path string) string {
 // Classifier reads GitHub's answers for a guard.
 type Classifier struct{}
 
-var _ egressguard.Classifier = Classifier{}
+var (
+	_ egressguard.Classifier = Classifier{}
+	_ egressguard.Resources  = Classifier{}
+)
+
+// Resource implements egressguard.Resources: the rate limit GitHub counts a
+// request against when it is not the core limit, as GitHub names it in
+// x-ratelimit-resource. Search (30 a minute) and code search keep their own
+// limits, and so does GraphQL, so a search that spent its primary limit
+// holds the next searches and no comment or review. A refusal names the
+// resource it pauses alone in Resource only for a primary limit
+// (primaryLimit). Paths are read on api.github.com and on GitHub
+// Enterprise Server, which serves REST under /api/v3 and GraphQL at
+// /api/graphql.
+func (Classifier) Resource(req *http.Request) string {
+	path := req.URL.Path
+	if path == "/api/graphql" {
+		return "graphql"
+	}
+	path = strings.TrimPrefix(path, "/api/v3")
+	switch {
+	case path == "/graphql":
+		return "graphql"
+	case path == "/search/code" || strings.HasPrefix(path, "/search/code/"):
+		return "code_search"
+	case strings.HasPrefix(path, "/search/"):
+		return "search"
+	}
+	return ""
+}
 
 // Provider implements egressguard.Classifier.
 func (Classifier) Provider() string { return Name }

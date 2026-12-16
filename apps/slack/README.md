@@ -32,7 +32,7 @@ Without a checkout, run the published bundle. Set the same variables as [`.envrc
 npx humagen-slack
 ```
 
-`humagen-slack` on npm is the file the `humagen` binary carries: one bundle with no dependencies, at the server's version. It needs Node.js 22 or later.
+`humagen-slack` on npm is the file the `humagen` binary carries: one bundle with no dependencies, at the server's version. It needs Node.js 22.21 or a later 22, or 24.5 or later. On those versions both the Socket Mode connection and the app's Web API calls take the proxy that `NODE_USE_ENV_PROXY` names. On 24.0 to 24.4 the Web API calls take it, but the connection goes to Slack directly. Before 22.21, neither takes it.
 
 ## What it does
 
@@ -238,10 +238,17 @@ thread Slack will not give is logged and the question goes alone.
 ## Staying connected
 
 Socket Mode is reopened on a close or a `disconnect`. A connection can also
-die without closing, after the machine sleeps or the network drops, so a
-watchdog replaces it when nothing has arrived for `SLACK_SOCKET_IDLE_MS`
-(default 120000), or when its own timer fires far too late, which means the
-process was asleep. The new connection opens before the old one closes.
+die without closing, after the machine sleeps or the network drops. So the
+app sends the connection a WebSocket ping every quarter of
+`SLACK_SOCKET_IDLE_MS` (default 120000, so every 30 seconds), and Slack
+answers each with a pong. A watchdog replaces the connection when nothing has
+arrived for `SLACK_SOCKET_IDLE_MS`, not an event, a ping or a pong, or when
+its own timer fires far too late, which means the process was asleep. An
+idle workspace sends no events, so its pongs keep a healthy connection, and
+only a dead one is replaced. The new connection opens before the old one
+closes. The socket takes the proxy that the app's other calls to Slack take:
+the one `HTTPS_PROXY` names when `NODE_USE_ENV_PROXY` is set, except for a
+host `NO_PROXY` names.
 Failed attempts back off from one second to a minute, with jitter. After
 `SLACK_SOCKET_MAX_ATTEMPTS` failures in a row (default 10) the app exits with
 status 1, so a supervisor can restart it.

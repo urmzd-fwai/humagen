@@ -207,6 +207,38 @@ func TestAShadowGroupStartsNothing(t *testing.T) {
 	}
 }
 
+// A question no person answers, here one a dry run parks on, never gets an
+// inbox item, so the approval group in shadow decides nothing for it and
+// moves on. Waiting for the item held every approval event behind it until
+// the event was set aside.
+func TestAQuestionNoPersonAnswersDoesNotHoldTheApprovalGroup(t *testing.T) {
+	p, _, first := judged(t, selfApproving, allowed)
+	dispatch(t, p, platform.EventCallHeld, platform.DispatchShadow)
+	if _, err := p.SetApprovalMode(admin, first.Thread, threads.ApprovalAuto); err != nil {
+		t.Fatal(err)
+	}
+	dry, err := p.Converse(t.Context(), tenant, platform.Turn{ID: "api-dry", Agent: "lead", Text: "Check it", After: first.ID, Actor: event.Actor{ID: admin.Subject}, DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	await(t, p, dry.ID, runs.Parked)
+	within(t, "the approval group moved past the dry run's question", func() bool {
+		status, err := p.HousekeepingEvents(t.Context(), admin)
+		if err != nil {
+			return false
+		}
+		for _, e := range status {
+			if e.Key == platform.EventCallHeld && e.Group != nil {
+				return e.Group.Pending == 0 && len(e.Group.Dead) == 0
+			}
+		}
+		return false
+	})
+	if got := approvalRuns(p); len(got) != 0 {
+		t.Fatalf("%d approval runs for a dry run's question, want none", len(got))
+	}
+}
+
 // A redelivered event starts nothing new: at-least-once runs a job once.
 func TestARedeliveredEventStartsNothingNew(t *testing.T) {
 	p, c, second := heldInAuto(t, platform.DispatchBus, allowed, allowed)
@@ -304,7 +336,7 @@ func TestAnEventPastItsTriesIsDeadAndCommitted(t *testing.T) {
 		}
 		return false
 	})
-	if dead.Tries != 2 || dead.Type != event.TypeSessionStarted || !strings.Contains(dead.Error, "not reached") {
+	if dead.Tries != 2 || dead.Type != event.TypeSessionStarted || !strings.Contains(dead.Error, "no message yet") {
 		t.Fatalf("dead event = %+v", dead)
 	}
 	if err := p.SettleWorkspaceAlerts(t.Context(), tenant); err != nil {
@@ -332,6 +364,52 @@ func TestAnEventPastItsTriesIsDeadAndCommitted(t *testing.T) {
 	}
 	if err := p.RetryDeadEvent(t.Context(), admin, dead.ID); err == nil {
 		t.Fatal("an event no longer set aside was sent again")
+	}
+}
+
+// A session that is never named, such as a specialist's child session,
+// which is announced and never gets a message of its own, does not hold the
+// naming group: a session behind it is named at once. Waiting for its first
+// message held every naming event behind it for a minute.
+func TestASessionNamedByNothingDoesNotHoldTheNamingGroup(t *testing.T) {
+	var calls atomic.Int32
+	c := &cast{says: map[string][][]sdktypes.Delta{"lead": {say("Sure.")}}}
+	p := stage(t, c, platform.Config{Titler: func(string, string) platform.Titler {
+		return platform.TitlerFunc(func(context.Context, platform.TitleInput) (string, error) {
+			calls.Add(1)
+			return "Harbour festival budget", nil
+		})
+	}})
+	dispatch(t, p, platform.EventSessionStarted, platform.DispatchBus)
+	session := func(id string, s threads.SessionIdentity) threads.Thread {
+		return threads.Thread{ID: id, Title: "Untitled", TitleSource: threads.TitlePlaceholder, CreatedBy: admin.Subject,
+			Channel: "general", Visibility: threads.Private, Default: "lead", Agents: []string{"lead"}, Session: &s}
+	}
+	parent, err := p.Threads.Create(tenant, session("th-00000000000000e3", threads.SessionIdentity{Agent: "lead", Parent: "console://x"}), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.Threads.Post(tenant, parent.ID, threads.Message{By: admin.Subject, Text: "Review the festival plan"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// The specialist's session under it: announced, never posted to.
+	if _, err := p.Threads.Create(tenant, session("th-00000000000000e4", threads.SessionIdentity{Agent: "lead", Parent: parent.ID, Label: "specialist"}), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	th, err := p.Threads.Create(tenant, session("th-00000000000000e5", threads.SessionIdentity{Agent: "lead", Parent: "console://y"}), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.Threads.Post(tenant, th.ID, threads.Message{By: admin.Subject, Text: "Plan the spring harbour festival budget"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	within(t, "the session behind the child session was named", func() bool {
+		got, err := p.Threads.Get(tenant, th.ID)
+		return err == nil && got.Title == "Harbour festival budget"
+	})
+	child, err := p.Threads.Get(tenant, "th-00000000000000e4")
+	if err != nil || child.Title != "Untitled" {
+		t.Fatalf("the child session = %q, %v; want it left as it was", child.Title, err)
 	}
 }
 

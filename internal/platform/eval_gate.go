@@ -59,7 +59,11 @@ func (p *Platform) evaluateCandidate(ctx context.Context, tenant string, spec wi
 			if c.Trace == nil && (len(spec.Tools) > 0 || len(spec.Access.Spawn) > 0 || len(spec.Sources) > 0) {
 				return "", fmt.Errorf("agent %s requires an isolated tool replay runtime before its change can be evaluated", spec.Name)
 			}
-			options := slices.Concat(p.nativeOptions(), p.cfg.AgentOptions)
+			// A guarded deployment's candidate sends its tools as its runs
+			// would, a few and tool_search when they are many, so the guard
+			// reads its requests and the baseline, built here too, is
+			// measured the same way.
+			options := slices.Concat(p.nativeOptions(), p.cfg.AgentOptions, p.toolPolicyOptions())
 			if c.Trace != nil {
 				var replayErr error
 				engine, replayErr = c.Trace.Runtime(append(options, native.WithRetriever(retriever))...)

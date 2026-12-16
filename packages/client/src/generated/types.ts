@@ -6996,6 +6996,8 @@ export interface SessionIdentity {
   agent: string;
   parent: string;
   label?: string;
+  /** The platform verified an automation trigger when opening this session. */
+  automated?: boolean;
   /** The readable session alert that anchors this fix conversation. */
   source_alert?: string;
   /** The id of the image the session's tools run in. "" and "default" are the deployment's own. */

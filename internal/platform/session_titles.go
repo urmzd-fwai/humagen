@@ -166,9 +166,16 @@ const (
 // a session listed on its own, with its placeholder title, and text that
 // says enough.
 func startNameable(th threads.Thread, text string) bool {
+	return nameableAtStart(th) && !thinTitle(text)
+}
+
+// nameableAtStart reports whether a session may be named as it starts,
+// whatever its first message says: a session listed on its own, with its
+// placeholder title.
+func nameableAtStart(th threads.Thread) bool {
 	// A child session is not listed on its own, so it is not named.
 	child := th.Session != nil && th.Session.Parent != "" && !strings.Contains(th.Session.Parent, "://")
-	return th.Session != nil && !child && th.TitleSource == threads.TitlePlaceholder && !thinTitle(text)
+	return th.Session != nil && !child && th.TitleSource == threads.TitlePlaceholder
 }
 
 // nameIfNameable names a session from text in the background, when text

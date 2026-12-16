@@ -42,6 +42,9 @@ type approvalCase struct {
 	verdict  string
 	finding  string // a finding's severity, "" for none
 	summary  string
+	// atWrapUp submits the review in a tool call made at the turn's
+	// wrap-up step, the last step before its step limit.
+	atWrapUp bool
 }
 
 // githubID is the GitHub user ID of each login in these tests. A renamed
@@ -74,6 +77,24 @@ func postedEvent(t *testing.T, c approvalCase) string {
 
 // postedReview delivers c's review and returns the review GitHub was sent.
 func postedReview(t *testing.T, c approvalCase) transport.Review {
+	t.Helper()
+	review, _ := postedReviewAndRefusal(t, c)
+	return review
+}
+
+// approvalStage is c's platform, GitHub client, fake GitHub and the run
+// asked for the review, recorded, before anything is submitted.
+type approvalStage struct {
+	p      *Platform
+	client clients.Client
+	api    *transport.Fake
+	run    runs.Run
+	target address.Address
+	at     time.Time
+}
+
+// stageApproval sets up c up to its recorded run.
+func stageApproval(t *testing.T, c approvalCase) approvalStage {
 	t.Helper()
 	p, _, _, at := reviewFixture(t)
 	if _, err := p.Agents.Create(t.Context(), "t", wire.AgentSpec{Name: "gatekeeper", Provider: "offline", Model: "offline", SystemPrompt: "Review the change", Review: c.review}, "test"); err != nil {
@@ -141,6 +162,15 @@ func postedReview(t *testing.T, c approvalCase) transport.Review {
 			t.Fatal(err)
 		}
 	}
+	return approvalStage{p: p, client: client, api: api, run: run, target: target, at: at}
+}
+
+// postedReviewAndRefusal is postedReview with the refusal of an approve
+// the first submission met, "" for none.
+func postedReviewAndRefusal(t *testing.T, c approvalCase) (transport.Review, string) {
+	t.Helper()
+	st := stageApproval(t, c)
+	p, client, api, run, target, at := st.p, st.client, st.api, st.run, st.target, st.at
 	report := presentation.ReviewReport{Format: presentation.ReviewFormatV2, Title: "Review", Verdict: c.verdict, Summary: c.summary, Findings: []presentation.ReviewFinding{}}
 	if c.finding != "" {
 		report.Findings = append(report.Findings, presentation.ReviewFinding{ID: "f1", Severity: c.finding, Title: "Check input", Suggestion: "Validate input", Prompt: "Fix validation",
@@ -160,7 +190,16 @@ func postedReview(t *testing.T, c approvalCase) transport.Review {
 		t.Fatal(err)
 	}
 	_ = text
-	if _, err := submitAsTheModel(t, p, peer, run, report); err != nil {
+	var refusal string
+	submitIn := func(ctx context.Context) {
+		refusal, err = submitAsTheModelIn(ctx, p, peer, run, report)
+	}
+	if c.atWrapUp {
+		atWrapUpStep(t, submitIn)
+	} else {
+		submitIn(context.Background())
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := deliverAnswer(t, p, peer, run, target, at.Add(30*time.Second)); err != nil {
@@ -174,7 +213,7 @@ func postedReview(t *testing.T, c approvalCase) transport.Review {
 	if kept, _ := p.Runs.Get("t", run.ID); kept.Review == nil || kept.Review.Event != reviews[0].Review.Event || kept.Review.ID != reviews[0].Result.ID {
 		t.Fatalf("the run records %+v, posted %s", kept.Review, reviews[0].Review.Event)
 	}
-	return reviews[0].Review
+	return reviews[0].Review, refusal
 }
 
 // The host approves a clean review with green checks, and nothing else.

@@ -85,6 +85,7 @@ func TestARecordReadByIDIsTheRowItsListingShows(t *testing.T) {
 		want []string
 	}{
 		{"every session the reader reads", admin, platform.SessionQuery{}, []string{vault.ID, open.ID, child.ID}},
+		{"another administrator does not passively list private sessions", auth.Principal{Tenant: tenant, Subject: "other-admin", Kind: auth.User, Roles: []auth.Role{auth.Admin}}, platform.SessionQuery{Roots: true, Mine: true, IncludeShared: true}, nil},
 		{"their own roots", admin, platform.SessionQuery{Roots: true, Mine: true}, []string{vault.ID, open.ID}},
 		{"one project", admin, platform.SessionQuery{Project: "Vault"}, []string{vault.ID}},
 		{"one status", admin, platform.SessionQuery{Roots: true, Status: "done"}, []string{vault.ID, open.ID}},

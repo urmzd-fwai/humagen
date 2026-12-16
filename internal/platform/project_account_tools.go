@@ -92,7 +92,7 @@ func (p *Platform) projectAccountTools(ctx context.Context, req runtime.Request,
 	out := make([]sdktypes.Tool, 0, len(approved))
 	selectors := slices.Sorted(maps.Keys(accounts))
 	for _, tool := range approved {
-		def, err := mcptools.ApprovedDefinition("person-"+server.Name, tool, slog.New(slog.DiscardHandler))
+		def, err := mcptools.ApprovedDefinition(personProviderPrefix+server.Name, tool, slog.New(slog.DiscardHandler))
 		if err != nil {
 			return nil, "", err
 		}
@@ -184,7 +184,7 @@ func (t *projectAccountTool) ExecuteRich(ctx context.Context, args map[string]an
 		value, err := t.p.ConnectionAuth.CredentialToken(ctx, t.req.Tenant, t.person, t.server.OAuth, t.server.URL, cred.ID)
 		return mcptools.NewSecret(value), err
 	})
-	prov := toolprovider.Provider{Tenant: t.req.Tenant, Name: "person-" + t.server.Name, Transport: toolprovider.TransportHTTP, Endpoint: t.server.URL, CredentialScope: toolprovider.ScopePerson}
+	prov := toolprovider.Provider{Tenant: t.req.Tenant, Name: personProviderPrefix + t.server.Name, Transport: toolprovider.TransportHTTP, Endpoint: t.server.URL, CredentialScope: toolprovider.ScopePerson}
 	session, err := mcptools.Connect(ctx, prov,
 		mcptools.WithHTTPClient(t.p.personHTTPClient()),
 		mcptools.WithReviewedPersonalTools(t.server.Tools),

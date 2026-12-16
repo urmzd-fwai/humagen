@@ -77,7 +77,7 @@ One binary for Linux or macOS, with the web console and the Slack app inside. Fo
 | Requirement | Version |
 |-------------|---------|
 | Go | from [`go.mod`](go.mod) |
-| Node.js | 22.12+ or 24+ |
+| Node.js | 22.21+ or 24.5+ for the Slack app; 22.12+ or 24+ for the rest |
 | pnpm | from [`package.json`](package.json) |
 
 ```sh

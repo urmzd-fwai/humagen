@@ -341,9 +341,15 @@ func modelProviderKey(kind, name string, b spec.ModelBlock, keyOf KeyFunc, id *w
 		if err != nil {
 			return nil, fmt.Errorf("%w: agent %q: %w", native.ErrInvalid, s.Name, err)
 		}
-		r, err := retry.New(p, retry.DefaultConfig())
+		var r sdktypes.Provider
+		r, err = retry.New(p, retry.DefaultConfig())
 		if err != nil {
 			return nil, err
+		}
+		if guarded != nil {
+			// What the guard cannot inspect, or what is over its limit,
+			// is cut before it is sent, not refused after.
+			r = dataguard.Fit(r, fitWatch{w.protection})
 		}
 		return w.wrap(name, r), nil
 	}

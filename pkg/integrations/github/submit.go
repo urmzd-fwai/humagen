@@ -42,7 +42,10 @@ type Submitted struct {
 //
 //   - an approving verdict with a finding at or above the policy's
 //     block_on is refused with *ApproveRefused and posts nothing, so the
-//     agent reads why and submits again;
+//     agent reads why and submits again. A report the host marked
+//     StoppedAtStepLimit has no step left to submit again in: its verdict
+//     becomes comment instead, and the event follows from that;
+//   - a report marked StoppedAtStepLimit never approves;
 //   - an approving verdict the policy or the facts do not allow otherwise
 //     (checks not green, a draft, approve never) posts as a comment;
 //   - an approval posts only when the transport's MayApprove hook agrees,
@@ -81,11 +84,16 @@ func (c *Connector) submitter(cfg Config, pending *approvals, mayApprove bool) f
 			if err != nil {
 				return transport.Review{}, err
 			}
-			if !mayApprove {
+			if !mayApprove || report.StoppedAtStepLimit {
 				policy.Approve = "never"
 			}
 			if reason := presentation.ApproveBlocked(report, policy); reason != "" {
-				return transport.Review{}, &ApproveRefused{Reason: reason}
+				if !report.StoppedAtStepLimit {
+					return transport.Review{}, &ApproveRefused{Reason: reason}
+				}
+				// The agent submitted at its last step and cannot submit
+				// again, so the review posts rather than nothing.
+				report.Verdict = "comment"
 			}
 			review, err := presentation.NativeReview(report, files, presentation.TargetOf(v.Channel), policy, facts)
 			if err != nil {

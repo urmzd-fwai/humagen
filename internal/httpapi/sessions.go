@@ -163,6 +163,17 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, who auth.P
 		Parent: q.Get("parent"), Agent: q.Get("agent"), Project: q.Get("project"), Status: q.Get("status"),
 		Roots: q.Get("roots") == "true", Mine: q.Get("mine") == "true",
 	}
+	if q.Has("include_shared") {
+		if v := q.Get("include_shared"); v != "true" && v != "false" {
+			fail(w, 400, "include_shared is true or false")
+			return
+		}
+		query.IncludeShared = q.Get("include_shared") == "true"
+		if query.IncludeShared && (!query.Roots || !query.Mine) {
+			fail(w, 400, "include_shared requires roots=true and mine=true")
+			return
+		}
+	}
 	ids, named := namedIDs(w, r)
 	if !named {
 		return

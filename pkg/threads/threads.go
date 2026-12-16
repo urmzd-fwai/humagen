@@ -214,6 +214,9 @@ const (
 
 // SessionIdentity pins the agent and parent that own a session.
 type SessionIdentity struct {
+	// Automated records a verified automation trigger. Missing human identity
+	// alone does not establish that a session came from automation.
+	Automated   bool   `json:"automated,omitempty"`
 	Agent       string `json:"agent"`
 	Parent      string `json:"parent"`
 	Label       string `json:"label,omitempty"`
@@ -912,7 +915,7 @@ func (m Message) validate() error {
 // same reports whether two identities are equal.
 func (s *SessionIdentity) same(o SessionIdentity) bool {
 	return s.Agent == o.Agent && s.Parent == o.Parent && s.Label == o.Label && s.SourceAlert == o.SourceAlert &&
-		s.Image == o.Image && slices.Equal(s.Repos, o.Repos) && s.Workdir == o.Workdir && s.Side == o.Side
+		s.Image == o.Image && slices.Equal(s.Repos, o.Repos) && s.Workdir == o.Workdir && s.Side == o.Side && s.Automated == o.Automated
 }
 
 // Listener is the person an addressed thread listens to, and their mention

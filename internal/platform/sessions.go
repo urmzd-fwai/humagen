@@ -681,6 +681,8 @@ type sessionRow struct {
 type SessionQuery struct {
 	Parent, Agent, Project, Status string
 	Roots, Mine                    bool
+	// IncludeShared widens a personal root listing, never the reader's access.
+	IncludeShared bool
 }
 
 // selects reports whether a session's record is one the query keeps for the
@@ -693,7 +695,20 @@ func (q SessionQuery) selects(th threads.Thread, subject string) bool {
 	if q.Roots && threads.SessionParent(th.Session.Parent) {
 		return false
 	}
-	return !q.Mine || sessionOf(th, subject)
+	if !q.Mine || sessionOf(th, subject) {
+		return true
+	}
+	if !q.IncludeShared || !q.Roots || subject == "" {
+		return false
+	}
+	if th.Visibility == threads.Shared {
+		return true
+	}
+	return ownerlessAutomation(th)
+}
+
+func ownerlessAutomation(th threads.Thread) bool {
+	return th.Session != nil && th.Session.Automated && th.CreatedBy == "" && !slices.ContainsFunc(th.Participants, func(p threads.Participant) bool { return p.Kind == threads.Person })
 }
 
 // sessionSummary is one session at a glance, read on its own.
@@ -879,7 +894,7 @@ func (p *Platform) sessionRows(who auth.Principal, q SessionQuery) ([]sessionRow
 // membered reports whether a query's sessions are named by the membership
 // index: the reader's own, or one parent's.
 func (q SessionQuery) membered(subject string) bool {
-	return q.Parent != "" || q.Mine && subject != ""
+	return q.Parent != "" || q.Mine && !q.IncludeShared && subject != ""
 }
 
 // sessionHeads is the records of the sessions a query selects, in no order:
@@ -1121,7 +1136,7 @@ func (p *Platform) sessionsByActivity(who auth.Principal, q SessionQuery, limit 
 			return nil, "", err
 		}
 		for _, r := range rows {
-			if past(r) && (q.Status == "" || keptStatus(r, q.Status)) && seenSession(seer, r.head.ID) {
+			if past(r) && (q.Status == "" || keptStatus(r, q.Status)) && q.visible(seer, r) {
 				waiting = append(waiting, r)
 			}
 		}
@@ -1188,7 +1203,21 @@ func seenSession(seer *Seer, id string) bool {
 
 // seenSessions is the rows the seer's reader may read, in order.
 func seenSessions(seer *Seer, rows []sessionRow) []sessionRow {
-	return slices.DeleteFunc(rows, func(r sessionRow) bool { return !seenSession(seer, r.head.ID) })
+	return SessionQuery{}.visibleRows(seer, rows)
+}
+
+// Do not put other people's restricted channels in Recents through an
+// administrator exception. A verified ownerless review remains subject to
+// the regular permission and audit checks, as do the reader's own sessions.
+func (q SessionQuery) visible(seer *Seer, r sessionRow) bool {
+	if !seenSession(seer, r.head.ID) {
+		return false
+	}
+	return !q.IncludeShared || !seer.exceptional(r.head.ID) || sessionOf(r.head.Thread, seer.who.Subject) || ownerlessAutomation(r.head.Thread)
+}
+
+func (q SessionQuery) visibleRows(seer *Seer, rows []sessionRow) []sessionRow {
+	return slices.DeleteFunc(rows, func(r sessionRow) bool { return !q.visible(seer, r) })
 }
 
 // errReadUnrecorded refuses a listing whose reader was to be shown a session
@@ -1298,7 +1327,7 @@ func (p *Platform) SessionsByID(ctx context.Context, who auth.Principal, q Sessi
 			}
 		}
 	}
-	out, err := p.summarizeSessions(who, seenSessions(seer, rows), true)
+	out, err := p.summarizeSessions(who, q.visibleRows(seer, rows), true)
 	if err != nil {
 		return nil, err
 	}
@@ -1332,7 +1361,7 @@ func (p *Platform) SessionsPage(ctx context.Context, who auth.Principal, q Sessi
 		// a run that failed: what the index counts leaves the rest out
 		// before their turns are read.
 		rows = slices.DeleteFunc(rows, func(r sessionRow) bool { return !keptStatus(r, q.Status) })
-		all, err := p.summarizeSessions(who, seenSessions(seer, rows), true)
+		all, err := p.summarizeSessions(who, q.visibleRows(seer, rows), true)
 		if err != nil {
 			return nil, "", err
 		}
@@ -1362,7 +1391,7 @@ func (p *Platform) SessionsPage(ctx context.Context, who auth.Principal, q Sessi
 	picked := make([]sessionRow, 0, min(max(limit, 0), len(rows)-start))
 	more := false
 	for _, row := range rows[start:] {
-		if !seenSession(seer, row.head.ID) {
+		if !q.visible(seer, row) {
 			continue
 		}
 		if len(picked) >= limit {

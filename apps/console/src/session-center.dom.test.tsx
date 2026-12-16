@@ -397,7 +397,7 @@ test("a long alert list is drawn a page at a time, and an alert an address opens
   assert.equal(within(opened).getAllByRole("listitem").length, 81);
   assert.ok(screen.getByRole("button", { name: "Load More" }));
 });
-test("Sessions fetches mine roots, one card each, with nothing listed beneath a session", async () => {
+test("Sessions fetches personal and shared roots, one card each, with nothing listed beneath a session", async () => {
   net = stubFetch({
     "GET /api/v1/sessions": () => ({ sessions: [session("s_root")], next: "" }),
   });
@@ -407,7 +407,14 @@ test("Sessions fetches mine roots, one card each, with nothing listed beneath a 
   // What an agent did is inside the session, under its response: no second level here.
   assert.equal(screen.queryByRole("button", { name: /child/i }), null);
   assert.equal(screen.queryByText(/child sessions/i), null);
-  assert.ok(net.seen.some((r) => r.path.includes("roots=true") && r.path.includes("mine=true")));
+  assert.ok(
+    net.seen.some(
+      (r) =>
+        r.path.includes("roots=true") &&
+        r.path.includes("mine=true") &&
+        r.path.includes("include_shared=true"),
+    ),
+  );
   assert.ok(!net.seen.some((r) => r.path.includes("parent=")));
 });
 test("the main navigation has seven destinations, including Files, Projects and Automations, and one alert count", async () => {
@@ -550,6 +557,7 @@ test("Sessions reads again only the sessions the news names, with the page's fil
   assert.deepEqual(named[0]?.getAll("id"), ["s_done", "s_started"]);
   assert.equal(named[0]?.get("status"), "working");
   assert.equal(named[0]?.get("mine"), "true");
+  assert.equal(named[0]?.get("include_shared"), "true");
   view.rerender(page({ seq: 2, sessions: [], whole: true }));
   await waitFor(() => assert.equal(pages.length, 2));
 });

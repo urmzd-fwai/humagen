@@ -1,5 +1,89 @@
 # Changelog
 
+<!-- sr:release 0.305.2 -->
+## 0.305.2 (2026-12-16)
+
+### Bug Fixes
+
+- **evals**: defer a guarded eval's tools as a guarded run does (#939) ([9310d23](https://github.com/urmzd/humagen/commit/9310d23ed3a9739fd25213c8a06fce1af30c2016))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.305.1...v0.305.2)
+
+
+<!-- sr:release 0.305.1 -->
+## 0.305.1 (2026-12-16)
+
+### Bug Fixes
+
+- **guard**: send guarded runs a few tools and let them search for the rest (#937) ([25d25ef](https://github.com/urmzd/humagen/commit/25d25ef4f50f24cf5e03e03996ee167f50e7eebe))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.305.0...v0.305.1)
+
+
+<!-- sr:release 0.305.0 -->
+## 0.305.0 (2026-12-16)
+
+### Features
+
+- **platform**: give reviewers a wrap-up step to submit before the step limit (#935) ([d9da67d](https://github.com/urmzd/humagen/commit/d9da67d2629e9f793f9a4034c0e23b756e7e60da))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.304.3...v0.305.0)
+
+
+<!-- sr:release 0.304.3 -->
+## 0.304.3 (2026-12-16)
+
+### Bug Fixes
+
+- **guard**: fold older tool steps under the guard's text field limit (#936) ([28b7ae5](https://github.com/urmzd/humagen/commit/28b7ae567a8e1615b260b69bd4109250173e9e47))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.304.2...v0.304.3)
+
+
+<!-- sr:release 0.304.2 -->
+## 0.304.2 (2026-12-16)
+
+### Bug Fixes
+
+- **slack**: require a Node version whose global agent honors the env proxy (#934) ([8eb569b](https://github.com/urmzd/humagen/commit/8eb569babb95ee684e5fd23187746263d122b474))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.304.1...v0.304.2)
+
+
+<!-- sr:release 0.304.1 -->
+## 0.304.1 (2026-12-16)
+
+### Bug Fixes
+
+- **guard**: keep guarded runs under the size limit and explain refusals (#929) ([92b2707](https://github.com/urmzd/humagen/commit/92b270788fdd09f990c4912a1ae7e250b0e8e7d9))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.304.0...v0.304.1)
+
+
+<!-- sr:release 0.303.2 -->
+## 0.303.2 (2026-12-16)
+
+### Bug Fixes
+
+- **platform**: wait for the run index, share a run's wait place, name missing sessions (#919) ([a86e497](https://github.com/urmzd/humagen/commit/a86e4979bb2579c567ed0251aca146dbccf7bdc5))
+
+### Misc
+
+- **slack**: prove a person's plugins work in their own Slack DM only (#930) ([63d655a](https://github.com/urmzd/humagen/commit/63d655a049e288d8d34078ab39006bd7ec75666c))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.303.1...v0.303.2)
+
+
+<!-- sr:release 0.303.0 -->
+## 0.303.0 (2026-12-16)
+
+### Features
+
+- **slack**: turn on Slack's MCP server in the app manifest for slack-mcp (#918) ([102680b](https://github.com/urmzd/humagen/commit/102680b3e51bce75464e46118587a61f20c17136))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.302.0...v0.303.0)
+
+
 <!-- sr:release 0.302.0 -->
 ## 0.302.0 (2026-12-16)
 
