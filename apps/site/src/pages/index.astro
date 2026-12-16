@@ -65,7 +65,7 @@ const chapters = journey.chapters.map((chapter) => ({
         </div>
         <div class="essay-player">
           <video class="essay-film" controls playsinline preload="none" width="1460" height="1386"
-            poster="/demo/essay.png" src="/demo/essay.mp4" aria-label="An editor requests and revises a short essay in Humagen" aria-describedby="film-note">
+            poster="/demo/essay.png" src="/demo/essay.mp4" aria-label="An editor requests and revises a short essay in Humagen" aria-describedby="film-note draft-description ending-description">
             <a href="/demo/essay.mp4">Download the video</a>
           </video>
           <button type="button" hidden class={primaryButton} aria-label="Play the essay demo">Play demo · 0:30</button>
@@ -73,7 +73,6 @@ const chapters = journey.chapters.map((chapter) => ({
         <div class="essay-notes">
           <p id="film-note">{demo.setup}</p>
           <div class="landing-actions landing-caption-links">
-            <a class="site-link" href="#transcript">Read transcript</a>
             <a class="site-link" href="/demo/essay.mp4">Full-size video</a>
             <a class="site-link" href="/demo/essay.gif">View GIF</a>
           </div>
@@ -95,7 +94,7 @@ const chapters = journey.chapters.map((chapter) => ({
                 </a>
               </nav>
               <h2 id={`${id}-title`} class="humagen-display" tabindex="-1">{title}</h2>
-              <p>{body}</p>
+              <p id={`${id}-description`}>{body}</p>
             </div>
             <figure class="landing-figure">
               <a class="tour-zoom" href={light.wide.src} aria-label={`Enlarge screenshot: ${title}`} data-title={title}>
@@ -156,11 +155,6 @@ const chapters = journey.chapters.map((chapter) => ({
           </div>
         </div>
       </div>
-    </section>
-    <section id="transcript" tabindex="-1" class="demo-transcript" aria-labelledby="transcript-title">
-      <h2 id="transcript-title">Demo transcript</h2>
-      {demo.transcript.map(({speaker, text}) => <div><h3>{speaker}</h3><p>{text}</p></div>)}
-      <a class="site-link" href="#request">Back to the demo</a>
     </section>
   </div>
   <dialog class="tour-viewer" aria-labelledby="viewer-heading">

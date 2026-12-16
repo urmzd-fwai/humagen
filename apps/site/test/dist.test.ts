@@ -140,7 +140,9 @@ test("the hero opens the recorded demo and leaves documentation in the header", 
   assert.equal(intro.match(/<a /g)?.length, 1);
   assert.match(home, /<header[\s\S]*?>Docs<\/a>/);
   assert.match(home, /<video [^>]*controls/);
-  assert.ok(home.includes('id="transcript"'));
+  assert.doesNotMatch(home, /transcript|Read the conversation|@essayist Write/i);
+  assert.match(home, /href="#ending">See the revised ending/);
+  assert.match(home, /id="ending"/);
   for (const ext of ["mp4", "png", "gif"]) {
     const path = `demo/essay.${ext}`;
     assert.ok(home.includes(`"/${path}"`));

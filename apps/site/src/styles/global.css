@@ -689,7 +689,7 @@ html:has(.tour-viewer[open]) { overflow: hidden; }
   inline-size: 100%;
 }
 
-.workspace-guide, .demo-transcript {
+.workspace-guide {
   display: grid;
   gap: 1.25rem;
   max-width: 62ch;
@@ -697,25 +697,8 @@ html:has(.tour-viewer[open]) { overflow: hidden; }
   line-height: 1.6;
 }
 
-.workspace-guide h3, .demo-transcript h3 {
+.workspace-guide h3 {
   font-weight: 600;
-}
-
-.demo-transcript {
-  margin-inline: auto;
-  padding: 3rem 1.25rem 5rem;
-  scroll-snap-align: start;
-}
-
-.demo-transcript h2 {
-  font-size: 2rem;
-  font-weight: 600;
-  letter-spacing: -0.04em;
-}
-
-.demo-transcript p {
-  white-space: pre-line;
-  margin-block-start: 0.5rem;
 }
 
 @media (min-width: 48rem) {

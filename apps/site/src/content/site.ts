@@ -92,24 +92,6 @@ export const demo = {
   body: "Pick Essayist, describe a story for the library newsletter and watch the draft take shape. Want a different ending? Ask in the same conversation.",
   setup:
     "We joined two takes from one chat and shortened the second wait. Actual response times vary. Apple’s on-device model streamed both replies through a custom adapter. The notes are fictional.",
-  transcript: [
-    {
-      speaker: "Editor",
-      text: "@essayist Write a short essay for our library newsletter about the value of passing on a skill. Open with this scene: a retired tailor teaches a student to mend a coat. End with the student teaching someone else. Aim for 120 words.",
-    },
-    {
-      speaker: "Essayist",
-      text: 'A retired tailor leans over his workbench, brushing a stray thread from a coat. He looks up at his young apprentice, who is staring at him with wide eyes.\n\n"You\'re going to have to learn how to mend a coat," he says. "Not just fix it, but make it better. That\'s the real art of tailoring."\n\nThe apprentice nods, taking the coat from the tailor\'s hands. He studies the seam, then starts to work, carefully stitching and mending. The tailor watches, his eyes filled with pride.\n\nAs the apprentice finishes, he hands the coat back to the tailor. The tailor smiles, impressed by his work.\n\n"You\'ve got a good eye for detail," he says. "I\'m glad I could teach you this."\n\nThe apprentice beams, ready to pass on his own skills to the next generation.',
-    },
-    {
-      speaker: "Editor",
-      text: "Rewrite only the final paragraph. Show the apprentice teaching a child to sew on a button. End with a line of dialogue. Keep it under 50 words.",
-    },
-    {
-      speaker: "Essayist",
-      text: 'A child peers over the apprentice\'s shoulder.\n\n"Now, hold the button steady, and push the needle through."\n\nThe apprentice deftly pushes the needle through, securing the button. The child beams with pride. \n\n"I\'m ready for my first project," the child declares.',
-    },
-  ],
 };
 
 export const journey = {
@@ -122,7 +104,7 @@ export const journey = {
       alt: "Essayist’s first draft ends with the apprentice ready to teach someone else.",
       outcome: "The first draft stops one scene too soon.",
       caption: "The apprentice is ready to teach. We never see it happen.",
-      links: [{ label: "Read the conversation", href: "#transcript" }],
+      links: [{ label: "See the revised ending", href: "#ending" }],
     },
     {
       id: "ending",

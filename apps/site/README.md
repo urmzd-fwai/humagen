@@ -20,7 +20,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="showcase/demo-dark.png">
-    <img src="showcase/demo-light.png" alt="The newsletter demo with its video player and transcript link" width="80%">
+    <img src="showcase/demo-light.png" alt="The newsletter demo with its video player" width="80%">
   </picture>
 </p>
 <p align="center"><em>The homepage preview in Chrome at 1280 × 800, light and dark.</em></p>
@@ -33,7 +33,7 @@
 - **Social previews drawn at build time.** Each page gets a 1200 × 630 card from its copy, the Humagen mark and the console's tokens.
 - **Agent ready.** `/llms.txt` is the same content in plain text, generated from the content module.
 - **The console's design system,** imported rather than copied: tokens, type, icons and buttons.
-- **No client framework.** The opening is the console's own MarkIntro act, in CSS. The visitor starts the silent film. The draft and the revised ending open at full size. The transcript includes both prompts and both replies.
+- **No client framework.** The opening is the console's own MarkIntro act, in CSS. The visitor starts the silent film. The draft and the revised ending open at full size. The [recording reference](showcase/recording.md) keeps both prompts and replies outside the website.
 
 ## Installation
 
@@ -77,10 +77,10 @@ A custom loopback adapter passed text to Apple Foundation Models through `System
 The adapter was specific to the recording. Humagen used its OpenAI-compatible provider interface.
 
 1. Use a clean local workspace and a compatible streaming provider. Set up a text-only agent named `essayist`.
-2. Record both prompts in `demo.transcript` from `src/content/site.ts`. Use synthetic inputs. Check the saved replies against the stream.
+2. Record both prompts in [the recording reference](showcase/recording.md). Use synthetic inputs. Check the saved replies against the stream.
 3. Capture the draft and ending message articles at 730 and 390 CSS pixels, both themes, at 2x density.
 4. Replace the corresponding images under `src/assets/demo`. Export the film, poster and looping GIF under `public/demo`.
-5. Update the transcript, provider disclosure, word counts, duration and captions to match the new recording. Check the rendered page.
+5. Update the recording reference, provider disclosure, word counts, duration and captions to match the new recording. Check the rendered page.
 
 The older `make showcase` command records a different release handoff.
 
