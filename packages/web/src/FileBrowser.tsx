@@ -94,18 +94,20 @@ export function FileBrowser({
           aria-label={label}
           className="min-w-0 border-b border-border bg-card/40 p-2 @2xl/files:border-b-0 @2xl/files:border-r"
         >
-          <Button
-            variant="ghost"
-            className="w-full justify-start @2xl/files:hidden"
-            aria-label={label}
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            onClick={() => setOpen(true)}
-          >
-            <FileIcon size={16} />
-            <span className="min-w-0 truncate">{labels?.[selected] ?? selected}</span>
-          </Button>
-          {!open && <div className="hidden @2xl/files:block">{branch(root)}</div>}
+          {selected && (
+            <Button
+              variant="ghost"
+              className="w-full justify-start @2xl/files:hidden"
+              aria-label={label}
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              onClick={() => setOpen(true)}
+            >
+              <FileIcon size={16} />
+              <span className="min-w-0 truncate">{labels?.[selected] ?? selected}</span>
+            </Button>
+          )}
+          {!open && <div className={selected ? "hidden @2xl/files:block" : ""}>{branch(root)}</div>}
         </nav>
         <div className="min-w-0">{children}</div>
       </div>

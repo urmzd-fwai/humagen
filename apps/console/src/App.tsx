@@ -289,9 +289,8 @@ export const BUILTIN_ANALYST = "humagen-analyst";
 /** The helper that builds agents with you: the entry agent, which took over from the builder. */
 export const BUILTIN_BUILDER = "humagen";
 
-/** Whether the window is narrow enough that the sidebar is a drawer. */
-function useNarrow(): boolean {
-  const query = `(max-width: ${DRAWER_BELOW - 1}px)`;
+/** Keep layout choices in sync when the window crosses a breakpoint. */
+function useMedia(query: string): boolean {
   const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
     const media = window.matchMedia(query);
@@ -502,7 +501,16 @@ function Console({
       }
       return !was;
     });
-  const narrow = useNarrow();
+  const narrow = useMedia(`(max-width: ${DRAWER_BELOW - 1}px)`);
+  // Borrow space for the pane without changing the saved sidebar preference.
+  const smallDock = useMedia("(min-width: 1024px) and (max-width: 1103px)");
+  const sessionPane =
+    route.page === "conversation" && (route.panel === "details" || route.panel === "workspace");
+  const temporaryRail = sessionPane && smallDock;
+  const [railOpen, setRailOpen] = useState(false);
+  useEffect(() => {
+    if (!temporaryRail) setRailOpen(false);
+  }, [temporaryRail]);
   const [phoneBar, setPhoneBar] = useState<HTMLDivElement | null>(null);
   const [hubActions, setHubActions] = useState<HTMLDivElement | null>(null);
   const hub = workspaceHub(route);
@@ -947,14 +955,17 @@ function Console({
 
   return (
     <Shared profiles={profileOf} marks={marksHere}>
-      <div className="humagen-shell flex h-full min-h-0 overflow-hidden text-aui-fg">
+      <div
+        data-session-pane={sessionPane || undefined}
+        className="humagen-shell flex h-full min-h-0 overflow-hidden text-aui-fg"
+      >
         <Sidebar
           sessionMode
           changes={sessionNews}
           sessionAlerts={attention.alerts}
-          open={open}
+          open={temporaryRail ? railOpen : open}
           drawer={drawer}
-          onToggle={toggle}
+          onToggle={temporaryRail ? () => setRailOpen((was) => !was) : toggle}
           route={route}
           go={navigate}
           me={me}
@@ -1021,6 +1032,7 @@ function Console({
         </Presence>
         <main
           ref={content}
+          data-side-conversation={sessionPane || undefined}
           data-arriving={arrived ? undefined : ""}
           // Under an open drawer the page can be neither reached nor scrolled.
           inert={drawer || undefined}

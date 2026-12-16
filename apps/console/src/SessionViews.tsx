@@ -196,6 +196,7 @@ export function SessionViews({
     // biome-ignore lint/a11y/useSemanticElements: a fieldset would restyle the header; the group names the controls
     <div
       ref={group}
+      data-session-switcher={compact ? "folded" : "wide"}
       role="group"
       aria-label={words.views}
       className="relative flex items-center gap-0.5"
@@ -224,25 +225,26 @@ export function SessionViews({
         <ListChecksIcon size={18} />
         {!!progress?.open && <span className="text-aui-xs tabular-nums">{progress.open}</span>}
       </button>
-      {PRIMARY_VIEWS.filter(shows).map((v) => {
-        const Mark = icon[v];
-        return (
-          <button
-            key={v}
-            type="button"
-            data-session-view={v}
-            className={`${headerIcon} @max-[32.5rem]/conversation:hidden max-md:hidden aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent`}
-            aria-label={words.view[v]}
-            title={disabled[v] ?? words.view[v]}
-            aria-description={disabled[v]}
-            aria-disabled={disabled[v] ? true : undefined}
-            aria-pressed={active === v}
-            onClick={() => toggle(v)}
-          >
-            <Mark size={18} />
-          </button>
-        );
-      })}
+      {!compact &&
+        PRIMARY_VIEWS.filter(shows).map((v) => {
+          const Mark = icon[v];
+          return (
+            <button
+              key={v}
+              type="button"
+              data-session-view={v}
+              className={`${headerIcon} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent`}
+              aria-label={words.view[v]}
+              title={disabled[v] ?? words.view[v]}
+              aria-description={disabled[v]}
+              aria-disabled={disabled[v] ? true : undefined}
+              aria-pressed={active === v}
+              onClick={() => toggle(v)}
+            >
+              <Mark size={18} />
+            </button>
+          );
+        })}
       {phoneMenu ? (
         phoneMenu(viewRows)
       ) : (

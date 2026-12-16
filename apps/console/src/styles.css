@@ -774,6 +774,39 @@ details[open] > :not(summary) {
     flex-shrink: 0;
   }
   .humagen-inspector-dock > .humagen-inspector[data-wide] { width: min(44rem, 42vw); }
+  /* The dock is a portal sibling. Use the header's actual fold state, including
+     after resizing the sidebar. A sheet or expanded inspector owns its switcher. */
+  .humagen-shell:has([data-session-switcher="wide"]) .humagen-inspector:not([data-expanded]) .humagen-bench-strip {
+    display: none;
+  }
+  .humagen-shell[data-session-pane] {
+    --conversation-floor: calc(30rem + 0.5rem + 2px);
+  }
+  .humagen-shell[data-session-pane] > .humagen-sidebar {
+    max-width: calc(100% - var(--conversation-floor) - 19rem);
+  }
+  .humagen-shell[data-session-pane] > .humagen-content { min-width: var(--conversation-floor); }
+  .humagen-shell[data-session-pane] > .humagen-inspector-dock { flex-shrink: 1; }
+  .humagen-shell[data-session-pane] > .humagen-inspector-dock > .humagen-inspector {
+    width: 100%;
+    max-width: none;
+    container: session-pane / inline-size;
+  }
+  .humagen-shell:has(.humagen-inspector-dock > [data-expanded][open]) > [data-side-conversation] {
+    display: none;
+  }
+  .humagen-inspector[data-expanded]:not([data-fill]) .aui-scroll > .min-h-full {
+    max-width: 56rem;
+    margin-inline: auto;
+  }
+  @container session-pane (width < 23rem) {
+    .humagen-bench-strip [role="tab"] { padding-inline: 0.5rem; font-size: 0.875rem; }
+    .humagen-bench-strip [role="tab"] > [aria-hidden] { display: none; }
+  }
+  @container session-pane (width < 42rem) {
+    [data-workspace-split-toggle], [data-slot="workspace-split"] > :nth-child(2) { display: none; }
+    [data-slot="workspace-split"] { grid-template-columns: minmax(0, 1fr); }
+  }
   /* Expanded, the Workspace pane fills the page beside the sidebar. */
   .humagen-inspector-dock:has(> .humagen-inspector[data-expanded][open]) { width: 100%; flex-shrink: 1; }
   .humagen-inspector-dock > .humagen-inspector[data-expanded] { width: 100%; max-width: none; }

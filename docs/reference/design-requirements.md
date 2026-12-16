@@ -29,7 +29,7 @@ planned collections, browser, protocol and improvement work from this UI pass.
 | DES-096 | Controls of one kind look one way on every screen of the console: a menu's button carries no arrow beside its words (a session's title), the + menu contains Approval mode on New and in a session, the + menu leaves out the image row where runs are not sandboxed, every setting is named in body text with its hint in secondary text, a session's header on a phone keeps its title and two controls with People & Access under ⋯, a list on a phone says when in the fewest characters so the name keeps its width, and New's mark stands above its question on the composer's center line | Implemented: `SessionActions.tsx` (no arrow beside the title), `SettingsMenu.tsx` and `Plus.tsx` (the approval mode), `noImages` in `SettingsMenu.tsx`, `HomePage.tsx` (the mark above the question), `PhoneFolded` in `SessionViews.tsx` and `ConversationShell.tsx`, `settingName` and `settingHint` in `SettingsFormRow.tsx` (Profile, Notifications, Appearance and the workspace router rows), the Updated column in `Projects.tsx`. Evidence: `session-context-panel.dom.test.tsx` and `projects.test.tsx`; before and after captures at 1280, 390 and 320 wide, light and dark, described in the pull request. The owner's call on 2026-12-02: "I hate how the arrows look (drop down)". The Sessions list's Updated column (`SessionCenter.tsx`) was deferred. PR #575 is closed. The + menu shows Approval mode and Talk Live as inline radios. Workspace shows one list with the coordinator, approval, and automation settings first. [Live comparisons](../plans/humagen-side-by-side/README.md#live-comparison). Dropdowns carry no arrow either: `SelectTrigger` and `NativeSelect` in renderweb and `Menu` in `ui.tsx` (DES-160). |
 | DES-080 | A transcript says why work failed and what to do next: a failed turn is one callout (a thin edge and tint in its tone, no title or icon) whose first line is the cause in plain words from the run's real error, then its tries, when, and the alert it opened, each try with its time and error behind Show Details with Copy, Retry only for someone who may retry (who may is said to anyone else), and ⋯ with Report Issue (a bug in the project's action items), Copy Details, Open Run and Mark Alert Done; while the runtime tries again it says which try, and a turn that worked after failed tries is one quiet line; a failed step or delegated run shows its error's first line with Show Details, the failed count opens the steps at the failures, a failed call that a later call in the turn recovered (the same tool at the same target, or a repository read narrowed to one of its items; never a different write) is said quietly as retried rather than failed, a failed delegated run offers Retry, a connection the run needed is a card with Connect, GitHub pull requests, issues and commits in an answer are chips, and an open run of steps is a card with each call's input as a table, a command with Copy and a running step's live time | Implemented: `StatusCallout` and `TurnCallout` in `packages/web/src/StatusCallout.tsx`, `failureLine` and `tryOf` in `packages/adapter/src/run.ts`, `useFailureCard` and `retryChains` in `apps/console/src/FailureCard.tsx`, `POST /api/v1/runs/{id}/retry` and `POST /api/v1/runs/{id}/report` (`internal/httpapi/run_failure.go`, `runs.Report`), bugs with Mark Done in `ProjectActionItems.tsx`; `StepGroup`, `ToolRow`, `Elapsed` and `WorkingMark` in `packages/web/src/WorkSteps.tsx`; `AgentCall` and `ConnectCards` in `packages/web/src/AgentMessage.tsx`; `packages/renderweb/src/github-refs.tsx`; `ActionId.retryCall`, handled in `Room.tsx`; `needs_connection` on a run (`pkg/runs/connections.go`, recorded by `noteConnectionNeed` in `internal/platform/connection_need.go` when a tool group needs the person's own credential); `Task.startedAt` from the adapter. `recoveredCalls` in `packages/core/src/command.ts`. Evidence: `alerts-transcript.dom.test.tsx` (the callout's alert, Report Issue, retry chains and who may retry), `room.dom.test.tsx`, adapter `run.test.ts` (causes, lines and tries), `TestAFailedTurnIsReportedOnceAsABugInItsProjectsActionItems`, `TestAFailedTurnIsRetriedInItsConversationOnlyByWhomTheInboxAllows`, `TestRunTriesMatchTheConsole`, live captures in PR #832; `transcript.dom.test.tsx`, `timeline.dom.test.tsx`, `workspace.dom.test.tsx`, core `command.test.ts`, components `timeline.test.ts` and `work.test.ts`, adapter `fold.test.ts` and `run.test.ts`, `TestARunRecordsEachConnectionItNeededOnceWithinBounds`, `TestAToolGroupWithoutThePersonsConnectionIsRecordedOnTheRunAndItsTurn`, `TestOtherExpansionFailuresNameNoConnection`; before and after captures of `transcript-gallery.html` at 1280x800 and 390x844, light and dark (`scripts/screens/transcript.ts`). Not built: Retry on a single tool call (no route runs one call again), a pull request's state and checks on its chip, and a connection named only in the agent's words. Not seen: a live run that records `needs_connection`, and `pnpm validate:slack`. |
 | DES-082 | A project's page is a chat landing page: one surface with a trail back to Projects and its menu at the top, its title and one-line description, and the conversation's floating composer pinned at the bottom. A project with no sessions leads with its setup as steps to get started, each done or not, with how many are done; once it has sessions it leads with Recents, and the setup is a summary beside them, folded above them on a phone. Setup and Recents are plain rows on hairlines, never boxed cards or "No ..." lines | Implemented: `ProjectPage`, `Setup`, `SetupRow`, `Recents` (`apps/console/src/Projects.tsx`), `ComposerDock` and `useComposerDock` shared with `Thread` (`packages/web/src/Thread.tsx`). Evidence: `projects.dom.test.tsx`; before and after captures at 1280x800 and 390x844, light and dark, on the pull request. |
-| DES-080 | A session has one panel, reached from its header, that shows where it runs, how full its context is, the connectors it may reach, what it made and what it changed, and each row opens the view it names; the header opens the workbench's views directly and the rest from More Views, and its title is the session's menu | Implemented: `SessionViews.tsx` (Details, Terminal, Changes, Browser and Files in the header; Artifacts, Side Chat ⌘;, Search ⌘⇧F, Background Tasks and Progress in More Views; on a phone all of them in More Views), `SessionSections.tsx` and `sessionContext.ts` (Environment, Context, Connectors, Changes), the title menu with Rename in place (`SessionActions.tsx`), the meta line said once (`SessionPlace.tsx`), and session titles without a leading mention, retitled after a greeting (`runs.SessionTitle`, `runs.Greeting`). No new route: the panel reads `GET /api/v1/sessions/{id}/sandboxes`, `GET /api/v1/me/credentials`, `GET /api/v1/github/pull` and each run's usage. Evidence: `session-context-panel.dom.test.tsx`, `TestSessionTitle*`, `TestGreeting`; before and after captures at 1280x800 and 390x844, light and dark, against a docker sandbox. |
+| DES-080 | A session has one panel, reached from its header, that shows where it runs, how full its context is, the connectors it may reach, what it made and what it changed, and only actionable rows open another view; the header opens the workbench's views directly and the rest from More Views, and its title is the session's menu | Implemented: `SessionViews.tsx` (Details, Files, Changes, Terminal and Browser in the header, Artifacts and session-specific Background Tasks in More Views), `SessionSections.tsx` and `sessionContext.ts` (Environment, Context, Connectors, Changes), the title menu with Rename in place (`SessionActions.tsx`), the meta line said once (`SessionPlace.tsx`), and session titles without a leading mention, retitled after a greeting (`runs.SessionTitle`, `runs.Greeting`). No new route: the panel reads `GET /api/v1/sessions/{id}/sandboxes`, `GET /api/v1/me/credentials`, `GET /api/v1/github/pull` and each run's usage. Evidence: `session-context-panel.dom.test.tsx`, `TestSessionTitle*`, `TestGreeting`; before and after captures at 1280x800 and 390x844, light and dark, against a docker sandbox. |
 | DES-080 | A conversation is one surface with the composer floating over it, on a named z-index scale, and Stop works at two levels: the composer stops everything in the session, each running agent, call to another agent, step and background task stops from its own row; the composer's + menu holds approval. Workbench shows who coordinates. Its footer holds a usage bar that opens the session's usage and the limits that hold it | Implemented: `Thread` `footer` (`packages/web/src/Thread.tsx`), the `--aui-z-*` scale (`packages/renderweb/src/theme.css`), `ItemStopControl` and `ItemStopsContext` (renderweb `stop.tsx`, `meta.tsx`), `Composer` `stopAll` and `footer`, `stops.tsx`, `SessionUsage.tsx`, `GET /api/v1/sessions/{id}/usage` (`internal/platform/session_usage.go`). Evidence: `composer-overlay.dom.test.tsx`, `TestThreadUsage*` and `foldUsage` tests; before and after captures at 1280x800 and 390x844, light and dark, on PR #474. Not done: Run in Background for a call already running (the runtime starts a call in the background only when the model asks, with `background: true`); a real iOS keyboard. |
 | DES-080 | A conversation is one surface with the composer floating over it, on a named z-index scale, and Stop works at two levels: the composer stops everything in the session, each running agent, call to another agent, step and background task stops from its own row; the composer's + menu holds approval. Workbench shows who coordinates. Its footer holds a usage bar that opens the session's usage and the limits that hold it | Implemented: `Thread` `footer` (`packages/web/src/Thread.tsx`), the `--aui-z-*` scale (`packages/renderweb/src/theme.css`), `ItemStopControl` and `ItemStopsContext` (renderweb `stop.tsx`, `meta.tsx`), `Composer` `stopAll` and `footer`, `stops.tsx`, `SessionUsage.tsx`, `GET /api/v1/sessions/{id}/usage` (`internal/platform/session_usage.go`). Evidence: `composer-overlay.dom.test.tsx`, `TestThreadUsage*` and `foldUsage` tests; before and after captures at 1280x800 and 390x844, light and dark, on PR #474. Not done: Run in Background for a call already running (the runtime starts a call in the background only when the model asks, with `background: true`); a real iOS keyboard. |
 | DES-077 | Background work asked in Slack reports back where it was asked: a watch that fires or runs out, a goal or task that ends, and `notify` reply once in the app's Slack thread that asked, naming the person, with the result's one line and Open Session; anywhere else, or when a run behind it read private context, the person is told in their direct messages; work someone stopped tells nobody | Implemented: `SurfaceNoticesFor` forwards `result` notices only for background work and `notify` (`internal/platform/background_report.go`), with `reply_in` on the event stream (`InboxNotice.reply_in`, `InboxNoticeReply`); the Slack app's `report` in `app.tsx`. Evidence: `TestBackgroundWorkAskedInSlackRepliesInTheThread`, `TestABackgroundResultFromPrivateContextIsSentToThePersonAlone`, `TestBackgroundWorkAskedElsewhereIsSentToTheirDirectMessages`, and the three background tests in `apps/slack/src/dm.test.tsx`. Not yet seen in a live Slack workspace. |
@@ -49,7 +49,7 @@ planned collections, browser, protocol and improvement work from this UI pass.
 | DES-087 | The composer is flat: the AI notice is in the middle of the footer row, the sentence is the link to the terms, messages that wait show greyed at the end of the conversation with Send now, and the box keeps its placeholder while agents work | Implemented: `NoticeSlotContext` and `queuePlace` in `Composer.tsx`, `ComposerFooter` in `SessionUsage.tsx`, `QueuedMessages` in `packages/web`, `.humagen-composer-footer` in `styles.css`; `composer-notice.dom.test.tsx`, `queued-messages.dom.test.tsx` and `composer-overlay.dom.test.tsx` pass; checked in the browser in a session and on Home, light and dark, at 1280 and 390 wide, with a real run and two waiting messages |
 | DES-085 | Under every composer, one line says the product is AI and can make mistakes, with a Terms link when the workspace's branding names a page of terms | Implemented: `AiNotice` in `Composer.tsx`, `branding.terms_url` in `pkg/spec`, `terms_url` on `GET /api/v1/branding`; `composer-notice.dom.test.tsx`, `pkg/spec` and `internal/httpapi` tests pass; checked in the browser on Home and in a session, light and dark, at 1280 and 390 wide, with and without a terms address |
 | DES-079 | Auto answers questions: in a session set to Auto, the approval agent also answers a question an agent asks a person when the session already settles it, as the person who chose it, and hands them the rest. Two modes, Ask and Auto; Run and Answer folded into Auto | Implemented: `threads.ApprovalAuto` and `threads.ApprovalModeOf`, which reads a stored `decide` as `auto` (`pkg/threads/approval.go`), `internal/platform/approval_questions.go`, the `answer` field and `DescribeQuestion` in `pkg/approve`, `PUT /api/v1/sessions/{id}/approval` with `auto` (`decide` still taken as `auto`), the Ask and Auto menu in `ApprovalToggle.tsx`, and the judgement on a question's card (`ClarificationCard`). Evidence: `TestAutoAnswersAChoiceTheSessionSettles`, `TestAutoAnswersAReply`, `TestWhatAutoDoesNotSettleWaitsForAPerson`, `TestAutoNeverAnswersForSomeoneElse`, `TestAutoLeavesWhatSomeoneElseAskedFor`, `TestAskLeavesQuestionsForAPerson`, `TestDecideIsTakenAsAuto`, `TestAutoIsAModeAPersonChooses`, `TestApprovalModeIsSetOnItsOwnAndKept`, `TestStoredApprovalModesReadAsAuto`, `TestAQuestionsAnswerIsReadBesideTheDecision`; `approval-toggle.dom.test.tsx`, `ui.test.tsx`. Not run: `pnpm validate:slack` (needs the Slack bench) and a screen check in a running console. |
-| DES-076 | A session's Details pane is a workbench of tabs, and what a person does by hand in one goes with their next message | Implemented: the tab registry (`workbench.ts`), the pane (`Workbench.tsx`), six tab addresses (`?panel=details&bench=`), and the record, list and fold of what was done by hand (`human-activity.ts`, `humanActivity.tsx`). All six tabs are built: Details, Browser (`WorkbenchBrowser.tsx`, `POST /api/v1/sessions/{id}/browser`), Terminal (`WorkbenchTerminal.tsx`, `POST /api/v1/sessions/{id}/sandboxes/commands` on a docker sandbox), Changes (`WorkbenchChanges.tsx`), Side Chat (`WorkbenchSidechat.tsx`, `GET /api/v1/sessions/{id}/forks`) and Search (`WorkbenchSearch.tsx`). Browser, Terminal, Changes, Side Chat and the Workspace file editor record what a person did; Search records nothing. Not built: the agent's own screenshots and live video in Browser, a persistent shell in Terminal, a baseline from before the session in Changes, and keeping the list of what was done by hand across a reload. The Details tab keeps its earlier 12px and 13px labels. Evidence: `workbench.dom.test.tsx`, `workbench-browser.dom.test.tsx`, `workbench-terminal.dom.test.tsx`, `workbench-changes.dom.test.tsx`, `workbench-sidechat.dom.test.tsx`, `workbench-search.dom.test.tsx`, `room.dom.test.tsx`, `route.test.ts`, core `human-activity.test.ts`, `TestWhatWasDoneByHandTagsNobody`, `TestAPersonActsOnTheSessionsBrowserByHand`, `TestAPersonsCommand*`, `TestSandboxCommandRouteRunsForItsPosterAndNobodyElse`; the six tabs seen together in a running console at 1280x800 and 390x844, light and dark, where five things done by hand in four tabs reached the agent in one message and the list then cleared. |
+| DES-076 | A session's Details pane is a workbench of tabs, and what a person does by hand in one goes with their next message | Implemented in `workbench.ts`, `Workbench.tsx` and `humanActivity.tsx`. The header or the pane shows the switcher. Details, Changes, Terminal and Browser follow the same order where available. See `workbench.dom.test.tsx`, `session-context-panel.dom.test.tsx` and `workspace-files.dom.test.tsx`. |
 | DES-069 | Conversation overview and visible work controls | Implemented: Overview, Workspace, Context and Activity header controls collapse into the menu below the conversation's 3xl breakpoint. The addressed overview folds environment, latest context, agents and run changes from existing APIs; delegated transcript calls share one collapsed disclosure. Evidence: `conversation-overview.dom.test.tsx`, `timeline.dom.test.tsx` and route round-trip tests. Live browser verification unavailable in this session. |
 | DES-059 | PR review evidence in two panes, with GitHub issue and pull request Workspace tabs | Implemented: `GitHubTab.tsx`, `github-ref.ts`, tenant-scoped `GET /api/v1/github/pull` and `/api/v1/github/issue`, bounded repository/SHA patch cache, workflow status, labels and comments; unit, DOM and endpoint regressions added; `conversation-review-workspace` screen registered for CI. |
 | DES-061 | Automations gather schedules and signed GitHub event rules with agent instructions | Implemented; focused Go/DOM tests and phone/desktop screen definitions; CI screens pending |
@@ -1578,7 +1578,10 @@ This replaces the composer routing picker and the workspace join controls.
   specialists may work concurrently.
 - Workbench shows the default and links to the specialist threads. An
   explicit session handoff is available there to the people who could
-  already make it. Post Only remains a one-message action in the + menu.
+  already make it. Select one eligible agent with the radio buttons. Confirm
+  with Hand to @name. Selection alone sends nothing. The server response
+  updates the coordinator. A failed request leaves the choice available for retry.
+  See `who-answers.dom.test.tsx`.
 - Existing audit entries and API settings still read. A saved automatic
   mode in a session owned by the coordinator uses the coordinator.
 
@@ -1645,9 +1648,9 @@ refers to the first, not a tab.
 - An old address that names it (`?bench=sidechat`) opens Details.
 - A person who wants a second conversation starts a new session and pastes
   the first one's link, or uses Fork on a message.
-- Acceptance: More Views lists Artifacts, Search, Background Tasks and
-  Progress; the workbench strip lists Details, Browser, Terminal, Changes and
-  Search where each has something to show.
+- More Views lists Artifacts and, when present, Background Tasks.
+  The folded header adds Files, Changes, Terminal and Browser in that order.
+  Search, Progress and Side Chat have no entries here.
 
 ### DES-088: Automations, and background work in its session
 
@@ -1668,8 +1671,8 @@ in one global list beside the automations.
   it, still running first. A row shows what it is, its kind, agent and
   progress, and its state. A running row has Stop. Expand a row to see the
   agents on its latest run, their assignments, run states and recorded errors.
-- The header's More Views keeps Background Tasks, which opens that session's
-  Details.
+- More Views offers Background Tasks only for sessions with background work.
+  The action opens that session's Details.
 - A session's own source still reads "Scheduled" where a schedule started it:
   that names the trigger, not the page.
 - Acceptance: the sidebar links Automations to `/automations`; the page shows
@@ -3258,15 +3261,20 @@ exports. The other refusals were not captured in a browser.
 
 ### DES-076: The session workbench and what a person did by hand
 
-The pane a session's Details control opens is a workbench. Details (progress,
-agents, outputs, environment, what was used) is its first tab and keeps the
-pane's address; every other tab is `?bench=` with its own selection in
-`?benchRef=`. A tab is declared once in `apps/console/src/workbench.ts`: its view,
-read on first use, whether the session has anything for it, and whether it lays
-out its own height. A tab with nothing to show is left out of the strip, and
-with only Details to show there is no strip. Details is narrow; any other tab is
-wide, and the pane can fill the page. On a phone it is the Inspector's sheet with
-the same tabs. Files stay in the Workspace pane, which Details opens them in.
+Details opens the workbench. The header offers direct access on wide layouts.
+The pane shows its tabs when the header folds, the pane expands or a phone
+shows the sheet. Changes includes an empty state. Terminal uses the session’s
+reported capabilities. The address retains `bench` and `benchRef`.
+
+At desktop widths a docked pane leaves at least 30rem for the conversation.
+From 1024 through 1103px the sidebar temporarily becomes a rail. Closing the
+pane restores the saved preference. Expand hides the conversation from view,
+keyboard navigation and assistive technology. Reading content is limited to
+56rem. Show Conversation restores the column.
+
+Workspace lists files before selection. Files, Scratchpads, Artifacts, Sandboxes
+and Memories share one scrolling tab strip. Arrow keys, Home and End move
+between sections. Show Two Tabs requires a pane at least 42rem wide.
 
 Anything a person does by hand in a tab is recorded for the conversation, listed
 above the composer where each line can be removed, and folded into the next
@@ -3412,7 +3420,9 @@ session that refers to this one: paste its link, or use Fork on a message.
 `GET /api/v1/sessions/{id}/forks`, added for the tab, still answers and has no
 caller in the console.
 
-**Search tab** (`WorkbenchSearch.tsx`, `workbenchSearch.ts`). One field finds
+#### Search tab (removed)
+
+Historical design only. The former search field found
 what belongs to the session and opens each thing where it lives. Results are
 grouped: files (the Workspace pane), pull requests and issues (their own
 address, in a new browser tab), links (Slack posts, where the session started,
@@ -3671,15 +3681,16 @@ in `TestResponsesMatchTheSpec`. Before and after screens at 1280x800 and
 ### DES-080: One session panel, reached from the header
 
 The panel a session's header opens (the workbench's Details tab, DES-076)
-answers five questions in order, under Agents. It has no Progress
-section, since the thread itself shows the progress:
+starts with coordination and shows the facts available to the session.
+Facts without actions are plain text. Progress stays in the conversation.
 
 - **Environment.** The sandbox and where it stands: Isolated (its runs
   lease an instance), Not started (an isolated deployment whose runs have
   not started one, "Starts when a tool needs it"), On this
   server (a `local` or `unisolated` deployment), Checking, or Unreachable
-  with Try Again. The sandbox row opens the Terminal tab; Files, with how
-  many, opens the Workspace pane's files; Browser, when the session used
+  with Try Again. The sandbox row explains isolation. It offers Open Terminal
+  when the session reports isolation or command access. Working files opens
+  Workspace and is omitted for a known empty list. Browser, when the session used
   one, opens the Browser tab. The repositories chosen for the session come
   first, then those its pull requests are in, with their branches, each
   linking to GitHub. A chosen repository's second line says what its
@@ -3714,13 +3725,11 @@ file's hash on hover. It marks files the runtime cut or skipped and lists
 the skills the runtime offered. The existing message trace supplies metadata.
 A session without recorded guidance leaves the section out.
 
-The header's view controls are, in order: Details (with how many calls are
-working), Terminal, Changes, Browser and Files, then More Views. More Views
-holds Artifacts, Search (⌘⇧F or Ctrl Shift F),
-Background Tasks (this session's Details, where its Background section is:
-DES-088) and Progress (the Activity panel), each with its key printed beside it. A control is pressed
-while its view is open, and pressing it again closes the pane. On a phone
-only Details and More Views show, and More Views holds every view.
+The header shows Details, Files, Changes, Terminal, Browser and More Views.
+When it folds, Details remains beside the menu. The menu adds the other
+primary views in the same order, followed by Artifacts and any Background
+Tasks. A phone uses the session menu. The pane takes over tab navigation
+when the header controls are hidden. See DES-076, DES-088 and DES-089.
 
 The title is the session's menu (Share, Rename, Move to Project, Archive,
 Delete), opened from the title with a chevron. Rename edits the title in

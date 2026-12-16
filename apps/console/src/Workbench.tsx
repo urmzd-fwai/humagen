@@ -11,7 +11,7 @@ import type { ConversationView } from "./route.ts";
 import { useSessionSummary } from "./SessionPanel.tsx";
 import type { SavedFile } from "./sessionSummary.ts";
 import type { Reference as Ref } from "./trace.ts";
-import { SkeletonRows, tabItem, tabRule, tabStrip, useStrip } from "./ui.tsx";
+import { moveChoice, SkeletonRows, tabItem, tabRule, tabStrip, useStrip } from "./ui.tsx";
 import {
   activeBench,
   openBench,
@@ -46,6 +46,7 @@ export function SessionWorkbench({
   uploads,
   origin,
   canPost = false,
+  terminalAvailable,
   browserAvailable,
   view,
   onView,
@@ -68,6 +69,7 @@ export function SessionWorkbench({
   origin?: Ref;
   /** Whether the reader may post here. */
   canPost?: boolean;
+  terminalAvailable?: boolean;
   browserAvailable?: boolean;
   /** The conversation's view: the open tab and its selection are read from it. */
   view: ConversationView;
@@ -107,6 +109,7 @@ export function SessionWorkbench({
     guidance,
     summary,
     canPost,
+    terminalAvailable,
     browserAvailable,
   };
   const shown = workbenchTabs(session, view.bench, tabs);
@@ -115,9 +118,6 @@ export function SessionWorkbench({
   const expanded = !!view.expanded;
   const View = active.view;
   const body = active.fill ? "flex min-h-0 min-w-0 flex-1 flex-col" : "min-w-0";
-  // The conversation toolbar already offers these views. Keep tabs in a sheet
-  // or expanded pane, where the toolbar is behind the workbench.
-  const overview = active.id === "details" && !expanded;
   const content = (
     <LazyFrame bare resetKey={active.id} fallback={<SkeletonRows count={4} />}>
       <View
@@ -167,7 +167,6 @@ export function SessionWorkbench({
       tabs={
         shown.length > 1 ? (
           <BenchStrip
-            overview={overview}
             panel={panel}
             shown={shown}
             active={active.id}
@@ -203,13 +202,11 @@ export function SessionWorkbench({
  * hook started would never bring the open tab into view after a reload.
  */
 function BenchStrip({
-  overview,
   panel,
   shown,
   active,
   onOpen,
 }: {
-  overview: boolean;
   panel: string;
   shown: readonly WorkbenchTab[];
   active: WorkbenchTab["id"];
@@ -217,7 +214,7 @@ function BenchStrip({
 }) {
   const strip = useStrip<HTMLDivElement>(active);
   return (
-    <div className={overview ? "relative lg:hidden" : "relative"} data-testid="workbench-tabs">
+    <div className="relative humagen-bench-strip" data-testid="workbench-tabs">
       <span aria-hidden className={tabRule} />
       <div ref={strip} role="tablist" aria-label={words.tabs} className={tabStrip}>
         {shown.map((tab) => (
@@ -227,6 +224,7 @@ function BenchStrip({
             role="tab"
             id={`${panel}-${tab.id}`}
             aria-selected={tab.id === active}
+            onKeyDown={moveChoice}
             aria-controls={panel}
             data-bench={tab.id}
             onClick={() => onOpen(tab.id)}

@@ -1074,7 +1074,7 @@ export function Switch({
 }
 
 /** Move and activate only within this choice group, skipping disabled items. */
-function moveChoice(event: React.KeyboardEvent<HTMLButtonElement>) {
+export function moveChoice(event: React.KeyboardEvent<HTMLButtonElement>) {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   const row = event.currentTarget.parentElement;
   if (!row) return;
