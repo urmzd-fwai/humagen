@@ -51,7 +51,7 @@ export function SessionHandoff({
   };
   return (
     <details ref={disclosure} className="min-w-0 text-aui-sm">
-      <summary className="cursor-pointer rounded-aui py-2 text-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent">
+      <summary className="cursor-pointer rounded-aui py-2 pointer-coarse:min-h-11 pointer-coarse:py-3 text-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent">
         <span>{words.handOff}</span>
         {agents && (
           <span className="ml-2 text-aui-muted text-aui-xs">{words.available(others.length)}</span>
