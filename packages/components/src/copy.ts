@@ -7103,8 +7103,8 @@ export const defaultCopy = {
       ready: "Agents can answer now. Try again.",
       tellFailed: "The admins could not be told. Try again.",
     },
-    /** The rule over the first thing said since the reader last opened the session. */
-    newSince: "New since you looked",
+    /** The boundary after this session’s saved read mark. */
+    newSince: "New messages",
     /** The note a Decline carries to the agent: what to do instead. Empty declines with none. */
     declineNote: "What should it do instead? (optional)",
     /** Where an alert came from, by its kind, in plain words. */

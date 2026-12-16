@@ -157,8 +157,11 @@ function chain(seen: Map<string, string>, file: string): string {
  * Raised by 1 kB for sharing a skill (RFC 0020): a skill proposal's address,
  * which a skill.proposed suggestion opens. Its sheets and its calls
  * (SkillProposals.tsx, skillProposalApi.ts) are read with the Skills page.
+ * Raised by 5 kB for the conversation fixes (#920): an unsent reply kept per
+ * conversation (Composer.tsx), the jump control beside the column and the
+ * narrow composer's rows (styles.css), and the saved read marker (marks.ts).
  */
-const HOME_SOURCE_BUDGET = 922_000;
+const HOME_SOURCE_BUDGET = 927_000;
 
 // main.tsx reads the console, the update prompt and the API once the branding is in.
 const main = join(src, "main.tsx");

@@ -128,35 +128,28 @@ test("the composer floats over the conversation, and the list keeps room for it 
   }
 });
 
-test("scrolled up, the way back to the latest sits on the composer's band, never over the conversation", () => {
-  const { container } = render(
-    <Thread label="Thread" footer={<form aria-label="Message" />}>
-      <p>An answer</p>
-    </Thread>,
+test("the docked log reserves jump space only while reading history", () => {
+  const view = (busy: boolean) => (
+    <Thread busy={busy} footer={<div>Reply</div>}>
+      <p>Keep it under 50 words.</p>
+    </Thread>
   );
-  const log = screen.getByRole("log", { name: "Thread" });
-  Object.defineProperty(log, "scrollHeight", { configurable: true, value: 2000 });
-  Object.defineProperty(log, "clientHeight", { configurable: true, value: 400 });
-  act(() => {
-    fireEvent.scroll(log);
-  });
-  const jump = screen.getByRole("button", { name: defaultCopy.latest.jump });
-  const band = container.querySelector<HTMLElement>('[data-layer="composer-above"]');
-  assert.ok(band?.contains(jump), "the control is on the dock's own band");
-  assert.ok(container.querySelector('[data-layer="composer-dock"]')?.contains(band));
-  assert.match(band.className, /bg-aui-bg/, "the band is the composer's surface");
-  assert.ok(!log.contains(jump));
-  assert.doesNotMatch(
-    jump.className,
-    /\babsolute\b/,
-    "it is in the band's flow, not over the list",
-  );
-  // Back at the end, the band goes with the control.
-  Object.defineProperty(log, "scrollTop", { configurable: true, value: 1600 });
-  act(() => {
-    fireEvent.scroll(log);
-  });
-  assert.equal(container.querySelector('[data-layer="composer-above"]'), null);
+  const { container, rerender } = render(view(false));
+  const log = screen.getByRole("log");
+  Object.defineProperties(log, { scrollHeight: { value: 1200 }, clientHeight: { value: 500 } });
+  const jump = () => container.querySelector<HTMLElement>('[data-layer="thread-jump"]');
+  assert.equal(log.dataset.jump, undefined);
+  fireEvent.scroll(log);
+  assert.equal(jump()?.dataset.look, "plain");
+  assert.ok(!log.contains(jump()));
+  assert.equal(log.dataset.jump, jump()?.dataset.look);
+  rerender(view(true));
+  assert.equal(jump()?.dataset.look, "working");
+  assert.equal(log.dataset.jump, jump()?.dataset.look);
+  log.scrollTop = 700;
+  fireEvent.scroll(log);
+  assert.equal(jump(), null);
+  assert.equal(log.dataset.jump, undefined);
 });
 
 test("a thread with no composer keeps its own end padding and the jump control's fade", () => {
@@ -207,7 +200,7 @@ function Bar({
   );
 }
 
-test("while anything runs the box keeps its placeholder, Enter queues and Cmd+Enter sends now", () => {
+test("the placeholder names the queue, Enter queues and Cmd+Enter sends now", () => {
   const seen: Seen = { sent: [], now: [], stops: 0 };
   const idle = render(<Bar busy={false} seen={seen} />);
   const placeholder = (screen.getByRole("textbox") as HTMLTextAreaElement).placeholder;
@@ -215,7 +208,8 @@ test("while anything runs the box keeps its placeholder, Enter queues and Cmd+En
   render(<Bar busy seen={seen} />);
   const box = screen.getByRole("textbox") as HTMLTextAreaElement;
   // The box says nothing about keys: a message that waits is shown in the conversation.
-  assert.equal(box.placeholder, placeholder);
+  assert.equal(placeholder, "Reply");
+  assert.equal(box.placeholder, "Queue a reply");
   fireEvent.change(box, { target: { value: "use the staging branch" } });
   fireEvent.keyDown(box, { key: "Enter" });
   assert.deepEqual(seen.sent, ["use the staging branch"]);
@@ -266,6 +260,7 @@ test("the box is one row: + then the words, then the microphone and Send, both a
     const mic = screen.getByRole("button", { name: "Dictate" }) as HTMLButtonElement;
     assert.equal(send.disabled, true);
     assert.equal(mic.disabled, false);
+    assert.equal(mic.title, "Dictate into this draft");
     // Typed: Send is ready and the microphone stays, to switch between talking and typing.
     fireEvent.change(box, { target: { value: "check the repos" } });
     assert.equal(send.disabled, false);

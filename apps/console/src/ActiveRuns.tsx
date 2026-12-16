@@ -212,7 +212,13 @@ export function ActiveRuns({
   const ordered = [...rows.values()].sort((a, b) => priority[a.status] - priority[b.status]);
   return (
     <section className="min-w-0 rounded-aui-lg border border-aui-border bg-aui-bg px-2 py-1">
-      <p className="px-2 pt-1 font-medium text-aui-xs text-aui-muted">{words.label}</p>
+      <p
+        className={
+          ordered.length === 1 ? "sr-only" : "px-2 pt-1 font-medium text-aui-xs text-aui-muted"
+        }
+      >
+        {words.label}
+      </p>
       <ul
         aria-label={words.label}
         className="aui-scroll max-h-[min(18dvh,7rem)] overflow-y-auto overscroll-contain"
@@ -230,7 +236,7 @@ export function ActiveRuns({
                 className="grid min-h-7 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2 rounded-aui px-2 py-1 text-left hover:bg-aui-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-aui-accent pointer-coarse:min-h-11"
               >
                 <AgentMark name={row.agent} size={16} />
-                <span className="flex min-w-0 items-baseline gap-2">
+                <span className="humagen-run-label flex min-w-0 items-baseline gap-2">
                   <span className="shrink-0 max-w-[55%] truncate font-medium text-aui-xs text-aui-fg">
                     {agent}
                   </span>

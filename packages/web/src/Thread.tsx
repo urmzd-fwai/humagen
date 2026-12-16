@@ -160,6 +160,7 @@ export function Thread({
         aria-live="off"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region must be keyboard reachable
         tabIndex={0}
+        data-jump={docked && look ? look : undefined}
         onScroll={onScroll}
         // Reached by keyboard to scroll it, the log shows a thin neutral line along
         // its top edge: the conversation is one surface under the composer, so a
@@ -175,20 +176,13 @@ export function Thread({
           </DirectDecisionControls.Provider>
         </div>
       </div>
-      {docked ? (
-        <ComposerDock
-          ref={dock}
-          above={
-            look ? <LatestButton docked look={look} onJump={jump} scroller={scroller} /> : null
-          }
-        >
-          {footer}
-        </ComposerDock>
-      ) : (
-        <div className="pointer-events-none absolute inset-0 z-(--aui-z-composer)">
-          <LatestButton look={look} onJump={jump} scroller={scroller} />
-        </div>
-      )}
+      {docked && <ComposerDock ref={dock}>{footer}</ComposerDock>}
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 z-(--aui-z-composer)"
+        style={{ bottom: docked ? "var(--aui-thread-dock-h, 0px)" : 0 }}
+      >
+        <LatestButton look={look} onJump={jump} scroller={scroller} fade={!docked} />
+      </div>
     </div>
   );
 }
@@ -242,38 +236,21 @@ export function useComposerDock({
  * bar stays reachable. Its host is `relative` and measures it with
  * `useComposerDock`.
  */
-export const ComposerDock = forwardRef<
-  HTMLDivElement,
-  {
-    children: ReactNode;
-    /**
-     * A control centered on the dock's own band above the composer, such as
-     * the way back to the latest message. The band is the composer's surface,
-     * so the conversation passes under it and never behind the control alone.
-     */
-    above?: ReactNode;
-  }
->(function ComposerDock({ children, above }, ref) {
-  return (
-    <div
-      ref={ref}
-      data-layer="composer-dock"
-      className="pointer-events-none absolute bottom-0 left-0 z-(--aui-z-composer) right-[var(--aui-thread-gutter,0px)]"
-    >
+export const ComposerDock = forwardRef<HTMLDivElement, { children: ReactNode }>(
+  function ComposerDock({ children }, ref) {
+    return (
       <div
-        aria-hidden
-        className="absolute inset-x-0 bottom-full h-8 bg-gradient-to-t from-aui-bg to-transparent"
-        data-layer="composer-fade"
-      />
-      {above && (
+        ref={ref}
+        data-layer="composer-dock"
+        className="pointer-events-none absolute bottom-0 left-0 z-(--aui-z-composer) right-[var(--aui-thread-gutter,0px)]"
+      >
         <div
-          data-layer="composer-above"
-          className="pointer-events-auto flex justify-center bg-aui-bg pb-2"
-        >
-          {above}
-        </div>
-      )}
-      <div className="pointer-events-auto bg-aui-bg">{children}</div>
-    </div>
-  );
-});
+          aria-hidden
+          className="absolute inset-x-0 bottom-full h-8 bg-gradient-to-t from-aui-bg to-transparent"
+          data-layer="composer-fade"
+        />
+        <div className="pointer-events-auto bg-aui-bg">{children}</div>
+      </div>
+    );
+  },
+);

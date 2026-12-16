@@ -47,7 +47,14 @@ async function assertComposerFooterAlignment(page: Page): Promise<void> {
   assert.ok(prompt && usage);
   if ((page.viewportSize()?.width ?? 0) < 768) {
     assert.equal(await notice.isVisible(), false, "The notice stays in the phone menu");
-    assert.ok(usage.y + usage.height <= prompt.y + 1, "The phone meter stays above the prompt");
+    if (await footer.evaluate((el) => el.hasAttribute("data-meter-only"))) {
+      assert.ok(usage.y >= prompt.y + prompt.height - 1, "A lone meter sits below the draft");
+    } else {
+      assert.ok(
+        usage.y + usage.height <= prompt.y + 1,
+        "The phone context row stays above the prompt",
+      );
+    }
     return;
   }
   await notice.waitFor();
@@ -1119,6 +1126,32 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
           }),
         });
         const geometry = await controls.evaluateAll(measure);
+        const layout = await composer(page).evaluate((field) => {
+          const row = field.closest(".humagen-composer-row");
+          const pane = row?.closest("[data-docked]");
+          if (!row || !pane) throw new Error("Expected a docked session composer");
+          const box = field.getBoundingClientRect();
+          return {
+            narrow:
+              pane.clientWidth <=
+              32 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+            spare: row.clientWidth - box.width,
+            offsets: [...row.querySelectorAll("button")].map(
+              (b) => b.getBoundingClientRect().top - box.bottom,
+            ),
+          };
+        });
+        if (layout.narrow) {
+          assert.ok(layout.spare <= 1, "The draft takes the full row");
+          assert.ok(
+            layout.offsets.every((y) => y >= 0),
+            "Controls sit below the draft",
+          );
+          assert.ok(
+            Math.max(...layout.offsets) - Math.min(...layout.offsets) <= 1,
+            "Controls share a row",
+          );
+        }
         for (const selector of ["[data-plus-button]", ".humagen-composer-submit"]) {
           const radius = await page
             .locator(selector)
