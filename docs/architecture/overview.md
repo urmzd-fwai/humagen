@@ -671,6 +671,12 @@ Admission and spend are counted in the shared store on Postgres (see [Storage](#
 
 ## Status
 
+- [Agent coordination](agent-calls.md#coordinating-work-in-a-run-tree) gives callers and helpers
+  a bounded mailbox, related run IDs, direct child waits and cancellation.
+  Follow-ups carry prior input and results through the normal agent call.
+  Covered by `TestAgentProgressAndFollowup`, `TestAuthorizedPeerCanSendButCannotStop`
+  and `TestAgentMailboxConcurrentReplayAndTenantIsolation`. Delivery requires a mailbox read.
+
 - Alert rule windows, an agent's latest run and a schedule's runs no longer
   stop at the newest 20,000 runs of a workspace. The run index keeps
   rollups for each scope an alert rule names (the workspace, an agent, a

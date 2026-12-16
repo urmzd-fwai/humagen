@@ -139,6 +139,10 @@ func (p *Platform) resolveOperations(req runtime.Request) (runtime.Request, erro
 		return req, err
 	}
 	req = withAgentTool(req)
+	spec := &req.Definition.Spec
+	if (len(spec.Access.Spawn) > 0 || req.Origin == call.Origin) && !slices.Contains(spec.Tools, coordinationTool) {
+		spec.Tools = append(slices.Clone(spec.Tools), coordinationTool)
+	}
 	allowed, restricted, err := p.operationTools(req)
 	if err != nil {
 		return req, err

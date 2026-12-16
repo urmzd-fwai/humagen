@@ -1,9 +1,9 @@
 # Agent calls
 
 A task has one answering agent. That agent brings in other agents with the
-`agent` tool: `{agent, title, brief, background?}`. It is the one way a run
+`agent` tool: `{agent, title, brief, background?, followup?}`. It is the one way a run
 calls an agent. The title is a few imperative words (at most 60 characters)
-shown on the call's card; the brief is everything the agent is told. Each call
+shown on the call's card; the brief describes the work. Each call
 runs the agent as a child run of the caller that carries the call's id
 (`call_id`, `htu_<run>_<n>`), so its work streams under the call, and its
 answer is the call's result. The caller owns the user-facing answer. Parallel
@@ -25,6 +25,39 @@ result. The run it starts is delegated, not attached: it outlives its caller,
 is not stopped with it, and its spend is not rolled into the caller's. It
 carries the call's id as `call_id`, and its answer arrives later, as a response
 of its own that names the call it is for and in the inbox.
+
+## Coordinating work in a run tree
+
+Use `agent_coordination` from a caller or a called run. This tool cannot
+start a run. The operation policy for `call_agents`, tool restrictions and
+private-context approvals apply. Each operation appears in the tool trace.
+
+| Action | Target | Effect |
+| --- | --- | --- |
+| `list` | None | Return IDs, agent names, relationships and statuses for related runs. |
+| `send` | `parent` or run ID | Queue `text` for an active caller, direct child or permitted sibling. |
+| `read` | None | Read up to eight messages after the supplied `after` cursor. |
+| `wait` | Optional direct child ID | Wait up to three seconds for mail or completion. A completed child returns its result. |
+| `stop` | Direct child ID | Request cancellation through the runtime. Check status for the outcome. |
+
+A caller can launch background work, keep working, then wait for the child.
+A helper can send progress to its caller without permission to start new work.
+Sending to a child or sibling requires a spawn grant and a call policy
+that permits contact without further approval. A sibling cannot stop another
+sibling or retrieve its answer. An agent must check its mailbox to see updates.
+A queued message does not interrupt a model request or guarantee a read.
+
+Pass the returned `after` value to read the next page. Each run can receive
+128 messages of at most 2,048 bytes each. The tenant's state store keeps
+the mailbox. Repeating the same sender call ID with the same text for the
+same recipient stores one message.
+
+To continue a completed direct child, call `agent` with the same agent name,
+a new title and brief, and the child's run ID in `followup`. This starts a new
+run under the same caller. It carries the earlier resolved input and a reference
+to the answer. The original trace stays intact. Standard call limits, input
+limits, permissions and approvals apply again. This does not restore an
+in-flight model request or copy the child's sandbox.
 
 ## Earlier names
 

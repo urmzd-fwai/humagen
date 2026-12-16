@@ -227,3 +227,44 @@ func TestAMessagesTraceLeavesOutACalledAgentItsReaderMayNotRead(t *testing.T) {
 		t.Fatalf("ops's own run, read by someone who may not read ops = %+v, %v", byRun, err)
 	}
 }
+
+func TestCoordinationTraceWithholdsMailAfterAccessChanges(t *testing.T) {
+	p := stageEntry(t, entryCast([][]sdktypes.Delta{
+		agentCall("ask-ops", "ops", "Check status", "Check the deployment"),
+		coordinateStep("mail", map[string]any{"action": "read"}),
+		say("done"),
+	}, map[string][][]sdktypes.Delta{"ops": {
+		coordinateStep("progress", map[string]any{"action": "send", "target": "parent", "text": "private progress"}),
+		say("checked"),
+	}}))
+	seePeople(t, p, operator, admin)
+	v, err := p.StartSession(t.Context(), operator, platform.SessionInput{Project: "~", Text: "Check the deployment"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	await(t, p, sessionRun(t, v).ID, runs.Completed)
+	check := func(hidden bool) {
+		t.Helper()
+		tr, err := p.MessageTrace(t.Context(), operator, v.ID)
+		if err != nil || len(tr.Nodes) != 1 {
+			t.Fatalf("trace %v %v", tr, err)
+		}
+		for _, tool := range tr.Nodes[0].Tools {
+			if tool.Name == "agent_coordination" {
+				if tool.Withheld != hidden || hidden && (tool.Input != nil || tool.Output != "") || !hidden && !strings.Contains(tool.Output, "private progress") {
+					t.Fatalf("mail trace: %+v", tool)
+				}
+				return
+			}
+		}
+		t.Fatal("missing coordination tool")
+	}
+	check(false)
+	if _, err := p.CreateProject(t.Context(), tenant, projects.Writer{By: "olu"}, platform.ProjectInput{Name: "Vault", Kind: projects.Account}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetAgentHome(t.Context(), tenant, "ops", "Vault", govern); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}

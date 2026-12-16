@@ -107,6 +107,13 @@ func (p *Platform) runAgentCall(ctx context.Context, c SystemCall, a AgentCall) 
 		report = func(event.Action) error { return nil }
 	}
 	req := call.Request{Key: c.ToolUseID, Agent: a.Agent, Text: a.Brief, Mode: call.Subagent, CallID: c.ToolUseID}
+	if a.Followup != "" {
+		input, err := p.followupInput(c.Who.Tenant, c.Run, a)
+		if err != nil {
+			return SystemResult{IsError: true, Text: "followup requires a completed direct child of the named agent"}, nil
+		}
+		req.Text, req.Input = "", input
+	}
 	if a.Background {
 		// The same call, not waited on: the run it starts outlives this one,
 		// and carries the call's id so its answer, which comes after this

@@ -44,6 +44,8 @@ type AgentCall struct {
 	// Brief is what the agent is told: the context it needs and what done
 	// looks like.
 	Brief string `json:"brief"`
+	// Followup identifies an earlier completed call to the same agent.
+	Followup string `json:"followup,omitempty"`
 	// Background starts the agent and does not wait: the call answers at
 	// once that the work was launched, and the agent's answer arrives
 	// later, as a response of its own and in the inbox.
@@ -88,7 +90,8 @@ func (p *Platform) registerOwnSystemTools() error {
 			"properties": map[string]any{
 				"agent":      map[string]any{"type": "string", "description": "The agent's name."},
 				"title":      map[string]any{"type": "string", "maxLength": MaxAgentCallTitle, "description": fmt.Sprintf("A few imperative words naming the work, shown on its card, at most %d characters", MaxAgentCallTitle)},
-				"brief":      map[string]any{"type": "string", "maxLength": MaxAgentCallBrief, "description": "The context the agent needs and what done looks like. Nothing else of your conversation reaches it."},
+				"brief":      map[string]any{"type": "string", "maxLength": MaxAgentCallBrief, "description": "The context the agent needs and what done looks like. Use followup to include an earlier call and its answer."},
+				"followup":   map[string]any{"type": "string", "description": "Completed direct child run ID from agent_coordination list. Continue its prior brief and answer with this agent."},
 				"background": map[string]any{"type": "boolean", "default": false, "description": "True to start the agent and not wait for it. Its answer arrives later, not as this call's result. Leave it out to wait for the answer."},
 			},
 		},

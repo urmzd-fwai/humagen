@@ -223,6 +223,8 @@ type tracer struct {
 	root  threads.Thread
 	seen  map[string]bool
 	trees map[string][]runs.Run
+
+	coordinationVisible map[string]bool
 	// picks is why the platform chose a root, by the root's run.
 	picks map[string]*TracePick
 	left  int
@@ -671,6 +673,9 @@ func (t *tracer) activity(n *TraceNode, r runs.Run) {
 			// said, are kept as its run is.
 			tool.Withheld = true
 		}
+		if c.name == coordinationTool && !t.showCoordination(r) {
+			tool.Withheld = true
+		}
 		if !tool.Withheld {
 			tool.Input = c.input
 			if len(c.output) > maxTraceOutput {
@@ -710,6 +715,30 @@ func (t *tracer) activity(n *TraceNode, r runs.Run) {
 		}
 		n.Approvals = append(n.Approvals, *a)
 	}
+}
+
+// A mailbox page or address list can mention several agents. The recorded
+// output may be truncated, so check the whole tree instead of parsing it.
+func (t *tracer) showCoordination(r runs.Run) bool {
+	if ok, known := t.coordinationVisible[r.Root]; known {
+		return ok
+	}
+	if t.coordinationVisible == nil {
+		t.coordinationVisible = make(map[string]bool)
+	}
+	if _, ok := t.trees[r.Root]; !ok {
+		t.called(r)
+	}
+	tree := t.trees[r.Root]
+	visible := len(tree) > 0 && len(tree) < runs.MaxTree
+	for _, related := range tree {
+		if !t.readable(related) {
+			visible = false
+			break
+		}
+	}
+	t.coordinationVisible[r.Root] = visible
+	return visible
 }
 
 // calleeShown reports whether the reader may read the agent an agent call

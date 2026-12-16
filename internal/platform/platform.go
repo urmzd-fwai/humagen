@@ -467,6 +467,7 @@ type Platform struct {
 	// approvalClaims is where one approval of each commit is claimed, in
 	// the store every replica shares (pkg/integrations/github).
 	approvalClaims state.Store
+	agentMail      *state.Table[agentMailbox]
 	Sessions       session.Store
 	// Rooms holds the conversations followed on this server (pkg/rooms).
 	Rooms    *rooms.Hub

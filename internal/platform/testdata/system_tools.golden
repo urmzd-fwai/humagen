@@ -54,6 +54,7 @@ run_schedule | mcp | other |  | none
 get_settings | mcp | read_context | idempotent,parallel,read-only | none
 update_settings | mcp | other | idempotent | none
 agent | mcp,runs | call_agents | parallel | policy, and per call
+agent_coordination | runs | call_agents |  | policy
 file_read | runs | read_context | idempotent,parallel,read-only | policy
 file_list | runs | read_context | idempotent,parallel,read-only | policy
 file_write | runs | write_files | idempotent | policy

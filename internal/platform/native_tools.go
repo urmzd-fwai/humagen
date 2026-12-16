@@ -225,7 +225,7 @@ func (p *Platform) nativeSafe(req runtime.Request) bool {
 		return false
 	}
 	for _, name := range s.Tools {
-		if name == ToolAgent || native.IsToolGroup(name) || slices.Contains(privateReaders, name) {
+		if name == ToolAgent || name == coordinationTool || native.IsToolGroup(name) || slices.Contains(privateReaders, name) {
 			return false
 		}
 		if def, ok := p.runTool(name); ok && def.ActsForPerson {

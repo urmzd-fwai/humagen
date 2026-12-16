@@ -115,6 +115,7 @@ func (p *Platform) registerRunTools() error {
 		return t
 	}
 	tools := []SystemTool{
+		{Name: coordinationTool, Category: operations.CallAgents, Run: of(p.coordination)},
 		// Files and the sandbox.
 		reads(SystemTool{Name: ToolFileRead, Category: read, Run: file(ToolFileRead)}),
 		reads(SystemTool{Name: ToolFileList, Category: read, Run: file(ToolFileList)}),
