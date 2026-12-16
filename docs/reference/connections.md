@@ -218,9 +218,19 @@ clients of their own.
 
 Enable the Cloud Run MCP service in the Google Cloud project before connecting.
 For Slack tools, set `connections.clients.slack-mcp.client_id` and
-`client_secret`. Register the same Connections callback on the Slack app.
-Members consent and review the tools in Settings > Plugins. The workspace's
-MCP host ceiling and the agent's personal tool grant still apply.
+`client_secret` to a Slack app's OAuth client. It can be the app and client
+that link Slack accounts: the connection is its own OAuth flow, at
+`https://slack.com/oauth/v2_user/authorize`, with the user scopes
+`search:read.public`, `channels:history`, `channels:read` and `chat:write`.
+Slack's MCP server serves only internal and Marketplace apps, and only when
+**Slack Model Context Protocol (MCP) Server** is on under **Agents** in the
+app's settings ([Slack MCP server](https://docs.slack.dev/ai/slack-mcp-server/)).
+`humagenctl slack manifest -redirect-url <redirect_url> -slack-mcp` writes
+the Connections callback, those user scopes and that switch
+(`settings.is_mcp_enabled`) into the manifest. A push without `-slack-mcp`
+turns the switch off. Add `mcp.slack.com` to the workspace's `tool_servers`
+ceiling. Members consent and review the tools in Settings > Plugins. The
+agent's personal tool grant still applies.
 
 The `list_connections` session tool distinguishes consent from tool review.
 In your private console conversation, pass a preset ID such as
