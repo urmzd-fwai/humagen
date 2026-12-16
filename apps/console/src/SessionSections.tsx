@@ -382,7 +382,7 @@ export function EnvironmentSection({
           </li>
         )}
         {state === "unreachable" && (
-          <li className="flex justify-end">
+          <li className="flex justify-end px-2.5">
             <button type="button" onClick={retry} className={textAction}>
               {words.retry}
             </button>
