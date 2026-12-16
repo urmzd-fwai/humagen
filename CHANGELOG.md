@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.304.2 -->
+## 0.304.2 (2026-12-16)
+
+### Bug Fixes
+
+- **slack**: require a Node version whose global agent honors the env proxy (#934) ([8eb569b](https://github.com/urmzd/humagen/commit/8eb569babb95ee684e5fd23187746263d122b474))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.304.1...v0.304.2)
+
+
 <!-- sr:release 0.304.1 -->
 ## 0.304.1 (2026-12-16)
 
