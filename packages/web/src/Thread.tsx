@@ -160,6 +160,7 @@ export function Thread({
         aria-live="off"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region must be keyboard reachable
         tabIndex={0}
+        data-jump={docked && look ? look : undefined}
         onScroll={onScroll}
         // Reached by keyboard to scroll it, the log shows a thin neutral line along
         // its top edge: the conversation is one surface under the composer, so a
@@ -245,7 +246,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, { children: ReactNode }>(
       >
         <div
           aria-hidden
-          className="h-8 bg-gradient-to-t from-aui-bg to-transparent"
+          className="absolute inset-x-0 bottom-full h-8 bg-gradient-to-t from-aui-bg to-transparent"
           data-layer="composer-fade"
         />
         <div className="pointer-events-auto bg-aui-bg">{children}</div>

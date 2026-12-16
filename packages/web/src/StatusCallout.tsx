@@ -37,6 +37,7 @@ export function StatusCallout({
   label,
   busy = false,
   blockId,
+  compact = false,
 }: {
   tone: CalloutTone;
   /** What happened, in one plain line. */
@@ -52,6 +53,8 @@ export function StatusCallout({
   busy?: boolean;
   /** Names its actions as a row of the turn, as `Actions` names one (`failure:<turn>`). */
   blockId?: string;
+  /** Keep the turn summary, facts and disclosure in one wrapping row. */
+  compact?: boolean;
 }) {
   const shown = (facts ?? []).filter(
     (f) => f !== null && f !== undefined && f !== false && f !== "",
@@ -62,7 +65,13 @@ export function StatusCallout({
       data-tone={tone}
       aria-label={label}
       aria-busy={busy || undefined}
-      className={`flex min-w-0 flex-col gap-1.5 rounded-r-aui border-l-2 py-2.5 pr-3 pl-3.5 text-aui-sm ${toned[tone]}`}
+      className={cn(
+        "flex min-w-0 text-aui-sm",
+        compact ? "flex-wrap items-center gap-x-3 gap-y-1" : "flex-col gap-1.5",
+        compact && busy
+          ? "text-aui-muted"
+          : cn("rounded-r-aui border-l-2 px-3", compact ? "py-1.5" : "py-2.5", toned[tone]),
+      )}
     >
       <p data-callout-lead="" className="min-w-0 break-words text-aui-fg leading-relaxed">
         {lead}
@@ -86,7 +95,9 @@ export function StatusCallout({
         <div
           data-callout-actions=""
           data-aui-block-id={blockId}
-          className="flex min-w-0 flex-wrap items-center gap-2 pt-1"
+          // Compact, the actions join the callout's own row: a problem a host adds
+          // (basis-full) then takes a line of its own under them, not inside them.
+          className={compact ? "contents" : "flex min-w-0 flex-wrap items-center gap-2 pt-1"}
         >
           {actions}
         </div>
@@ -125,11 +136,13 @@ export function TriesDetails({
   tries,
   copy,
   quiet,
+  inline = false,
 }: {
   tries: Try[];
   copy: Copy;
   /** Drawn in a quiet line rather than a callout: the line's words, before Details. */
   quiet?: ReactNode;
+  inline?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -147,7 +160,7 @@ export function TriesDetails({
     </button>
   );
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className={inline ? "contents" : "flex min-w-0 flex-col gap-1.5"}>
       {quiet ? (
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
           <span>{quiet}</span>
@@ -161,7 +174,11 @@ export function TriesDetails({
         <div
           id={id}
           data-testid="tries"
-          className="relative flex min-w-0 flex-col gap-2 rounded-aui-sm bg-aui-hover px-2.5 py-2"
+          className={cn(
+            "relative flex min-w-0 flex-col gap-2 rounded-aui-sm bg-aui-hover px-2.5 py-2",
+            // Last in the row, so opening the tries leaves Retry and ⋯ where they were.
+            inline && "order-last basis-full",
+          )}
         >
           <span className="absolute top-1 right-1">
             <CopyButton text={triesText(tries, copy)} label={words.copy} />
@@ -237,13 +254,14 @@ export function TurnCallout({ turn, copy }: { turn: Turn; copy: Copy }) {
     const next = (last?.attempt ?? 0) + 1;
     return (
       <StatusCallout
-        tone="bad"
+        tone="info"
+        compact
         busy
         label={words.retrying(next, turn.triesAllowed)}
         lead={words.retrying(next, turn.triesAllowed)}
-        facts={[words.tries(tries.length), ...(host?.facts ?? [])]}
+        facts={host?.facts}
       >
-        <TriesDetails tries={tries} copy={copy} />
+        <TriesDetails inline tries={tries} copy={copy} />
       </StatusCallout>
     );
   }
@@ -276,7 +294,8 @@ export function TurnCallout({ turn, copy }: { turn: Turn; copy: Copy }) {
     ) : null;
   return (
     <StatusCallout
-      tone="bad"
+      tone={retrying ? "info" : "bad"}
+      compact
       busy={retrying}
       label={copy.status.failed}
       lead={lead}
@@ -284,7 +303,7 @@ export function TurnCallout({ turn, copy }: { turn: Turn; copy: Copy }) {
       actions={controls}
       blockId={`failure:${turn.id}`}
     >
-      <TriesDetails tries={tries.length > 0 ? tries : fallbackTries(turn)} copy={copy} />
+      <TriesDetails inline tries={tries.length > 0 ? tries : fallbackTries(turn)} copy={copy} />
     </StatusCallout>
   );
 }

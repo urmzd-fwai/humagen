@@ -19,6 +19,7 @@ import type {
 import { apiError } from "./api.ts";
 import { agentShown } from "./branding.ts";
 import { took } from "./format.ts";
+import { useHumanActivity } from "./humanActivity.tsx";
 import { SkeletonRows } from "./ui.tsx";
 import type { WorkbenchTabProps } from "./workbench.ts";
 import {
@@ -122,9 +123,9 @@ function Entry({ command, current }: { command: Command; current: boolean }) {
       data-state={command.state}
       aria-current={current ? "true" : undefined}
       aria-label={command.hidden ? words.hidden : words.entry(who, command.command, state)}
-      className="border-aui-term-border border-b px-4 py-3 last:border-b-0 aria-[current=true]:bg-aui-term-border"
+      className="border-aui-term-border border-b px-4 py-2 last:border-b-0 aria-[current=true]:bg-aui-term-border"
     >
-      <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-aui-base text-aui-muted">
+      <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-aui-xs text-aui-muted">
         <span className="font-medium text-aui-fg">{who}</span>
         <span className="inline-flex items-center gap-1.5 text-aui-fg">
           <StateMark command={command} />
@@ -209,6 +210,11 @@ export function WorkbenchTerminal({
   );
   const working = runs.some((r) => LIVE.has(r.status));
   const [boxes, setBoxes] = useState<ConversationSandboxes>();
+  const [checkFailed, setCheckFailed] = useState(false);
+  const [check, refresh] = useState(0);
+  const { records, remove } = useHumanActivity(thread);
+  const staged = records.filter((r) => r.source === "terminal");
+  const scratch = useRef("");
   const [pending, setPending] = useState(false);
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState("");
@@ -222,6 +228,7 @@ export function WorkbenchTerminal({
   const statuses = runs.map((r) => `${r.id}:${r.status}`).join("|");
   // biome-ignore lint/correctness/useExhaustiveDependencies: read again when a run's status changes, and after a command.
   useEffect(() => {
+    setCheckFailed(false);
     if (!canPost) {
       setBoxes(undefined);
       return;
@@ -230,11 +237,16 @@ export function WorkbenchTerminal({
     api
       .sandboxes(thread)
       .then((b) => on && setBoxes(b))
-      .catch(() => on && setBoxes(undefined));
+      .catch(() => {
+        if (on) {
+          setCheckFailed(true);
+          setBoxes(undefined);
+        }
+      });
     return () => {
       on = false;
     };
-  }, [thread, canPost, statuses, pending, api]);
+  }, [thread, canPost, statuses, pending, api, check]);
 
   const log = useMemo(
     () =>
@@ -360,8 +372,9 @@ export function WorkbenchTerminal({
     const next = Math.max(0, Math.min(mine.length, back + (event.key === "ArrowUp" ? 1 : -1)));
     if (next === back) return;
     event.preventDefault();
+    if (back === 0) scratch.current = draft;
     setBack(next);
-    setDraft(next === 0 ? "" : (mine[mine.length - next]?.command ?? ""));
+    setDraft(next === 0 ? scratch.current : (mine[mine.length - next]?.command ?? ""));
   };
 
   return (
@@ -370,7 +383,7 @@ export function WorkbenchTerminal({
       data-testid="workbench-terminal"
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-aui-term text-aui-fg"
     >
-      <div className="relative flex min-h-0 flex-1 flex-col [--aui-bg:var(--aui-term-bg)]">
+      <div className="relative flex min-h-0 flex-auto grow-0 flex-col [--aui-bg:var(--aui-term-bg)]">
         <div
           ref={latest.scroller}
           onScroll={latest.onScroll}
@@ -380,7 +393,7 @@ export function WorkbenchTerminal({
           aria-busy={working || pending}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable from the keyboard.
           tabIndex={0}
-          className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-aui-accent focus-visible:ring-inset"
+          className="min-h-0 flex-auto overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-aui-accent focus-visible:ring-inset"
         >
           <div ref={latest.content}>
             {responses === undefined ? (
@@ -424,10 +437,18 @@ export function WorkbenchTerminal({
         <LatestButton look={latest.look} onJump={latest.jump} scroller={latest.scroller} />
       </div>
       <output className="sr-only">{said}</output>
+      {checkFailed && (
+        <p className="px-4 py-2 text-aui-sm" role="alert">
+          {words.checkFailed}{" "}
+          <button type="button" className={button} onClick={() => refresh((n) => n + 1)}>
+            {panelWords.retry}
+          </button>
+        </p>
+      )}
       {may && (
         <form onSubmit={run} className="shrink-0 border-aui-term-border border-t px-4 py-3">
-          <div className="flex items-center gap-2">
-            <span aria-hidden className="select-none font-aui-mono text-aui-base text-aui-muted">
+          <div className="flex items-center gap-2 rounded-aui-sm focus-within:outline-1 focus-within:outline-aui-muted">
+            <span aria-hidden className="select-none pl-1 font-aui-mono text-aui-base text-aui-ok">
               $
             </span>
             <input
@@ -449,7 +470,7 @@ export function WorkbenchTerminal({
               autoComplete="off"
               spellCheck={false}
               enterKeyHint="go"
-              className="h-11 min-w-0 flex-1 rounded-aui border border-aui-border bg-transparent px-3 font-aui-mono text-aui-base text-aui-fg placeholder:text-aui-muted focus-visible:outline-2 focus-visible:outline-aui-accent"
+              className="h-11 min-w-0 flex-1 bg-transparent px-1 font-aui-mono text-aui-base text-aui-fg placeholder:text-aui-muted focus-visible:outline-none"
             />
             <button
               type="submit"
@@ -459,15 +480,40 @@ export function WorkbenchTerminal({
               {words.run}
             </button>
           </div>
-          <p id={hint} className="mt-2 text-aui-base text-aui-muted">
-            {closed || words.fresh}
-          </p>
+          <div id={hint} className="mt-2 space-y-1 text-aui-xs text-aui-muted">
+            {closed && <p>{closed}</p>}
+            <p>{words.fresh}</p>
+            <p>{words.staging}</p>
+          </div>
           {problem && (
             <p role="alert" className="mt-1 text-aui-base text-aui-fg">
               {problem}
             </p>
           )}
         </form>
+      )}
+      {staged.length > 0 && (
+        <div className="mt-auto max-h-36 min-h-14 overflow-y-auto border-t border-aui-term-border px-4 py-2 text-aui-xs">
+          <p className="text-aui-muted">{words.staged}</p>
+          {staged.map((r) => (
+            <div key={r.id} className="flex min-w-0 items-center gap-2">
+              <details className="min-w-0 flex-1">
+                <summary className="cursor-pointer break-all py-2 font-aui-mono">
+                  {r.summary}
+                </summary>
+                <pre className="whitespace-pre-wrap break-all">{r.detail}</pre>
+              </details>
+              <button
+                type="button"
+                aria-label={words.removeStaged + ": " + r.summary}
+                className="min-h-9 shrink-0 underline underline-offset-4 pointer-coarse:min-h-11"
+                onClick={() => remove(r.id)}
+              >
+                {panelWords.memoryRemove}
+              </button>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );

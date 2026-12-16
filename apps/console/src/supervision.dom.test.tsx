@@ -11,7 +11,8 @@ import { AlertsPage } from "./AlertsPage.tsx";
 import type { Me, Revision, ThreadPage, ThreadSummary, ThreadTurn } from "./api.ts";
 import { stubEventSource, stubFetch } from "./dom.ts";
 import { forgetFailureFixes, useFailureFix } from "./FailureFix.tsx";
-import { useMarks } from "./marks.ts";
+import { useMarks, useSeenBefore } from "./marks.ts";
+import { firstNewSince, useNewSince } from "./newSince.tsx";
 import { unreadPrefs } from "./preferences.ts";
 import { tree } from "./projects.fixtures.ts";
 import { ThreadRoom } from "./Room.tsx";
@@ -636,7 +637,8 @@ test("a returning reader sees where the new part of a session starts", async () 
     assert.ok(el, "the rule is drawn");
     return el as HTMLElement;
   });
-  assert.equal(rule.textContent, "New since you looked");
+  assert.equal(rule.textContent, "New messages");
+  assert.ok(within(rule).getByRole("separator", { name: "New messages" }));
   // It sits right above the first thing someone else said after the last read.
   const next = rule.nextElementSibling as HTMLElement | null;
   assert.equal(next?.getAttribute("data-turn-id"), "m-2");
@@ -647,6 +649,43 @@ test("a returning reader sees where the new part of a session starts", async () 
   assert.ok(
     net?.seen.some((r) => r.method === "PATCH" && r.path === `/api/v1/sessions/${room}/marks`),
   );
+});
+
+test("a workspace baseline alone never implies a previous visit to this session", async () => {
+  openRoom(undefined, history, {
+    "GET /api/v1/marks": () => ({
+      archived: [],
+      read: { elsewhere: "2026-10-01T09:01:00Z" },
+      tips: [],
+      since: "2026-09-01T00:00:00Z",
+    }),
+  });
+  await waitFor(() => assert.ok(net?.seen.some((r) => r.method === "PATCH")));
+  assert.equal(screen.queryByRole("separator", { name: "New messages" }), null);
+  assert.equal(document.querySelector("[data-new-since]"), null);
+});
+
+test("the boundary uses strict timestamps and needs earlier content", () => {
+  const mine = (by: string) => by === "ana";
+  assert.equal(firstNewSince(history.turns, "bad date", mine), undefined);
+  assert.equal(firstNewSince(history.turns, "2026-10-01T10:00:00Z", mine), "r2");
+  assert.equal(firstNewSince(history.turns.slice(2), "2026-10-01T09:30:00Z", mine), undefined);
+});
+
+test("a delayed mark uses the opening turns, even if a reply streams before it arrives", () => {
+  function Probe({ turns, seen }: { turns: ThreadTurn[]; seen?: string }) {
+    const id = useNewSince(room, turns, seen, (by) => by === "ana");
+    return <div data-testid="boundary">{id ?? "none"}</div>;
+  }
+  const seen = "2026-10-01T09:30:00Z";
+  const v = render(<Probe turns={history.turns.slice(0, 2)} />);
+  v.rerender(<Probe turns={history.turns} seen={seen} />);
+  assert.equal(screen.getByTestId("boundary").textContent, "none");
+  v.unmount();
+  const visit = render(<Probe turns={history.turns} seen={seen} />);
+  const next = [...history.turns, answered("r3", "More", "2026-10-01T11:00:00Z")];
+  visit.rerender(<Probe turns={next} seen="2026-10-01T10:30:00Z" />);
+  assert.equal(screen.getByTestId("boundary").textContent, "m-2");
 });
 
 test("nothing new, the reader's own words, and a first look draw no rule", async () => {
@@ -745,4 +784,26 @@ test("empty sessions offer a first task or clear the active filters", async () =
   );
   fireEvent.click(await screen.findByRole("button", { name: "Clear Filters" }));
   assert.deepEqual(went.at(-1), { page: "sessions" });
+});
+
+test("a direct link opens in a child before the parent loads saved marks", async () => {
+  const saved = "2026-10-01T09:30:00Z";
+  net = stubFetch({
+    "GET /api/v1/marks": () => ({ archived: [], tips: [], read: { [room]: saved } }),
+    [`PATCH /api/v1/sessions/${room}/marks`]: () => ({
+      archived: [],
+      tips: [],
+      read: { [room]: now },
+    }),
+  });
+  function Link({ read }: Pick<ReturnType<typeof useMarks>, "read">) {
+    const before = useSeenBefore(room);
+    useEffect(() => read(room, true), [read]);
+    return <span>{before}</span>;
+  }
+  function App() {
+    return <Link read={useMarks(true).read} />;
+  }
+  render(<App />);
+  await screen.findByText(saved);
 });

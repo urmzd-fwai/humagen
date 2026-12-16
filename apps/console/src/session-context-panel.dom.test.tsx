@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { defaultCopy } from "@humagen/components";
+import type { ResponseState, ResponseTool } from "@humagen/core";
 import { UsersIcon } from "@humagen/renderweb";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { GitHubPull } from "../../../packages/client/src/generated/types.ts";
@@ -350,11 +351,14 @@ function environment(answer: () => unknown, summary = summaryWithPulls()) {
   return { opened, fetch };
 }
 
-test("Environment: the sandbox opens the Terminal, its files the Workspace, and the repo and branch link out", async () => {
+test("Environment: the sandbox explains isolation before opening Terminal, its files the Workspace, and the repo and branch link out", async () => {
   const { opened, fetch } = environment(() => boxes());
   const sandbox = await screen.findByTestId("panel-sandbox");
   await waitFor(() => assert.match(sandbox.textContent ?? "", /Isolated/));
   fireEvent.click(sandbox);
+  assert.deepEqual(opened.tab, []);
+  assert.ok(screen.getByText(/Each run gets its own/));
+  fireEvent.click(screen.getByRole("button", { name: words.openTerminal }));
   assert.deepEqual(opened.tab, [["terminal", undefined]]);
   const files = screen.getByTestId("panel-files");
   assert.match(files.textContent ?? "", /2 files/);
@@ -534,6 +538,7 @@ test("Details in the workbench draws the sections, and their rows open the workb
   );
   const sandbox = await screen.findByTestId("panel-sandbox");
   fireEvent.click(sandbox);
+  fireEvent.click(screen.getByRole("button", { name: words.openTerminal }));
   assert.deepEqual(views.at(-1), { panel: "details", bench: "terminal" });
   await waitFor(() => assert.ok(screen.getByTestId("panel-files")));
   fireEvent.click(screen.getByTestId("panel-files"));
@@ -542,7 +547,7 @@ test("Details in the workbench draws the sections, and their rows open the workb
   await waitFor(() =>
     assert.deepEqual(
       [...document.querySelectorAll("[data-section]")].map((s) => s.getAttribute("data-section")),
-      ["environment", "context", "connectors", "memory"],
+      ["context", "connectors", "working-files", "environment", "memory"],
     ),
   );
   fetch.restore();
@@ -646,6 +651,9 @@ function views(active?: SessionView, hidden: SessionView[] = []) {
 test("the header opens Details, Terminal, Changes, Browser and Files, each pressed while open", () => {
   const { opened, closed } = views("terminal");
   const group = screen.getByRole("group", { name: words.views });
+  const buttons = within(group).getAllByRole("button");
+  assert.equal(buttons[0]?.getAttribute("aria-label"), defaultCopy.details.open(0));
+  assert.equal(buttons[1]?.getAttribute("aria-label"), words.view.files);
   for (const v of ["terminal", "changes", "browser", "files"] as const)
     fireEvent.click(within(group).getByRole("button", { name: words.view[v] }));
   fireEvent.click(within(group).getByRole("button", { name: defaultCopy.details.open(0) }));
@@ -810,4 +818,74 @@ test("the header's place says where the session started and who sent it, once, w
   assert.equal((line.textContent ?? "").match(/Slack DM/g)?.length, 1);
   assert.match(line.textContent ?? "", /from Ana/);
   assert.equal(within(line).queryByRole("link"), null);
+});
+
+test("Details separates the latest subagent window from rolled-up usage and individual calls", async () => {
+  const fetch = stubFetch({
+    [`GET /api/v1/sessions/${thread}/usage`]: () => ({
+      runs: 2,
+      working: 0,
+      truncated: true,
+      usage: { model_calls: 7 },
+      agents: [
+        { agent: "lead", runs: 1, usage: { model_calls: 6 } },
+        { agent: "editor", runs: 1, usage: { model_calls: 1 } },
+      ],
+      context: { run: "child", agent: "editor", model: "small-model", tokens: 12, window: 60 },
+    }),
+  });
+  try {
+    const tool: ResponseTool = {
+      type: "tool",
+      name: "mcp__notes__read",
+      id: "t",
+      input: {},
+      depth: 0,
+      kind: "tool",
+      status: "done",
+      content: [],
+    };
+    const response: ResponseState = {
+      status: "done",
+      tools: {},
+      partial: {},
+      content: [
+        tool,
+        {
+          ...tool,
+          hidden: true,
+          id: "p",
+          content: [{ ...tool, id: "c", name: "mcp__private__read" }],
+        },
+      ],
+    };
+    render(<ContextSection thread={thread} runs={[usageRun]} responses={[response]} />);
+    const row = screen.getByTestId("panel-context");
+    await waitFor(() => assert.match(row.textContent ?? "", /@editor.*small-model.*20%/));
+    fireEvent.click(row);
+    const info = screen.getByTestId("panel-context-breakdown");
+    assert.match(info.textContent ?? "", /12 of 60 tokens/);
+    assert.match(info.textContent ?? "", /Session usage \(partial\)Model calls7/);
+    assert.match(info.textContent ?? "", /@editor · 1 call/);
+    assert.match(info.textContent ?? "", /mcp__notes__read/);
+    assert.doesNotMatch(info.textContent ?? "", /compaction|gpt-4o|private/i);
+  } finally {
+    fetch.restore();
+  }
+});
+
+test("host-backed files do not imply isolation or offer a new command", async () => {
+  const { fetch } = environment(
+    () => boxes({ isolated: false, commands: false }),
+    summarize([], {}),
+  );
+  try {
+    const row = screen.getByTestId("panel-sandbox");
+    await waitFor(() => assert.match(row.textContent ?? "", /On this server/));
+    fireEvent.click(row);
+    assert.ok(screen.getByText(/no isolated instance/));
+    assert.equal(screen.queryByRole("button", { name: words.openTerminal }), null);
+  } finally {
+    fetch.restore();
+  }
 });

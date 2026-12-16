@@ -1026,7 +1026,8 @@ html[data-gallery], html[data-gallery] body, html[data-gallery] #root {
   .humagen-composer-container[data-composer-menu] > .humagen-composer-footer:not([data-has-context]) {
     display: none;
   }
-  .humagen-composer-container > .humagen-composer-footer { order: -1; }
+  /* Keep a lone usage meter out of the gap between Jump and Reply. */
+  .humagen-composer-container > .humagen-composer-footer:not([data-meter-only]) { order: -1; }
 
   .humagen-composer-sheet {
     position: fixed;
@@ -1215,6 +1216,33 @@ body {
     [data-layer="composer-placeholder-notice"] { display: none; }
   }
 }
+/* Size the jump control's space against the conversation, including when
+   Details narrows it. Keep the scrollbar and keyboard focus ring clear. */
+[data-docked] { container: conversation / inline-size; }
+@container conversation (width >= 48rem) {
+  /* The message column already has 1rem of padding on each side. Keep
+     these gutters stable so scrolling never rewraps the transcript. */
+  [data-docked] > [role="log"] { padding-inline: 2rem; }
+  [data-docked] > [data-layer="composer-dock"] > [data-layer="composer-fade"] { height: 0.5rem; }
+  [data-docked] > div > [data-layer="thread-jump"] {
+    left: auto;
+    /* Stay beside the column (max-w-4xl, 56rem) even on a very wide monitor. */
+    right: max(
+      calc(var(--aui-thread-gutter, 0px) + 0.5rem),
+      calc((100% + var(--aui-thread-gutter, 0px) - 56rem) / 2 - 1.5rem)
+    );
+    translate: none;
+  }
+}
+@container conversation (width < 48rem) {
+  /* Trade the floating dock's end padding for a shorter viewport.
+     The button has 0.5rem of clearance above and below it. */
+  [data-docked] > [data-jump] {
+    margin-bottom: calc(var(--aui-thread-dock-h, 0px) + 3rem);
+  }
+  [data-docked] > [data-jump] > .aui-thread-turns { padding-bottom: 0; }
+}
+
 .humagen-composer-bar { flex-wrap: wrap; }
 .humagen-composer-input { min-width: 0; }
 .humagen-composer-submit {
@@ -1222,6 +1250,58 @@ body {
   color: var(--aui-bg);
 }
 .humagen-composer-submit:hover:not(:disabled) { opacity: 0.85; }
+/* On narrow conversations, keep the whole draft above a stable action row.
+   The field scrolls after six lines. Home and project composers keep their
+   own layout. */
+@container conversation (max-width: 32rem) {
+  /* Leave the transcript readable when the viewport loses height. */
+  @media (height < 40rem) {
+    .humagen-composer-row { --draft-lines: 4; }
+  }
+  @media (height < 32rem) {
+    .humagen-composer-row { --draft-lines: 2; }
+  }
+  .humagen-run-label { flex-direction: column; align-items: stretch; gap: 0; }
+  .humagen-run-label > :first-child { max-width: 100%; }
+  .humagen-composer-row {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 0;
+  }
+  .humagen-composer-row > .humagen-composer-input {
+    order: -1;
+    flex: 0 0 100%;
+    /* Keep the inset outside the scrollable lines so a long draft
+       does not show half of the preceding line against the border. */
+    margin-block: 0.375rem 0.25rem;
+    padding: 0.125rem 0.5rem;
+    max-height: calc(var(--draft-lines, 6) * 1lh + 0.25rem);
+  }
+  .humagen-composer-row > .humagen-composer-plus { margin-inline-end: auto; }
+}
+/* Phone keyboard open (Safari: data-keyboard; Chrome: a short page): one
+   Active runs row, a shorter draft, no AI notice. */
+@container conversation (max-width: 32rem) {
+  :root[data-keyboard] [data-layer="active-runs"] > p { display: none; }
+  :root[data-keyboard] [data-layer="active-runs"] > ul { max-height: 1.75rem; }
+  :root[data-keyboard] .humagen-run-label { flex-direction: row; align-items: baseline; gap: 0.5rem; }
+  :root[data-keyboard] .humagen-run-label > :first-child { max-width: 55%; }
+  :root[data-keyboard] [data-layer="ai-notice"] { display: none; }
+  :root[data-keyboard] .humagen-composer-row { --draft-lines: 3; }
+  @media (pointer: coarse) {
+    :root[data-keyboard] [data-layer="active-runs"] > ul { max-height: 2.75rem; }
+  }
+  @media (height < 40rem) {
+    [data-layer="active-runs"] > p { display: none; }
+    [data-layer="active-runs"] > ul { max-height: 1.75rem; }
+    .humagen-run-label { flex-direction: row; align-items: baseline; gap: 0.5rem; }
+    .humagen-run-label > :first-child { max-width: 55%; }
+    [data-layer="ai-notice"] { display: none; }
+  }
+  @media (height < 40rem) and (pointer: coarse) {
+    [data-layer="active-runs"] > ul { max-height: 2.75rem; }
+  }
+}
 /* Narrowest phones: the words get their own line (DES-096). */
 @container composer (max-width: 21rem) {
   .humagen-composer-row { flex-wrap: wrap; }

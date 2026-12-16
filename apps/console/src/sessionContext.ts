@@ -223,7 +223,7 @@ export function sandboxState(
 ): SandboxState {
   if (failed) return "unreachable";
   if (!boxes) return "loading";
-  const isolated = boxes.session.isolated || boxes.runs.some((r) => r.isolated);
+  const isolated = boxes.session.isolated;
   if (!isolated) return "host";
   return boxes.runs.length > 0 || boxes.session.files > 0 ? "isolated" : "none";
 }

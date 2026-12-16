@@ -277,8 +277,9 @@ test("a GitHub rule, a session's handoff and a client's default never offer a pl
       onHandedOff={() => {}}
     />,
   );
-  const handTo = [...document.querySelectorAll("[data-hand-to]")].map((b) =>
-    b.getAttribute("data-hand-to"),
+  // The agents a person may pick to hand to, before the one Hand to button confirms.
+  const handTo = [...document.querySelectorAll("details button[aria-pressed]")].map((b) =>
+    b.textContent?.replace(/^.*@/, ""),
   );
   assert.deepEqual(handTo, ["humagen-writer", "field-notes"]);
   cleanup();

@@ -192,3 +192,28 @@ test("the phone drawer button cannot cover a page control", () => {
     [],
   );
 });
+
+test("the jump button must clear every visible transcript line across layers", () => {
+  const thread = (left: number): Snapshot => ({
+    ...good,
+    texts: [
+      {
+        text: "Keep it under 50 words",
+        main: true,
+        transcript: true,
+        boxes: [box(20, 100, 260, 18), box(20, 124, 200, 18)],
+      },
+    ],
+    controls: [
+      {
+        label: "Jump to latest",
+        box: box(left, 120, 44, 44),
+        size: { width: 44, height: 44 },
+        inline: false,
+        threadJump: true,
+      },
+    ],
+  });
+  assert.deepEqual(checks(thread(174)), ["overlap"]);
+  assert.deepEqual(checks(thread(228)), []);
+});

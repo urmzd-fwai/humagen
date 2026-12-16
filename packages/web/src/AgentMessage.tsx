@@ -986,6 +986,7 @@ export function AgentMessage({
         {/* Before its first word, step or thought, a working answer says what it is doing,
             so a turn never sits empty under its name. */}
         {busy &&
+          calloutState !== "retrying" &&
           !turn.detached &&
           !turn.text &&
           turn.tasks.length === 0 &&

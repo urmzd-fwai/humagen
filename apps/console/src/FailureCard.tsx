@@ -7,7 +7,6 @@ import type { ProjectActionItem } from "../../../packages/client/src/generated/t
 import { actedFor, type Run, tryOf } from "./adapter.ts";
 import { ApiError, call } from "./api.ts";
 import { follow } from "./cards.tsx";
-import { ago } from "./format.ts";
 import { href } from "./route.ts";
 import { rebuildTurn, rebuiltTurn } from "./runTurns.ts";
 import type { SessionAttention } from "./SessionAlerts.tsx";
@@ -228,7 +227,13 @@ export function useFailureCard({
       failed && ownRetry ? (
         <>
           {right.allowed && retryable ? (
-            <button type="button" className={calloutButton} disabled={retrying} onClick={retry}>
+            // Busy, not disabled: a disabled button drops the keyboard's focus to the page.
+            <button
+              type="button"
+              className={`${calloutButton} aria-disabled:cursor-default aria-disabled:opacity-50`}
+              aria-disabled={retrying || undefined}
+              onClick={retry}
+            >
               <RefreshIcon size={14} aria-hidden />
               {words.retry}
             </button>
@@ -249,7 +254,8 @@ export function useFailureCard({
       </>
     ) : undefined;
     return {
-      facts: [<span key="when">{ago(run.updated_at)}</span>, alertFact],
+      // The message header already carries the keyboard-accessible timestamp.
+      facts: [alertFact],
       controls,
       more,
       retrying: retrying && failed,

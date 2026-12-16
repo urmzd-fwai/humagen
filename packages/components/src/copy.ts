@@ -4904,7 +4904,7 @@ export const defaultCopy = {
     tries: (n: number) => (n === 1 ? "1 try" : `${n} tries`),
     /** While the runtime tries again. `of` is the turn's budget, when known. */
     retrying: (attempt: number, of?: number) =>
-      of ? `Retrying, try ${attempt} of ${of}` : `Retrying, try ${attempt}`,
+      of ? `Retrying · ${attempt} of ${of}` : `Retrying · attempt ${attempt}`,
     /** A person's Retry, before its first try has an answer. */
     retryingNow: "Retrying",
     /** A turn that worked after some of its tries failed. */
@@ -6887,11 +6887,15 @@ export const defaultCopy = {
     toDetails: "Open Details",
     /** The reader's own command line. */
     input: "Command",
-    placeholder: "Run a command in the sandbox",
+    placeholder: "Enter a command",
     run: "Run",
     /** Under the command line. A command leaves nothing behind but its files. */
-    fresh:
-      "Each command starts fresh in this session's files, with no network, for up to 15 seconds.",
+    fresh: "Each command starts a new sh process in session files. No network. Up to 15 seconds.",
+    staging:
+      "Humagen adds the command and a result summary to your next message. You can remove them before sending.",
+    staged: "For your next message",
+    removeStaged: "Remove from next message",
+    checkFailed: "Could not check terminal access.",
     busy: "You can run a command when the agents are not working.",
     /** Said aloud when the reader's command ends. */
     ended: (state: string, lines: number) =>
@@ -7099,8 +7103,8 @@ export const defaultCopy = {
       ready: "Agents can answer now. Try again.",
       tellFailed: "The admins could not be told. Try again.",
     },
-    /** The rule over the first thing said since the reader last opened the session. */
-    newSince: "New since you looked",
+    /** The boundary after this session’s saved read mark. */
+    newSince: "New messages",
     /** The note a Decline carries to the agent: what to do instead. Empty declines with none. */
     declineNote: "What should it do instead? (optional)",
     /** Where an alert came from, by its kind, in plain words. */
