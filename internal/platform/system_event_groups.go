@@ -49,7 +49,10 @@ import (
 //
 // A group reads its events beside the observer, which folds run events into
 // the run index. A handler that reads a run the index has not folded up to
-// the event yet (runs.Index.GetFolded) asks for the event again.
+// the event yet (runs.Index.GetFolded) asks for the event again, and the
+// group looks again on its own for a while (untilFolded) before the try
+// fails. A run that has ended counts as folded: the ledger may end it before
+// its final event is observed, and the index then folds nothing more.
 //
 // The platform's records announce themselves through the outbox: a session's
 // first write publishes session.started.v1, and the write that raises an
@@ -95,6 +98,48 @@ func (p *Platform) groupSubscription(g systemGroup, tenant string) bus.Subscript
 // run up to it yet.
 var errNotFolded = errors.New("platform: the run index has not reached this event yet")
 
+// How long one try of a group's handler waits for the run index. The
+// observer folds a run's events beside the group, seconds behind at most, so
+// a handler that is told the index has not reached its event (errNotFolded)
+// looks again on its own, with a growing pause, instead of failing the try.
+// Each failed try spends one of the event's tries (bus.DefaultTries) and
+// those are gone in 15 seconds, so an index a little behind made events
+// dead. Past foldWait the try fails and the bus's own backoff takes over.
+const (
+	defaultFoldWait = 30 * time.Second
+	foldPauseFirst  = 250 * time.Millisecond
+	foldPauseMost   = 5 * time.Second
+)
+
+// untilFolded runs fn and, while it reports errNotFolded, runs it again
+// after a pause that doubles, for at most the platform's fold wait
+// (Config.FoldWait). Any other outcome, or the last errNotFolded, is the
+// try's.
+func (p *Platform) untilFolded(fn func(ctx context.Context, d bus.Delivery) error) func(ctx context.Context, d bus.Delivery) error {
+	wait := p.cfg.FoldWait
+	if wait == 0 {
+		wait = defaultFoldWait
+	}
+	return func(ctx context.Context, d bus.Delivery) error {
+		deadline := time.Now().Add(wait)
+		pause := foldPauseFirst
+		for {
+			err := fn(ctx, d)
+			if !errors.Is(err, errNotFolded) || time.Now().Add(pause).After(deadline) {
+				return err
+			}
+			t := time.NewTimer(pause)
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return err
+			case <-t.C:
+			}
+			pause = min(2*pause, foldPauseMost)
+		}
+	}
+}
+
 // groupRestart is how long a group waits before it joins again after it
 // stopped on an error of its own.
 const groupRestart = 5 * time.Second
@@ -114,8 +159,9 @@ func (p *Platform) runSystemGroup(ctx context.Context, tenant string, g systemGr
 		}
 		p.log.Warn("platform: a system event could not be handled", "tenant", tenant, "group", f.Group, "event", f.Event.ID, "type", f.Event.Type, "try", f.Try, "outcome", level, "error", f.Err)
 	})}, p.cfg.EventGroupOptions...)
+	handle := p.untilFolded(g.handle)
 	for {
-		err := bus.Handle(ctx, p.broker, g.name, p.groupSubscription(g, tenant), g.handle, opts...)
+		err := bus.Handle(ctx, p.broker, g.name, p.groupSubscription(g, tenant), handle, opts...)
 		if ctx.Err() != nil {
 			return nil
 		}

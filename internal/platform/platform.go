@@ -25,7 +25,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/urmzd/humagen-sdk/durable"
@@ -402,6 +401,11 @@ type Config struct {
 	// (system_event_groups.go). A test shortens the backoff with them; a
 	// server leaves them out.
 	EventGroupOptions []bus.HandleOption
+	// FoldWait is how long one try of a system event group's handler waits
+	// for the run index to reach its event (untilFolded). Zero is
+	// defaultFoldWait; a negative value does not wait. A test shortens it; a
+	// server leaves it out.
+	FoldWait time.Duration
 	// EventPartitions is how many parts each tenant's run events are folded
 	// in, by run, as execution.event_partitions sets it (event_partitions.go).
 	// Every process on one bus must have the same. Zero is one.
@@ -645,8 +649,9 @@ type Platform struct {
 	// checkoutsState is this host's cache of checked-out commits
 	// (repo_checkout.go).
 	checkoutsState
-	// waiting counts runs that are waiting on a run attached to them.
-	waiting atomic.Int64
+	// waiting holds the places of runs that are waiting on a run attached
+	// to them (waitPlaces).
+	waiting waitPlaces
 	// workspaces serializes a conversation's scratch directory on this
 	// host: writes, a run's copy back, and the sweep (workspaceLock). The
 	// directory is on this host's disk, so the lock is this process's.
@@ -1017,7 +1022,7 @@ func New(cfg Config) (*Platform, error) {
 	// the extension's providers and with resolveProvider, which finds a
 	// workspace's own providers when a turn runs.
 	opts = append(opts,
-		runtime.WithSessions(p.Sessions), runtime.WithChildStarter(p.startSessionChild),
+		runtime.WithSessions(p.runtimeSessions()), runtime.WithChildStarter(p.startSessionChild),
 		runtime.WithChildRunID(func(parent runtime.Input, c runtime.SessionCall) string {
 			return runtime.RunID(parent.Trigger.Tenant, call.TagID(parent.Trigger.ID, c.ID))
 		}), runtime.WithLogger(log),

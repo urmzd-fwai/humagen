@@ -51,6 +51,32 @@ func TestObserveReportsAnEndingOnce(t *testing.T) {
 	}
 }
 
+// A run the ledger ended before its final event was folded is folded as far
+// as it will ever be: the event, when it comes, changes nothing, so a
+// consumer that waits for the index to reach it must not wait forever.
+func TestARunTheLedgerEndedIsFoldedUpToItsFinalEvent(t *testing.T) {
+	x := NewIndex()
+	record(t, x, "acme", "r1", "lead", "api", 0, nil)
+	if _, ended := x.Observe(lifecycle(t, "acme", "r1", event.TypeStarted, 1048577, wire.Lifecycle{})); ended {
+		t.Fatal("a start ended the run")
+	}
+	const completed = 2097152
+	if _, folded, err := x.GetFolded("acme", "r1", completed); err != nil || folded {
+		t.Fatalf("a running run is folded up to its completion: %t, %v", folded, err)
+	}
+	if _, ended := x.EndRecordedOutput("acme", "r1", runtime.Output{Text: "Done."}, t0.Add(time.Second)); !ended {
+		t.Fatal("the ledger did not end the run")
+	}
+	// The completed event arrives after the ledger ended the run.
+	if _, ended := x.Observe(lifecycle(t, "acme", "r1", event.TypeCompleted, completed, wire.Lifecycle{Text: "Done."})); ended {
+		t.Fatal("the run ended twice")
+	}
+	r, folded, err := x.GetFolded("acme", "r1", completed)
+	if err != nil || !folded || r.Status != Completed || r.Answer != "Done." {
+		t.Fatalf("GetFolded = %s %q, folded %t, %v; want the completed run, folded", r.Status, r.Answer, folded, err)
+	}
+}
+
 func TestRecordedCompletionClearsWaitingAfterAnAttachedRunEnds(t *testing.T) {
 	x := NewIndex()
 	root := wire.NewEvent(wire.Raise{ID: "root", Tenant: "acme", Agent: "lead", Origin: OriginAPI, At: t0})

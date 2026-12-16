@@ -609,6 +609,41 @@ func TestWaitingNeverTakesTheLastPlace(t *testing.T) {
 	}
 }
 
+// A run that asks several agents at once waits in one place: it holds one
+// slot however many calls it waits on, so its calls share the place. With
+// two slots, one run may wait, and a fan-out of three is answered in full
+// where a place for each call refused the second and the third.
+func TestAFanOutWaitsInOnePlace(t *testing.T) {
+	c := &cast{
+		says: map[string][][]sdktypes.Delta{
+			"lead": {
+				slices.Concat(calling("c1", "first", "Part one"), calling("c2", "second", "Part two"), calling("c3", "third", "Part three")),
+				say("All three answered."),
+			},
+			"first": {say("One.")}, "second": {say("Two.")}, "third": {say("Three.")},
+		},
+		spawn: map[string][]string{"lead": {"first", "second", "third"}},
+	}
+	p := stage(t, c, platform.Config{Limits: call.Limits{MaxDepth: 2, MaxFanOut: 4}, Concurrency: 2})
+	first, err := p.Converse(t.Context(), tenant, platform.Turn{ID: "api-1", Agent: "lead", Text: "Ask all three"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lead := await(t, p, first.ID, runs.Completed); lead.Answer != "All three answered." {
+		t.Fatalf("lead = %q", lead.Answer)
+	}
+	for agent, want := range map[string]string{"first": "One.", "second": "Two.", "third": "Three."} {
+		if got := called(t, p, first.ID, agent, runs.Completed); got.Answer != want {
+			t.Fatalf("%s = %q, want %q", agent, got.Answer, want)
+		}
+	}
+	for _, sent := range c.requests("lead") {
+		if strings.Contains(sent, "too many runs") {
+			t.Fatalf("a call was refused: %s", sent)
+		}
+	}
+}
+
 // The platform's writer writes a file and publishes it, on its own and when
 // another agent tags it, and in both cases the file is the conversation's.
 func TestTheWriterPublishesAFile(t *testing.T) {
