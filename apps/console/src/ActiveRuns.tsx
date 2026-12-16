@@ -211,7 +211,10 @@ export function ActiveRuns({
   if (!rows.size) return null;
   const ordered = [...rows.values()].sort((a, b) => priority[a.status] - priority[b.status]);
   return (
-    <section className="min-w-0 rounded-aui-lg border border-aui-border bg-aui-bg px-2 py-1">
+    <section
+      data-layer="active-runs"
+      className="min-w-0 rounded-aui-lg border border-aui-border bg-aui-bg px-2 py-1"
+    >
       <p
         className={
           ordered.length === 1 ? "sr-only" : "px-2 pt-1 font-medium text-aui-xs text-aui-muted"
