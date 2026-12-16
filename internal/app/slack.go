@@ -48,9 +48,12 @@ func slackManifest(name string, c slackCopy) SlackManifest { return slackmanifes
 // or invalid -redirect-url is an error and nothing is printed: the deploy/slack
 // hook and make slack-push pass it, so a push to a live app that links Slack
 // accounts fails closed instead of dropping the redirect URL and user scopes.
+// With -slack-mcp, the manifest also turns on Slack's MCP server for the app
+// and asks for the user scopes the slack-mcp connection signs in with. That
+// connection returns to the same redirect URL, so it needs -redirect-url.
 func slackCmd(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "manifest" {
-		return errors.New("usage: humagenctl slack manifest [-f PATH] [-workspace NAME] [-name NAME] [-redirect-url URL] [-require-redirect-url]")
+		return errors.New("usage: humagenctl slack manifest [-f PATH] [-workspace NAME] [-name NAME] [-redirect-url URL] [-require-redirect-url] [-slack-mcp]")
 	}
 	fs := flag.NewFlagSet("slack manifest", flag.ContinueOnError)
 	var paths files
@@ -59,8 +62,12 @@ func slackCmd(args []string, out io.Writer) error {
 	name := fs.String("name", "", `the app's name in Slack. Empty means the spec's, else "Humagen"`)
 	redirect := fs.String("redirect-url", "", "where Sign in with Slack returns to link an account: the deployment's https://HOST/connections/callback. Empty leaves linking out")
 	require := fs.Bool("require-redirect-url", false, "refuse an empty -redirect-url: the manifest is for a live app that links Slack accounts")
+	mcp := fs.Bool("slack-mcp", false, "turn on Slack's MCP server for the app and ask for the user scopes the slack-mcp connection signs in with. Needs -redirect-url")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
+	}
+	if *mcp && *redirect == "" {
+		return errors.New("-slack-mcp: -redirect-url is empty; the slack-mcp connection returns to the deployment's https://HOST/connections/callback")
 	}
 	if *require && *redirect == "" {
 		return errors.New("-require-redirect-url: -redirect-url is empty; set SLACK_REDIRECT_URL to the deployment's https://HOST/connections/callback, or the push drops account linking")
@@ -102,7 +109,7 @@ func slackCmd(args []string, out io.Writer) error {
 	if *name == "" {
 		*name = n
 	}
-	said.RedirectURL = *redirect
+	said.RedirectURL, said.MCP = *redirect, *mcp
 	b, err := json.MarshalIndent(slackManifest(*name, said), "", "  ")
 	if err != nil {
 		return err

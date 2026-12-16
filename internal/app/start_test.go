@@ -22,6 +22,7 @@ import (
 
 	"github.com/urmzd/humagen-sdk/orchestration/turn/native"
 
+	"github.com/urmzd/humagen/pkg/connectionauth"
 	"github.com/urmzd/humagen/pkg/spec"
 
 	"github.com/urmzd/humagen/internal/platform"
@@ -731,6 +732,56 @@ func TestTheSlackManifestAsksForAccountLinkingOnlyWithARedirectURL(t *testing.T)
 		if err := slackCmd([]string{"manifest", "--redirect-url", bad}, io.Discard); err == nil {
 			t.Errorf("--redirect-url %q was taken", bad)
 		}
+	}
+}
+
+// The slack-mcp connection signs a person in through the workspace's own
+// app, so with -slack-mcp the manifest turns on Slack's MCP server for the
+// app and asks for the user scopes that connection requests: Slack grants
+// only the user scopes an app declares, and a push would turn off a switch
+// set by hand. It needs the redirect URL the connection returns to, and
+// without the flag nothing changes.
+func TestTheSlackManifestTurnsOnSlackMCPOnlyWhenAsked(t *testing.T) {
+	const callback = "https://platform.example.com/connections/callback"
+	var linked, mcp bytes.Buffer
+	if err := slackCmd([]string{"manifest", "-redirect-url", callback}, &linked); err != nil {
+		t.Fatal(err)
+	}
+	if err := slackCmd([]string{"manifest", "-redirect-url", callback, "-slack-mcp"}, &mcp); err != nil {
+		t.Fatal(err)
+	}
+	var m, d SlackManifest
+	if err := json.Unmarshal(mcp.Bytes(), &m); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(linked.Bytes(), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Settings.MCP || !strings.Contains(linked.String(), `"is_mcp_enabled": false`) {
+		t.Errorf("without -slack-mcp the manifest turns on the MCP server:\n%s", linked.String())
+	}
+	if !m.Settings.MCP || !strings.Contains(mcp.String(), `"is_mcp_enabled": true`) {
+		t.Errorf("with -slack-mcp the manifest leaves the MCP server off:\n%s", mcp.String())
+	}
+	// The linking scopes stay, and every scope the connection asks for is declared once.
+	want := append(slices.Clone(platform.NativeConnectionProvider(platform.SlackAccount).Scopes), connectionauth.SlackMCPProvider().Scopes...)
+	if !slices.Equal(m.OAuth.Scopes.User, want) {
+		t.Errorf("manifest user scopes %v, want the link's and the connection's %v", m.OAuth.Scopes.User, want)
+	}
+	if !slices.Equal(m.OAuth.RedirectURLs, []string{callback}) || m.OAuth.PKCE {
+		t.Errorf("-slack-mcp dropped the redirect URL or turned PKCE on:\n%s", mcp.String())
+	}
+	// Nothing else changes: no bot scope, event or other setting.
+	m.Settings.MCP, m.OAuth.Scopes.User, d.OAuth.Scopes.User = false, nil, nil
+	if !reflect.DeepEqual(m, d) {
+		t.Errorf("-slack-mcp changed more than the MCP switch and the user scopes:\n%s", mcp.String())
+	}
+	var out bytes.Buffer
+	if err := slackCmd([]string{"manifest", "-slack-mcp"}, &out); err == nil || !strings.Contains(err.Error(), "-redirect-url") {
+		t.Errorf("-slack-mcp without -redirect-url: got %v, want an error naming -redirect-url", err)
+	}
+	if out.Len() != 0 {
+		t.Errorf("a refused manifest was printed:\n%s", out.String())
 	}
 }
 
