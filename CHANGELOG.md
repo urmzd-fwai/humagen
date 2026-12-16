@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.305.0 -->
+## 0.305.0 (2026-12-16)
+
+### Features
+
+- **platform**: give reviewers a wrap-up step to submit before the step limit (#935) ([d9da67d](https://github.com/urmzd/humagen/commit/d9da67d2629e9f793f9a4034c0e23b756e7e60da))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.304.3...v0.305.0)
+
+
 <!-- sr:release 0.304.3 -->
 ## 0.304.3 (2026-12-16)
 
