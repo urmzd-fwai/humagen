@@ -1,5 +1,19 @@
 # Changelog
 
+<!-- sr:release 0.303.2 -->
+## 0.303.2 (2026-12-16)
+
+### Bug Fixes
+
+- **platform**: wait for the run index, share a run's wait place, name missing sessions (#919) ([a86e497](https://github.com/urmzd/humagen/commit/a86e4979bb2579c567ed0251aca146dbccf7bdc5))
+
+### Misc
+
+- **slack**: prove a person's plugins work in their own Slack DM only (#930) ([63d655a](https://github.com/urmzd/humagen/commit/63d655a049e288d8d34078ab39006bd7ec75666c))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.303.1...v0.303.2)
+
+
 <!-- sr:release 0.303.0 -->
 ## 0.303.0 (2026-12-16)
 
