@@ -136,15 +136,19 @@ test("the demo and terms link to each section on their own page", () => {
 test("the hero opens the recorded demo and leaves documentation in the header", () => {
   const home = readFileSync(join(dist, "index.html"), "utf8");
   const intro = home.match(/<section id="overview"[\s\S]*?<\/section>/)?.[0] ?? "";
+  assert.doesNotMatch(intro, /mark-intro|intro-seen/);
+  assert.match(intro, /Your work. Your agents. Your rules./);
+  assert.match(home, /custom adapter/);
+  assert.match(home, /Play demo · 0:32/);
   assert.match(intro, /href="#request">Explore the demo/);
   assert.equal(intro.match(/<a /g)?.length, 1);
   assert.match(home, /<header[\s\S]*?>Docs<\/a>/);
   assert.match(home, /<video [^>]*controls/);
   assert.doesNotMatch(home, /transcript|Read the conversation|@essayist Write/i);
-  assert.match(home, /href="#ending">See the revised ending/);
-  assert.match(home, /id="ending"/);
+  assert.match(home, /href="#result">See the checklist/);
+  assert.match(home, /id="result"/);
   for (const ext of ["mp4", "png", "gif"]) {
-    const path = `demo/essay.${ext}`;
+    const path = `demo/shift-lead.${ext}`;
     assert.ok(home.includes(`"/${path}"`));
     assert.ok(existsSync(join(dist, path)));
   }

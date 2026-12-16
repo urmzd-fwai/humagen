@@ -380,16 +380,10 @@ body:has(.landing) footer {
   margin-bottom: 0.625rem;
 }
 
-.landing-mark .mark-intro {
-  --mark-intro-size: clamp(5rem, 4rem + 5vw, 8rem);
-}
-
-.intro-seen .landing-mark .mark-intro-solid {
-  display: none !important;
-}
-
-.intro-seen .landing-mark .mark-intro-flat {
-  animation: none !important;
+.landing-mark svg {
+  display: block;
+  width: clamp(3.5rem, 8vw, 5.25rem);
+  height: auto;
 }
 
 .landing-card h1,
@@ -402,7 +396,14 @@ body:has(.landing) footer {
 }
 
 .landing-card h1 {
-  max-width: 19ch;
+  max-width: 12ch;
+}
+
+@media (min-width: 48rem) {
+  .landing-card h1 {
+    max-width: none;
+    font-size: clamp(2rem, 5.2vw, 4rem);
+  }
 }
 
 .landing-lede,
@@ -495,7 +496,7 @@ body:has(.landing) .site-header a:focus-visible,
   height: auto;
 }
 
-.essay-notes,
+.demo-notes,
 .landing-figure figcaption {
   max-width: 65ch;
   padding-inline-start: 0.75rem;
@@ -640,9 +641,9 @@ html:has(.tour-viewer[open]) { overflow: hidden; }
 .tour-zoom:is(:hover, :focus-visible) .tour-expand { color: var(--aui-fg); }
 
 /* Keep the recorded conversation close to its original CSS pixel size. */
-.essay-player {
+.demo-player {
   position: relative;
-  inline-size: min(100%, 52rem, calc((100svh - 7rem) * 1.053));
+  inline-size: min(100%, 52rem, calc((100svh - 7rem) * 1.139));
   justify-self: center;
 }
 
@@ -654,22 +655,22 @@ html:has(.tour-viewer[open]) { overflow: hidden; }
   }
 
   #request .landing-copy { align-self: end; }
-  .essay-notes { align-self: start; }
-  .essay-player {
+  .demo-notes { align-self: start; }
+  .demo-player {
     grid-column: 2;
     grid-row: 1 / 3;
   }
 }
 
-.essay-player button {
+.demo-player button {
   position: absolute;
   inset: auto 50% 30% auto;
   transform: translateX(50%);
 }
 
-.essay-player button[hidden] { display: none; }
+.demo-player button[hidden] { display: none; }
 
-.essay-film {
+.demo-film {
   display: block;
   inline-size: 100%;
   height: auto;

@@ -135,7 +135,7 @@ function layout(card: Card): ReactNode {
             maxWidth: 1000,
           },
         },
-        card.title,
+        card.title.replace(/ (\S+)$/, "\u00a0$1"),
       ),
       h(
         "div",

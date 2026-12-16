@@ -3,7 +3,7 @@ import type { ImageMetadata } from "astro";
 import Icon from "../components/Icon.astro";
 import { demo, docs, hero, journey, ownership, pages, site } from "../content/site";
 import Base from "../layouts/Base.astro";
-import { markIntro, primaryButton } from "../lib/console";
+import { mark, primaryButton } from "../lib/console";
 import { ogImage } from "../lib/og";
 
 const jsonLd = {
@@ -37,17 +37,10 @@ const chapters = journey.chapters.map((chapter) => ({
 ---
 
 <Base page={pages.home} jsonLd={jsonLd}>
-  <script is:inline slot="head">
-    try {
-      if (sessionStorage.getItem("humagen:intro")) document.documentElement.classList.add("intro-seen");
-      else sessionStorage.setItem("humagen:intro", "1");
-    } catch {}
-    addEventListener("pagehide", () => document.documentElement.classList.add("intro-seen"));
-  </script>
   <div class="landing">
     <section id="overview" tabindex="-1" class="landing-intro" aria-labelledby="hero-title">
       <div class="landing-card">
-        <div class="landing-mark" aria-hidden="true" set:html={markIntro()} />
+        <div class="landing-mark" aria-hidden="true" set:html={mark(84)} />
         <h1 id="hero-title" class="humagen-display">{hero.title}</h1>
         <p class="landing-lede">{hero.lede}</p>
         <div class="landing-actions">
@@ -61,20 +54,20 @@ const chapters = journey.chapters.map((chapter) => ({
         <div class="landing-copy">
           <h2 id="demo-heading" class="humagen-display">{demo.title}</h2>
           <p>{demo.body}</p>
-          <a class="site-link" href="#draft">Read the draft</a>
+          <a class="site-link" href="#setup">See the instructions</a>
         </div>
-        <div class="essay-player">
-          <video class="essay-film" controls playsinline preload="none" width="1460" height="1386"
-            poster="/demo/essay.png" src="/demo/essay.mp4" aria-label="An editor requests and revises a short essay in Humagen" aria-describedby="film-note draft-description ending-description">
-            <a href="/demo/essay.mp4">Download the video</a>
+        <div class="demo-player">
+          <video class="demo-film" controls playsinline preload="none" width="1640" height="1440"
+            poster="/demo/shift-lead.png" src="/demo/shift-lead.mp4" aria-label="Create Shift Lead, save instructions and turn shift notes into a checklist" aria-describedby="film-note setup-description result-description">
+            <a href="/demo/shift-lead.mp4">Download the video</a>
           </video>
-          <button type="button" hidden class={primaryButton} aria-label="Play the essay demo">Play demo · 0:30</button>
+          <button type="button" hidden class={primaryButton} aria-label="Play the Shift Lead demo">Play demo · 0:32</button>
         </div>
-        <div class="essay-notes">
+        <div class="demo-notes">
           <p id="film-note">{demo.setup}</p>
           <div class="landing-actions landing-caption-links">
-            <a class="site-link" href="/demo/essay.mp4">Full-size video</a>
-            <a class="site-link" href="/demo/essay.gif">View GIF</a>
+            <a class="site-link" href="/demo/shift-lead.mp4">Full-size video</a>
+            <a class="site-link" href="/demo/shift-lead.gif">View GIF</a>
           </div>
         </div>
       </div>
@@ -165,8 +158,8 @@ const chapters = journey.chapters.map((chapter) => ({
     <div class="tour-image"></div>
   </dialog>
   <script>
-    const film = document.querySelector<HTMLVideoElement>(".essay-film");
-    const play = document.querySelector<HTMLButtonElement>(".essay-player button");
+    const film = document.querySelector<HTMLVideoElement>(".demo-film");
+    const play = document.querySelector<HTMLButtonElement>(".demo-player button");
     if (film && play) {
       film.controls = false;
       play.hidden = false;

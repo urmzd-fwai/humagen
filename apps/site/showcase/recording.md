@@ -1,33 +1,33 @@
-# Newsletter recording reference
+# Shift Lead recording
 
-## First request
+The film uses the Humagen console and humagenctl from cc043838b, version 0.306.1.
+It joins three Chrome captures in one local development workspace. The recorder typed and clicked in the real UI.
+We removed navigation and adjusted pauses. This is a selected example, not a timing or reliability test.
 
-@essayist Write a short essay for our library newsletter about the value of passing on a skill. Open with this scene: a retired tailor teaches a student to mend a coat. End with the student teaching someone else. Aim for 120 words.
+## Setup
 
-## First draft
+Use an isolated, loopback-only workspace with development sign-in and memory storage.
+We configured the entry agent’s model before filming. The new agent inherited local / apple-on-device.
+This is a local alias. A custom OpenAI-compatible adapter on loopback passed the system and user text
+to Apple Foundation Models on macOS through LanguageModelSession.streamResponse and SystemLanguageModel.default.
+It forwarded incremental text as server-sent events. Apple does not expose the precise weights revision here.
+The adapter requires separate setup. A compatible streaming text provider can also run the example.
 
-A retired tailor leans over his workbench, brushing a stray thread from a coat. He looks up at his young apprentice, who is staring at him with wide eyes.
+## Repeat the example
 
-"You're going to have to learn how to mend a coat," he says. "Not just fix it, but make it better. That's the real art of tailoring."
+1. Open Agents, choose New Agent, start from scratch and name it Shift Lead. Select Inspector and create it.
+2. In Settings, open Instructions. Save the following as revision 2.
 
-The apprentice nods, taking the coat from the tailor's hands. He studies the seam, then starts to work, carefully stitching and mending. The tailor watches, his eyes filled with pride.
+> Turn shift notes into a checklist. List only open tasks with the owner and deadline. If nobody is assigned, write Unassigned. Skip completed work. Return only the checklist.
 
-As the apprentice finishes, he hands the coat back to the tailor. The tailor smiles, impressed by his work.
+3. Return to Shift Lead and send these synthetic notes.
 
-"You've got a good eye for detail," he says. "I'm glad I could teach you this."
+> Leo will count boxes by 2 pm. Nobody has claimed the noon freezer check. Mia will call the supplier by 10 am.
 
-The apprentice beams, ready to pass on his own skills to the next generation.
+4. Check the reply against the notes. This take retained Leo and Mia and marked the noon freezer check unassigned.
+   The saved text matched the adapter’s four streamed chunks by SHA-256.
+   Earlier trials with different notes retained completed work or inferred the wrong owner.
+   This take does not test completed work. Review results before acting.
 
-## Follow-up
-
-Rewrite only the final paragraph. Show the apprentice teaching a child to sew on a button. End with a line of dialogue. Keep it under 50 words.
-
-## Revised ending
-
-A child peers over the apprentice's shoulder.
-
-"Now, hold the button steady, and push the needle through."
-
-The apprentice deftly pushes the needle through, securing the button. The child beams with pride.
-
-"I'm ready for my first project," the child declares.
+The agent generated text. It used no tools, sent no notification and changed no assignments.
+The operator created the agent and saved the revision. The film does not demonstrate an approval or autonomous learning.

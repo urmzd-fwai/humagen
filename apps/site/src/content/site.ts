@@ -11,9 +11,9 @@ export const site = {
   repo: "https://github.com/urmzd/humagen",
   license: "Apache-2.0",
   releases: "https://github.com/urmzd/humagen/releases",
-  tagline: "Build your own agent system",
+  tagline: "Your work. Your agents. Your rules.",
   summary:
-    "Humagen is an open-source workspace for building and running agents. Choose your models, set permissions and turn feedback into tests.",
+    "Build agents around your team’s work with Humagen. Control their instructions, tools, permissions and models in one open-source workspace.",
 };
 
 /** A link into the repository's docs on GitHub. */
@@ -56,64 +56,61 @@ export const help = { label: "Ask on GitHub", href: `${site.repo}/issues` };
 
 export const hero = {
   title: site.tagline,
-  lede: "Give each agent a job, choose what it can access and decide where your AI runs. Turn the routines your team relies on into skills you can use again.",
+  lede: "Build agents around the way your team works. You decide how they work together, what data they can use and where their models run.",
   status: "Open source under Apache 2.0.",
 };
 
-/** A text link in a chapter: sentence case, to the page that owns the detail. */
-export type Link = { label: string; href: string };
-
 export const ownership = {
-  heading: "Make the next job easier",
+  heading: "Own the system behind your agents",
   choices: [
     {
-      title: "Keep your instructions with the agent",
-      body: "Essayist already knows to write short paragraphs. Set that preference once in the agent’s instructions. Next time, bring the new material.",
+      title: "Decide who does what",
+      body: "Give each agent a job. Choose which specialists your main agent can call and which tools each one can use.",
     },
     {
-      title: "Give each job the access it needs",
-      body: "Essayist could draft a newsletter without access to a mailing list. You choose which tools to grant and which actions need approval.",
+      title: "Keep your team’s know-how",
+      body: "Turn a checklist or review process into a reusable skill. Compare agent revisions to see how your instructions changed.",
     },
     {
-      title: "Choose who processes your data",
-      body: "Pay a provider or run a compatible model server yourself. Check where your connected tools send data, too.",
+      title: "Choose where your data goes",
+      body: "Use a hosted provider or run a compatible model server yourself. Check what each connected tool sends outside your workspace.",
     },
     {
-      title: "Put corrections to work",
-      body: "When an agent repeats a mistake, a reviewer can turn the flagged question into a test. You define what a good answer must include.",
+      title: "Change the code",
+      body: "Humagen is open source. When your workflow changes, you can change the software that runs it.",
     },
   ],
   vision:
-    "Our goal is a workspace you can improve yourself, from security rules to code. Use traces to spot recurring problems, propose fixes in your own pull requests and check later runs. People connect those steps today. Automatic repair remains a goal.",
+    "We want teams to turn the lessons in each run into better skills, tests and code. Today, people review the evidence and make those changes. Automatic repair is a goal.",
 };
 
 export const demo = {
-  title: "From a few notes to a better ending",
-  body: "Pick Essayist, describe a story for the library newsletter and watch the draft take shape. Want a different ending? Ask in the same conversation.",
+  title: "Build an agent for shift changes",
+  body: "A task without an owner can slip through a shift change. Watch how to create Shift Lead, set the rules and try it on the morning notes.",
   setup:
-    "We joined two takes from one chat and shortened the second wait. Actual response times vary. Apple’s on-device model streamed both replies through a custom adapter. The notes are fictional.",
+    "Three clips from a local workspace with sample notes. We edited the pauses. Apple’s on-device model streamed the reply through a custom adapter we built for this recording.",
 };
 
 export const journey = {
-  heading: "From a scene to a newsletter draft",
+  heading: "Build a shift handoff agent",
   chapters: [
     {
-      id: "draft",
-      title: "Catch what the draft missed",
-      body: "The story was supposed to end with the student teaching someone else. Read the draft as it arrives and check it against your request.",
-      alt: "Essayist’s first draft ends with the apprentice ready to teach someone else.",
-      outcome: "The first draft stops one scene too soon.",
-      caption: "The apprentice is ready to teach. We never see it happen.",
-      links: [{ label: "See the revised ending", href: "#ending" }],
+      id: "setup",
+      title: "Set the rule once",
+      body: "Start with a blank agent. Tell it to list open tasks with an owner and a deadline. If nobody has claimed a task, write “Unassigned.”",
+      alt: "Shift Lead’s saved instructions in revision 2, with the rule for unassigned work.",
+      outcome: "The rule stays with Shift Lead.",
+      caption: "The next person can paste their notes without repeating the instructions.",
+      links: [{ label: "See the checklist", href: "#result" }],
     },
     {
-      id: "ending",
-      title: "Revise one paragraph without starting over",
-      body: "Ask for a child learning to sew on a button. Essayist can use the earlier draft, so you don’t have to paste it again.",
-      alt: "The revised ending shows a child learning to sew on a button.",
-      outcome: "A new ending in 41 words.",
+      id: "result",
+      title: "See what still needs a decision",
+      body: "Leo is counting boxes. Mia is calling the supplier. The notes say nobody has claimed the noon freezer check.",
+      alt: "Shift Lead lists Leo and Mia’s tasks and marks the noon freezer check as unassigned.",
+      outcome: "Unassigned: Noon freezer check",
       caption:
-        "The child gets the last line. Both versions stay in the conversation for you to compare.",
+        "The team can see the gap and choose who takes it. The agent didn’t assign work or send a message.",
       links: [{ label: "See what you control", href: "#workspace" }],
     },
   ],

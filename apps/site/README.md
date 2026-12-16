@@ -20,7 +20,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="showcase/demo-dark.png">
-    <img src="showcase/demo-light.png" alt="The newsletter demo with its video player" width="80%">
+    <img src="showcase/demo-light.png" alt="The Shift Lead demo with its video player" width="80%">
   </picture>
 </p>
 <p align="center"><em>The homepage preview in Chrome at 1280 × 800, light and dark.</em></p>
@@ -33,8 +33,7 @@
 - **Social previews drawn at build time.** Each page gets a 1200 × 630 card from its copy, the Humagen mark and the console's tokens.
 - **Agent ready.** `/llms.txt` is the same content in plain text, generated from the content module.
 - **The console's design system,** imported rather than copied: tokens, type, icons and buttons.
-- **No client framework.** The opening is the console's own MarkIntro act, in CSS. The visitor starts the silent film. The draft and the revised ending open at full size. The [recording reference](showcase/recording.md) keeps both prompts and replies outside the website.
-
+- **No client framework.** The visitor starts the silent film. The instructions and checklist open at full size. See the [recording reference](showcase/recording.md).
 ## Installation
 
 ### Prerequisites
@@ -70,17 +69,10 @@ Edit the page's `card` in `src/content/site.ts`. `src/lib/og.ts` draws the card 
 
 ### Refresh the console screens
 
-The [film](public/demo/essay.mp4) and [GIF](public/demo/essay.gif) show two turns in one private Humagen session.
-The 30-second edit adds six captions above the console. It joins two takes, shortens the second wait and revisits the saved conversation.
-The original capture used the console and server at `20103d7d1`. The writing agent had no tool grants.
-A custom loopback adapter passed text to Apple Foundation Models through `SystemLanguageModel.default` and streamed the reply back to Humagen.
-The adapter was specific to the recording. Humagen used its OpenAI-compatible provider interface.
-
-1. Use a clean local workspace and a compatible streaming provider. Set up a text-only agent named `essayist`.
-2. Record both prompts in [the recording reference](showcase/recording.md). Use synthetic inputs. Check the saved replies against the stream.
-3. Capture the draft and ending message articles at 730 and 390 CSS pixels, both themes, at 2x density.
-4. Replace the corresponding images under `src/assets/demo`. Export the film, poster and looping GIF under `public/demo`.
-5. Update the recording reference, provider disclosure, word counts, duration and captions to match the new recording. Check the rendered page.
+The [film](public/demo/shift-lead.mp4) and [GIF](public/demo/shift-lead.gif) show the same three steps.
+Use the [recording reference](showcase/recording.md) to repeat them with synthetic notes.
+Capture the saved instructions and the actual reply in both themes at widths of 390 and 820 CSS pixels, at 2x density.
+Update the poster, duration, disclosure, captures and tests together.
 
 The older `make showcase` command records a different release handoff.
 
@@ -90,7 +82,7 @@ The older `make showcase` command records a different release handoff.
 - **Type** comes from `@humagen/renderweb/fonts.css`: IBM Plex Sans for text and IBM Plex Mono for code, both under the SIL Open Font License 1.1 (`public/licenses/`).
 - **Icons, the mark, agent initials and buttons** render to static markup at build time through `src/lib/console.ts`. React runs only during the build.
 - **Favicons** in `public/` are copies of `apps/console/public`. A test fails if they drift.
-- **The opening is the friendly intro** (owner, 2026-12-02: "I actually like the eyes"; "little humans that fly in, look at each other, spin clockwise (further apart) and then land into the formation"; "the boxes turn the opposite way (for their empty face) ... which then becomes flatten as the shadows fade"; "draw a line and then flip it revealing the text"; no flare). It is MarkIntro's whole act at the centre of the screen, then the line that turns over into the name (the reveal #642 gave the console's splash), then the headline and the one button. Timed from `markIntroRest`. Nothing crosses the text, and with less motion asked for the page opens still.
+- **The opening uses the static console mark.** On 2026-12-16 we saw the flying cubes cross the copy on both phone and desktop. Keep the headline and button visible on first paint.
 - **The flow.** Explore the demo opens the video. Two chapters show the results. The workspace section separates current choices from the vision.
 - **No band behind a section.** No glow, gradient or second background behind the opening or any chapter. The glow behind the opening ended in a visible seam, and the owner called that split not clean (2026-12-03).
 - **One column edge.** The header, every section and the footer start on the same line: 1.25rem from the edge on a phone, 2.5rem from tablet width. The product page's column is 90rem at most, so the session can fill its screen; a document page's is 63rem.
