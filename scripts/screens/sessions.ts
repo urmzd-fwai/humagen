@@ -1224,7 +1224,14 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
         await readySession(page);
         await page.locator('[data-handoff="screens-reader"]').waitFor();
         await page.getByRole("button", { name: /^Details(?:,|$)/ }).click();
-        await page.getByText(defaultCopy.whoAnswers.handOff, { exact: true }).click();
+        const summary = page.locator("summary").filter({ hasText: defaultCopy.whoAnswers.handOff });
+        await summary.press("Enter");
+        await page
+          .locator("details")
+          .filter({ has: summary })
+          .locator("button[aria-pressed]")
+          .first()
+          .press("Space");
         await page
           .getByRole("button", { name: /^Hand to @/ })
           .first()
