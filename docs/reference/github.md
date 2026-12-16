@@ -1151,9 +1151,15 @@ posted, at the head the host pinned. It answers with
   posts no review at delivery.
 - **A review run must post.** A run asked for a review (`answer_shape:
   review`, or one that called `start_review`) that ends without a posted
-  review fails with the reason. One stopped at its step limit cannot call
-  tools: Humagen posts a short comment saying the review stopped there,
-  written by the host, and the run fails. The run's online check passes only
+  review fails with the reason. A review run's last step offers only
+  `submit_review`, so it can still submit what it found. A review submitted
+  there opens by saying it stopped at the step limit and never approves, and
+  an `approve` with a blocking finding posts with verdict `comment` instead
+  of being refused, since no step is left to submit again; the call's
+  `note` names the step limit. A review run that reaches its step limit
+  without submitting fails, and Humagen posts a short comment saying the
+  review stopped there, written by the host. That comment needs the Humagen
+  SDK's sandbox to report the forced answer (humagen-sdk#288). The run's online check passes only
   for exactly one accepted call.
 - **Versions.** A run pins its agent's definition, so an old call is read with
   the schema it was made with. A compatible change revises the schema; an

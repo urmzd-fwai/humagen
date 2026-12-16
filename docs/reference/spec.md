@@ -1807,10 +1807,20 @@ The run completes, and its answer is marked as stopped at its step limit in
 the console, in Slack and on GitHub, and for an agent that called it. Such a
 run counts as completed in an agent's success rate, but never as completed
 without help: usage counts it apart as `step_limited`, its online eval fails
-on `step_limit`, and an eval gate does not score it. A review marked so never approves a pull
-request. The run fails instead when that last answer is empty or does not
-match the agent's `output` schema, and the approval agent always fails at its
-limit, so the call it was deciding waits for a person. An `.agent.md` file
+on `step_limit`, and an eval gate does not score it. The run fails instead
+when that last answer is empty or does not match the agent's `output`
+schema, and the approval agent always fails at its limit, so the call it was
+deciding waits for a person.
+
+A run asked for a review has one more rule: its last step is a wrap-up step.
+The agent is told the step is its last, and it is offered only
+`submit_review`, so it still submits what it found. A review submitted there
+never approves a pull request, and it opens by saying it stopped at the step
+limit; so does a review marked as stopped at the limit. A review run that
+answers at that step without submitting, in text or with nothing, fails, and
+Humagen posts a short comment on the pull request saying the review stopped
+at its step limit. Any other run's last step keeps every tool, a reply run
+that may still call `start_review` included. An `.agent.md` file
 sets the limit in metadata, `humagen_max_steps`, as a number in a string.
 
 An agent's answer can have a shape: `output: {schema: <JSON Schema>}`, for an

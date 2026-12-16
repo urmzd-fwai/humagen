@@ -10,6 +10,7 @@ import (
 
 	transport "github.com/urmzd/humagen-sdk/orchestration/connectors/github"
 	"github.com/urmzd/humagen-sdk/orchestration/event"
+	"github.com/urmzd/humagen-sdk/orchestration/turn/native"
 	presentation "github.com/urmzd/humagen/internal/presentation/github"
 	"github.com/urmzd/humagen/internal/wire"
 	"github.com/urmzd/humagen/pkg/clients"
@@ -55,8 +56,10 @@ func (p *Platform) reviewGrant(ctx context.Context, c clients.Client, v transpor
 		policy.Approve = wire.ReviewApproveNever
 	}
 	// A review written at the agent's step limit read only part of the
-	// change: it may comment or ask for changes, never approve.
-	if v.Forced {
+	// change: it may comment or ask for changes, never approve. That is a
+	// forced answer, or a review submitted at the wrap-up step, the last
+	// step before the limit.
+	if v.Forced || native.AtWrapUpStep(ctx) {
 		policy.Approve = wire.ReviewApproveNever
 	}
 	trusted, asker, askerID := p.trustedReviewRun(current, run, repo, number)

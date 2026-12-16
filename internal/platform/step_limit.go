@@ -1,6 +1,9 @@
 package platform
 
 import (
+	"slices"
+
+	"github.com/urmzd/humagen-sdk/orchestration/runtime"
 	"github.com/urmzd/humagen-sdk/orchestration/turn/native"
 
 	"github.com/urmzd/humagen/internal/wire"
@@ -46,6 +49,28 @@ var hostPrompts = []string{stepLimitPrompt}
 // limit instead of a failure.
 func stepLimitOptions() []native.Option {
 	return []native.Option{native.WithMaxIter(DefaultMaxSteps), native.WithForceFinal(stepLimitPrompt)}
+}
+
+// reviewWrapUpPrompt is what a review run is told at its last step before
+// the step limit, the wrap-up step, which offers only submit_review. The
+// host marks a review submitted there, and it never approves, so a model
+// that ignores the words still cannot pass the work off as finished.
+const reviewWrapUpPrompt = "This is your last step before your step limit. " +
+	"Call submit_review now with what you have found, and say in the summary what you did not get to read. " +
+	"Do not claim anything you did not check."
+
+// reviewWrapUpOptions are the options a run's runner gets on top of
+// stepLimitOptions: a wrap-up step that offers only submit_review, for a
+// run asked for a review whose turn has the tool, so it submits what it
+// found instead of reaching the limit with its tools withheld. Any other
+// run gets nothing: its last step keeps every tool. A reply run that may
+// still call start_review gets nothing either, since submit_review alone
+// would only be refused there until start_review runs.
+func reviewWrapUpOptions(req runtime.Request) []native.Option {
+	if req.RunID == "" || req.Meta[wire.MetaAnswerShape] != wire.ShapeReview || !slices.Contains(req.Definition.Spec.Tools, ToolSubmitReview) {
+		return nil
+	}
+	return []native.Option{native.WithWrapUp(reviewWrapUpPrompt, ToolSubmitReview)}
 }
 
 // failsAtStepLimit reports whether an agent's run fails at its step limit
