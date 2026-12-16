@@ -2130,6 +2130,7 @@ below may do, and what it prefers. A person adds their own level through
 | `ceilings.models` | ceiling | narrows nothing | at most 64 `provider/model`, or `provider/*` for all of a provider's. The run's model and fallbacks outside it are dropped, and a run with none left is refused |
 | `ceilings.call_depth` | ceiling | the deployment's depth | 0 to 16: how deep a run's calls to other agents may go. 0 calls none. It never deepens the deployment's own limit |
 | `ceilings.tool_servers` | ceiling | none | at most 64 hosts, in lower case, a person's own tool servers may be on. Default deny: only `workspace.run` opens it, and a project or a person only narrows it |
+| `ceilings.credentials` | ceiling | none | at most 64 opaque IDs of accounts people connected to their own tool servers. With primary sign-in, a run uses a connected account only when the run's own project lists its ID. Default deny: only the run's project opens it, and the workspace, a project above it or a person only narrows it. No wildcard |
 | `ceilings.egress` | ceiling | none | at most 64 hosts, in lower case, a run's sandbox may reach through the egress gate, on ports 80 and 443: an exact name, or `*.domain` for its subdomains (not the domain itself). Default deny: only `workspace.run` opens it, and a project or a person only narrows it. It takes effect only with the `egress` slot set to `gate` ([Egress](#egress)) |
 | `preferences.model` | preference | the agent's model | `provider/model`, or `policy/<name>` for one of the workspace's model policies, used in place of the agent's own. One the ceilings do not allow is passed over |
 | `preferences.compaction_tokens` | preference | never compacts | 1,024 to 2,000,000: the input size, in tokens, past which a run's history is summarized before its next model call |
@@ -2795,10 +2796,20 @@ read, still uses them.
 They are used only where that person alone reads the answer: their own
 private conversation in the console, with no other participant, or a direct
 message with a Slack app. In a shared conversation, a private one someone
-else takes part in, or a public or private Slack channel, the agent has none
-of their tools and is told to ask the person for a direct message. Each call
-checks this again, so sharing a conversation or adding a participant after
-the tools were offered stops them.
+else takes part in, a public or private Slack channel, a Slack group direct
+message, a Slack Connect channel, or a GitHub conversation, the agent has none
+of their tools and is told to ask the person for a direct message. A Slack
+conversation is a direct message only when Slack's own channel id says so (a
+`D` id); what the app reports never makes one. Each call checks this again,
+so sharing a conversation or adding a participant after the tools were
+offered stops them.
+
+With primary sign-in, an account a person connected is used only when the
+run's project lists its ID in `run.ceilings.credentials`, in the console and
+in a direct message alike. A direct message to the embedded Slack app files in
+the person's Personal project, so that project must list the account. Without
+the grant the run has none of that account's tools, and the agent is told the
+project grant is missing.
 
 A run that may reach them (it used a person's account, or it answers where
 that person alone reads with a server of theirs) is answered by that person
