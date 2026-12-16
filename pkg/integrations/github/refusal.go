@@ -205,7 +205,34 @@ func permissionHint(path string) string {
 // Classifier reads GitHub's answers for a guard.
 type Classifier struct{}
 
-var _ egressguard.Classifier = Classifier{}
+var (
+	_ egressguard.Classifier = Classifier{}
+	_ egressguard.Resources  = Classifier{}
+)
+
+// Resource implements egressguard.Resources: the rate limit GitHub counts a
+// request against when it is not the core limit, as GitHub names it in
+// x-ratelimit-resource. Search (30 a minute) and code search keep their own
+// limits, and so does GraphQL, so a search that is rate limited holds the
+// next searches and no comment or review. Paths are read on api.github.com
+// and on GitHub Enterprise Server, which serves REST under /api/v3 and
+// GraphQL at /api/graphql.
+func (Classifier) Resource(req *http.Request) string {
+	path := req.URL.Path
+	if path == "/api/graphql" {
+		return "graphql"
+	}
+	path = strings.TrimPrefix(path, "/api/v3")
+	switch {
+	case path == "/graphql":
+		return "graphql"
+	case path == "/search/code" || strings.HasPrefix(path, "/search/code/"):
+		return "code_search"
+	case strings.HasPrefix(path, "/search/"):
+		return "search"
+	}
+	return ""
+}
 
 // Provider implements egressguard.Classifier.
 func (Classifier) Provider() string { return Name }

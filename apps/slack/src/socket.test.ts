@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
 import { test } from "node:test";
+import { WebSocketServer } from "ws";
 import { readConfig } from "./config.ts";
 import {
   type Envelope,
@@ -15,11 +18,19 @@ class FakeSocket implements SocketLike {
   onmessage: ((ev: { data: unknown }) => void) | null = null;
   onclose: ((ev: unknown) => void) | null = null;
   onerror: ((ev: unknown) => void) | null = null;
+  onalive: (() => void) | null = null;
   readonly sent: string[] = [];
   closed = false;
+  /** Pings sent, and whether Slack answers them with a pong. */
+  pings = 0;
+  answers = true;
   constructor(readonly url: string) {}
   send(data: string) {
     this.sent.push(data);
+  }
+  ping() {
+    this.pings += 1;
+    if (this.answers) queueMicrotask(() => this.onalive?.());
   }
   close() {
     if (this.closed) return;
@@ -33,6 +44,7 @@ class FakeSocket implements SocketLike {
   die() {
     this.onmessage = null;
     this.onclose = null;
+    this.onalive = null;
   }
 }
 
@@ -131,6 +143,128 @@ test("socket: a silent connection is replaced, the new one first, and nothing mo
   assert.match(logs.join("\n"), /reconnected to Slack/);
   stop.abort();
   await done;
+});
+
+test("socket: an idle connection that answers pings is kept", async () => {
+  const s = slackWith();
+  const stop = new AbortController();
+  const logs: string[] = [];
+  const done = socketMode(s.app, async () => {}, {
+    ...fast,
+    idleMs: 200,
+    socket: s.socket,
+    signal: stop.signal,
+    log: (l) => logs.push(l),
+  });
+  try {
+    await until(() => s.sockets.length === 1);
+    // Slack sends an idle workspace no event for three idle periods and more.
+    await wait(700);
+    assert.equal(s.sockets.length, 1, logs.join("\n"));
+    assert.ok((s.sockets[0]?.pings ?? 0) >= 3, "the watchdog pings the connection in use");
+    assert.doesNotMatch(logs.join("\n"), /replacing the connection/);
+  } finally {
+    stop.abort();
+    await done;
+  }
+});
+
+test("socket: a connection that stops answering pings is replaced", async () => {
+  const s = slackWith();
+  const stop = new AbortController();
+  const logs: string[] = [];
+  const done = socketMode(s.app, async () => {}, {
+    ...fast,
+    idleMs: 200,
+    socket: s.socket,
+    signal: stop.signal,
+    log: (l) => logs.push(l),
+  });
+  try {
+    await until(() => s.sockets.length === 1);
+    await wait(300);
+    assert.equal(s.sockets.length, 1, `kept while it answers:\n${logs.join("\n")}`);
+    const first = s.sockets[0] as FakeSocket;
+    first.answers = false;
+    await until(() => s.sockets.length === 2 && first.closed);
+    assert.match(logs.join("\n"), /nothing from Slack for 200ms/);
+  } finally {
+    stop.abort();
+    await done;
+  }
+});
+
+/** A Socket Mode server on this host that says hello and then sends nothing. */
+async function quietSlack(autoPong: boolean) {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0, autoPong });
+  await once(server, "listening");
+  let connections = 0;
+  let pings = 0;
+  server.on("connection", (ws) => {
+    connections += 1;
+    ws.on("ping", () => {
+      pings += 1;
+    });
+    ws.send(JSON.stringify({ type: "hello" }));
+  });
+  const { port } = server.address() as AddressInfo;
+  const app: SlackApi = {
+    async call<T>(): Promise<T> {
+      return { url: `ws://127.0.0.1:${port}/link` } as T;
+    },
+    async respond() {},
+  };
+  const close = async () => {
+    for (const ws of server.clients) ws.terminate();
+    await new Promise((r) => server.close(r));
+  };
+  return { app, close, connections: () => connections, pings: () => pings };
+}
+
+test("socket: by default a real WebSocket pings, and Slack's pongs keep an idle connection", async () => {
+  const slack = await quietSlack(true);
+  const stop = new AbortController();
+  const logs: string[] = [];
+  const done = socketMode(slack.app, async () => {}, {
+    ...fast,
+    idleMs: 300,
+    tickMs: 20,
+    signal: stop.signal,
+    log: (l) => logs.push(l),
+  });
+  try {
+    await until(() => slack.connections() === 1 && logs.includes("connected to Slack"));
+    await wait(1_000);
+    assert.equal(slack.connections(), 1, logs.join("\n"));
+    assert.ok(slack.pings() >= 3, `Slack was pinged ${slack.pings()} times`);
+    assert.doesNotMatch(logs.join("\n"), /replacing the connection/);
+  } finally {
+    stop.abort();
+    await done;
+    await slack.close();
+  }
+});
+
+test("socket: by default a real WebSocket whose pings go unanswered is replaced", async () => {
+  const slack = await quietSlack(false);
+  const stop = new AbortController();
+  const logs: string[] = [];
+  const done = socketMode(slack.app, async () => {}, {
+    ...fast,
+    idleMs: 300,
+    tickMs: 20,
+    signal: stop.signal,
+    log: (l) => logs.push(l),
+  });
+  try {
+    await until(() => slack.connections() >= 2 && logs.includes("reconnected to Slack"), 3_000);
+    assert.equal(slack.pings() > 0, true, "the dead connection was pinged first");
+    assert.match(logs.join("\n"), /nothing from Slack for 300ms/);
+  } finally {
+    stop.abort();
+    await done;
+    await slack.close();
+  }
 });
 
 test("socket: waking from sleep replaces the connection", async () => {

@@ -6,6 +6,8 @@
  * typed errors, and waiting out a 429 for as long as Slack says.
  */
 
+import WebSocket from "ws";
+
 export class SlackError extends Error {
   constructor(
     readonly method: string,
@@ -152,15 +154,56 @@ export interface SocketLike {
   onmessage: ((ev: { data: unknown }) => void) | null;
   onclose: ((ev: unknown) => void) | null;
   onerror: ((ev: unknown) => void) | null;
+  /**
+   * Called on each WebSocket ping or pong frame. Slack sends an idle
+   * workspace no event, so these frames show that a quiet connection is alive.
+   */
+  onalive?: (() => void) | null;
+  /** Send a WebSocket ping. A live connection answers it with a pong. */
+  ping?(): void;
   send(data: string): void;
   close(): void;
+}
+
+/**
+ * Open a WebSocket that can send pings and reports pings and pongs. The
+ * global WebSocket can do neither, so the `ws` package carries the connection.
+ */
+export function wsSocket(url: string): SocketLike {
+  const ws = new WebSocket(url);
+  const socket: SocketLike = {
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    onerror: null,
+    onalive: null,
+    send: (data) => ws.send(data),
+    close: () => ws.close(),
+    // A ping before the connection opens would throw; one after it closes is dropped.
+    ping: () => {
+      if (ws.readyState === WebSocket.OPEN) ws.ping();
+    },
+  };
+  ws.on("open", () => socket.onopen?.({}));
+  ws.on("message", (data, binary) => socket.onmessage?.({ data: binary ? data : String(data) }));
+  ws.on("close", (code, reason) => socket.onclose?.({ code, reason: String(reason) }));
+  // Without a listener an error event would throw and stop the process.
+  ws.on("error", (error) => socket.onerror?.(error));
+  ws.on("ping", () => socket.onalive?.());
+  ws.on("pong", () => socket.onalive?.());
+  return socket;
 }
 
 export interface SocketOptions {
   log?: (line: string) => void;
   signal?: AbortSignal;
-  /** No frame for this long and the connection is replaced, in case it died without closing. */
+  /**
+   * No frame for this long, not even a pong, and the connection is replaced,
+   * in case it died without closing.
+   */
   idleMs?: number;
+  /** How often the connection in use is pinged. A quarter of `idleMs` by default. */
+  pingMs?: number;
   /** How long a new connection has to say hello before it counts as failed. */
   helloMs?: number;
   /** How often the watchdog looks. */
@@ -172,7 +215,7 @@ export interface SocketOptions {
   /** The first wait after a failure. It doubles on each one, up to `maxBackoffMs`. */
   backoffMs?: number;
   maxBackoffMs?: number;
-  /** Opens a socket. The global WebSocket by default. */
+  /** Opens a socket. `wsSocket` by default. */
   socket?: (url: string) => SocketLike;
 }
 
@@ -186,10 +229,13 @@ export class SocketGaveUp extends Error {}
  *
  * A connection can die without closing: after the machine sleeps, or when
  * the network drops under it. So beside reopening on a close or a
- * `disconnect`, a watchdog replaces the connection when nothing has arrived
- * for `idleMs`, or when its own timer fired far too late, which means the
- * process was asleep. A replacement opens before the old connection closes,
- * so no delivery is missed. Failed attempts back off, and after
+ * `disconnect`, a watchdog pings the connection in use every `pingMs` and
+ * replaces it when nothing has arrived for `idleMs`, not an event, a ping or
+ * a pong, or when its own timer fired far too late, which means the process
+ * was asleep. An idle workspace gets no events, so the pongs are what keep a
+ * healthy connection; a socket that cannot ping is judged by its events
+ * alone. A replacement opens before the old connection closes, so no
+ * delivery is missed. Failed attempts back off, and after
  * `maxAttempts` in a row the returned promise rejects with `SocketGaveUp`.
  * It resolves when the signal aborts.
  */
@@ -200,13 +246,14 @@ export function socketMode(
 ): Promise<void> {
   const log = opts.log ?? (() => {});
   const idleMs = opts.idleMs ?? 120_000;
+  const pingMs = opts.pingMs ?? Math.max(1, Math.floor(idleMs / 4));
   const helloMs = opts.helloMs ?? 15_000;
   const tickMs = opts.tickMs ?? 5_000;
   const sleepMs = opts.sleepMs ?? 30_000;
   const maxAttempts = opts.maxAttempts ?? 10;
   const backoffMs = opts.backoffMs ?? 1_000;
   const maxBackoffMs = opts.maxBackoffMs ?? 60_000;
-  const open = opts.socket ?? ((url: string) => new WebSocket(url) as unknown as SocketLike);
+  const open = opts.socket ?? wsSocket;
 
   return new Promise<void>((resolve, reject) => {
     /** The connection deliveries are expected on: the last one that said hello. */
@@ -216,6 +263,7 @@ export function socketMode(
     let connecting = false;
     let failures = 0;
     let lastFrame = Date.now();
+    let lastPing = 0;
     let lastTick = Date.now();
     let retry: ReturnType<typeof setTimeout> | undefined;
     let over = false;
@@ -307,6 +355,10 @@ export function socketMode(
             handle(envelope).catch((e: Error) => log(`handler failed: ${e.message}`));
           };
           ws.onerror = () => {};
+          // A ping or a pong is a frame too. Only the connection in use is judged.
+          ws.onalive = () => {
+            if (ws === current) lastFrame = Date.now();
+          };
           ws.onclose = () => {
             sockets.delete(ws);
             if (over || opts.signal?.aborted || abandoned) return;
@@ -336,9 +388,18 @@ export function socketMode(
         return connect();
       }
       if (current && now - lastFrame > idleMs) {
-        log(`nothing from Slack for ${idleMs}ms, replacing the connection`);
+        log(`nothing from Slack for ${idleMs}ms, not even a pong, replacing the connection`);
         lastFrame = now;
         connect();
+        return;
+      }
+      if (current?.ping && now - lastPing >= pingMs) {
+        lastPing = now;
+        try {
+          current.ping();
+        } catch (e) {
+          log(`could not ping Slack: ${(e as Error).message}`);
+        }
       }
     }, tickMs);
 

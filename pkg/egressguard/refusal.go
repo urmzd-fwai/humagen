@@ -11,7 +11,8 @@
 //   - a permanent refusal stops delivery of that one message, once, and is
 //     recorded where a restart finds it;
 //   - a rate limit pauses every write of the client until the time the
-//     provider gives;
+//     provider gives, unless it is the limit of a separate resource (see
+//     Resources), which pauses only the calls that count against it;
 //   - a transient failure backs off, per message and per client, with jitter
 //     and a cap;
 //   - enough consecutive refused writes open a circuit for the client.
@@ -150,6 +151,18 @@ type Classifier interface {
 	// refusal. It may replace the response's body, and must leave one the
 	// caller can still read.
 	Classify(req *http.Request, resp *http.Response, now time.Time) *Refusal
+}
+
+// Resources is implemented by a Classifier whose provider keeps some rate
+// limits apart from the client's shared one, as GitHub keeps its search
+// limit apart from the core limit that comments and reviews count against.
+// A rate limit of such a resource pauses only the calls that count against
+// it, reads too, and holds no other write.
+type Resources interface {
+	// Resource names the separate rate limit a request counts against, as
+	// the provider names it in a refusal's RateLimitResource, or "" when
+	// the request counts against the client's shared limit.
+	Resource(*http.Request) string
 }
 
 // Health is what a client's guard would tell an operator.

@@ -37,13 +37,15 @@ wraps. The provider's classifier says what each answer means.
 |--------|---------|--------------|
 | GitHub 401, 403 that is not a rate limit, 404, 410, 422 and other 3xx and 4xx on a write. Slack `ok:false` with a code such as `not_in_channel`, `missing_scope`, `token_revoked` | Permanent | Delivery of that message stops. It is recorded, taken off the pending list, logged once and raised in the inbox once per run and client. Later events for it are dropped and it is never written again, by any replica, after any restart |
 | GitHub 403 or 429 with `retry-after`, or with `x-ratelimit-remaining: 0` and `x-ratelimit-reset`, or naming a rate limit. Slack 429 or `ratelimited` | Rate limited | Every write of the client is paused until the time given. With no time given the pause is one minute, doubling for each rate limit in a row, up to an hour. Messages stay pending and are written when the pause ends |
+| A GitHub rate limit whose `x-ratelimit-resource` is `search`, `code_search` or `graphql`, on a call that counts against that resource | Rate limited, one resource | Only the calls that count against that resource are paused, reads too, until the time given. Comments, reviews and every other write go on, and the client's health stays as it was. The pause is kept in the process that was refused: another replica is refused once and pauses itself |
 | 5xx, 408, 409, a network error, a Slack code the list does not know, any refused read | Transient | The message waits 2s, 4s, 8s and so on up to 5 minutes, with jitter, and is stopped after 20 failures in a row. The client's writes also wait, from a second up to a minute |
 | A permanent refusal of a message that is not the reply: a reaction or a GitHub check run | Partly refused | Delivery of that message stops and is recorded, as above. The circuit does not count it, and the reply is still written. A refused check run is raised in the inbox once per run and client, apart from the reply. A refused reaction is raised nowhere. The client's connection health is unhealthy and names the refused write and, for GitHub, the permission to add, until a write of the same kind is accepted again |
 | Five refused writes in a row | Circuit open | Every write of the client is paused for a minute. Then one write probes: accepted, the circuit closes; refused, it stays open for twice as long, up to 15 minutes |
 
 While a client's writes are held, its `Flush` is not called, the wrapped
 store lists nothing pending and the transport sends no write. Reads are not
-held. The numbers are `egressguard.Policy`; `platform.Config.EgressPolicy`
+held, except a read that counts against a resource whose own limit is
+paused, such as a GitHub search. The numbers are `egressguard.Policy`; `platform.Config.EgressPolicy`
 overrides them.
 
 A stopped message is one failure, shown where a failed run is shown: an inbox
@@ -74,6 +76,9 @@ Log lines, each with `connector`, `tenant` and `client`:
 - `egress: write refused, delivery of this message has stopped` (error; a
   warning with `optional=true` for a reaction or a check run)
 - `egress: rate limited, every write of this client is paused` (warn)
+- `egress: rate limited, calls to this rate-limit resource are paused` (warn,
+  with `ratelimit_resource`)
+- `egress: calls to a rate-limit resource resumed` (info, with `resource`)
 - `egress: circuit open, every write of this client is paused` (error)
 - `egress: write failed, backing off` (warn)
 - `egress: writes resumed` (info)
