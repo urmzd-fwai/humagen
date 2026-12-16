@@ -253,7 +253,10 @@ export function DetailsTab({
   return (
     <>
       {view.kind === "summary" && (coordinator || !!specialists?.length || handoff) && (
-        <section className="mb-4 border-b border-aui-border pb-3" aria-label={coordination.title}>
+        <section
+          className="mb-3 border-b border-aui-border px-2.5 pb-1"
+          aria-label={coordination.title}
+        >
           <h3 className="mb-2 font-medium text-aui-sm text-aui-fg">{coordination.title}</h3>
           {coordinator && (
             <>
@@ -262,13 +265,16 @@ export function DetailsTab({
                 <span className="min-w-0 truncate">{agentShown(coordinator.agent)}</span>
                 {from && <Tag>{from}</Tag>}
               </div>
-              <p className="mt-2 text-aui-xs text-aui-muted">{coordination.hint}</p>
+              <p className="mt-1 text-aui-xs text-aui-muted">{coordination.hint}</p>
             </>
           )}
           {!!specialists?.length && (
             <div className="mt-3">
               <p className="text-aui-xs text-aui-muted">{coordination.specialists}</p>
-              <ul className="mt-1 flex flex-col gap-1" aria-label={coordination.specialists}>
+              <ul
+                className="mt-1 flex max-h-32 flex-wrap gap-1 overflow-auto"
+                aria-label={coordination.specialists}
+              >
                 {specialists.map(({ id, agent }) => (
                   <li key={id}>
                     <a
@@ -423,16 +429,18 @@ function Summary({
     <>
       {summary.agents.length > 0 && (
         <Section label={words.agents}>
-          {summary.agents.map((a) => (
-            <Row
-              key={a.name}
-              testId="details-agent"
-              mark={<AgentMark name={a.name} size={18} />}
-              label={agentShown(a.name)}
-              value={words.calls(a.calls)}
-              onOpen={() => onView({ kind: "agent", name: a.name })}
-            />
-          ))}
+          <ShowMoreList items={summary.agents} shown={3}>
+            {(a) => (
+              <Row
+                key={a.name}
+                testId="details-agent"
+                mark={<AgentMark name={a.name} size={18} />}
+                label={agentShown(a.name)}
+                value={words.calls(a.calls)}
+                onOpen={() => onView({ kind: "agent", name: a.name })}
+              />
+            )}
+          </ShowMoreList>
         </Section>
       )}
       {panel && (

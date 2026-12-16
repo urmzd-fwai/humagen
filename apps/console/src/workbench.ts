@@ -59,7 +59,7 @@ export interface WorkbenchTabProps extends WorkbenchSession {
   /** Opens a tab of the Workspace pane: the session's files, its artifacts, a file. */
   openWorkspace?: (tab: PaneTab) => void;
   /** What the session was set up with before its first message: its environment and repositories. */
-  chosen?: { environment?: string; repos?: string[] };
+  chosen?: { image?: string; repos?: string[] };
   handoff?: ReactNode;
   specialists?: readonly { id: string; agent: string }[];
   /** Who coordinates the session: the agent that answers it, and where that is set (RFC 0019). */

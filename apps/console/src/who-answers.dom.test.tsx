@@ -52,6 +52,9 @@ test("handing off posts to the session and gives back the session as it now read
     />,
   );
   fireEvent.click(screen.getByText(words.handOff));
+  assert.equal(screen.queryByRole("button", { name: "@lead" }), null);
+  fireEvent.click(screen.getByRole("button", { name: "@helper" }));
+  assert.equal(net.seen.length, 0);
   const to = screen.getByRole("button", { name: words.handOffTo("helper") });
   assert.equal(screen.queryByRole("button", { name: words.handOffTo("lead") }), null);
   assert.equal(to.textContent, words.handOffTo("helper"));
