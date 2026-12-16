@@ -193,7 +193,7 @@ body {
 /* Home's first screen: on a phone the greeting sits in the middle and the composer at the lower edge. */
 .humagen-home-layout { height: 100%; }
 .humagen-home-layout > * { flex-shrink: 0; }
-.humagen-home-stage { --draft-growth: 0px; display: flex; min-height: 100%; flex-direction: column; }
+.humagen-home-stage { display: flex; min-height: 100%; flex-direction: column; }
 .humagen-home-greeting { margin-block: auto; padding-top: 1rem; }
 .humagen-home .humagen-composer {
   border-radius: 1.75rem;
@@ -207,8 +207,8 @@ body {
 }
 @media (min-width: 48rem) {
   /* The mark, the heading and the composer are one group, a little above the middle. */
-  .humagen-home-stage { justify-content: center; padding-bottom: calc(12dvh + var(--draft-growth)); }
-  .humagen-home-greeting { margin-block: 0; padding-top: 0; }
+  .humagen-home-stage { justify-content: center; padding-bottom: 12dvh; }
+  .humagen-home-greeting { margin-block: 0; padding-top: 0; padding-bottom: 2.75rem; }
   .humagen-home-prompt { padding-bottom: clamp(0.75rem, 3dvh, 2rem); }
   .humagen-home [data-composer-context] { border-color: transparent; }
   .humagen-content:has(> .humagen-home) {
@@ -1250,34 +1250,68 @@ body {
   color: var(--aui-bg);
 }
 .humagen-composer-submit:hover:not(:disabled) { opacity: 0.85; }
-/* On narrow conversations, keep the whole draft above a stable action row.
-   The field scrolls after six lines. Home and project composers keep their
-   own layout. */
+/* Keep the editor and its size toggle together above one stable toolbar. */
 @container conversation (max-width: 32rem) {
-  /* Leave the transcript readable when the viewport loses height. */
-  @media (height < 40rem) {
-    .humagen-composer-row { --draft-lines: 4; }
-  }
-  @media (height < 32rem) {
-    .humagen-composer-row { --draft-lines: 2; }
-  }
   .humagen-run-label { flex-direction: column; align-items: stretch; gap: 0; }
   .humagen-run-label > :first-child { max-width: 100%; }
-  .humagen-composer-row {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    row-gap: 0;
-  }
-  .humagen-composer-row > .humagen-composer-input {
-    order: -1;
-    flex: 0 0 100%;
-    /* Keep the inset outside the scrollable lines so a long draft
-       does not show half of the preceding line against the border. */
-    margin-block: 0.375rem 0.25rem;
+}
+.humagen-composer-row[data-workspace-draft] {
+  --draft-toggle: 2rem;
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
+}
+@media (pointer: coarse) {
+  .humagen-composer-row[data-workspace-draft] { --draft-toggle: 2.75rem; }
+}
+[data-workspace-draft] > [data-expand-draft] {
+  align-self: flex-start;
+  width: var(--draft-toggle);
+}
+.humagen-composer-row[data-workspace-draft] > .humagen-composer-input {
+  flex: 0 0 calc(100% - var(--draft-toggle) - 0.25rem);
+  padding-inline: 0.625rem;
+  max-height: min(12.5rem, 24dvh);
+}
+.humagen-composer-row[data-expanded] > .humagen-composer-input {
+  min-height: min(24rem, 42dvh);
+  max-height: min(24rem, 42dvh);
+}
+.humagen-draft-actions [data-composer-context="agents"] { margin-inline-start: auto; }
+@container composer (max-width: 34rem) {
+  /* On phones the toggle joins the toolbar, leaving every line full width. */
+  .humagen-composer-row[data-workspace-draft] { column-gap: 0.125rem; }
+  .humagen-composer-row[data-workspace-draft] > .humagen-composer-input {
+    flex-basis: 100%;
     padding: 0.125rem 0.5rem;
+    margin-block: 0.375rem 0;
     max-height: calc(var(--draft-lines, 6) * 1lh + 0.25rem);
   }
-  .humagen-composer-row > .humagen-composer-plus { margin-inline-end: auto; }
+  @media (height < 40rem) {
+    [data-workspace-draft] { --draft-lines: 4; }
+  }
+  @media (height < 32rem) {
+    [data-workspace-draft] { --draft-lines: 2; }
+  }
+  .humagen-composer-row[data-expanded] > .humagen-composer-input {
+    min-height: min(20rem, 40dvh);
+    max-height: min(20rem, 40dvh);
+  }
+  @media (height < 32rem) {
+    .humagen-composer-row[data-expanded] > .humagen-composer-input {
+      min-height: calc(4lh + 0.25rem);
+      max-height: calc(4lh + 0.25rem);
+    }
+  }
+  [data-workspace-draft] > [data-expand-draft] { align-self: center; }
+  .humagen-composer-row[data-workspace-draft] > .humagen-composer-plus { margin-inline-end: 0; }
+  .humagen-draft-actions :is([data-composer-context="image"], [data-composer-context="repos"]) { display: none; }
+  .humagen-draft-actions button { min-width: 2.75rem; justify-content: center; }
+}
+@container composer (max-width: 24rem) {
+  .humagen-draft-actions [data-composer-context="project"] .truncate { display: none; }
+}
+@container composer (max-width: 19rem) {
+  .humagen-draft-actions button .truncate { display: none; }
 }
 /* Narrowest phones: the words get their own line (DES-096). */
 @container composer (max-width: 21rem) {

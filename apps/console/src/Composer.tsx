@@ -1,5 +1,5 @@
 import { defaultCopy } from "@humagen/components";
-import { FileIcon, XIcon } from "@humagen/renderweb";
+import { BotIcon, FileIcon, MaximizeIcon, MinimizeIcon, XIcon } from "@humagen/renderweb";
 import { Modal, type QueueControls, QueuedMessages, QueueStrip } from "@humagen/web";
 import {
   createContext,
@@ -230,6 +230,7 @@ export function Composer({
     onQuery?: (typing: Typing) => void;
     /** The agents are still being read: the @ menu says so in a row of its own. */
     agentsLoading?: boolean;
+    agents?: readonly { name: string; modelLabel?: string }[] | null;
   };
   /** Agents with an existing session that can be continued or started afresh. */
   sessionAgents?: string[];
@@ -277,6 +278,7 @@ export function Composer({
   const [transcribing, setTranscribing] = useState(false);
   const recorder = useRef<MediaRecorder | null>(null);
   const form = useRef<HTMLFormElement>(null);
+  const [expanded, setExpanded] = useState(false);
   const [menu, setMenu] = useState(false);
   const [menuEpoch, setMenuEpoch] = useState(0);
   const [menuPane, setMenuPane] = useState<string>();
@@ -371,6 +373,16 @@ export function Composer({
     value,
     (tags?.options ?? []).filter((option) => option.kind === "agent").map((option) => option.token),
   );
+  const workspaceDraft = !!plus && !!tags;
+  const activeAgent = tags?.agents?.find(
+    (a) => a.name === (mentioned[0] ?? (plus?.context ? tags.defaultAgent : undefined)),
+  );
+  const agentLabel =
+    mentioned.length > 1
+      ? `${mentioned.length} agents`
+      : activeAgent
+        ? [activeAgent.name, activeAgent.modelLabel].filter(Boolean).join(" · ")
+        : "Agents";
   const backdrop = useRef<HTMLDivElement>(null);
   const [listAt, setListAt] = useState<{ up: boolean; max: number }>({ up: true, max: 256 });
   const listed = open || agentsPending;
@@ -504,28 +516,6 @@ export function Composer({
     return () => observer.disconnect();
   }, [value]);
 
-  // A centered stack would move the controls down by half the added height.
-  // Balance that space below Home so files and extra lines grow upward.
-  useLayoutEffect(() => {
-    const box = form.current;
-    const stage = box?.closest<HTMLElement>(".humagen-home-stage");
-    if (!box || !stage || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      const field = input.current;
-      if (!field) return;
-      const growth =
-        box.clientHeight -
-        2 * parseFloat(getComputedStyle(box).paddingTop) -
-        parseFloat(getComputedStyle(field).minHeight);
-      stage.style.setProperty("--draft-growth", `${Math.max(0, growth)}px`);
-    });
-    observer.observe(box);
-    return () => {
-      observer.disconnect();
-      stage.style.removeProperty("--draft-growth");
-    };
-  }, []);
-
   // The tokens' backdrop sits exactly under the text box, with its box and
   // its type, so each token lies under its words.
   // biome-ignore lint/correctness/useExhaustiveDependencies: placed after each change of the text
@@ -619,6 +609,7 @@ export function Composer({
     // goes at once, also past messages a failure or a Stop left held.
     if (now || !queue.running) queue.sendNow(text, pick, uploadsOf(files));
     else queue.send(text, pick, uploadsOf(files));
+    setExpanded(false);
     change("");
     setFiles([]);
     setQuote(undefined);
@@ -669,6 +660,12 @@ export function Composer({
         setTyping(null);
         return;
       }
+    }
+    if (expanded && e.key === "Escape" && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      e.stopPropagation();
+      setExpanded(false);
+      return;
     }
     // Enter sends, behind whatever is running; Cmd+Enter (Ctrl+Enter) sends now, stopping it.
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -804,6 +801,51 @@ export function Composer({
   // The footer row's place for the AI notice, when the footer has one.
   const [noticeSlot, setNoticeSlot] = useState<HTMLElement | null>(null);
 
+  const attachments = plus ? (
+    <button
+      type="button"
+      data-plus-button
+      {...composerTouchFeedback}
+      className={`${tool} humagen-composer-plus`}
+      aria-label={defaultCopy.chat.plus}
+      aria-haspopup="dialog"
+      aria-expanded={menu}
+      title={
+        menu
+          ? defaultCopy.chat.closeContext
+          : `${defaultCopy.chat.plus} (${defaultCopy.chat.plusShortcut(mac)})`
+      }
+      onClick={(event) => (menu ? closeMenu() : showMenu({ pointer: event.detail > 0 }))}
+    >
+      <Glyph d={PLUS} />
+    </button>
+  ) : (
+    attaches && (
+      <button
+        type="button"
+        className={`${tool} humagen-composer-plus`}
+        aria-label="Attach files"
+        title="Attach text files"
+        onClick={() => picker.current?.click()}
+      >
+        <Glyph d={PLUS} />
+      </button>
+    )
+  );
+  const shortcuts = [
+    ...(plus?.context ?? []),
+    ...(workspaceDraft && tags?.agents !== undefined
+      ? [
+          {
+            pane: "agents",
+            label: "Choose agents",
+            value: agentLabel,
+            icon: <BotIcon size={16} />,
+            desktopOnly: false,
+          },
+        ]
+      : []),
+  ];
   return (
     <div
       data-composer-menu={plus ? "" : undefined}
@@ -841,33 +883,6 @@ export function Composer({
             </div>
           </div>
         </Modal>
-      )}
-      {!!plus?.context?.length && (
-        <div
-          className={`flex flex-wrap gap-2 md:gap-1 ${plus.context.every((item) => item.desktopOnly) ? "max-md:hidden" : ""}`}
-        >
-          {plus.context.map(({ pane, label, value, icon, desktopOnly }) => (
-            <button
-              key={pane}
-              type="button"
-              data-composer-context={pane}
-              aria-label={label === value ? label : `${label}: ${value}`}
-              aria-haspopup="dialog"
-              aria-expanded={menu && menuPane === pane}
-              className={`${desktopOnly ? "hidden md:inline-flex" : "inline-flex"} min-h-11 min-w-0 max-w-full items-center gap-1.5 rounded-full border border-aui-border px-3 text-aui-xs text-aui-muted hover:bg-aui-hover hover:text-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent md:min-h-8 pointer-coarse:min-h-11`}
-              onClick={(event) =>
-                menu && menuPane === pane
-                  ? closeMenu()
-                  : showMenu({ pane, origin: event.currentTarget })
-              }
-            >
-              <span aria-hidden className="shrink-0">
-                {icon}
-              </span>
-              <span className="truncate">{value}</span>
-            </button>
-          ))}
-        </div>
       )}
       <form
         ref={form}
@@ -1141,7 +1156,11 @@ export function Composer({
         )}
         {/* Draft input and live conversation have distinct capability gates.
             Send becomes Stop while a run is active. */}
-        <div className="humagen-composer-row flex items-center gap-1">
+        <div
+          data-workspace-draft={workspaceDraft || undefined}
+          data-expanded={expanded || undefined}
+          className="humagen-composer-row flex items-center gap-1"
+        >
           <input
             ref={picker}
             type="file"
@@ -1154,37 +1173,7 @@ export function Composer({
               e.target.value = "";
             }}
           />
-          {plus ? (
-            <button
-              type="button"
-              data-plus-button
-              {...composerTouchFeedback}
-              className={`${tool} humagen-composer-plus`}
-              aria-label={defaultCopy.chat.plus}
-              aria-haspopup="dialog"
-              aria-expanded={menu}
-              title={
-                menu
-                  ? defaultCopy.chat.closeContext
-                  : `${defaultCopy.chat.plus} (${defaultCopy.chat.plusShortcut(mac)})`
-              }
-              onClick={(event) => (menu ? closeMenu() : showMenu({ pointer: event.detail > 0 }))}
-            >
-              <Glyph d={PLUS} />
-            </button>
-          ) : (
-            attaches && (
-              <button
-                type="button"
-                className={`${tool} humagen-composer-plus`}
-                aria-label="Attach files"
-                title="Attach text files"
-                onClick={() => picker.current?.click()}
-              >
-                <Glyph d={PLUS} />
-              </button>
-            )
-          )}
+          {!workspaceDraft && attachments}
           <textarea
             id="composer-input"
             ref={input}
@@ -1233,6 +1222,50 @@ export function Composer({
             }
             className={`humagen-composer-input relative overflow-y-auto max-h-[200px] min-h-9 pointer-coarse:min-h-11 min-w-0 flex-1 resize-none self-center bg-transparent px-1 py-1.5 text-aui-base leading-6 text-aui-fg outline-none placeholder:text-aui-muted pointer-coarse:py-2.5${held ? " opacity-60" : ""}`}
           />
+          {workspaceDraft && (
+            <button
+              type="button"
+              className={tool}
+              data-expand-draft
+              aria-label={expanded ? "Collapse draft" : "Expand draft"}
+              title={expanded ? "Collapse draft (Esc)" : "Expand draft"}
+              aria-expanded={expanded}
+              aria-controls="composer-input"
+              onClick={() => {
+                setExpanded(!expanded);
+                input.current?.focus();
+              }}
+            >
+              {expanded ? <MinimizeIcon size={18} /> : <MaximizeIcon size={18} />}
+            </button>
+          )}
+          {workspaceDraft && attachments}
+          {shortcuts.length > 0 && (
+            <div className="humagen-draft-actions flex flex-1 min-w-0 items-center">
+              {shortcuts.map(({ pane, label, value, icon, desktopOnly }) => (
+                <button
+                  key={pane}
+                  type="button"
+                  data-composer-context={pane}
+                  title={label === value ? label : `${label}: ${value}`}
+                  aria-label={label === value ? label : `${label}: ${value}`}
+                  aria-haspopup="dialog"
+                  aria-expanded={menu && menuPane === pane}
+                  className={`${desktopOnly ? "hidden md:inline-flex" : "inline-flex"} min-h-8 min-w-0 max-w-full items-center gap-1.5 rounded-aui px-2 text-aui-xs text-aui-muted hover:bg-aui-hover hover:text-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent pointer-coarse:min-h-11`}
+                  onClick={(event) =>
+                    menu && menuPane === pane
+                      ? closeMenu()
+                      : showMenu({ pane, origin: event.currentTarget })
+                  }
+                >
+                  <span aria-hidden className="shrink-0">
+                    {icon}
+                  </span>
+                  <span className="truncate">{value}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {inputEnd}
           {onLiveVoice && (
             <button

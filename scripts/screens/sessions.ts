@@ -348,32 +348,31 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
           await pane.waitFor({ state: "hidden" });
           return;
         }
-        const shortcut = page.locator("[data-composer-context]:visible").first();
-        await shortcut.waitFor();
-        const bounds = await shortcut.boundingBox();
-        const form = await page.getByRole("form", { name: "Message" }).boundingBox();
-        assert.ok(
-          bounds && form && Math.abs(bounds.x - form.x) <= 1,
-          "Context starts at the composer’s left edge",
-        );
-        if (width < 390) return;
-        const alignment = await composer(page).evaluate((field) => {
-          const rect = field.getBoundingClientRect();
-          const style = getComputedStyle(field);
-          const text = rect.top + parseFloat(style.paddingTop) + parseFloat(style.lineHeight) / 2;
-          return [...(field.parentElement?.querySelectorAll("button") ?? [])].map((button) => {
-            const bounds = button.getBoundingClientRect();
-            return {
-              name: button.getAttribute("aria-label"),
-              offset: bounds.top + bounds.height / 2 - text,
-            };
-          });
-        });
-        for (const control of alignment)
+        const field = composer(page);
+        await field.fill("Please revise the opening.\nKeep it brief.");
+        const editor = await field.boundingBox();
+        const add = await page.locator("[data-plus-button]").boundingBox();
+        assert.ok(editor && add && add.y >= editor.y + editor.height);
+        const buttons = page.locator(".humagen-composer-row button:visible");
+        for (const button of await buttons.all()) {
+          const bounds = await button.boundingBox();
+          assert.ok(bounds);
+          if (
+            (await button.evaluate((b) => b.hasAttribute("data-expand-draft"))) &&
+            bounds.y < add.y
+          )
+            continue; // Wide tablets keep Expand beside the editor.
           assert.ok(
-            Math.abs(control.offset) <= 1,
-            `${control.name} is ${control.offset}px off center`,
+            Math.abs(bounds.y + bounds.height / 2 - add.y - add.height / 2) <= 1,
+            "Toolbar controls share a center line below the draft",
           );
+        }
+        await page.locator("[data-expand-draft]").click();
+        const expanded = await field.boundingBox();
+        assert.ok(expanded && expanded.height > editor.height);
+        await field.press("Escape");
+        assert.equal(await field.inputValue(), "Please revise the opening.\nKeep it brief.");
+        await field.fill("");
       },
     },
     {
