@@ -1223,8 +1223,8 @@ body {
   color: var(--aui-bg);
 }
 .humagen-composer-submit:hover:not(:disabled) { opacity: 0.85; }
-/* Phones: the words get their own line, so a long draft keeps the full width (DES-096). */
-@container composer (max-width: 26rem) {
+/* Narrowest phones: the words get their own line (DES-096). */
+@container composer (max-width: 21rem) {
   .humagen-composer-row { flex-wrap: wrap; }
   .humagen-composer-row > .humagen-composer-input { order: -1; flex-basis: 100%; }
   .humagen-composer-row > [data-approval-mode] { margin-inline-start: auto; }

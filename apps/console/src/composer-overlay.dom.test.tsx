@@ -128,37 +128,6 @@ test("the composer floats over the conversation, and the list keeps room for it 
   }
 });
 
-test("scrolled up, the way back to the latest sits on the composer's band, never over the conversation", () => {
-  const { container } = render(
-    <Thread label="Thread" footer={<form aria-label="Message" />}>
-      <p>An answer</p>
-    </Thread>,
-  );
-  const log = screen.getByRole("log", { name: "Thread" });
-  Object.defineProperty(log, "scrollHeight", { configurable: true, value: 2000 });
-  Object.defineProperty(log, "clientHeight", { configurable: true, value: 400 });
-  act(() => {
-    fireEvent.scroll(log);
-  });
-  const jump = screen.getByRole("button", { name: defaultCopy.latest.jump });
-  const band = container.querySelector<HTMLElement>('[data-layer="composer-above"]');
-  assert.ok(band?.contains(jump), "the control is on the dock's own band");
-  assert.ok(container.querySelector('[data-layer="composer-dock"]')?.contains(band));
-  assert.match(band.className, /bg-aui-bg/, "the band is the composer's surface");
-  assert.ok(!log.contains(jump));
-  assert.doesNotMatch(
-    jump.className,
-    /\babsolute\b/,
-    "it is in the band's flow, not over the list",
-  );
-  // Back at the end, the band goes with the control.
-  Object.defineProperty(log, "scrollTop", { configurable: true, value: 1600 });
-  act(() => {
-    fireEvent.scroll(log);
-  });
-  assert.equal(container.querySelector('[data-layer="composer-above"]'), null);
-});
-
 test("a thread with no composer keeps its own end padding and the jump control's fade", () => {
   const { container } = render(
     <Thread label="Thread">

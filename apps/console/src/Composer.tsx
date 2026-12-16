@@ -528,29 +528,20 @@ export function Composer({
     caretAfter.current = null;
   }, [value]);
 
-  // Grow with the text up to a cap, then scroll. The cap is lower on a short
-  // screen (its max-height, a share of the viewport), so the conversation
-  // keeps room above a long draft, also while a phone's keyboard is open.
+  // Grow with the text up to a cap, then scroll.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure whenever the text changes
   useLayoutEffect(() => {
     const el = input.current;
     if (!el) return;
     const fit = () => {
-      const cap = Math.min(
-        MAX_HEIGHT,
-        Number.parseFloat(getComputedStyle(el).maxHeight) || MAX_HEIGHT,
-      );
       el.style.height = "auto";
       const height = el.scrollHeight;
-      el.style.height = `${Math.min(height, cap)}px`;
-      el.style.overflowY = height > cap ? "auto" : "hidden";
+      el.style.height = `${Math.min(height, MAX_HEIGHT)}px`;
+      el.style.overflowY = height > MAX_HEIGHT ? "auto" : "hidden";
     };
     fit();
-    // The viewport's height sets the cap: a keyboard opening or closing changes it.
-    window.addEventListener("resize", fit);
     // Opening a panel can rewrap the same draft without changing its value.
-    if (typeof ResizeObserver === "undefined")
-      return () => window.removeEventListener("resize", fit);
+    if (typeof ResizeObserver === "undefined") return;
     let width = el.offsetWidth;
     const observer = new ResizeObserver(() => {
       if (width === el.offsetWidth) return;
@@ -558,10 +549,7 @@ export function Composer({
       fit();
     });
     observer.observe(el);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", fit);
-    };
+    return () => observer.disconnect();
   }, [value]);
 
   // A centered stack would move the controls down by half the added height.
@@ -1294,7 +1282,7 @@ export function Composer({
             aria-activedescendant={
               tags && open && current >= 0 ? `composer-tag-${current}` : undefined
             }
-            className={`humagen-composer-input relative max-h-[min(200px,30dvh)] min-h-9 pointer-coarse:min-h-11 min-w-0 flex-1 resize-none self-center bg-transparent px-1 py-1.5 text-aui-base leading-6 text-aui-fg outline-none placeholder:text-aui-muted pointer-coarse:py-2.5${held ? " opacity-60" : ""}`}
+            className={`humagen-composer-input relative max-h-[200px] min-h-9 pointer-coarse:min-h-11 min-w-0 flex-1 resize-none self-center bg-transparent px-1 py-1.5 text-aui-base leading-6 text-aui-fg outline-none placeholder:text-aui-muted pointer-coarse:py-2.5${held ? " opacity-60" : ""}`}
           />
           {inputEnd}
           {onLiveVoice && (
