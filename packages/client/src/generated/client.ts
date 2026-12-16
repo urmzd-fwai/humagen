@@ -734,7 +734,7 @@ left out, sessions; `thread`, the thread listing, which takes
 `before`, `origin`, `standing`, `within` and `channel`; `message`,
 the roots as their first messages, which takes `roots=true`.
  */
-  async listSessions(roots?: boolean, mine?: boolean, status?: string, agent?: string, project?: string, parent?: string, after?: string, limit?: number, before?: string, origin?: string, standing?: "running" | "failed", within?: string, channel?: string, view?: "thread" | "message", id?: string[], options?: RequestOptions): Promise<AgentSessionPage | ThreadSummaryPage | RootMessagePage> {
+  async listSessions(roots?: boolean, mine?: boolean, status?: string, agent?: string, project?: string, parent?: string, after?: string, limit?: number, before?: string, origin?: string, standing?: "running" | "failed", within?: string, channel?: string, view?: "thread" | "message", id?: string[], includeShared?: boolean, options?: RequestOptions): Promise<AgentSessionPage | ThreadSummaryPage | RootMessagePage> {
     let path = "/api/v1/sessions";
     const _q = new URLSearchParams();
     if (roots !== undefined && roots !== null) _q.set("roots", String(roots));
@@ -752,6 +752,7 @@ the roots as their first messages, which takes `roots=true`.
     if (channel !== undefined && channel !== null) _q.set("channel", String(channel));
     if (view !== undefined && view !== null) _q.set("view", String(view));
     if (id !== undefined && id !== null) { for (const _v of id) _q.append("id", String(_v)); }
+    if (includeShared !== undefined && includeShared !== null) _q.set("include_shared", String(includeShared));
     const _qs = _q.toString();
     if (_qs) path += `?${_qs}`;
     return this.request<AgentSessionPage | ThreadSummaryPage | RootMessagePage>("GET", path, {
@@ -759,7 +760,7 @@ the roots as their first messages, which takes `roots=true`.
     });
   }
 
-  async listSessionsRaw(roots?: boolean, mine?: boolean, status?: string, agent?: string, project?: string, parent?: string, after?: string, limit?: number, before?: string, origin?: string, standing?: "running" | "failed", within?: string, channel?: string, view?: "thread" | "message", id?: string[], options?: RequestOptions): Promise<ApiResponse<AgentSessionPage | ThreadSummaryPage | RootMessagePage>> {
+  async listSessionsRaw(roots?: boolean, mine?: boolean, status?: string, agent?: string, project?: string, parent?: string, after?: string, limit?: number, before?: string, origin?: string, standing?: "running" | "failed", within?: string, channel?: string, view?: "thread" | "message", id?: string[], includeShared?: boolean, options?: RequestOptions): Promise<ApiResponse<AgentSessionPage | ThreadSummaryPage | RootMessagePage>> {
     let path = "/api/v1/sessions";
     const _q = new URLSearchParams();
     if (roots !== undefined && roots !== null) _q.set("roots", String(roots));
@@ -777,6 +778,7 @@ the roots as their first messages, which takes `roots=true`.
     if (channel !== undefined && channel !== null) _q.set("channel", String(channel));
     if (view !== undefined && view !== null) _q.set("view", String(view));
     if (id !== undefined && id !== null) { for (const _v of id) _q.append("id", String(_v)); }
+    if (includeShared !== undefined && includeShared !== null) _q.set("include_shared", String(includeShared));
     const _qs = _q.toString();
     if (_qs) path += `?${_qs}`;
     return this.rawRequest<AgentSessionPage | ThreadSummaryPage | RootMessagePage>("GET", path, {

@@ -1284,6 +1284,10 @@ func (p *Platform) invoke(ctx context.Context, tag event.Envelope) (runs.Run, bo
 		switch {
 		case lookupErr != nil:
 			err = lookupErr
+		case github && wire.Meta(tag)[metaGitHubAdmitted] == admittedAutoReview:
+			// File the review with its PR, but keep each commit's inference
+			// separate from the PR discussion and earlier reviews.
+			acc, err = p.rt.AcceptOwn(ctx, tag, agent)
 		case github && !isTranscript:
 			// A GitHub run that is not the session's transcript keeps a
 			// conversation of its own there, keyed for its project.

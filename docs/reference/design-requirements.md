@@ -2439,6 +2439,15 @@ groups easier to read, and calm the red hover, selection and focus.
 
 Rules:
 
+- Recent and Sessions list the reader's own and joined roots, shared
+  sessions available without an administrator exception, and readable
+  ownerless automation. An unmapped person does not count as automation.
+  The same filters apply to pages and live updates. Automatic GitHub
+  reviews file under the PR, with a separate model context for each commit.
+  See `TestRecentRootsKeepOtherPeoplePrivate`,
+  `TestAPullRequestIsReviewedAutomaticallyOncePerCommit` and
+  `sidebar-recents.dom.test.tsx`. [Before](images/session-sources/before.png)
+  and [after](images/session-sources/after.png) use synthetic session rows.
 - **Sections**, each headed by its name and how many it holds:
   **Participated** (sessions someone else started that the reader joined: they
   posted, were mentioned or were added), **Pinned**, then **Recent** (the

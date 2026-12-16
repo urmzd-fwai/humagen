@@ -15,6 +15,7 @@ import (
 	"github.com/urmzd/humagen-sdk/orchestration/runtime"
 	"github.com/urmzd/humagen/internal/platform"
 	"github.com/urmzd/humagen/internal/webhooktest"
+	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/clients"
 	"github.com/urmzd/humagen/pkg/integrations/github"
 )
@@ -66,6 +67,34 @@ func TestAPullRequestIsReviewedAutomaticallyOncePerCommit(t *testing.T) {
 		t.Fatalf("a push started no review: %v", err)
 	}
 	pushed, _ := p.Runs.Get(tenant, id(second))
+	if run.Thread == "" || pushed.Thread != run.Thread {
+		t.Fatalf("expected one PR session, got first=%q push=%q", run.Thread, pushed.Thread)
+	}
+	th, err := p.Threads.Get(tenant, run.Thread)
+	if err != nil || th.Session == nil || !th.Session.Automated || th.Session.Parent != "github://acme/repo/pull/7" || th.CreatedBy != "" {
+		t.Fatalf("automatic session = %+v, err=%v", th, err)
+	}
+	reader := auth.Principal{Subject: "reader", Tenant: tenant, Kind: auth.User, Roles: []auth.Role{auth.Viewer}}
+	governor := auth.Principal{Subject: "governor", Tenant: tenant, Kind: auth.User, Roles: []auth.Role{auth.Admin}}
+	for _, tc := range []struct {
+		who    auth.Principal
+		shared bool
+		want   int
+	}{{reader, true, 0}, {governor, false, 0}, {governor, true, 1}} {
+		q := platform.SessionQuery{Roots: true, Mine: true, IncludeShared: tc.shared}
+		page, _, err := p.SessionsPage(t.Context(), tc.who, q, 30, "")
+		if err != nil || len(page) != tc.want || len(page) > 0 && page[0].ID != th.ID {
+			t.Fatalf("page for %s, shared %t = %+v, %v", tc.who.Subject, tc.shared, page, err)
+		}
+		named, err := p.SessionsByID(t.Context(), tc.who, q, []string{th.ID})
+		if err != nil || len(named) != tc.want {
+			t.Fatalf("named for %s, shared %t = %+v, %v", tc.who.Subject, tc.shared, named, err)
+		}
+	}
+	view, err := p.ReadSession(t.Context(), governor, th.ID, "", "", false)
+	if err != nil || len(view.Messages) < 2 {
+		t.Fatalf("PR transcript has %d messages, %v", len(view.Messages), err)
+	}
 	if pushed.Text != "Review the commits pushed to pull request #7 in acme/repo after "+first+", up to "+second+". Earlier commits were reviewed already." {
 		t.Fatalf("a push reviewed more than its new commits: %q", pushed.Text)
 	}

@@ -42,8 +42,7 @@ import (
 
 // githubPlace is the issue or pull request a GitHub run was asked on, from
 // the address the connector raised it at, and its surface on the client.
-// A run raised anywhere else, such as an automation's or an automatic
-// review's, has none.
+// A synthetic event with only a tenant as its source has no place here.
 func githubPlace(tag event.Envelope, client string) (string, threads.Surface, bool) {
 	at, err := address.Parse(tag.Source)
 	if err != nil || at.Connector != runs.OriginGitHub || len(at.Path) != 3 {
@@ -92,7 +91,13 @@ func githubTitle(tag event.Envelope, sf threads.Surface) string {
 // A thread named in the tag is never believed: the platform names it here.
 func (p *Platform) fileInGitHubSession(ctx context.Context, tag event.Envelope, project, client string) event.Envelope {
 	wire.DeleteMeta(&tag, runs.MetaThread)
-	place, sf, ok := githubPlace(tag, client)
+	// Live automatic reviews have a tenant source and a specific PR channel.
+	// Resolve only their filing address. Keep the original event and past runs intact.
+	filing := tag
+	if wire.Meta(tag)[metaGitHubAdmitted] == admittedAutoReview {
+		filing.Source = tag.Channel
+	}
+	place, sf, ok := githubPlace(filing, client)
 	if !ok {
 		return tag
 	}
@@ -320,7 +325,8 @@ func (p *Platform) openGitHubSession(ctx context.Context, tag event.Envelope, pr
 	th := threads.Thread{
 		ID: rec.ID, Project: project, Channel: ch.Name, Title: githubTitle(tag, sf), Visibility: threads.Private,
 		CreatedBy: person, Default: agent, Agents: []string{agent}, Surface: &sf,
-		Session: &threads.SessionIdentity{Agent: agent, Parent: rec.Key.Parent, Label: rec.Key.Label},
+		Session: &threads.SessionIdentity{Agent: agent, Parent: rec.Key.Parent, Label: rec.Key.Label,
+			Automated: wire.Meta(tag)[metaGitHubAdmitted] == admittedAutoReview || wire.Meta(tag)[metaGitHubAdmitted] == admittedAutomation},
 	}
 	created, err := p.Threads.Rehome(tag.Tenant, th, p.now())
 	if !errors.Is(err, threads.ErrExists) {

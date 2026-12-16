@@ -11,6 +11,8 @@ import type {
 import { call, named, type ThreadSummary } from "./api.ts";
 import { parse, type Route } from "./route.ts";
 export type { AgentSessionSummary, Alert };
+// Keep mine=true so older servers fall back to personal sessions.
+export const recentRoots = { roots: "true", mine: "true", include_shared: "true" };
 export const sessionCenter = {
   sessions: (filters: Record<string, string> = {}) =>
     call<AgentSessionPage>(
