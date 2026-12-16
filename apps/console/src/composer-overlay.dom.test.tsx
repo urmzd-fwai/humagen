@@ -128,6 +128,30 @@ test("the composer floats over the conversation, and the list keeps room for it 
   }
 });
 
+test("the docked log reserves jump space only while reading history", () => {
+  const view = (busy: boolean) => (
+    <Thread busy={busy} footer={<div>Reply</div>}>
+      <p>Keep it under 50 words.</p>
+    </Thread>
+  );
+  const { container, rerender } = render(view(false));
+  const log = screen.getByRole("log");
+  Object.defineProperties(log, { scrollHeight: { value: 1200 }, clientHeight: { value: 500 } });
+  const jump = () => container.querySelector<HTMLElement>('[data-layer="thread-jump"]');
+  assert.equal(log.dataset.jump, undefined);
+  fireEvent.scroll(log);
+  assert.equal(jump()?.dataset.look, "plain");
+  assert.ok(!log.contains(jump()));
+  assert.equal(log.dataset.jump, jump()?.dataset.look);
+  rerender(view(true));
+  assert.equal(jump()?.dataset.look, "working");
+  assert.equal(log.dataset.jump, jump()?.dataset.look);
+  log.scrollTop = 700;
+  fireEvent.scroll(log);
+  assert.equal(jump(), null);
+  assert.equal(log.dataset.jump, undefined);
+});
+
 test("a thread with no composer keeps its own end padding and the jump control's fade", () => {
   const { container } = render(
     <Thread label="Thread">
