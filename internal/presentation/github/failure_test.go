@@ -14,7 +14,14 @@ func TestFailedReplyKeepsDiagnosticsOutOfGitHub(t *testing.T) {
 		"deadline exceeded":             "timed out",
 		"status 403":                    "lacks permission",
 		"data guard: deadline exceeded": "held back",
-		"unknown":                       "could not finish",
+		"provider anthropic: data guard: request withheld by policy: chat request exceeds 65536 bytes (it was 81234 bytes)":             "64 KiB limit",
+		"provider anthropic: data guard: request withheld by policy: the guard's policy refused the request to api.anthropic.com":       "guard policy",
+		"provider anthropic: data guard: request withheld by policy: the guard could not read the request to api.anthropic.com":         "could not read",
+		"provider anthropic: data guard: request withheld by policy: the run has no project for the guard to check its request against": "only within a project",
+		"provider anthropic: data guard: request withheld by policy: the run's project changed while the guard was deciding":            "project changed",
+		"provider anthropic: data guard: no verified decision: the guard did not answer within 1m30s":                                   "in time",
+		"provider anthropic: data guard: no verified decision: the guard could not be reached":                                          "could not check",
+		"unknown": "could not finish",
 	} {
 		v := transport.View{Status: "failed", Agent: "@private", Text: "private draft", Error: reason + "\n@private https://private.example/?token=private"}
 		got := RenderComment(v, link)

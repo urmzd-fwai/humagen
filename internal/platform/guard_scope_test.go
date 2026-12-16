@@ -16,11 +16,13 @@ import (
 	"time"
 
 	github "github.com/urmzd/humagen-sdk/orchestration/connectors/github"
+	"github.com/urmzd/humagen-sdk/orchestration/event"
 	"github.com/urmzd/humagen-sdk/orchestration/isolation"
 	"github.com/urmzd/humagen-sdk/orchestration/runtime"
 	"github.com/urmzd/humagen-sdk/orchestration/session"
 	"github.com/urmzd/humagen-sdk/orchestration/signature"
 
+	"github.com/urmzd/humagen/internal/dataguard"
 	"github.com/urmzd/humagen/internal/egressscope"
 	"github.com/urmzd/humagen/internal/guardtest"
 	"github.com/urmzd/humagen/internal/platform"
@@ -718,5 +720,59 @@ func TestWorkflowFailureAccessAndRedelivery(t *testing.T) {
 	_, _, after := m.Snapshot()
 	if len(before) == 0 || len(after) != len(before) {
 		t.Fatal("duplicate workflow response")
+	}
+}
+
+// A guarded review that reads more than the guard's limit holds finishes:
+// each model request is cut to fit before it is sent, and the run's stream
+// says so, in a person's words, without the cut content.
+func TestALongGuardedReviewFinishesAndSaysItWasShortened(t *testing.T) {
+	f := &fakes{}
+	p, m := guardedStage(t, f)
+	create(t, p, tenant, homedClient(nil))
+	pr := github.Context{}
+	pr.Subject.Number, pr.Subject.Title, pr.Subject.State = 815, "Show agents and failures inside background tasks", "open"
+	pr.Subject.Body = strings.Repeat("The console lists each background task with the agents it called. ", 60)[:3000]
+	pr.Subject.Head.SHA = strings.Repeat("ab", 20)
+	pr.Subject.User.Login, pr.Subject.User.ID = "octocat", 583231
+	for i := range 10 {
+		pr.Files = append(pr.Files, github.ContextFile{Filename: "apps/console/src/task" + strconv.Itoa(i) + ".tsx", Status: "modified", Patch: "@@ -1,40 +1,60 @@\n" + strings.Repeat("+export const row = (task: Task) => task.agents.map((a) => a.name).join(\", \");\n", 40)})
+	}
+	if err := f.githubFor("token-gh").SeedContext(github.Ref{Owner: "acme", Repo: "site", Number: 815}, pr); err != nil {
+		t.Fatal(err)
+	}
+	// The model reads the pull request again and again, each read as large
+	// as get_context returns, until the requests outgrow the limit.
+	for i := range 6 {
+		m.Script(guardtest.ToolUse("toolu_"+strconv.Itoa(i), platform.ToolGetContext, `{"request":"the description and patches, pass `+strconv.Itoa(i)+`"}`))
+	}
+	run := await(t, p, runtime.RunID(tenant, githubMention(t, p, "mention-long", 815, "octocat", "@humagen review please")), runs.Completed)
+	_, decisions, sent := m.Snapshot()
+	if len(decisions) < 7 {
+		t.Fatalf("%d model requests, want the six reads and the answer", len(decisions))
+	}
+	largest := 0
+	for i, d := range decisions {
+		if d.Bytes > dataguard.MaxBytes || sent[i] != d.Bytes {
+			t.Fatalf("model request %d was %d bytes (%d sent), over the guard's %d", i, d.Bytes, sent[i], dataguard.MaxBytes)
+		}
+		largest = max(largest, d.Bytes)
+	}
+	events, err := p.Journal.Events(tenant, []string{run.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []event.Action
+	for _, e := range events {
+		a, ok := e.Data.(event.Action)
+		if p, isPtr := e.Data.(*event.Action); isPtr && p != nil {
+			a, ok = *p, true
+		}
+		if ok && a.Name == platform.ActionGuardFit {
+			said = append(said, a)
+		}
+	}
+	if len(said) != 1 || !strings.HasPrefix(said[0].Summary, "To keep the request under the data guard's 64 KiB limit, Humagen removed ") || strings.Contains(said[0].Summary, "export const row") {
+		t.Fatalf("the run said %+v about shortening; largest request %d bytes", said, largest)
 	}
 }

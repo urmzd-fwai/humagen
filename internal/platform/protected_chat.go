@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 
+	"github.com/urmzd/humagen-sdk/orchestration/isolation"
 	"github.com/urmzd/humagen-sdk/orchestration/turn/native"
 	"github.com/urmzd/humagen/internal/dataguard"
 	"github.com/urmzd/humagen/internal/egressscope"
@@ -20,6 +22,39 @@ type ProtectedChat struct {
 	log      *slog.Logger
 	metrics  *metrics.Set
 	declared map[string]chatDeclaration
+	// cuts is who to tell, for each run with a turn going, what the data
+	// guard's fitting changed in what its model read (watchCuts).
+	cuts sync.Map
+}
+
+// watchCuts has report told what dataguard.Fit changes in the model
+// requests of tenant's run, until the returned func is called. A model
+// call finds its run by the claim the runtime carries on its context, as
+// ModelEgressScope does.
+func (c *ProtectedChat) watchCuts(tenant, run string, report func(dataguard.Cut)) func() {
+	if c == nil {
+		return func() {}
+	}
+	// A pointer, so a later turn of the same run that took the key over is
+	// not removed by this one's release: funcs do not compare.
+	key, w := tenant+"\x00"+run, &cutWatch{report}
+	c.cuts.Store(key, w)
+	return func() { c.cuts.CompareAndDelete(key, w) }
+}
+
+type cutWatch struct{ report func(dataguard.Cut) }
+
+// reportCut is dataguard.Fit's report: it tells the run the request was
+// made for, when one is watching.
+func (c *ProtectedChat) reportCut(ctx context.Context, cut dataguard.Cut) {
+	claim, ok := isolation.RunFrom(ctx)
+	if c == nil || !ok {
+		return
+	}
+	req := claim.Request()
+	if w, ok := c.cuts.Load(req.Tenant + "\x00" + req.Run); ok {
+		w.(*cutWatch).report(cut)
+	}
 }
 
 type chatDeclaration struct {

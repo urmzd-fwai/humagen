@@ -18,6 +18,7 @@ import (
 	"github.com/urmzd/humagen-sdk/orchestration/runtime"
 	"github.com/urmzd/humagen-sdk/orchestration/turn"
 	"github.com/urmzd/humagen-sdk/orchestration/turn/native"
+	"github.com/urmzd/humagen/internal/dataguard"
 	"github.com/urmzd/humagen/internal/wire"
 	"github.com/urmzd/humagen/pkg/call"
 	"github.com/urmzd/humagen/pkg/prompts"
@@ -128,9 +129,13 @@ func (p *Platform) resolveCallPart(ctx context.Context, tenant string, part call
 // request. It composes the sandbox; it never owns an agent loop.
 type callExecutor struct {
 	protectedChat bool
-	checkPerson   func(context.Context, runtime.Request, event.Envelope) error
-	bind          func(context.Context, runtime.Request) func()
-	inner         turn.Runtime
+	// watchCuts has a turn told what the data guard's fitting changed in
+	// its model's requests while it runs (ProtectedChat.watchCuts). Nil
+	// without a guard.
+	watchCuts   func(tenant, run string, report func(dataguard.Cut)) func()
+	checkPerson func(context.Context, runtime.Request, event.Envelope) error
+	bind        func(context.Context, runtime.Request) func()
+	inner       turn.Runtime
 	// resolve puts in place what the platform decides about the pinned
 	// definition before the turn reads it: a workspace's model policy for
 	// the one an agent names, the knowledge sources the run's project chain
@@ -409,7 +414,15 @@ func (e callExecutor) Turn(ctx context.Context, def turn.Pinned, in turn.Input, 
 		}
 		return nil
 	}
+	var cuts *guardCuts
+	if e.watchCuts != nil {
+		cuts = &guardCuts{}
+		defer e.watchCuts(req.Tenant, req.RunID, cuts.add)()
+	}
 	out, err := e.inner.Turn(ctx, req.Definition, in, send)
+	// Said once the turn is over, from here: a model call is no place to
+	// write to the run's stream.
+	cuts.report(ctx, send)
 	if err != nil {
 		// A turn that ends at the tool error limit is retried, because a
 		// tool's fault may be a passing one. When every call that failed
@@ -475,4 +488,48 @@ func sameCallInput(existing runs.Run, req call.Request, input call.Input) bool {
 	}
 	b, err := json.Marshal(frozen.Input)
 	return err == nil && string(a) == string(b)
+}
+
+// ActionGuardFit names the action a guarded turn reports when what its
+// model was sent was changed for the data guard (dataguard.Fit): media left
+// out, or the conversation shortened to the guard's limit.
+const ActionGuardFit = "data_guard_fit"
+
+// guardCuts gathers what the data guard's fitting changed in one turn's
+// model requests, the most of each kind in any one request, so the turn
+// says it once when it is over. Its counts and sizes are the only data it
+// carries.
+type guardCuts struct {
+	mu   sync.Mutex
+	seen bool
+	most dataguard.Cut
+}
+
+// add is dataguard.Fit's report for one request. Model calls may report at
+// once.
+func (g *guardCuts) add(c dataguard.Cut) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.seen = true
+	g.most.Media = max(g.most.Media, c.Media)
+	g.most.Removed = max(g.most.Removed, c.Removed)
+	g.most.Shortened = max(g.most.Shortened, c.Shortened)
+	g.most.Before = max(g.most.Before, c.Before)
+	g.most.After = max(g.most.After, c.After)
+}
+
+// report tells the person, on the run's stream, what was changed, if
+// anything was.
+func (g *guardCuts) report(ctx context.Context, send func(context.Context, event.Body) error) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	seen, c := g.seen, g.most
+	g.mu.Unlock()
+	if !seen {
+		return
+	}
+	data, _ := json.Marshal(map[string]int{"media": c.Media, "removed": c.Removed, "shortened": c.Shortened, "before_bytes": c.Before, "after_bytes": c.After})
+	_ = send(ctx, event.Action{Name: ActionGuardFit, Summary: c.Summary(), Data: data})
 }

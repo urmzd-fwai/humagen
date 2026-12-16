@@ -4831,6 +4831,15 @@ export const defaultCopy = {
    * the body why and what to do. The runtime's own words wait behind Show details
    * (`conversation.toolLine.showDetails`, the words a failed step uses).
    */
+  /**
+   * A step in a guarded turn: what the model read was changed to fit the
+   * data guard (media left out, or the conversation shortened). The step's
+   * detail is the server's own sentence, with counts only.
+   */
+  guardFit: {
+    shortened: "Shortened the conversation for the data guard",
+    media: "Left out media for the data guard",
+  },
   runFailure: {
     /** The agent, when the failure does not say which. */
     someone: "The agent",
@@ -4876,11 +4885,21 @@ export const defaultCopy = {
      */
     line: {
       dataGuardSize:
-        "The request exceeded the 64 KiB safety limit. Start a new session with fewer sources.",
+        "The conversation grew past the data guard's 64 KiB limit, even with older tool results shortened. Start a new conversation, or ask for less at once.",
+      dataGuardPolicy: (providers: string) =>
+        `The data guard's policy kept the request from ${providers || "its model provider"}. The project may not allow that model, or the conversation holds something the policy keeps from it, such as a secret. An admin can check the project's guard policy.`,
+      dataGuardUnreadable: (providers: string) =>
+        `The data guard could not read the request to ${providers || "its model provider"}, so it held it back. It cannot inspect encoded data, such as long base64 text, or more than 1024 separate text fields. Start a new conversation without that content.`,
+      dataGuardScope:
+        "The data guard checks a request only within a project, and this conversation has none. Start it in a project.",
+      dataGuardProjectChanged:
+        "The conversation's project changed while the data guard was checking the request. Try again.",
+      dataGuardTimeout: (providers: string) =>
+        `The data guard did not finish checking the request to ${providers || "its model provider"} in time. Try again, or ask for less at once.`,
       dataGuard: (providers: string) =>
         `The data guard withheld the request to ${providers || "its model provider"}.`,
       dataGuardUnchecked: (providers: string) =>
-        `The data guard could not check the request to ${providers || "its model provider"}, so it held it back.`,
+        `The data guard could not check the request to ${providers || "its model provider"}, so it held it back. Try again shortly.`,
       noModel: (provider: string, model: string) =>
         `${provider || "Its model provider"} has no model named ${model}.`,
       providerError: (provider: string, status?: string) =>

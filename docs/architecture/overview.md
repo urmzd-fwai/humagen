@@ -995,6 +995,7 @@ moved head, and gives a patch instead. It is off until a connection sets
 
 - The model data guard checks project destinations on each chat and embedding attempt. Its capacity is chart values (pods or an HPA, gunicorn workers and threads, CPU limit, memory), and each process's connections to it are `data_guard.max_conns` (`TestTheGuardClientHoldsAtMostItsConnections`; the chart's sizing in `deploy/helm/check.sh`). Anthropic and OpenAI workload identity exchanges are restricted to fixed token endpoints and source-provided assertions.
   Protected chat accepts model descriptions. Its registry builds each SDK provider with the guard transport.
+  Each guarded provider replaces media with a note and cuts a request over the guard's 64 KiB limit before it is sent, tool output first and a person's words last (`dataguard.Fit`). The run shows the cut as a step (`data_guard_fit`). A request still over the limit fails without trying a fallback model. A refusal names its reason: size, policy, an unreadable request, no project, a timeout or an unreachable guard (`TestFit*`, `TestChatRefusalsSayWhy`, `TestGuardedModelFitsALongRunWithAScreenshot`, `TestALongGuardedReviewFinishesAndSaysItWasShortened`).
   The protected embedding slot requires a concrete guard wrapper at compile time.
   Tenant name lists and the privacy detector block detected personal data.
   The SDK fallback test verifies delivery to the permitted endpoint. [Model data guard](../guides/model-data-guard.md)

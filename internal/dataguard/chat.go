@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -32,29 +31,45 @@ type chatTransport struct {
 	workload *WorkloadExchange
 }
 
-const chatBodyLimit = 65536
+// unreadable is the error for a request in a form the guard cannot check,
+// found here before it is asked.
+func unreadable(detail string) *Refusal {
+	r := refused(ReasonUnreadable)
+	r.detail = detail
+	return r
+}
+
+var (
+	errNotChat  = unreadable("it is not a JSON model request sent over HTTPS")
+	errNotJSON  = unreadable("it is not valid UTF-8 JSON")
+	errNoScope  = &Refusal{Reason: ReasonScope}
+	errNewScope = &Refusal{Reason: ReasonScope, detail: "the run's project changed while the guard was deciding"}
+)
 
 func (t chatTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if t.scope == nil || r.Body == nil {
-		return nil, errDenied
+		return nil, errNotChat
 	}
 	defer r.Body.Close()
 	u := r.URL
 	content, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || content != "application/json" || r.Header.Get("Content-Encoding") != "" || r.Method != http.MethodPost || u.Scheme != "https" || u.Host == "" || (r.Host != "" && r.Host != u.Host) || u.User != nil || u.Fragment != "" || u.Opaque != "" || u.RawPath != "" || u.ForceQuery {
-		return nil, errDenied
+		return nil, errNotChat
 	}
 	streamQuery := u.RawQuery == "alt=sse" && strings.HasSuffix(u.Path, ":streamGenerateContent")
 	if u.RawQuery != "" && !streamQuery {
-		return nil, errDenied
+		return nil, errNotChat
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, chatBodyLimit+1))
-	if len(body) > chatBodyLimit {
-		// Keep the refusal fail-closed but distinguish size from a policy match.
-		return nil, run.NonRetryable(fmt.Errorf("%w: chat request exceeds %d bytes", errDenied, chatBodyLimit))
+	body, err := io.ReadAll(io.LimitReader(r.Body, MaxBytes+1))
+	if len(body) > MaxBytes {
+		// Keep the refusal fail-closed but distinguish size from a policy
+		// match. The whole size is read only to say it: counting cannot
+		// send anything.
+		rest, _ := io.Copy(io.Discard, r.Body)
+		return nil, run.NonRetryable(&Refusal{Reason: ReasonSize, Size: len(body) + int(rest), Destination: u.Host})
 	}
 	if err != nil || !validChatBody(body) {
-		return nil, errDenied
+		return nil, errNotJSON
 	}
 	if tokenExchangePath(u) {
 		return t.workload.exchange(r, body, t.next)
@@ -63,7 +78,7 @@ func (t chatTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	// and parses exactly the bytes the vendor will receive, including escapes.
 	scope := t.scope(r.Context())
 	if scope.Tenant == "" || scope.Project == "" {
-		return nil, errDenied
+		return nil, errNoScope
 	}
 	raw, err := json.Marshal(struct {
 		Scope       egressscope.Scope `json:"scope"`
@@ -71,14 +86,14 @@ func (t chatTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		Document    string            `json:"document"`
 	}{scope, u.Scheme + "://" + u.Host + u.Path, string(body)})
 	if err != nil {
-		return nil, errUnavailable
+		return nil, refused(ReasonUnavailable)
 	}
 	body, err = t.guard.approveChat(r.Context(), raw, body)
 	if err != nil {
-		return nil, err
+		return nil, withDestination(err, u.Host)
 	}
 	if t.scope(r.Context()) != scope {
-		return nil, errDenied
+		return nil, errNewScope
 	}
 	send := r.Clone(r.Context())
 	send.Body = io.NopCloser(bytes.NewReader(body))
@@ -89,7 +104,7 @@ func (t chatTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func validChatBody(body []byte) bool {
-	return len(body) <= chatBodyLimit && bytes.HasPrefix(bytes.TrimSpace(body), []byte("{")) && utf8.Valid(body) && json.Valid(body)
+	return len(body) <= MaxBytes && bytes.HasPrefix(bytes.TrimSpace(body), []byte("{")) && utf8.Valid(body) && json.Valid(body)
 }
 
 func (c *Client) approveChat(ctx context.Context, raw, original []byte) ([]byte, error) {
@@ -110,15 +125,15 @@ func (c *Client) approveChat(ctx context.Context, raw, original []byte) ([]byte,
 	case resp.StatusCode == http.StatusNoContent && decision == "chat-allow-v3":
 		return original, nil
 	case resp.StatusCode == http.StatusOK && decision == "chat-redacted-v3":
-		if resp.Header.Get("Content-Type") != "application/json" || resp.ContentLength > chatBodyLimit {
-			return nil, errUnavailable
+		if resp.Header.Get("Content-Type") != "application/json" || resp.ContentLength > MaxBytes {
+			return nil, unverified(0)
 		}
-		replacement, err := io.ReadAll(io.LimitReader(resp.Body, chatBodyLimit+1))
+		replacement, err := io.ReadAll(io.LimitReader(resp.Body, MaxBytes+1))
 		if err != nil || !validChatBody(replacement) {
-			return nil, errUnavailable
+			return nil, unverified(0)
 		}
 		return replacement, nil
 	default:
-		return nil, errUnavailable
+		return nil, unverified(resp.StatusCode)
 	}
 }

@@ -230,6 +230,8 @@ interface Published {
 const FAILED_RESULT = /^action failed:/i;
 /** The tool an agent publishes a file with. */
 const PUBLISH = "publish_artifact";
+/** What a guarded turn reports when its model's input was fitted to the data guard (platform.ActionGuardFit). */
+const GUARD_FIT = "data_guard_fit";
 /**
  * The tool an agent calls another agent with, and the names it had on runs
  * recorded before: call_agent, and delegate_task for a call not waited on. A
@@ -534,6 +536,22 @@ export function adapter(
           started.set(id, { run: called.run, agent: called.agent ?? delegateOf(p.name) ?? "", lifecycle: called.lifecycle });
           return [{ type: "task.upserted", task: task(id, p.name, {}) }];
         }
+        if (p.name === GUARD_FIT) {
+          const fit = p.data as { removed?: number; shortened?: number } | undefined;
+          const cut = (fit?.removed ?? 0) + (fit?.shortened ?? 0) > 0;
+          return [
+            {
+              type: "task.upserted",
+              task: {
+                id: `${GUARD_FIT}-${e.seq ?? 0}`,
+                title: cut ? defaultCopy.guardFit.shortened : defaultCopy.guardFit.media,
+                status: "complete",
+                tool: GUARD_FIT,
+                output: p.summary,
+              },
+            },
+          ];
+        }
         if (p.name !== PUBLISH) return [];
         // The card the call opened, or a new one if this is all that is left
         // of the run's record.
@@ -803,6 +821,29 @@ function fromModelProvider(error: string): boolean {
   return !/(?:^|:\s+|\n\s*)(?:tool\b[^:\n]*|mcp|connector):/i.test(text.slice(0, segment.index + 1));
 }
 
+/** Causes that pass with time, so a try later can work. */
+const PASSING: ReadonlySet<FailureCause> = new Set([
+  "rate_limited",
+  "provider_rate_limited",
+  "timeout",
+  "provider_timeout",
+  "unavailable",
+]);
+
+/**
+ * An error's lines that carry a data guard refusal, and the rest: a
+ * fallback chain's error ("all 2 providers failed: …") puts each model's
+ * failure on a line of its own.
+ */
+function guardLines(text: string): { guard: string; other: string } {
+  const lines = text.split("\n");
+  const guarded = (line: string) => /\bdata guard:/i.test(line);
+  return {
+    guard: lines.filter(guarded).join("\n"),
+    other: lines.filter((line) => !guarded(line) && line.trim() !== "").join("\n"),
+  };
+}
+
 /**
  * The cause of a run's failure, read from the runtime's error, for the plain
  * sentence. Specific causes come first: "durable: max attempts exhausted"
@@ -816,7 +857,14 @@ function fromModelProvider(error: string): boolean {
 export function failureCause(error: string | undefined): FailureCause {
   const text = error ?? "";
   if (/needs a model provider/i.test(text)) return "no_model_provider";
-  if (/\bdata guard:/i.test(text)) return "data_guard";
+  if (/\bdata guard:/i.test(text)) {
+    // In a fallback chain each model's failure is a line of its own. When
+    // the guard held one model back and another was only busy, the busy
+    // one is the cause worth saying: trying again can work.
+    const other = guardLines(text).other;
+    const rest = other ? failureCause(other) : undefined;
+    return rest && PASSING.has(rest) ? rest : "data_guard";
+  }
   if (/undeliverable/i.test(text)) return "undeliverable";
   // The Humagen SDK's own words for a turn its model's output limit cut short. A stream
   // that only ended early ("response truncated: stream ended...") is another
@@ -923,10 +971,8 @@ export function failureLine(error: string | undefined, cause = failureCause(erro
   const provider = listed(providers);
   switch (cause) {
     case "data_guard":
-      if (/data guard: request withheld by policy: chat request exceeds 65536 bytes/i.test(text)) return words.dataGuardSize;
-      return /no verified decision/i.test(text)
-        ? words.dataGuardUnchecked(provider)
-        : words.dataGuard(provider);
+      // Only the models the guard held back are named.
+      return dataGuardLine(text, listed(providersIn(guardLines(text).guard)));
     case "provider_error": {
       const status = /\bstatus (\d{3})\b/i.exec(text)?.[1];
       const model = /\(model ([^,)\s]+)/i.exec(text)?.[1];
@@ -954,6 +1000,24 @@ export function failureLine(error: string | undefined, cause = failureCause(erro
 }
 
 /**
+ * Why the data guard held a request back, from the reason its error gives
+ * after "data guard: request withheld by policy" or "data guard: no
+ * verified decision" (internal/dataguard/refusal.go). An error from before
+ * reasons were given says only that it withheld the request.
+ */
+function dataGuardLine(text: string, provider: string): string {
+  const words = defaultCopy.runFailure.line;
+  if (/chat request exceeds \d+ bytes|larger than it inspects at once/i.test(text)) return words.dataGuardSize;
+  if (/the guard's policy refused/i.test(text)) return words.dataGuardPolicy(provider);
+  if (/the guard could not read the request/i.test(text)) return words.dataGuardUnreadable(provider);
+  if (/project changed while the guard/i.test(text)) return words.dataGuardProjectChanged;
+  if (/no project for the guard/i.test(text)) return words.dataGuardScope;
+  if (/the guard did not answer/i.test(text)) return words.dataGuardTimeout(provider);
+  if (/no verified decision/i.test(text)) return words.dataGuardUnchecked(provider);
+  return words.dataGuard(provider);
+}
+
+/**
  * How a failure is handled: who can fix it, and whether Retry can help. It
  * decides the actions a failure offers, apart from the words it is said in,
  * so a new sentence never takes Retry or Report Issue away. Only a run with
@@ -963,6 +1027,17 @@ export function failureLine(error: string | undefined, cause = failureCause(erro
 function handling(error: string | undefined): { kind: FailureKind; retryable?: boolean } {
   const text = error ?? "";
   if (/needs a model provider/i.test(text)) return { kind: "forbidden", retryable: false };
+  // The same request meets the same guard: only a guard that made no
+  // decision is worth another try.
+  if (/\bdata guard:/i.test(text)) {
+    // Another model in the chain that was only busy can serve a try later.
+    const other = guardLines(text).other;
+    const rest = other ? handling(other) : undefined;
+    if (rest && (rest.kind === "rate_limited" || rest.kind === "timeout" || rest.kind === "unavailable")) return rest;
+    if (/the guard did not answer/i.test(text)) return { kind: "timeout" };
+    if (/no verified decision|project changed while the guard/i.test(text)) return { kind: "unavailable" };
+    return { kind: "forbidden", retryable: false };
+  }
   // The same request meets the same limit, and each try spends the whole of it.
   if (/response truncated \(finish reason/i.test(text)) return { kind: "internal", retryable: false };
   if (/budget|spend limit|insufficient (?:credit|fund)|(?:status|http)[: ]+402/i.test(text))

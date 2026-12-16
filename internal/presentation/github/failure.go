@@ -9,6 +9,14 @@ var failureReasons = []struct {
 	match   *regexp.Regexp
 	message string
 }{
+	// The data guard's reason, in fixed words (internal/dataguard/refusal.go).
+	{regexp.MustCompile(`(?is)\bdata guard:.*(chat request exceeds \d+ bytes|larger than it inspects)`), "The conversation grew past the data guard's 64 KiB limit. Start a new conversation, or ask for less at once."},
+	{regexp.MustCompile(`(?is)\bdata guard:.*the guard's policy refused`), "The data guard's policy kept the request from the model. An admin can check the project's guard policy."},
+	{regexp.MustCompile(`(?is)\bdata guard:.*the guard could not read the request`), "The data guard could not read the request, so it held it back."},
+	{regexp.MustCompile(`(?is)\bdata guard:.*project changed while the guard`), "The conversation's project changed while the data guard was checking the request. Try again."},
+	{regexp.MustCompile(`(?is)\bdata guard:.*no project for the guard`), "The data guard checks a request only within a project, and this conversation has none."},
+	{regexp.MustCompile(`(?is)\bdata guard:.*the guard did not answer`), "The data guard did not finish checking the request in time. Try again."},
+	{regexp.MustCompile(`(?is)\bdata guard:.*no verified decision`), "The data guard could not check the request. Try again shortly."},
 	{regexp.MustCompile(`(?i)\bdata guard:`), "The data guard held back the request."},
 	{regexp.MustCompile(`(?i)needs a model provider`), "Ask an admin to enable a model provider."},
 	{regexp.MustCompile(`(?i)budget|spend limit|insufficient (credit|fund)|(status|http)[: ]+402\b`), "The spending limit was reached."},
