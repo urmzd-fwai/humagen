@@ -172,10 +172,16 @@ func TestPersonToolsWorkOnlyWhereThePersonAloneReads(t *testing.T) {
 		{name: "a private conversation with someone else", thread: threads.Thread{Visibility: threads.Private, Participants: participantsNamed("ana", "bo")}},
 		{name: "a public Slack channel", thread: slackThread("C01"), report: &ReportedAudience{Kind: AudiencePublic}},
 		{name: "a private Slack channel", thread: slackThread("C02"), report: &ReportedAudience{Kind: "private", Members: []string{"ana", "bo"}}},
+		{name: "a Slack group direct message", thread: slackThread("G01"), report: &ReportedAudience{Kind: AudienceGroup, Members: []string{"ana", "bo"}}},
+		{name: "a Slack group direct message of her alone", thread: slackThread("G02"), report: &ReportedAudience{Kind: AudienceGroup, Members: []string{"ana"}}},
+		// A Slack Connect channel has members from another organization,
+		// whom the workspace cannot map.
+		{name: "a Slack Connect channel", thread: slackThread("C04"), report: &ReportedAudience{Kind: "private", Members: []string{"ana"}, Unmapped: 1}},
 		{name: "a Slack direct message", thread: slackThread("D01"), alone: true},
 		// Only a D channel is a direct message: a report that says direct
 		// for any other channel is not believed.
 		{name: "a Slack channel reported as direct", thread: slackThread("C03"), report: &ReportedAudience{Kind: AudienceDirect}},
+		{name: "a Slack group direct message reported as direct", thread: slackThread("G03"), report: &ReportedAudience{Kind: AudienceDirect, Members: []string{"ana"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			id := recordRunIn(t, p, "acme", "lead", "ana", c.thread)
