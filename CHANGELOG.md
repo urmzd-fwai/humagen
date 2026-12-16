@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.303.1 -->
+## 0.303.1 (2026-12-16)
+
+### Bug Fixes
+
+- **connectors**: keep idle Slack sockets and scope GitHub rate limits by resource (#921) ([f844de9](https://github.com/urmzd/humagen/commit/f844de94cde9150798234ae55bacfe783347d524))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.303.0...v0.303.1)
+
+
 <!-- sr:release 0.303.0 -->
 ## 0.303.0 (2026-12-16)
 
