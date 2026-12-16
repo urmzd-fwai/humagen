@@ -1,4 +1,4 @@
-import type { ResponseState, Task, Turn } from "@humagen/core";
+import { emptyTurn, type ResponseState, type Task, type Turn } from "@humagen/core";
 import { responseStreams } from "@humagen/core/fixtures/responses";
 import { WebSurface } from "@humagen/renderweb";
 import {
@@ -6,6 +6,8 @@ import {
   CallThreadContext,
   InlineCallContext,
   RetryCallContext,
+  Thread,
+  turnRetryLabel,
   UserMessage,
 } from "@humagen/web";
 import { StrictMode } from "react";
@@ -15,6 +17,9 @@ import deploy from "./deployTrace.json?raw";
 import { traceEvents } from "./responseSource.ts";
 import "@humagen/renderweb/fonts.css";
 import "./styles.css";
+import { defaultCopy } from "@humagen/components";
+import { ActiveRuns } from "./ActiveRuns.tsx";
+import type { Run } from "./adapter.ts";
 import { setEntryAgent } from "./branding.ts";
 import { callThreadsOf, inlineCallsOf } from "./MessageRefs.tsx";
 import { galleryResponse, type TranscriptScene, transcriptScenes } from "./transcript.fixtures.ts";
@@ -24,6 +29,7 @@ import { AgentTint, setAgentHues } from "./ui.tsx";
  * A conversation transcript, one scene at a time, drawn from fixtures alone:
  * `?scene=failed|connect|refs|tools|running|thinking|retried|graph|graph-long|parallel|nested|trace|agents` and
  * `?theme=light|dark`. The last four replay recorded responses.
+ * `?scene=active-runs` checks the compact retry row in a dock.
  * Select an ordinary call to open its drawer. Open
  * /transcript-gallery.html on the dev server. It calls nothing on the
  * platform and is not part of the built console; the screen captures of
@@ -176,10 +182,56 @@ function Transcript() {
   );
 }
 
+/** A real dock with two active runs, including the longest retry wording. */
+function RetryDock() {
+  const at = "2026-12-16T12:00:00Z";
+  const run: Run = {
+    id: "retry-dock",
+    root: "retry-dock",
+    tenant: "gallery",
+    agent: "github-reviewer",
+    rev: 1,
+    origin: "console",
+    text: "Check the PR and write a long report of all remaining issues",
+    depth: 0,
+    thread: "",
+    lease: 0,
+    granted: 0,
+    calls: 0,
+    status: "running",
+    created_at: at,
+    updated_at: at,
+  };
+  const turn: Turn = {
+    ...emptyTurn(run.id, { name: run.agent }),
+    status: "working",
+    tries: [{ attempt: 12, error: "provider unavailable" }],
+  };
+  const label = turnRetryLabel(turn, defaultCopy) ?? "";
+  const other = { ...run, id: "other", root: "other", agent: "scout", text: "Read the source" };
+  return (
+    <main className="@container/conversation flex h-full min-w-0 flex-col bg-aui-bg">
+      <WebSurface className="flex min-h-0 flex-1 flex-col">
+        <Thread
+          className="flex-1"
+          column="mx-auto w-full max-w-4xl px-4"
+          footer={
+            <div className="mx-auto w-full max-w-4xl px-4 pb-3">
+              <ActiveRuns runs={[run, other]} retryLabels={new Map([[run.id, label]])} canStop />
+            </div>
+          }
+        >
+          <article data-turn-id={run.id}>
+            <AgentMessage turn={turn} disclaimer={false} activity={false} />
+          </article>
+        </Thread>
+      </WebSurface>
+    </main>
+  );
+}
+
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
-    <StrictMode>
-      <Transcript />
-    </StrictMode>,
+    <StrictMode>{sceneName === "active-runs" ? <RetryDock /> : <Transcript />}</StrictMode>,
   );

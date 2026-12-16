@@ -131,6 +131,8 @@ export function useRunTurn(run: Run | undefined, seen = true): Turn | undefined 
   for (const citation of recorded.citations) citations.set(citation.id, citation);
   return {
     ...turn,
+    // A replay starts with an empty turn; the runtime limit comes from its record adapter.
+    triesAllowed: recorded.triesAllowed,
     citations: [...citations.values()],
     ...(recorded.outcome ? { outcome: recorded.outcome } : {}),
     // The record, not the stream, says which connection the run needed.

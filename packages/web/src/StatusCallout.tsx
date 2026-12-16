@@ -228,6 +228,13 @@ export function turnCalloutState(turn: Turn): "failed" | "retrying" | "retried" 
   return null;
 }
 
+/** The retry status used both in the transcript and a run's compact summary. */
+export function turnRetryLabel(turn: Turn, copy: Copy): string | undefined {
+  if (turnCalloutState(turn) !== "retrying") return undefined;
+  const next = (turn.tries?.at(-1)?.attempt ?? 0) + 1;
+  return copy.turnCallout.retrying(next, turn.triesAllowed);
+}
+
 /**
  * A failed turn as one callout: what failed in plain words, how many tries
  * and the host's facts, each try behind Show Details, and Retry, or the
@@ -249,16 +256,15 @@ export function TurnCallout({ turn, copy }: { turn: Turn; copy: Copy }) {
         <TriesDetails tries={tries} copy={copy} quiet={words.retried(tries.length)} />
       </div>
     );
-  const last = tries[tries.length - 1];
-  if (state === "retrying") {
-    const next = (last?.attempt ?? 0) + 1;
+  const retryLabel = turnRetryLabel(turn, copy);
+  if (retryLabel) {
     return (
       <StatusCallout
         tone="info"
         compact
         busy
-        label={words.retrying(next, turn.triesAllowed)}
-        lead={words.retrying(next, turn.triesAllowed)}
+        label={retryLabel}
+        lead={retryLabel}
         facts={host?.facts}
       >
         <TriesDetails inline tries={tries} copy={copy} />

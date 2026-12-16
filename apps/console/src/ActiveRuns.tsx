@@ -1,8 +1,8 @@
 import { approvalTitle, defaultCopy } from "@humagen/components";
-import { allTools, foldAll, type ResponseState, type ResponseTool } from "@humagen/core";
+import { allTools, foldAll, type ResponseState, type ResponseTool, type Turn } from "@humagen/core";
 import { ChevronRightIcon, ItemStopControl } from "@humagen/renderweb";
-import { stopWords } from "@humagen/web";
-import { useEffect, useState } from "react";
+import { stopWords, turnRetryLabel } from "@humagen/web";
+import { useCallback, useEffect, useState } from "react";
 import { type Run, turnOf } from "./adapter.ts";
 import type { ThreadAsk } from "./api.ts";
 import { agentShown } from "./branding.ts";
@@ -20,6 +20,7 @@ interface ActiveRun {
   agent: string;
   task: string;
   status: Status;
+  retryLabel?: string;
   question?: string;
   tool?: string;
 }
@@ -34,7 +35,7 @@ const priority: Record<Status, number> = {
 const live = (run: Run) =>
   run.status === "running" || run.status === "accepted" || run.status === "parked";
 
-function rootRow(run: Run, asks?: ThreadAsk[]): ActiveRun {
+function rootRow(run: Run, asks?: ThreadAsk[], retryLabel?: string): ActiveRun {
   const interrupts = turnOf(run).interrupts;
   const approval = interrupts.find(
     (i) =>
@@ -68,6 +69,7 @@ function rootRow(run: Run, asks?: ThreadAsk[]): ActiveRun {
           ? question.question
           : run.text,
     status,
+    retryLabel: status === "working" || status === "queued" ? retryLabel : undefined,
     question: approval?.id ?? question?.id,
   };
 }
@@ -159,6 +161,36 @@ function reveal(root: ParentNode | null, row: ActiveRun) {
   target.focus({ preventScroll: true });
 }
 
+/** Each conversation owns the retry labels of the turns it actually draws. */
+export function useActiveRunRetries() {
+  const [retryLabels, setRetryLabels] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const reportRetry = useCallback((id: string, label: string | undefined) => {
+    setRetryLabels((current) => {
+      if (current.get(id) === label) return current;
+      const next = new Map(current);
+      if (label) next.set(id, label);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+  return { retryLabels, reportRetry };
+}
+
+export type ReportRetry = ReturnType<typeof useActiveRunRetries>["reportRetry"];
+
+/** Publish only a changed retry label, not every streamed transcript delta.
+ * The transcript is already following the run; the dock need not follow it again.
+ */
+export function useReportRetry(turn: Turn, report: ReportRetry) {
+  const label = turnRetryLabel(turn, defaultCopy);
+  const id = turn.id;
+  useEffect(() => {
+    if (!label) return;
+    report(id, label);
+    return () => report(id, undefined);
+  }, [id, label, report]);
+}
+
 /**
  * The work still open in this conversation, immediately before the person
  * writes. With `canStop`, each row has its own Stop, also while the run waits
@@ -168,10 +200,12 @@ function reveal(root: ParentNode | null, row: ActiveRun) {
 export function ActiveRuns({
   runs,
   asks,
+  retryLabels,
   canStop = false,
 }: {
   runs: Run[];
   asks?: ReadonlyMap<string, ThreadAsk[]>;
+  retryLabels?: ReadonlyMap<string, string>;
   canStop?: boolean;
 }) {
   const stops = useRunStops();
@@ -205,7 +239,9 @@ export function ActiveRuns({
     };
   }, [key]);
 
-  const rows = new Map(active.map((run) => [run.id, rootRow(run, asks?.get(run.id))]));
+  const rows = new Map(
+    active.map((run) => [run.id, rootRow(run, asks?.get(run.id), retryLabels?.get(run.id))]),
+  );
   for (const run of active)
     for (const call of calls.get(run.id) ?? []) if (!rows.has(call.id)) rows.set(call.id, call);
   if (!rows.size) return null;
@@ -228,13 +264,15 @@ export function ActiveRuns({
       >
         {ordered.map((row) => {
           const agent = agentShown(row.agent);
+          const statusLabel = row.retryLabel ?? words.status[row.status];
           const needsDecision = row.status === "approval" || row.status === "input";
           const stopped = stops.state(row.id);
           return (
             <li key={row.id} className="flex min-w-0 items-center gap-1">
               <button
                 type="button"
-                aria-label={[agent, row.task, words.status[row.status]].filter(Boolean).join(" ")}
+                data-retrying={row.retryLabel ? "" : undefined}
+                aria-label={[agent, row.task, statusLabel].filter(Boolean).join(" ")}
                 onClick={(event) => reveal(event.currentTarget.closest("[data-docked]"), row)}
                 className="grid min-h-7 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2 rounded-aui px-2 py-1 text-left hover:bg-aui-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-aui-accent pointer-coarse:min-h-11"
               >
@@ -250,9 +288,9 @@ export function ActiveRuns({
                   )}
                 </span>
                 <span
-                  className={`text-aui-xs ${needsDecision ? "text-aui-warn" : "text-aui-muted"}`}
+                  className={`whitespace-nowrap text-aui-xs ${needsDecision ? "text-aui-warn" : "text-aui-muted"}`}
                 >
-                  {words.status[row.status]}
+                  {statusLabel}
                 </span>
                 <ChevronRightIcon aria-hidden size={12} className="text-aui-muted" />
               </button>

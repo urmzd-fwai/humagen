@@ -33,7 +33,12 @@ import {
   useQueue,
 } from "@humagen/web";
 import { Fragment, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ActiveRuns } from "./ActiveRuns.tsx";
+import {
+  ActiveRuns,
+  type ReportRetry,
+  useActiveRunRetries,
+  useReportRetry,
+} from "./ActiveRuns.tsx";
 import { type ApprovalMode, ApprovalToggle, approvalPane } from "./ApprovalToggle.tsx";
 import { AttachedDocument, messageAttachmentPath, opensAsDocument } from "./AttachedDocument.tsx";
 import { actedFor, citationOf, type Run, tryOf, turnOf } from "./adapter.ts";
@@ -677,6 +682,7 @@ function AnnouncementView({ a }: { a: ThreadAnnouncement }) {
  */
 function AnswerView({
   run: originalRun,
+  reportRetry,
   me,
   ask,
   refused,
@@ -696,6 +702,7 @@ function AnswerView({
   onChanged = () => {},
 }: {
   run: Run;
+  reportRetry: ReportRetry;
   /** The alerts this answer's failure opened, said in its callout, with Mark Alert Done in its menu. */
   failureAlerts?: Alert[];
   attention?: SessionAttention;
@@ -760,6 +767,7 @@ function AnswerView({
     const tries = [...earlierTries, ...own].map((t, i) => ({ ...t, attempt: i + 1 }));
     return { ...asked, tries, triesAllowed: undefined };
   }, [drawn, ask, earlier.length, earlierTries, run]);
+  useReportRetry(shown, reportRetry);
   // What fixes the failure, for a reader who may do it: beside Retry.
   const fix = useFailureFix(shown.failure, run.agent);
   const card = useFailureCard({
@@ -947,6 +955,7 @@ export function ThreadRoom({
   onChanged: () => void;
 }) {
   const [page, setPage] = useState<ThreadPage>(initial);
+  const { retryLabels, reportRetry } = useActiveRunRetries();
   const [phone, setPhone] = useState(() => window.innerWidth < 768);
   useEffect(() => {
     const update = () => setPhone(window.innerWidth < 768);
@@ -1647,7 +1656,14 @@ export function ThreadRoom({
                         {canRun && !posts && (
                           <p className="text-aui-xs text-aui-muted">{words.viewerOnly}</p>
                         )}
-                        {posts && <ActiveRuns runs={sessionRuns} asks={activeAsks} canStop />}
+                        {posts && (
+                          <ActiveRuns
+                            runs={sessionRuns}
+                            asks={activeAsks}
+                            retryLabels={retryLabels}
+                            canStop
+                          />
+                        )}
                         {posts && (
                           <RoomComposer
                             hasMessages={turns.some(
@@ -1803,6 +1819,7 @@ export function ThreadRoom({
                               focused={focus === t.run.id}
                               key={t.run.id}
                               run={t.run}
+                              reportRetry={reportRetry}
                               failureAlerts={folded.get(t.run.id)}
                               attention={attention}
                               canWriteAlerts={!!alertAccess?.write}

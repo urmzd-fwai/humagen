@@ -11,14 +11,15 @@ import {
 } from "@humagen/core/fixtures";
 import { SourceContext, WebSurface } from "@humagen/renderweb";
 import { AgentMessage } from "@humagen/web";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { forgetApprover } from "./ApprovalToggle.tsx";
 import type { Run } from "./adapter.ts";
 import { api, type ProjectAgentsView, type Revision, type ThreadPage } from "./api.ts";
 import { servedBranding } from "./branding.ts";
 import { Chat } from "./Chat.tsx";
+import { RunsConversation } from "./ChatConversation.tsx";
 import { takeDeparture } from "./dockArrival.ts";
-import { stubEventSource, stubFetch } from "./dom.ts";
+import { liveEventSource, stubEventSource, stubFetch } from "./dom.ts";
 import { forgetConfiguredProviders } from "./ModelChain.tsx";
 import { globex } from "./projects.fixtures.ts";
 
@@ -568,6 +569,54 @@ function open(turn: Run, me: string, turns: Run[] = [turn]) {
     />,
   );
 }
+
+test("a run-only conversation's Active runs uses its transcript's retry projection", async () => {
+  const live = liveEventSource();
+  restoreEvents = live.restore;
+  const { error: _, ...base } = failed({ id: "ana", user: "ana" });
+  const running: Run = { ...base, status: "running" };
+  net = stubFetch({});
+  render(
+    <RunsConversation
+      threadId="t1"
+      summary={undefined}
+      path={[running]}
+      turns={[running]}
+      room={null}
+      projects={[]}
+      where=""
+      shownView={{}}
+      openPanel={() => {}}
+      canRun
+      canLearn={false}
+      me="ana"
+      onAction={() => {}}
+      tailWorking
+      wave={[]}
+      asks={{}}
+      setChosen={() => {}}
+      setSeed={() => {}}
+      composer={<div>Compose</div>}
+      activity={null}
+      activityOpen={false}
+    />,
+  );
+  const list = within(await screen.findByRole("list", { name: "Active runs" }));
+  await list.findByRole("button", { name: /Working/ });
+  act(() => {
+    live.send({ run: running.id, agent: running.agent, type: "run.accepted.v1" });
+    live.send({
+      run: running.id,
+      agent: running.agent,
+      type: "run.failed.v1",
+      data: { attempt: 2, terminal: false, error: "provider unavailable" },
+    });
+  });
+  const label = defaultCopy.turnCallout.retrying(3, 5);
+  const transcript = within(document.querySelector<HTMLElement>(`[data-turn-id="${running.id}"]`)!);
+  await transcript.findByText(label);
+  assert.ok(list.getByRole("button", { name: new RegExp(label) }));
+});
 
 test("Retry in a conversation asks the turn again only for the person it acted for, as them", async () => {
   open(failed({ id: "ana", display: "Ana", user: "ana" }), "ana");

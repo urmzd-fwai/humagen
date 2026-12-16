@@ -1010,6 +1010,104 @@ test("a run waiting on a person, such as an expert's answer, is shown still", as
   }
 });
 
+test("Active runs matches each transcript's live retry count, yields to approval, then clears on completion", async () => {
+  const live = liveEventSource();
+  const first = { ...page.turns[1]!.run!, status: "running" as const, answer: "" };
+  const second = { ...first, id: "r2", agent: "scout", text: "Check a separate request" };
+  let shown: ThreadPage = {
+    ...page,
+    turns: [page.turns[0]!, { kind: "run", run: first }, { kind: "run", run: second }],
+  };
+  const question = {
+    id: "approve-retry",
+    kind: "approval" as const,
+    prompt: "Allow helper to use file_write?",
+    tool: { name: "file_write", arguments: { path: "plan.md" } },
+  };
+  const update = (run: typeof first | ThreadTurn["run"]) => {
+    shown = {
+      ...shown,
+      turns: shown.turns.map((t) => (t.run?.id === run?.id ? { ...t, run } : t)),
+    };
+  };
+  const list = () => within(screen.getByRole("list", { name: "Active runs" }));
+  const transcript = (id: string) =>
+    within(document.querySelector<HTMLElement>(`[data-turn-id="${id}"]`)!);
+  const retry = (run: typeof first, attempt: number, terminal = false) =>
+    live.send({
+      run: run.id,
+      agent: run.agent,
+      type: "run.failed.v1",
+      data: { attempt, terminal, error: "provider unavailable" },
+    });
+  try {
+    room({ "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => shown }, shown);
+    await list().findByRole("button", { name: /Helper .* Working/ });
+    assert.ok(list().getByRole("button", { name: /Scout .* Working/ }));
+    act(() => {
+      for (const run of [first, second])
+        live.send({ run: run.id, agent: run.agent, type: "run.accepted.v1" });
+      retry(first, 1);
+    });
+    const secondTry = defaultCopy.turnCallout.retrying(2, 5);
+    await transcript(first.id).findByText(secondTry);
+    assert.ok(list().getByRole("button", { name: new RegExp(`Helper .* ${secondTry}`) }));
+    assert.ok(list().getByRole("button", { name: /Scout .* Working/ }));
+    act(() => {
+      retry(first, 2);
+      retry(second, 1);
+      retry(first, 2); // Duplicate delivery is not an extra attempt.
+    });
+    const thirdTry = defaultCopy.turnCallout.retrying(3, 5);
+    await transcript(first.id).findByText(thirdTry);
+    assert.ok(list().getByRole("button", { name: new RegExp(`Helper .* ${thirdTry}`) }));
+    assert.ok(list().getByRole("button", { name: new RegExp(`Scout .* ${secondTry}`) }));
+
+    update({ ...first, status: "parked", question });
+    act(() =>
+      live.send({
+        run: first.id,
+        agent: first.agent,
+        type: "run.parked.v1",
+        data: { question },
+      }),
+    );
+    const approval = await list().findByRole("button", { name: /Helper .* Needs approval/ });
+    assert.ok(list().getAllByRole("button")[0] === approval);
+    assert.ok(!list().queryByRole("button", { name: new RegExp(`Helper .* ${thirdTry}`) }));
+    fireEvent.click(approval);
+    assert.ok(document.activeElement?.closest('[data-turn-id="r1"]'));
+
+    update(first);
+    act(() =>
+      live.send({
+        run: first.id,
+        agent: first.agent,
+        type: "run.resumed.v1",
+        data: { answer: { question_id: question.id, action: "approve", by: "ana", at } },
+      }),
+    );
+    await list().findByRole("button", { name: new RegExp(`Helper .* ${thirdTry}`) });
+    update({ ...first, status: "completed", answer: "Done" });
+    act(() =>
+      live.send({
+        run: first.id,
+        agent: first.agent,
+        type: "run.completed.v1",
+        data: { text: "Done" },
+      }),
+    );
+    await waitFor(() => assert.ok(!list().queryByRole("button", { name: /^Helper / })));
+    assert.ok(list().getByRole("button", { name: new RegExp(`Scout .* ${secondTry}`) }));
+    update({ ...second, status: "failed", error: "provider unavailable" });
+    act(() => retry(second, 5, true));
+    await waitFor(() => assert.ok(!screen.queryByRole("list", { name: "Active runs" })));
+  } finally {
+    cleanup();
+    live.restore();
+  }
+});
+
 test("a room offers Retry only to whom the inbox would, and says who may to anyone else", async () => {
   const restore = stubEventSource();
   try {

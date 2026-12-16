@@ -598,6 +598,31 @@ test("a failed answer asked again is one callout: it counts the earlier tries, a
   }
 });
 
+test("Active runs uses the transcript's cumulative count when a failed run is asked again", async () => {
+  const failedRun = {
+    ...run("r-1", "github-reviewer", "2026-11-22T09:00:01Z"),
+    status: "failed",
+    error: "provider unavailable",
+  };
+  const next = {
+    ...run("r-2", "github-reviewer", "2026-11-22T09:01:00Z"),
+    status: "accepted",
+    retry_of: "r-1",
+    answer: "",
+  };
+  const shown = {
+    ...page,
+    turns: [page.turns[0], { kind: "run", run: failedRun }, { kind: "run", run: next }],
+  } as unknown as ThreadPage;
+  room([], {}, () => {}, shown);
+  const label = defaultCopy.turnCallout.retrying(2);
+  const transcript = within(document.querySelector<HTMLElement>('[data-turn-id="r-2"]')!);
+  await transcript.findByText(label);
+  const list = within(screen.getByRole("list", { name: "Active runs" }));
+  assert.ok(list.getByRole("button", { name: new RegExp(label) }));
+  assert.equal(list.getAllByRole("listitem").length, 1);
+});
+
 test("a retry's run names the run it asks again, and only the inbox's people may retry here", async () => {
   const { reportText, retryChains, retryRight } = await import("./FailureCard.tsx");
   for (const limit of [300, 2000, 8000]) {

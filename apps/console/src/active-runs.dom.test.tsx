@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { defaultCopy } from "@humagen/components";
 import { emptyTurn, type Task } from "@humagen/core";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ActiveRuns } from "./ActiveRuns.tsx";
@@ -93,6 +94,48 @@ test("the composer shows current calls and focuses a nested approval before work
 
     view.rerender(<ActiveRuns runs={[{ ...run, status: "completed" }]} />);
     assert.equal(screen.queryByRole("list", { name: "Active runs" }), null);
+  } finally {
+    cleanup();
+    restoreEvents();
+    net.restore();
+  }
+});
+
+test("a retry label cannot mask a parked decision or leak to another run of the same agent", () => {
+  const question = {
+    id: "write",
+    kind: "approval" as const,
+    prompt: "Allow writing the plan?",
+    tool: { name: "file_write", arguments: { path: "plan.md" } },
+  };
+  const waiting: Run = { ...run, status: "parked", question };
+  const other: Run = { ...run, id: "other", root: "other", text: "Write another plan" };
+  const label = defaultCopy.turnCallout.retrying(3, 5);
+  const labels = new Map([[run.id, label]]);
+  const net = stubFetch({});
+  const restoreEvents = stubEventSource();
+  try {
+    const view = render(<ActiveRuns runs={[waiting, other]} retryLabels={labels} />);
+    const list = within(screen.getByRole("list", { name: "Active runs" }));
+    assert.ok(list.getByRole("button", { name: /Needs approval/ }));
+    assert.ok(list.getByRole("button", { name: /Write another plan Working/ }));
+    assert.ok(!list.queryByRole("button", { name: /Retrying/ }));
+    view.rerender(
+      <ActiveRuns
+        runs={[waiting, other]}
+        retryLabels={labels}
+        asks={new Map([[run.id, [{ question: question.id, yours: false, for: "owners" }]]])}
+      />,
+    );
+    assert.ok(list.getByRole("button", { name: /Prepare the launch Waiting/ }));
+    view.rerender(<ActiveRuns runs={[run, other]} retryLabels={labels} />);
+    assert.ok(list.getByRole("button", { name: new RegExp(label) }));
+    assert.ok(list.getByRole("button", { name: /Write another plan Working/ }));
+    view.rerender(
+      <ActiveRuns runs={[{ ...run, status: "stopped" }, other]} retryLabels={labels} />,
+    );
+    assert.ok(!list.queryByRole("button", { name: /Retrying/ }));
+    assert.equal(list.getAllByRole("listitem").length, 1);
   } finally {
     cleanup();
     restoreEvents();

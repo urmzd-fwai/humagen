@@ -9,7 +9,12 @@ import {
   Thread,
 } from "@humagen/web";
 import { type Dispatch, type ReactNode, type SetStateAction, useMemo } from "react";
-import { ActiveRuns } from "./ActiveRuns.tsx";
+import {
+  ActiveRuns,
+  type ReportRetry,
+  useActiveRunRetries,
+  useReportRetry,
+} from "./ActiveRuns.tsx";
 import { citationOf, type Run, turnOf } from "./adapter.ts";
 import { useAnswered, withAnswered } from "./answered.ts";
 import type { ProjectView, ThreadAsk, ThreadPage, ThreadSummary } from "./api.ts";
@@ -53,6 +58,7 @@ import { Workspace } from "./Workspace.tsx";
 
 function TurnView({
   run: originalRun,
+  reportRetry,
   me,
   siblings,
   ask,
@@ -64,6 +70,7 @@ function TurnView({
   origin,
 }: {
   run: Run;
+  reportRetry: ReportRetry;
   canStop?: boolean;
   /** Where the session started, as a chip under the first message. */
   origin?: ReactNode;
@@ -105,6 +112,7 @@ function TurnView({
       ? { ...asked, failure: { ...asked.failure, retryNotOffered: refused } }
       : asked;
   }, [drawn, refused, ask]);
+  useReportRetry(shown, reportRetry);
   // What fixes the failure, for a reader who may do it, beside Retry in its row.
   const fix = useFailureFix(shown.failure, run.agent);
   // Report Issue, Copy Details and Open Run; Retry stays this conversation's own.
@@ -269,6 +277,7 @@ export function RunsConversation({
   activity: { focus: string | null } | null;
   activityOpen: boolean;
 }) {
+  const { retryLabels, reportRetry } = useActiveRunRetries();
   const chatPlace = usePlace(room?.thread);
   const reactions = useMessageReactions(
     threadId,
@@ -328,6 +337,7 @@ export function RunsConversation({
                       <div className="mx-auto w-full max-w-4xl px-4 pb-2 empty:hidden">
                         <ActiveRuns
                           runs={path}
+                          retryLabels={retryLabels}
                           asks={new Map(Object.entries(asks))}
                           canStop={canRun && !room?.thread.read_only}
                         />
@@ -341,6 +351,7 @@ export function RunsConversation({
                   <TurnView
                     key={run.id}
                     run={run}
+                    reportRetry={reportRetry}
                     origin={
                       i === 0 ? <OriginRef origin={referenceOfPlace(chatPlace)} /> : undefined
                     }

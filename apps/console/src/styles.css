@@ -1336,6 +1336,17 @@ body {
     [data-layer=active-runs] > ul { max-height: 2.75rem; }
   }
 }
+/* Compact retry rows keep the task in the accessible name and turn. */
+@container conversation (max-width: 21rem) {
+  :root[data-keyboard] [data-retrying] { column-gap: 0.25rem; padding-inline: 0.25rem; }
+  :root[data-keyboard] [data-retrying] .humagen-run-label > :first-child { max-width: 100%; }
+  :root[data-keyboard] [data-retrying] .humagen-run-label > :nth-child(2) { display: none; }
+  @media (height < 40rem) {
+    [data-retrying] { column-gap: 0.25rem; padding-inline: 0.25rem; }
+    [data-retrying] .humagen-run-label > :first-child { max-width: 100%; }
+    [data-retrying] .humagen-run-label > :nth-child(2) { display: none; }
+  }
+}
 /* Narrowest phones: the words get their own line (DES-096). */
 @container composer (max-width: 21rem) {
   .humagen-composer-row { flex-wrap: wrap; }
