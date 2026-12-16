@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.304.3 -->
+## 0.304.3 (2026-12-16)
+
+### Bug Fixes
+
+- **guard**: fold older tool steps under the guard's text field limit (#936) ([28b7ae5](https://github.com/urmzd/humagen/commit/28b7ae567a8e1615b260b69bd4109250173e9e47))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.304.2...v0.304.3)
+
+
 <!-- sr:release 0.304.2 -->
 ## 0.304.2 (2026-12-16)
 
