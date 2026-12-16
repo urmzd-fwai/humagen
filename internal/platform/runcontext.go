@@ -47,11 +47,13 @@ type runLayers struct {
 	projects  map[string]runsettings.Layer
 }
 
-// runSettings holds each tenant's runLayers. The file is applied at every
-// start, so they are kept in memory only.
+// runSettings holds each tenant's runLayers, and the tenants whose file
+// opts into personal accounts (workspace.run.personal_accounts). The file is
+// applied at every start, so they are kept in memory only.
 type runSettings struct {
-	mu sync.RWMutex
-	by map[string]runLayers
+	mu       sync.RWMutex
+	by       map[string]runLayers
+	personal map[string]bool
 }
 
 // SetRunSettings replaces a workspace's run settings: the workspace's level
@@ -75,9 +77,67 @@ func (p *Platform) SetRunSettings(tenant string, workspace runsettings.Layer, pr
 	return nil
 }
 
+// SetPersonalAccounts turns workspace.run.personal_accounts on or off for a
+// workspace. It takes effect for runs admitted, and account calls made, from
+// now on.
+func (p *Platform) SetPersonalAccounts(tenant string, on bool) {
+	p.runSettings.mu.Lock()
+	defer p.runSettings.mu.Unlock()
+	if p.runSettings.personal == nil {
+		p.runSettings.personal = map[string]bool{}
+	}
+	p.runSettings.personal[tenant] = on
+}
+
 // resolveSettings is what a run filed in project, within its ancestors
-// (nearest first), acting for person resolves to.
+// (nearest first), acting for person resolves to. Only the project's own
+// run.ceilings.credentials grants an account: resolveRunSettings adds the
+// personal grant.
 func (p *Platform) resolveSettings(tenant, project string, within []string, person string) (runsettings.Resolved, error) {
+	return p.resolveGranted(tenant, project, within, person, nil)
+}
+
+// resolveRunSettings is resolveSettings for a run of person's own, with the
+// one credential grant no file can write: personalAccounts.
+func (p *Platform) resolveRunSettings(ctx context.Context, tenant, project string, within []string, person string) (runsettings.Resolved, error) {
+	grant, err := p.personalAccounts(ctx, tenant, project, person)
+	if err != nil {
+		return runsettings.Resolved{}, err
+	}
+	return p.resolveGranted(tenant, project, within, person, grant)
+}
+
+// personalAccounts is the credential grant a Personal project gives its
+// owner when the workspace opts in (workspace.run.personal_accounts): with
+// primary sign-in, the IDs of every account person connected, [] when they
+// connected none. It is nil, no grant, for any other project, for anyone
+// but the project's owner, and when the workspace has not opted in.
+func (p *Platform) personalAccounts(ctx context.Context, tenant, project, person string) ([]string, error) {
+	p.runSettings.mu.RLock()
+	on := p.runSettings.personal[tenant]
+	p.runSettings.mu.RUnlock()
+	if !on || !p.cfg.RequirePrimaryPerson || project == "" || person == "" {
+		return nil, nil
+	}
+	pr, ok := p.Projects.Tree(tenant).Get(project)
+	if !ok || pr.PersonalOwner != person || pr.Archived {
+		return nil, nil
+	}
+	creds, err := p.ConnectionAuth.Credentials(ctx, tenant, person)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(creds))
+	for _, c := range creds {
+		ids = append(ids, c.ID)
+	}
+	return ids, nil
+}
+
+// resolveGranted is resolveSettings with grant, the run's own personal
+// grant (nil for none), standing in for a project list where the project
+// has none.
+func (p *Platform) resolveGranted(tenant, project string, within []string, person string, grant []string) (runsettings.Resolved, error) {
 	p.runSettings.mu.RLock()
 	layers := p.runSettings.by[tenant]
 	p.runSettings.mu.RUnlock()
@@ -97,9 +157,15 @@ func (p *Platform) resolveSettings(tenant, project string, within []string, pers
 		below = append(below, own.Run)
 	}
 	resolved := runsettings.Resolve(layers.workspace, below...)
-	// A person or ancestor may narrow a project grant. Neither may create one.
+	// A person or ancestor may narrow a project grant. Neither may create
+	// one. Without a list of the project's own, the personal grant is the
+	// project's, narrowed the same way.
 	if project == "" || layers.projects[project].Ceilings.Credentials == nil {
-		resolved.Ceilings.Credentials = nil
+		if grant == nil {
+			resolved.Ceilings.Credentials = nil
+		} else {
+			resolved.Ceilings.Credentials = runsettings.Tighten(runsettings.Ceilings{Credentials: grant}, runsettings.Ceilings{Credentials: resolved.Ceilings.Credentials}).Credentials
+		}
 	}
 	return resolved, nil
 }
@@ -136,7 +202,7 @@ func (p *Platform) pinRunContext(ctx context.Context, tag event.Envelope, edge c
 			return tag, err
 		}
 		var err error
-		if c, err = p.newRunContext(tag.Tenant, project, within, person); err != nil {
+		if c, err = p.newRunContext(ctx, tag.Tenant, project, within, person); err != nil {
 			return tag, err
 		}
 		c.SlackDM = grant
@@ -220,9 +286,9 @@ func (p *Platform) personContext(tenant, person string) (personctx.Context, erro
 }
 
 // newRunContext is the context a run filed in project, acting for person,
-// resolves to now.
-func (p *Platform) newRunContext(tenant, project string, within []string, person string) (runctx.Context, error) {
-	resolved, err := p.resolveSettings(tenant, project, within, person)
+// resolves to now, the personal grant included (resolveRunSettings).
+func (p *Platform) newRunContext(ctx context.Context, tenant, project string, within []string, person string) (runctx.Context, error) {
+	resolved, err := p.resolveRunSettings(ctx, tenant, project, within, person)
 	if err != nil {
 		return runctx.Context{}, err
 	}
@@ -263,7 +329,7 @@ func (p *Platform) contextOfRun(run runs.Run) (runctx.Context, error) {
 	}
 	if !ok {
 		person := personOf(run.Actor)
-		return p.newRunContext(run.Tenant, run.Project, run.Within, person)
+		return p.newRunContext(context.Background(), run.Tenant, run.Project, run.Within, person)
 	}
 	return c, nil
 }

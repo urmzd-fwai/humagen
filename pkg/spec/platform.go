@@ -144,7 +144,20 @@ type Workspace struct {
 	// is held to, and preferences a project or a person may override
 	// (docs/reference/spec.md#run-settings). Left out, it narrows nothing
 	// and lets no person's own tool server into a run.
-	Run *settings.Layer `json:"run,omitempty"`
+	Run *WorkspaceRun `json:"run,omitempty"`
+}
+
+// WorkspaceRun is the workspace's level of the run settings, and the one
+// grant only the workspace makes.
+type WorkspaceRun struct {
+	settings.Layer
+	// PersonalAccounts lets a run filed in a person's own Personal project,
+	// acting for that person, use the accounts that person connected, as if
+	// the project listed their IDs in ceilings.credentials. With primary
+	// sign-in only, and never another person's account, a shared project,
+	// or a run acting for anyone else. Each level's credentials still
+	// narrow it. Off by default.
+	PersonalAccounts bool `json:"personal_accounts,omitempty"`
 }
 
 // Limit is the workspace's limits, each one the file leaves out at its

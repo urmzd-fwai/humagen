@@ -42,6 +42,9 @@ With primary sign-in, a verified Slack link lets the embedded Humagen app
 start a private run in the person's Personal project when they DM the app.
 The link must still match when a worker starts or resumes the run. A GitHub
 identity link does not grant personal run authority under primary sign-in.
+That run uses the person's plugins only with a grant on their Personal
+project: `workspace.run.personal_accounts: true`
+([Personal tool server grants](spec.md#personal-tool-server-grants)).
 
 | Preset | Signs in with | Keeps |
 |--------|---------------|-------|
@@ -174,6 +177,24 @@ entry agent holds the grant, so a person reaches their plugins by asking it.
 Plugins work only where the person alone reads the conversation: their own
 private conversation in the console, or a direct message with the Slack app.
 An agent another agent called acts for nobody and never uses them.
+
+With primary sign-in, each account also needs a grant on the run's project.
+A shared project lists the account's ID in `run.ceilings.credentials`. A
+person's own Personal project, where their console conversations and Slack
+DMs are filed, gets one from the workspace:
+
+```yaml
+spec:
+  workspace:
+    run:
+      ceilings: {tool_servers: [gmailmcp.googleapis.com, calendarmcp.googleapis.com]}
+      personal_accounts: true
+```
+
+With it, a run the owner starts in their Personal project uses every account
+they connected, and only theirs. A shared project, a run acting for someone
+else, and a conversation someone else reads still get none
+([Personal tool server grants](spec.md#personal-tool-server-grants)).
 
 A person keeps at most 16 servers. Their approved lists, input schemas
 included, are at most 512 KiB together. One Google Workspace server's list

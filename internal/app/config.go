@@ -669,12 +669,14 @@ func applyWorkspace(ctx context.Context, p *platform.Platform, doc spec.Platform
 }
 
 // applyRunSettings hands the platform the file's run settings: the
-// workspace's and each project's. They are the file's alone, so a project
-// the file leaves out, or one only the console made, sets none.
+// workspace's and each project's, and whether Personal projects use their
+// owners' accounts. They are the file's alone, so a project the file leaves
+// out, or one only the console made, sets none.
 func applyRunSettings(p *platform.Platform, tenant string, w spec.Workspace) error {
 	var workspace settings.Layer
+	personal := false
 	if w.Run != nil {
-		workspace = *w.Run
+		workspace, personal = w.Run.Layer, w.Run.PersonalAccounts
 	}
 	byProject := map[string]settings.Layer{}
 	for _, pr := range w.Projects {
@@ -685,6 +687,7 @@ func applyRunSettings(p *platform.Platform, tenant string, w spec.Workspace) err
 	if err := p.SetRunSettings(tenant, workspace, byProject); err != nil {
 		return fmt.Errorf("platform %q: %w", tenant, err)
 	}
+	p.SetPersonalAccounts(tenant, personal)
 	return nil
 }
 

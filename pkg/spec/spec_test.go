@@ -73,6 +73,9 @@ func TestTheReferenceExamplesLoad(t *testing.T) {
 	if r := cfg.Platforms[0].Spec.Workspace.Router; r == nil || !r.Enabled || r.Provider != "anthropic" || r.Model != "claude-haiku-4-5" {
 		t.Fatalf("the example's router = %+v", r)
 	}
+	if r := cfg.Platforms[0].Spec.Workspace.Run; r == nil || !r.PersonalAccounts || r.Ceilings.Depth(5) != 2 {
+		t.Fatalf("the example's workspace run = %+v", r)
+	}
 	if sl := cfg.Platforms[0].Spec.Surfaces.Slack; sl.Machine != "humagen-slack" || len(sl.People) != 1 || sl.People["U0123456"] != "issuer|person-subject" {
 		t.Fatalf("the example's Slack app acts for %v as %q", sl.People, sl.Machine)
 	}

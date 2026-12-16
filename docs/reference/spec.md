@@ -1255,6 +1255,7 @@ spec:
     run:                    # every run's settings: ceilings bound it, preferences choose within them
       ceilings: {models: ["anthropic/*", "gemini/*"], call_depth: 2, tool_servers: [mcp.acme.example], egress: [api.github.com, "*.pypi.org"]}
       preferences: {model: anthropic/claude-sonnet-4-5}
+      personal_accounts: true   # a person's own Personal project may use the accounts they connected. Left out: off
     projects:               # merged into the tree at every start, parents first
       - {name: Launch, description: Everything for the Q4 launch}
       - name: Field
@@ -2140,8 +2141,9 @@ below may do, and what it prefers. A person adds their own level through
 | `ceilings.models` | ceiling | narrows nothing | at most 64 `provider/model`, or `provider/*` for all of a provider's. The run's model and fallbacks outside it are dropped, and a run with none left is refused |
 | `ceilings.call_depth` | ceiling | the deployment's depth | 0 to 16: how deep a run's calls to other agents may go. 0 calls none. It never deepens the deployment's own limit |
 | `ceilings.tool_servers` | ceiling | none | at most 64 hosts, in lower case, a person's own tool servers may be on. Default deny: only `workspace.run` opens it, and a project or a person only narrows it |
-| `ceilings.credentials` | ceiling | none | at most 64 opaque IDs of accounts people connected to their own tool servers. With primary sign-in, a run uses a connected account only when the run's own project lists its ID. Default deny: only the run's project opens it, and the workspace, a project above it or a person only narrows it. No wildcard |
+| `ceilings.credentials` | ceiling | none | at most 64 opaque IDs of accounts people connected to their own tool servers. With primary sign-in, a run uses a connected account only when the run's own project lists its ID, or `personal_accounts` grants it. Default deny: only the run's project opens it, and the workspace, a project above it or a person only narrows it. No wildcard |
 | `ceilings.egress` | ceiling | none | at most 64 hosts, in lower case, a run's sandbox may reach through the egress gate, on ports 80 and 443: an exact name, or `*.domain` for its subdomains (not the domain itself). Default deny: only `workspace.run` opens it, and a project or a person only narrows it. It takes effect only with the `egress` slot set to `gate` ([Egress](#egress)) |
+| `personal_accounts` | grant, on `workspace.run` only | off | `true` lets a run filed in a person's own Personal project, acting for that person, use the accounts that person connected, as if the project listed their IDs in `ceilings.credentials`. With primary sign-in only. It grants no other person's account, nothing in a shared project, and nothing to a run that acts for someone else. The workspace's and the person's `ceilings.credentials` still narrow it. A project's `run` and a person's own level cannot name it ([Personal tool server grants](#personal-tool-server-grants)) |
 | `preferences.model` | preference | the agent's model | `provider/model`, or `policy/<name>` for one of the workspace's model policies, used in place of the agent's own. One the ceilings do not allow is passed over |
 | `preferences.compaction_tokens` | preference | never compacts | 1,024 to 2,000,000: the input size, in tokens, past which a run's history is summarized before its next model call |
 
@@ -2816,11 +2818,34 @@ participant after the tools were offered stops them. In a Slack direct
 message, each call checks again that nobody but the person has posted there.
 
 With primary sign-in, an account a person connected is used only when the
-run's project lists its ID in `run.ceilings.credentials`, in the console and
-in a direct message alike. A direct message to the embedded Slack app files in
-the person's Personal project, so that project must list the account. Without
-the grant the run has none of that account's tools, and the agent is told the
-project grant is missing.
+run's project grants it, in the console and in a direct message alike. A
+project grants an account in one of two ways:
+
+- the project lists its ID in `run.ceilings.credentials`;
+- `workspace.run.personal_accounts` is on, and the run is filed in the
+  person's own Personal project.
+
+The console makes each Personal project, so the file cannot list an account
+for one: `personal_accounts` is how a Personal project gets a grant. A direct
+message to the embedded Slack app files in the person's Personal project, so
+it needs that grant too. Without a grant the run has none of that account's
+tools, and the agent is told the project grant is missing.
+
+With `personal_accounts` on, a run gets the IDs of the accounts its person
+connected only when all of these are true:
+
+1. The run is filed in a Personal project, and acts for that project's owner.
+2. The run is not one another agent called.
+3. The conversation is one that person alone reads, as above.
+
+It never grants another person's account, an account in a shared project, or
+an account to a run that acts for someone else: a schedule or an agent run
+someone else started, or a GitHub run. The workspace's and the person's own
+`run.ceilings.credentials` still narrow it, and an account must still be on a
+host `run.ceilings.tool_servers` allows. The IDs are read when the run is
+admitted and pinned to it, so an account connected later reaches the next
+run. Each call checks the grant again: a disconnected account, or the setting
+turned off, stops the next call.
 
 A run that may reach them (it used a person's account, or it answers where
 that person alone reads with a server of theirs) is answered by that person

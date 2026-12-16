@@ -73,9 +73,9 @@ is. The agent can use your own plugins there, such as your calendar or mail.
 The server decides this from Slack's channel id (a `D` id), never from the
 message. A group DM, a private channel, a public channel and a Slack Connect
 channel get the shared reply, which has no tools. Each connected account also
-needs a grant: your Personal project must list the account's ID in
-`run.ceilings.credentials` ([run settings](spec.md#run-settings)). Without
-that grant, the run has none of the account's tools in the console or in a DM.
+needs a grant on your Personal project, which the operator turns on with
+`workspace.run.personal_accounts: true` ([run settings](spec.md#run-settings)).
+Without that grant, the run has none of the account's tools in the console or in a DM.
 To connect an account or see your connections, use Settings > Plugins in the
 console. With primary sign-in, an agent cannot start a connection anywhere:
 you connect in your own browser in the console. So `list_connections` and

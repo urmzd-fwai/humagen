@@ -275,7 +275,7 @@ func TestACalledRunWithAnUnreadableRecordGetsNoPersonTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The context ana's own run was pinned with, servers and all.
-	pinned, err := p.newRunContext("acme", "", nil, "ana")
+	pinned, err := p.newRunContext(t.Context(), "acme", "", nil, "ana")
 	if err != nil {
 		t.Fatal(err)
 	}

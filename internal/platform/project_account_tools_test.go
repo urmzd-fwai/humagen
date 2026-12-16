@@ -247,7 +247,7 @@ func TestRunCallsOnlyItsProjectCredentials(t *testing.T) {
 	if _, err = p.SetPersonContext(ctx, who, personctx.Input{ToolServers: []personctx.ToolServer{host}}); err != nil {
 		t.Fatal(err)
 	}
-	policy, err := p.newRunContext(tenant, project, nil, owner)
+	policy, err := p.newRunContext(ctx, tenant, project, nil, owner)
 	if err != nil {
 		t.Fatal(err)
 	}

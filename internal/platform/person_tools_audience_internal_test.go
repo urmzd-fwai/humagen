@@ -139,7 +139,7 @@ func TestPersonToolsWorkOnlyWhereThePersonAloneReads(t *testing.T) {
 	if _, err := p.SetPersonContext(t.Context(), ana, personctx.Input{ToolServers: []personctx.ToolServer{host}}); err != nil {
 		t.Fatal(err)
 	}
-	pinned, err := p.newRunContext("acme", "", nil, "ana")
+	pinned, err := p.newRunContext(t.Context(), "acme", "", nil, "ana")
 	if err != nil {
 		t.Fatal(err)
 	}

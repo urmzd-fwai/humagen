@@ -29,7 +29,11 @@ type projectAccountTool struct {
 	nested   bool
 }
 
-func (p *Platform) liveProjectCredentials(req runtime.Request, person string, server personctx.ToolServer) ([]string, error) {
+// liveProjectCredentials is the accounts a run may use now: only a root run
+// acting for person, filed in a project, with the project's credential
+// grant, or the personal grant of its owner's Personal project, as resolved
+// at this moment.
+func (p *Platform) liveProjectCredentials(ctx context.Context, req runtime.Request, person string, server personctx.ToolServer) ([]string, error) {
 	run, err := p.Runs.Get(req.Tenant, req.RunID)
 	if err != nil {
 		return nil, err
@@ -38,7 +42,7 @@ func (p *Platform) liveProjectCredentials(req runtime.Request, person string, se
 	if run.Parent != "" || personOf(run.Actor) != person || run.Project == "" || !tree.Has(run.Project) {
 		return nil, nil
 	}
-	live, err := p.resolveSettings(req.Tenant, run.Project, tree.Ancestors(run.Project), person)
+	live, err := p.resolveRunSettings(ctx, req.Tenant, run.Project, tree.Ancestors(run.Project), person)
 	if err != nil {
 		return nil, err
 	}
@@ -49,11 +53,11 @@ func (p *Platform) liveProjectCredentials(req runtime.Request, person string, se
 }
 
 func (p *Platform) projectAccountTools(ctx context.Context, req runtime.Request, person string, server personctx.ToolServer, approved []toolprovider.Tool, pinned []string) ([]sdktypes.Tool, string, error) {
-	grantNote := server.Name + " has approved tools but no eligible project credential grant. Use a private conversation in a project that allows the connected account. The workspace operator sets run.ceilings.credentials for that project."
+	grantNote := server.Name + " has approved tools but no eligible project credential grant. Use a private conversation in a project that allows the connected account. The workspace operator sets run.ceilings.credentials for that project, or workspace.run.personal_accounts for each person's own Personal project."
 	if len(pinned) == 0 {
 		return nil, grantNote, nil
 	}
-	live, err := p.liveProjectCredentials(req, person, server)
+	live, err := p.liveProjectCredentials(ctx, req, person, server)
 	if err != nil {
 		return nil, "", err
 	}
@@ -154,7 +158,7 @@ func (t *projectAccountTool) ExecuteRich(ctx context.Context, args map[string]an
 	// The initial check happens before discovery. The source repeats it for
 	// every authenticated protocol request, including retries and tools/call.
 	check := func(ctx context.Context) error {
-		live, err := t.p.liveProjectCredentials(t.req, t.person, t.server)
+		live, err := t.p.liveProjectCredentials(ctx, t.req, t.person, t.server)
 		if err != nil {
 			return err
 		}

@@ -142,7 +142,7 @@ func TestPersonalToolsTrustedWorkerSnapshotsAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := p.newRunContext("acme", "", nil, "ana")
+	c, err := p.newRunContext(t.Context(), "acme", "", nil, "ana")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestPersonalToolsKeepSchemasThatTheRunDoesNotPin(t *testing.T) {
 	if _, err := p.SetPersonContext(context.Background(), who, personctx.Input{ToolServers: []personctx.ToolServer{host}}); err != nil {
 		t.Fatal(err)
 	}
-	c, err := p.newRunContext("acme", "", nil, "ana")
+	c, err := p.newRunContext(t.Context(), "acme", "", nil, "ana")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestPersonalToolsKeepSchemasThatTheRunDoesNotPin(t *testing.T) {
 	if _, err := p.SetPersonContext(ctx, who, personctx.Input{Version: 1, ToolServers: []personctx.ToolServer{host, calendar}}); err != nil {
 		t.Fatal(err)
 	}
-	c, err = p.newRunContext("acme", "", nil, "ana")
+	c, err = p.newRunContext(t.Context(), "acme", "", nil, "ana")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +310,7 @@ func TestPersonalToolsWithNoneApprovedTellTheModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = p.Close() }()
-	c, err := p.newRunContext("acme", "", nil, "ana")
+	c, err := p.newRunContext(t.Context(), "acme", "", nil, "ana")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func TestAnOwnServerRefusalIsNotExplainedAsGoogle(t *testing.T) {
 	if _, err := p.SetPersonContext(context.Background(), who, personctx.Input{ToolServers: []personctx.ToolServer{host}}); err != nil {
 		t.Fatal(err)
 	}
-	c, err := p.newRunContext("acme", "", nil, "ana")
+	c, err := p.newRunContext(t.Context(), "acme", "", nil, "ana")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -219,6 +219,28 @@ func TestSkillsAndMentionKindsTheStoreTakesPass(t *testing.T) {
 	}
 }
 
+// personal_accounts is the workspace's alone: it sits beside the workspace's
+// ceilings and preferences, is off when left out, and a project's run, which
+// only narrows, cannot name it.
+func TestPersonalAccountsIsTheWorkspacesAlone(t *testing.T) {
+	got, err := loadBody(t, platformWith("    run: {personal_accounts: true, ceilings: {call_depth: 1}}\n"+tree(`{name: Field, run: {ceilings: {call_depth: 0}}}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := got.Platforms[0].Spec.Workspace
+	if w.Run == nil || !w.Run.PersonalAccounts || w.Run.Ceilings.Depth(5) != 1 || w.Projects[0].Run.Ceilings.Depth(5) != 0 {
+		t.Fatalf("read %+v", w.Run)
+	}
+	got, err = loadBody(t, platformWith("    run: {ceilings: {call_depth: 1}}\n"))
+	if err != nil || got.Platforms[0].Spec.Workspace.Run.PersonalAccounts {
+		t.Fatalf("left out: %+v, %v", got.Platforms[0].Spec.Workspace.Run, err)
+	}
+	_, err = loadBody(t, platformWith(tree(`{name: Field, run: {personal_accounts: true}}`)))
+	if err == nil || !strings.Contains(err.Error(), `unknown field "personal_accounts"`) {
+		t.Fatalf("on a project: err = %v", err)
+	}
+}
+
 // Knowledge sources the store accepts pass, on the workspace and on a
 // project, whether or not the workspace has them yet.
 func TestKnowledgeTheStoreTakesPasses(t *testing.T) {

@@ -26,7 +26,8 @@ import (
 // need, as their private console conversation does. What it reaches then
 // depends only on what reaches any run of theirs: an account they connected,
 // tools they approved, and the run's project listing that account in
-// run.ceilings.credentials. A DM files in their Personal project.
+// run.ceilings.credentials. A DM files in their Personal project, so
+// workspace.run.personal_accounts grants it their accounts too.
 //
 // Nothing else on Slack starts a run that acts for them: a group DM, a
 // private channel and a public channel get the shared reply, which has no
@@ -136,6 +137,26 @@ func TestASlackDirectMessageIsWhereAPersonUsesTheirOwnPlugins(t *testing.T) {
 	var noted interface{ ModelNote() string }
 	if n != 0 || errors.Is(err, errNotAlone) || !errors.Is(err, errNoPersonTools) || !errors.As(err, &noted) || !strings.Contains(noted.ModelNote(), "project credential grant") {
 		t.Fatalf("without a project grant: %d tools, %v; want none, for the missing grant", n, err)
+	}
+
+	// The workspace opts into personal accounts: her next DM, filed in her
+	// Personal project, has her tools though the project lists nothing.
+	// Turned off again, the DM after it has none.
+	p.SetPersonalAccounts(tenant, true)
+	optedIn, err := ask(user, "D0ANA", "1700000000.000150", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := toolsFor(optedIn); err != nil || n != len(server.Tools) || n == 0 {
+		t.Fatalf("with personal accounts: %d tools, %v; want her %d", n, err, len(server.Tools))
+	}
+	p.SetPersonalAccounts(tenant, false)
+	optedOut, err := ask(user, "D0ANA", "1700000000.000160", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := toolsFor(optedOut); n != 0 || !errors.As(err, &noted) || !strings.Contains(noted.ModelNote(), "project credential grant") {
+		t.Fatalf("with personal accounts off again: %d tools, %v; want none, for the missing grant", n, err)
 	}
 
 	// Her Personal project lists the account: her next DM has her tools.
