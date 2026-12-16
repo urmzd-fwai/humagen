@@ -15,7 +15,8 @@ import {
   textLink,
   took,
 } from "./ui.tsx";
-import { defaultUsageView, money, type UsageView } from "./usage.ts";
+import { money } from "./usage.ts";
+import { defaultUsageView, type UsageView } from "./usageView.ts";
 
 const words = defaultCopy.usagePage;
 const DAY = 24 * 60 * 60 * 1000;

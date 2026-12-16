@@ -136,7 +136,7 @@ import {
   SkeletonRows,
   setAgentHues,
 } from "./ui.tsx";
-import { defaultUsageView } from "./usage.ts";
+import { defaultUsageView } from "./usageView.ts";
 import { WorkspaceTabs } from "./WorkspaceTabs.tsx";
 import { useWaitingApprovals } from "./waitingApprovals.ts";
 import { hubTabs, settingsPageLabel, workspaceHub } from "./workspace-navigation.ts";
