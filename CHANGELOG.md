@@ -1,5 +1,37 @@
 # Changelog
 
+<!-- sr:release 0.304.0 -->
+## 0.304.0 (2026-12-16)
+
+### Features
+
+- **console**: summarize recorded steps and clarify queued replies ([00173cc](https://github.com/urmzd/humagen/commit/00173ccddefe7168dd8dd9a7bd9a097ef9f1de30))
+- **console**: open Details on session context and clarify terminal staging ([8cfb907](https://github.com/urmzd/humagen/commit/8cfb90799bc4805970d876399770cd00d05e6c7b))
+
+### Bug Fixes
+
+- **console**: keep session views reachable beside the conversation (#931) ([1bd4e22](https://github.com/urmzd/humagen/commit/1bd4e2240d74a1814ed4f271b560df24c98f25da))
+- **console**: consolidate conversation UI fixes from launch review (#920) ([d9205f9](https://github.com/urmzd/humagen/commit/d9205f983611d25c5f7669195dc9cc2134de7589))
+- **sessions**: show shared work and readable automatic PR reviews in Recents (#932) ([9062046](https://github.com/urmzd/humagen/commit/90620469e347335ed3f7f93ac5b40c4276ed67bb))
+- **console**: give the handoff disclosure a 44px touch target ([f902d6f](https://github.com/urmzd/humagen/commit/f902d6f81ee4840400a951d976ca727e5a6f4360))
+- **console**: give the conversation room while a phone keyboard is open ([f51f94c](https://github.com/urmzd/humagen/commit/f51f94c5c3c4da224091cb348cab3112904cfc2a))
+- **console**: align the sandbox Try Again with the panel's other rows ([287c61b](https://github.com/urmzd/humagen/commit/287c61b64581d0784ce5d53409f20babdcea497a))
+- **web**: put a failure's problem on its own line under its actions ([f7fce8d](https://github.com/urmzd/humagen/commit/f7fce8d5207c724822226c55760b4ecd89a64bf2))
+- **console**: keep the consolidated conversation fixes green ([192cd25](https://github.com/urmzd/humagen/commit/192cd2590c9934df970246a3cb656f83e891ec5d))
+- **console**: give narrow conversations a full-width draft and aligned controls ([9e51294](https://github.com/urmzd/humagen/commit/9e512944fe9c098491a75ee6db632288c402474e))
+- **console**: keep jump to latest clear of the visible transcript ([b630915](https://github.com/urmzd/humagen/commit/b630915c0a178d83509cd0f70e948f8f09c98ad1))
+- **console**: show new messages only after a saved session read ([2a7ca12](https://github.com/urmzd/humagen/commit/2a7ca120f4e41cee62462ff64d2cd773b4769bc4))
+- **console**: keep drafts, phone typing room and Retry within reach ([72b4c14](https://github.com/urmzd/humagen/commit/72b4c140b7f820e054c64a6224be1c0a459259a5))
+- **web**: keep the jump to latest on the composer's band, off the conversation ([060a3a0](https://github.com/urmzd/humagen/commit/060a3a0d50c4732a43193e362b73514a9aa170fe))
+- **console**: align conversation controls and simplify retries and forks ([2acb29f](https://github.com/urmzd/humagen/commit/2acb29fc042a82c9091cc5ea50a17fe5e61dfd14))
+
+### Misc
+
+- **console**: refresh terminal copy keys and select a handoff before checking confirmation ([cce8c9c](https://github.com/urmzd/humagen/commit/cce8c9ceba5b6b9466b372f650de895224735f05))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.303.2...v0.304.0)
+
+
 <!-- sr:release 0.303.2 -->
 ## 0.303.2 (2026-12-16)
 
