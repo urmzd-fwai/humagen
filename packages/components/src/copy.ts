@@ -4635,6 +4635,7 @@ export const defaultCopy = {
     postOnlyOn: "Next message: posted only",
     /** The handoff's row, and the agents it lists. */
     handOff: "Hand to another agent",
+    available: (n: number) => `${n} available`,
     handOffTo: (agent: string) => `Hand to @${agent}`,
     handOffNone: "No other agent can answer here.",
     failed: "Could not change who answers. Try again.",
@@ -6713,7 +6714,7 @@ export const defaultCopy = {
       changes: "Changes",
     },
     expand: "Expand Workbench",
-    collapse: "Collapse Workbench",
+    collapse: "Show Conversation",
     byHand: {
       /** The list above the composer. */
       pending: (n: number) =>

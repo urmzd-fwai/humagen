@@ -42,7 +42,17 @@ import type { ConversationView } from "./route.ts";
 import { SaveAsArtifact } from "./SaveAsArtifact.tsx";
 import { Scratchpads, usePadDrafts } from "./Scratchpads.tsx";
 import { DetailsNavigation } from "./SessionDetails.tsx";
-import { AgentMark, ago, Empty, Popover, SkeletonRows } from "./ui.tsx";
+import {
+  AgentMark,
+  ago,
+  Empty,
+  moveChoice,
+  Popover,
+  SkeletonRows,
+  tabItem,
+  tabStrip,
+  useStrip,
+} from "./ui.tsx";
 import { WorkspaceFiles } from "./WorkspaceFiles.tsx";
 import {
   type ConversationSandboxes,
@@ -518,30 +528,6 @@ export function Workspace({
     memory: "memories",
   };
   const section = listOf[current.kind] ?? current.kind;
-  const strip = (
-    <div
-      role="tablist"
-      aria-label={pane.tabs}
-      className="aui-scroll flex min-w-0 gap-1 overflow-x-auto"
-    >
-      {PICKS.map((kind) => {
-        const on = section === kind;
-        return (
-          <button
-            key={kind}
-            type="button"
-            role="tab"
-            aria-selected={on}
-            onClick={() => onView(openTab(view, { kind }))}
-            className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-aui px-2.5 text-aui-xs focus-visible:outline-2 focus-visible:outline-aui-accent pointer-coarse:min-h-11 ${on ? "bg-aui-hover text-aui-fg" : "text-aui-muted hover:bg-aui-hover hover:text-aui-fg"}`}
-          >
-            {icons[kind]}
-            {pane.kind[kind]}
-          </button>
-        );
-      })}
-    </div>
-  );
   // An item names itself above its content, after the list it came from.
   const itemPath = current.ref ? (
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 pb-3 text-aui-xs">
@@ -569,6 +555,7 @@ export function Workspace({
     <>
       <button
         type="button"
+        data-workspace-split-toggle
         aria-label={pane.split}
         title={pane.split}
         aria-pressed={!!view.split}
@@ -615,11 +602,9 @@ export function Workspace({
           onClose={onClose}
           wide
           expanded={!!view.expanded}
-          lead={
-            <div className="flex min-w-0 flex-col gap-3">
-              {navigation}
-              {strip}
-            </div>
+          lead={navigation}
+          tabs={
+            <WorkspaceStrip section={section} onPick={(kind) => onView(openTab(view, { kind }))} />
           }
           actions={actions}
         >
@@ -648,5 +633,36 @@ export function Workspace({
         </Inspector>
       )}
     />
+  );
+}
+
+function WorkspaceStrip({
+  section,
+  onPick,
+}: {
+  section: PaneKind;
+  onPick: (kind: PaneKind) => void;
+}) {
+  const stripRef = useStrip<HTMLDivElement>(section);
+  return (
+    <div role="tablist" aria-label={pane.tabs} ref={stripRef} className={tabStrip}>
+      {PICKS.map((kind) => {
+        const on = section === kind;
+        return (
+          <button
+            key={kind}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            onKeyDown={moveChoice}
+            onClick={() => onPick(kind)}
+            className={tabItem}
+          >
+            {icons[kind]}
+            {pane.kind[kind]}
+          </button>
+        );
+      })}
+    </div>
   );
 }

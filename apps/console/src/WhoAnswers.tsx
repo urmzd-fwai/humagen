@@ -54,7 +54,7 @@ export function SessionHandoff({
       <summary className="cursor-pointer rounded-aui py-2 pointer-coarse:min-h-11 pointer-coarse:py-3 text-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent">
         <span>{words.handOff}</span>
         {agents && (
-          <span className="ml-2 text-aui-muted text-aui-xs">{others.length} available</span>
+          <span className="ml-2 text-aui-muted text-aui-xs">{words.available(others.length)}</span>
         )}
       </summary>
       <div className="min-w-0" aria-busy={busy}>
@@ -66,24 +66,31 @@ export function SessionHandoff({
           <p className="text-aui-xs text-aui-muted">{words.handOffNone}</p>
         ) : (
           <>
-            <div className="flex max-h-36 flex-wrap gap-1 overflow-y-auto p-1">
+            <fieldset
+              aria-label={words.handOff}
+              className="flex min-w-0 max-h-36 flex-wrap gap-1 overflow-y-auto p-1"
+              disabled={busy}
+            >
               {others.map(({ name }) => (
-                <button
-                  type="button"
+                <label
                   key={name}
-                  aria-pressed={target?.name === name}
-                  className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-aui border border-aui-border px-2 hover:bg-aui-hover aria-pressed:border-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent pointer-coarse:min-h-11"
-                  disabled={busy}
-                  onClick={() => {
-                    setSelected(name);
-                    setProblem("");
-                  }}
+                  className="inline-flex cursor-pointer min-h-9 max-w-full items-center gap-1.5 rounded-aui border border-aui-border px-2 hover:bg-aui-hover has-checked:border-aui-fg focus-within:outline-2 focus-within:outline-aui-accent pointer-coarse:min-h-11"
                 >
+                  <input
+                    type="radio"
+                    name={`handoff-${thread}`}
+                    value={name}
+                    checked={target?.name === name}
+                    onChange={() => {
+                      setSelected(name);
+                      setProblem("");
+                    }}
+                  />
                   <AgentMark name={name} size={16} />
                   <span className="break-all">@{name}</span>
-                </button>
+                </label>
               ))}
-            </div>
+            </fieldset>
             {target && (
               <button
                 type="button"

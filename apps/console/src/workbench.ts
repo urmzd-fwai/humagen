@@ -15,7 +15,6 @@ import {
 import { DetailsTab } from "./SessionPanel.tsx";
 import type { SessionSummary } from "./sessionSummary.ts";
 import type { Reference as Ref } from "./trace.ts";
-import { changesAvailable } from "./workbenchChanges.ts";
 import { ranCommands } from "./workbenchTerminal.ts";
 
 /*
@@ -40,6 +39,8 @@ export interface WorkbenchSession {
   summary: SessionSummary | undefined;
   /** Whether the reader may post in the conversation. A tab that acts for them needs it. */
   canPost: boolean;
+  /** The session header has checked for Terminal access. */
+  terminalAvailable?: boolean;
   /** The session has an available browser provider. */
   browserAvailable?: boolean;
 }
@@ -142,8 +143,9 @@ const entries: Record<WorkbenchTabId, WorkbenchTabEntry | undefined> = {
       (m) => m.WorkbenchTerminal,
     ),
     available: (session) =>
-      ranCommands(session.responses) ||
-      (session.summary?.environment.some((e) => e.kind === "sandbox") ?? false),
+      session.terminalAvailable ??
+      (ranCommands(session.responses) ||
+        (session.summary?.environment.some((e) => e.kind === "sandbox") ?? false)),
     fill: true,
   },
   // Changes slot: what the session changed, to keep or discard (WorkbenchChanges.tsx).
@@ -152,7 +154,7 @@ const entries: Record<WorkbenchTabId, WorkbenchTabEntry | undefined> = {
       () => import("./WorkbenchChanges.tsx"),
       (m) => m.WorkbenchChanges,
     ),
-    available: changesAvailable,
+    // Changes also has an empty view, reachable from the header and folded strip.
   },
 };
 

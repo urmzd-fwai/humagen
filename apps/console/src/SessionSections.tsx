@@ -60,7 +60,6 @@ export function Row({
   testId,
   expanded,
   controls,
-  informational = false,
 }: {
   mark: ReactNode;
   label: ReactNode;
@@ -74,7 +73,6 @@ export function Row({
   expanded?: boolean;
   /** The part it opens. */
   controls?: string;
-  informational?: boolean;
 }) {
   const toggles = expanded !== undefined;
   const body = (
@@ -109,7 +107,7 @@ export function Row({
     </>
   );
   const tall = sub ? "py-1.5" : "";
-  if (!link && !onOpen && informational)
+  if (!link && !onOpen)
     return (
       <li
         className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-aui-sm"
@@ -137,7 +135,6 @@ export function Row({
       <button
         type="button"
         onClick={onOpen}
-        disabled={!onOpen}
         aria-expanded={toggles ? expanded : undefined}
         aria-controls={toggles ? controls : undefined}
         className={`${row} ${tall}`}
@@ -310,7 +307,7 @@ export function EnvironmentSection({
   const managesImages = !!options?.imageRegistries?.length;
   return (
     <>
-      {open.workspace && state !== "unreachable" && (
+      {open.workspace && files !== 0 && state !== "unreachable" && (
         <Section label="Working files" testId="working-files" quiet>
           <Row
             testId="panel-files"
@@ -326,7 +323,6 @@ export function EnvironmentSection({
       )}
       <Section label={defaultCopy.details.environment} testId="environment">
         <Row
-          informational
           testId="panel-image"
           mark={<LayersIcon size={16} />}
           label={
@@ -374,7 +370,7 @@ export function EnvironmentSection({
             {boxes?.session.commands && (
               <p className="mt-1">{defaultCopy.workbenchTerminal.fresh}</p>
             )}
-            {boxes?.session.isolated && (
+            {(boxes?.session.isolated || boxes?.session.commands) && (
               <button type="button" className={textAction} onClick={() => open.tab("terminal")}>
                 {words.openTerminal}
               </button>

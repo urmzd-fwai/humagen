@@ -1434,6 +1434,7 @@ export function ThreadRoom({
                   onOpen={openView}
                   onClose={() => openPanel()}
                   disabled={unavailable}
+                  hidden={background.items.length ? [] : ["background"]}
                   phoneMenu={
                     phone
                       ? (views) => (
@@ -1990,6 +1991,9 @@ export function ThreadRoom({
                   )}
                   origin={referenceOfPlace(place)}
                   canPost={posts}
+                  terminalAvailable={
+                    Object.hasOwn(unavailable, "terminal") && !unavailable.terminal
+                  }
                   browserAvailable={Object.hasOwn(unavailable, "browser") && !unavailable.browser}
                   view={shownView}
                   onView={(next) => openPanel("details", next)}

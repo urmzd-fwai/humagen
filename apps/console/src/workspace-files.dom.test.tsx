@@ -172,6 +172,10 @@ test("a desktop file picker is modal above Details and restores focus without cl
     render(<Details />);
     const details = (await screen.findByRole("dialog", { name: "Details" })) as HTMLDialogElement;
     assert.equal(details.parentElement?.id, "humagen-inspector-dock");
+    // Nothing is selected yet. The list is directly usable, even in a narrow dock.
+    const file = await within(details).findByRole("button", { name: plan.path });
+    assert.equal(within(details).queryByRole("button", { name: words.files }), null);
+    fireEvent.click(file);
     const trigger = await within(details).findByRole("button", { name: words.files });
     const openPicker = async () => {
       trigger.focus();

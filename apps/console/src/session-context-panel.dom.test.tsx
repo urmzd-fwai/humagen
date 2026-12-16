@@ -375,11 +375,26 @@ test("Environment: the sandbox explains isolation before opening Terminal, its f
   fetch.restore();
 });
 
+test("Terminal follows command access independently of sandbox isolation", async () => {
+  for (const commands of [true, false]) {
+    const { fetch } = environment(() => boxes({ isolated: false, commands }));
+    const row = await screen.findByTestId("panel-sandbox");
+    await waitFor(() =>
+      assert.equal(row.querySelector("[data-state]")?.getAttribute("data-state"), "host"),
+    );
+    fireEvent.click(row);
+    assert.equal(!!screen.queryByRole("button", { name: words.openTerminal }), commands);
+    cleanup();
+    fetch.restore();
+  }
+});
+
 test("Environment: a sandbox not started yet says it starts with the first tool that needs it", async () => {
   const { fetch } = environment(() => boxes({ files: 0 }, 0), summarize([], {}));
   const sandbox = await screen.findByTestId("panel-sandbox");
   await waitFor(() => assert.match(sandbox.textContent ?? "", /Not started/));
   assert.match(sandbox.textContent ?? "", new RegExp(words.sandboxHint.none));
+  assert.equal(screen.queryByTestId("panel-files"), null);
   assert.equal(screen.queryByTestId("panel-repo"), null);
   fetch.restore();
 });
@@ -421,7 +436,7 @@ test("Context: a session that has reported nothing says so and opens nothing", (
   render(<ContextSection runs={[run({})]} />);
   const row = screen.getByTestId("panel-context") as HTMLButtonElement;
   assert.match(row.textContent ?? "", new RegExp(words.contextNone));
-  assert.equal(row.disabled, true);
+  assert.equal(row.tagName, "LI");
 });
 
 test("Connectors: how many are connected, opening to each and whether this session used it", async () => {

@@ -1206,6 +1206,26 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
         await page
           .getByRole("region", { name: defaultCopy.workbench.coordination.title })
           .waitFor();
+        // The header and pane share one switcher, even when a wide window
+        // leaves a narrow conversation. Wait for the dock resize to settle.
+        await page.waitForFunction(() => {
+          const count = document.querySelectorAll(
+            'button[data-session-view="changes"]:not([role=menuitem]), [role=tab][data-bench="changes"]',
+          );
+          return [...count].filter((node) => node.getClientRects().length).length === 1;
+        });
+        if ((page.viewportSize()?.width ?? 0) >= 1024) {
+          const conversation = page.locator("[data-docked]").first();
+          const bounds = await conversation.boundingBox();
+          const rem = await page.evaluate(() =>
+            parseFloat(getComputedStyle(document.documentElement).fontSize),
+          );
+          assert.ok(bounds && bounds.width >= 30 * rem);
+          await page.getByRole("button", { name: defaultCopy.workbench.expand }).press("Enter");
+          await conversation.waitFor({ state: "hidden" });
+          await page.getByRole("button", { name: defaultCopy.workbench.collapse }).press("Enter");
+          await conversation.waitFor({ state: "visible" });
+        }
       },
     },
     {
@@ -1233,7 +1253,7 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
         await page
           .locator("details")
           .filter({ has: summary })
-          .locator("button[aria-pressed]")
+          .locator("input[type=radio]")
           .first()
           .press("Space");
         await page
