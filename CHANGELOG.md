@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.306.1 -->
+## 0.306.1 (2026-12-16)
+
+### Bug Fixes
+
+- **site**: take readers from the draft to the revision and end with workspace setup (#943) ([478b577](https://github.com/urmzd/humagen/commit/478b5775373c40554fc0738e9d6e8252abe358e5))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.306.0...v0.306.1)
+
+
 <!-- sr:release 0.306.0 -->
 ## 0.306.0 (2026-12-16)
 
