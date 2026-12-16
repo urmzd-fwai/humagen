@@ -1,7 +1,7 @@
 ---
 import type { ImageMetadata } from "astro";
 import Icon from "../components/Icon.astro";
-import { actions, docs, hero, journey, pages, site } from "../content/site";
+import { demo, docs, hero, journey, ownership, pages, site } from "../content/site";
 import Base from "../layouts/Base.astro";
 import { markIntro, primaryButton } from "../lib/console";
 import { ogImage } from "../lib/og";
@@ -51,24 +51,47 @@ const chapters = journey.chapters.map((chapter) => ({
         <h1 id="hero-title" class="humagen-display">{hero.title}</h1>
         <p class="landing-lede">{hero.lede}</p>
         <div class="landing-actions">
-          <a class={primaryButton} href={`#${chapters[0].id}`}>Explore the demo <Icon name="chevron" class="rotate-90" /></a>
-          <a class="site-link" href={docs.href}>{actions.docs}</a>
+          <a class={primaryButton} href="#request">Explore the demo <Icon name="chevron" class="rotate-90" /></a>
         </div>
       </div>
     </section>
 
+    <section class="landing-chapter" id="request" tabindex="-1" aria-labelledby="demo-heading">
+      <div class="landing-chapter-inner">
+        <div class="landing-copy">
+          <h2 id="demo-heading" class="humagen-display">{demo.title}</h2>
+          <p>{demo.body}</p>
+          <a class="site-link" href="#draft">Read the draft</a>
+        </div>
+        <div class="essay-player">
+          <video class="essay-film" controls playsinline preload="none" width="1460" height="1386"
+            poster="/demo/essay.png" src="/demo/essay.mp4" aria-label="An editor requests and revises a short essay in Humagen" aria-describedby="film-note">
+            <a href="/demo/essay.mp4">Download the video</a>
+          </video>
+          <button type="button" hidden class={primaryButton} aria-label="Play the essay demo">Play demo · 0:30</button>
+        </div>
+        <div class="essay-notes">
+          <p id="film-note">{demo.setup}</p>
+          <div class="landing-actions landing-caption-links">
+            <a class="site-link" href="#transcript">Read transcript</a>
+            <a class="site-link" href="/demo/essay.mp4">Full-size video</a>
+            <a class="site-link" href="/demo/essay.gif">View GIF</a>
+          </div>
+        </div>
+      </div>
+    </section>
     {
       chapters.map(({ id, title, body, links, light, dark, alt, outcome, caption }, index) => (
         <section tabindex="-1" class="landing-chapter" id={id} aria-labelledby={`${id}-title`}>
           <div class="landing-chapter-inner">
             <div class="landing-copy">
               <nav class="tour-steps" aria-label={`Demo step ${index + 1} of ${chapters.length}`}>
-                <a href={`#${chapters[index - 1]?.id ?? "overview"}`} aria-label={chapters[index - 1]?.title ?? "Back to overview"}>
-                  <Icon name="chevron" class="rotate-180" />
+                <a href={`#${chapters[index - 1]?.id ?? "request"}`} aria-label={chapters[index - 1]?.title ?? demo.title}>
+                  <Icon name="chevron" class="-rotate-90" />
                 </a>
                 <span>{index + 1} / {chapters.length}</span>
-                <a href={`#${chapters[index + 1]?.id ?? "overview"}`} aria-label={chapters[index + 1]?.title ?? "Back to top"}>
-                  <Icon name="chevron" class={chapters[index + 1] ? "" : "-rotate-90"} />
+                <a href={`#${chapters[index + 1]?.id ?? "workspace"}`} aria-label={chapters[index + 1]?.title ?? ownership.heading}>
+                  <Icon name="chevron" class="rotate-90" />
                 </a>
               </nav>
               <h2 id={`${id}-title`} class="humagen-display" tabindex="-1">{title}</h2>
@@ -117,6 +140,28 @@ const chapters = journey.chapters.map((chapter) => ({
         </section>
       ))
     }
+    <section class="landing-chapter" id="workspace" aria-labelledby="workspace-title">
+      <div class="landing-chapter-inner">
+        <div class="landing-copy">
+          <h2 id="workspace-title" class="humagen-display">{ownership.heading}</h2>
+        </div>
+        <div class="workspace-guide">
+          {ownership.choices.map(({ title, body }) => (
+            <div><h3>{title}</h3><p>{body}</p></div>
+          ))}
+          <div class="workspace-vision"><h3>Our vision</h3><p>{ownership.vision}</p></div>
+          <div class="landing-actions">
+            <a class="site-link" href={docs.href}>Set up your workspace</a>
+            <a class="site-link" href={site.repo}>Explore the code</a>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="transcript" tabindex="-1" class="demo-transcript" aria-labelledby="transcript-title">
+      <h2 id="transcript-title">Demo transcript</h2>
+      {demo.transcript.map(({speaker, text}) => <div><h3>{speaker}</h3><p>{text}</p></div>)}
+      <a class="site-link" href="#request">Back to the demo</a>
+    </section>
   </div>
   <dialog class="tour-viewer" aria-labelledby="viewer-heading">
     <form method="dialog">
@@ -126,6 +171,21 @@ const chapters = journey.chapters.map((chapter) => ({
     <div class="tour-image"></div>
   </dialog>
   <script>
+    const film = document.querySelector<HTMLVideoElement>(".essay-film");
+    const play = document.querySelector<HTMLButtonElement>(".essay-player button");
+    if (film && play) {
+      film.controls = false;
+      play.hidden = false;
+      play.addEventListener("click", () => {
+        play.hidden = true;
+        film.controls = true;
+        film.focus();
+        film.play().catch(() => {
+          film.controls = true;
+          play.hidden = false;
+        });
+      });
+    }
     const viewer = document.querySelector<HTMLDialogElement>(".tour-viewer");
     if (viewer?.showModal) {
       const panel = viewer.querySelector(".tour-image")!;

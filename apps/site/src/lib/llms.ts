@@ -1,6 +1,17 @@
 // Builds llms.txt from the same content module the pages render, so the
 // agent-readable summary cannot drift from the site.
-import { deployment, doc, docs, help, hero, journey, pages, site } from "../content/site.ts";
+import {
+  demo,
+  deployment,
+  doc,
+  docs,
+  help,
+  hero,
+  journey,
+  ownership,
+  pages,
+  site,
+} from "../content/site.ts";
 import { terms, termsDate } from "../content/terms.ts";
 
 const url = (path: string) => new URL(path, site.url).href;
@@ -24,7 +35,7 @@ export function llmsTxt(): string {
   out.push(`- [Documentation](${docs.href}): guides, architecture and reference`);
   out.push(`- [${help.label}](${help.href}): questions and bug reports`, "");
 
-  out.push(`## ${journey.heading}`, "");
+  out.push(`## ${journey.heading}`, "", demo.title, demo.body, demo.setup, "");
   for (const chapter of journey.chapters) {
     out.push(`### ${chapter.title}`, chapter.body, "", chapter.outcome, chapter.caption, "");
     out.push(
@@ -33,6 +44,15 @@ export function llmsTxt(): string {
     );
   }
 
+  out.push(
+    `## ${ownership.heading}`,
+    "",
+    ...ownership.choices.flatMap(({ title, body }) => [`### ${title}`, body, ""]),
+    "",
+    "### Our vision",
+    ownership.vision,
+    "",
+  );
   out.push(`## ${terms.heading}`, "", `${terms.changed} ${termsDate()}.`, "");
   out.push(...terms.intro.flatMap((p) => [p, ""]));
   for (const t of terms.sections) {

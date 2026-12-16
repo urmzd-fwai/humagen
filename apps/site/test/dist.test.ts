@@ -132,3 +132,18 @@ test("the demo and terms link to each section on their own page", () => {
   assert.equal(home.match(/class="tour-zoom"/g)?.length, journey.chapters.length);
   assert.ok(home.includes('<dialog class="tour-viewer"'));
 });
+
+test("the hero opens the recorded demo and leaves documentation in the header", () => {
+  const home = readFileSync(join(dist, "index.html"), "utf8");
+  const intro = home.match(/<section id="overview"[\s\S]*?<\/section>/)?.[0] ?? "";
+  assert.match(intro, /href="#request">Explore the demo/);
+  assert.equal(intro.match(/<a /g)?.length, 1);
+  assert.match(home, /<header[\s\S]*?>Docs<\/a>/);
+  assert.match(home, /<video [^>]*controls/);
+  assert.ok(home.includes('id="transcript"'));
+  for (const ext of ["mp4", "png", "gif"]) {
+    const path = `demo/essay.${ext}`;
+    assert.ok(home.includes(`"/${path}"`));
+    assert.ok(existsSync(join(dist, path)));
+  }
+});
