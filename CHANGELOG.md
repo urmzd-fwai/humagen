@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.303.0 -->
+## 0.303.0 (2026-12-16)
+
+### Features
+
+- **slack**: turn on Slack's MCP server in the app manifest for slack-mcp (#918) ([102680b](https://github.com/urmzd/humagen/commit/102680b3e51bce75464e46118587a61f20c17136))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.302.0...v0.303.0)
+
+
 <!-- sr:release 0.302.0 -->
 ## 0.302.0 (2026-12-16)
 
