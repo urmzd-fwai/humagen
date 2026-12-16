@@ -1226,10 +1226,10 @@ body {
   [data-docked] > [data-layer="composer-dock"] > [data-layer="composer-fade"] { height: 0.5rem; }
   [data-docked] > div > [data-layer="thread-jump"] {
     left: auto;
-    /* Stay beside the column even on a very wide monitor. */
+    /* Stay beside the column (max-w-4xl, 56rem) even on a very wide monitor. */
     right: max(
       calc(var(--aui-thread-gutter, 0px) + 0.5rem),
-      calc((100% + var(--aui-thread-gutter, 0px) - var(--container-4xl)) / 2 - 1.5rem)
+      calc((100% + var(--aui-thread-gutter, 0px) - 56rem) / 2 - 1.5rem)
     );
     translate: none;
   }
