@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.305.2 -->
+## 0.305.2 (2026-12-16)
+
+### Bug Fixes
+
+- **evals**: defer a guarded eval's tools as a guarded run does (#939) ([9310d23](https://github.com/urmzd/humagen/commit/9310d23ed3a9739fd25213c8a06fce1af30c2016))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.305.1...v0.305.2)
+
+
 <!-- sr:release 0.305.1 -->
 ## 0.305.1 (2026-12-16)
 
