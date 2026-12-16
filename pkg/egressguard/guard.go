@@ -166,6 +166,11 @@ type Guard struct {
 	pausedUntil time.Time
 	strikes     int
 	lastRate    *Refusal
+	// resources holds the pauses of a provider's separate rate limits (see
+	// Resources), by the resource's name. Each holds only the calls that
+	// count against its limit, and is kept in this guard alone: another
+	// replica is refused once and pauses itself.
+	resources map[string]*resourcePause
 	// sharedAt is when the shared pause was last read, and sharing is set
 	// while a read is in flight.
 	sharedAt time.Time
@@ -188,6 +193,15 @@ type Guard struct {
 	accepted map[string]bool
 	// messages is the per-message state, bounded.
 	messages map[string]*message
+}
+
+// resourcePause is the pause of one separate rate limit: when it ends, the
+// rate limits of the resource since its last accepted call, and the refusal
+// that asked for it.
+type resourcePause struct {
+	until   time.Time
+	strikes int
+	last    *Refusal
 }
 
 type message struct {
@@ -219,7 +233,7 @@ const (
 // New returns a guard.
 func New(cfg Config) *Guard {
 	g := &Guard{cfg: cfg, policy: cfg.Policy.withDefaults(), now: cfg.Clock, log: cfg.Log, failures: cfg.Failures, messages: map[string]*message{},
-		partial: map[string]*Refusal{}, accepted: map[string]bool{}}
+		partial: map[string]*Refusal{}, accepted: map[string]bool{}, resources: map[string]*resourcePause{}}
 	if g.now == nil {
 		g.now = time.Now
 	}
@@ -369,9 +383,10 @@ func (g *Guard) evict() {
 	}
 }
 
-// admit decides whether a call is sent. probe is set when it is the one call
-// let through an open circuit.
-func (g *Guard) admit(provider string, write bool, key *deliverystate.Key) (blocked *Blocked, probe bool) {
+// admit decides whether a call is sent. resource is the separate rate limit
+// the call counts against, "" for the client's shared one. probe is set when
+// it is the one call let through an open circuit.
+func (g *Guard) admit(provider string, write bool, key *deliverystate.Key, resource string) (blocked *Blocked, probe bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.now()
@@ -383,6 +398,9 @@ func (g *Guard) admit(provider string, write bool, key *deliverystate.Key) (bloc
 		if now.Before(m.notBefore) {
 			return &Blocked{Provider: provider, Reason: "this message is backing off", Until: m.notBefore, Last: m.last}, false
 		}
+	}
+	if p := g.resources[resource]; p != nil && now.Before(p.until) {
+		return &Blocked{Provider: provider, Reason: "calls that count against the " + resource + " rate limit are paused", Until: p.until, Last: p.last}, false
 	}
 	if !write {
 		return nil, false
@@ -424,9 +442,31 @@ func (g *Guard) release(probe bool) {
 	g.mu.Unlock()
 }
 
-// record applies a call's outcome. It returns the refusal a message's
-// delivery stopped with, when this call stopped it.
-func (g *Guard) record(write bool, key *deliverystate.Key, probe bool, r *Refusal) (stopped *Refusal) {
+// pauseEnd is when a rate-limit pause asked for at now ends: the time the
+// provider named, or else the floor doubled for each strike after the
+// first, within the policy's bounds and never sooner than a second.
+func (g *Guard) pauseEnd(named time.Time, strikes int, now time.Time) time.Time {
+	until := named
+	if until.IsZero() {
+		wait := g.policy.RateLimitFloor
+		for i := 1; i < strikes && wait < g.policy.RateLimitMax; i++ {
+			wait *= 2
+		}
+		until = now.Add(min(wait, g.policy.RateLimitMax))
+	}
+	if limit := now.Add(g.policy.RateLimitMax); until.After(limit) {
+		until = limit
+	}
+	if floor := now.Add(time.Second); until.Before(floor) {
+		until = floor
+	}
+	return until
+}
+
+// record applies a call's outcome. resource is the separate rate limit the
+// call counts against, "" for the client's shared one. It returns the
+// refusal a message's delivery stopped with, when this call stopped it.
+func (g *Guard) record(write bool, key *deliverystate.Key, probe bool, r *Refusal, resource string) (stopped *Refusal) {
 	g.mu.Lock()
 	now := g.now()
 	var m *message
@@ -445,6 +485,12 @@ func (g *Guard) record(write bool, key *deliverystate.Key, probe bool, r *Refusa
 	case r == nil:
 		if m != nil {
 			m.failures, m.notBefore, m.last = 0, time.Time{}, nil
+		}
+		if p := g.resources[resource]; p != nil && !now.Before(p.until) {
+			delete(g.resources, resource)
+			lines = append(lines, func() {
+				g.log.Info("egress: calls to a rate-limit resource resumed", append(append([]any{}, g.cfg.Attrs...), "resource", resource)...)
+			})
 		}
 		if write {
 			wasHeld := g.open || g.strikes > 0
@@ -466,23 +512,31 @@ func (g *Guard) record(write bool, key *deliverystate.Key, probe bool, r *Refusa
 				note(g.health(now))
 			}
 		}
+	case r.Class == RateLimited && resource != "" && r.RateLimitResource == resource:
+		// The provider named the separate limit this call counts against,
+		// so only the calls that count against it wait. The client's other
+		// writes, such as comments and reviews, are not held.
+		p := g.resources[resource]
+		if p == nil {
+			p = &resourcePause{}
+			g.resources[resource] = p
+		}
+		p.strikes++
+		if until := g.pauseEnd(r.Until, p.strikes, now); until.After(p.until) {
+			p.until = until
+		}
+		kept := *r
+		p.last = &kept
+		if m != nil {
+			m.last = &kept
+		}
+		paused, strikes := p.until, p.strikes
+		lines = append(lines, func() {
+			g.log.Warn("egress: rate limited, calls to this rate-limit resource are paused", append(append([]any{}, g.cfg.Attrs...), append(kept.Attrs(), "until", paused.UTC().Format(time.RFC3339), "strikes", strikes)...)...)
+		})
 	case r.Class == RateLimited:
 		g.strikes++
-		until := r.Until
-		if until.IsZero() {
-			wait := g.policy.RateLimitFloor
-			for i := 1; i < g.strikes && wait < g.policy.RateLimitMax; i++ {
-				wait *= 2
-			}
-			until = now.Add(min(wait, g.policy.RateLimitMax))
-		}
-		if limit := now.Add(g.policy.RateLimitMax); until.After(limit) {
-			until = limit
-		}
-		if floor := now.Add(time.Second); until.Before(floor) {
-			until = floor
-		}
-		if until.After(g.pausedUntil) {
+		if until := g.pauseEnd(r.Until, g.strikes, now); until.After(g.pausedUntil) {
 			g.pausedUntil = until
 		}
 		kept := *r
@@ -692,7 +746,11 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if write {
 		t.g.adopt()
 	}
-	blocked, probe := t.g.admit(t.c.Provider(), write, key)
+	resource := ""
+	if rc, ok := t.c.(Resources); ok {
+		resource = rc.Resource(req)
+	}
+	blocked, probe := t.g.admit(t.c.Provider(), write, key, resource)
 	if blocked != nil {
 		att.touch(key)
 		return nil, blocked
@@ -714,7 +772,7 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		att.touch(key)
 		att.refuse(*refusal)
 	}
-	if stopped := t.g.record(write, key, probe, refusal); stopped != nil {
+	if stopped := t.g.record(write, key, probe, refusal, resource); stopped != nil {
 		att.stop(*key, *stopped)
 	}
 	return resp, err

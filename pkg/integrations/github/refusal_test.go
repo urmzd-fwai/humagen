@@ -190,3 +190,27 @@ func TestAMissingPermissionNamesThePermissionToAdd(t *testing.T) {
 		t.Fatalf("a refusal that names no missing permission has a hint: %q", r.Hint)
 	}
 }
+
+// Each request names the rate limit GitHub counts it against, as GitHub
+// names it in x-ratelimit-resource, when that limit is not the core one.
+// On GitHub Enterprise Server the REST API is under /api/v3.
+func TestARequestNamesItsRateLimitResource(t *testing.T) {
+	for url, want := range map[string]string{
+		"https://api.github.com/search/issues?q=is:pr":           "search",
+		"https://api.github.com/search/commits?q=fix":            "search",
+		"https://api.github.com/search/code?q=func":              "code_search",
+		"https://api.github.com/graphql":                         "graphql",
+		"https://github.example.com/api/v3/search/issues?q=x":    "search",
+		"https://github.example.com/api/v3/search/code?q=x":      "code_search",
+		"https://github.example.com/api/graphql":                 "graphql",
+		"https://api.github.com/repos/o/r/issues/1/comments":     "",
+		"https://api.github.com/repos/o/r/pulls/1/reviews":       "",
+		"https://api.github.com/repos/o/search/issues":           "",
+		"https://github.example.com/api/v3/repos/o/r/check-runs": "",
+	} {
+		req := httptest.NewRequest(http.MethodGet, url, nil)
+		if got := (Classifier{}).Resource(req); got != want {
+			t.Errorf("%s: resource %q, want %q", url, got, want)
+		}
+	}
+}
