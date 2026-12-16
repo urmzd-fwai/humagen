@@ -1225,6 +1225,10 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
         await page.locator('[data-handoff="screens-reader"]').waitFor();
         await page.getByRole("button", { name: /^Details(?:,|$)/ }).click();
         const summary = page.locator("summary").filter({ hasText: defaultCopy.whoAnswers.handOff });
+        await summary.waitFor();
+        if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
+          assert.ok(((await summary.boundingBox())?.height ?? 0) >= 44, "handoff touch target");
+        }
         await summary.press("Enter");
         await page
           .locator("details")
