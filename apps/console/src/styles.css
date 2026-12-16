@@ -1312,27 +1312,28 @@ body {
   }
   .humagen-composer-row > .humagen-composer-plus { margin-inline-end: auto; }
 }
-/* Phone keyboard open (Safari: data-keyboard; Chrome: a short page): one
-   Active runs row, a shorter draft, no AI notice. */
+/* Phone keyboard open: Safari sets data-keyboard, Chrome shortens the page. */
 @container conversation (max-width: 32rem) {
-  :root[data-keyboard] [data-layer="active-runs"] > p { display: none; }
-  :root[data-keyboard] [data-layer="active-runs"] > ul { max-height: 1.75rem; }
-  :root[data-keyboard] .humagen-run-label { flex-direction: row; align-items: baseline; gap: 0.5rem; }
+  :root[data-keyboard] [data-layer=active-runs] > p { display: none; }
+  :root[data-keyboard] [data-layer=active-runs] > ul { max-height: 1.75rem; }
+  :root[data-keyboard] .humagen-run-label { flex-direction: row; gap: .5rem; }
   :root[data-keyboard] .humagen-run-label > :first-child { max-width: 55%; }
-  :root[data-keyboard] [data-layer="ai-notice"] { display: none; }
+  :root[data-keyboard] [data-layer=ai-notice],
+  :root[data-keyboard] .humagen-composer-footer[data-meter-only] { display: none; }
   :root[data-keyboard] .humagen-composer-row { --draft-lines: 3; }
   @media (pointer: coarse) {
-    :root[data-keyboard] [data-layer="active-runs"] > ul { max-height: 2.75rem; }
+    :root[data-keyboard] [data-layer=active-runs] > ul { max-height: 2.75rem; }
   }
   @media (height < 40rem) {
-    [data-layer="active-runs"] > p { display: none; }
-    [data-layer="active-runs"] > ul { max-height: 1.75rem; }
-    .humagen-run-label { flex-direction: row; align-items: baseline; gap: 0.5rem; }
+    [data-layer=active-runs] > p { display: none; }
+    [data-layer=active-runs] > ul { max-height: 1.75rem; }
+    .humagen-run-label { flex-direction: row; gap: .5rem; }
     .humagen-run-label > :first-child { max-width: 55%; }
-    [data-layer="ai-notice"] { display: none; }
+    [data-layer=ai-notice],
+    .humagen-composer-footer[data-meter-only] { display: none; }
   }
   @media (height < 40rem) and (pointer: coarse) {
-    [data-layer="active-runs"] > ul { max-height: 2.75rem; }
+    [data-layer=active-runs] > ul { max-height: 2.75rem; }
   }
 }
 /* Narrowest phones: the words get their own line (DES-096). */
