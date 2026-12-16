@@ -9,7 +9,7 @@ export function publishMarks(marks: Marks) {
 
 /**
  * When the reader had last read the session they opened, as it stood before
- * opening it marked it read: the thread draws "New since you looked" above
+ * opening it marked it read: the thread draws a divider above
  * what came after. It is kept once a visit, when a session is opened, so an
  * answer that arrives while it is open does not move it.
  */
@@ -110,15 +110,17 @@ export function useMarks(enabled: boolean) {
           .markThread(id, { read: true })
           .then(keep)
           .catch(() => {});
-      if (!opening) {
-        void mark();
-        return;
-      }
-      void (first.current ?? Promise.resolve()).then(() => {
-        const m = latest.current;
-        keepOpened(id, m.read[id] ?? m.since);
-        return mark();
-      });
+      // On a direct link the sidebar's effect can run before the parent
+      // starts loading marks. Wait for that effect, then for the saved values.
+      // A concurrent update must not overwrite the opening mark first.
+      void Promise.resolve()
+        .then(() => first.current)
+        .then(() => {
+          // "since" dates the first mark anywhere. Only read[id] belongs
+          // to this conversation. Keep the sidebar's separate dot policy.
+          if (opening) keepOpened(id, latest.current.read[id]);
+          return mark();
+        });
     },
     [keep],
   );

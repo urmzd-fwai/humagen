@@ -1376,7 +1376,7 @@ export function Sidebar({
       Date.parse(selectedUpdated) <= was.opened
     )
       return;
-    // A session newly opened keeps what the reader had read up to, for "New since you looked".
+    // Keep the previous session mark for the new messages divider.
     if (selected && can("runs:read")) markRead(selected, !same);
   }, [selected, selectedUpdated, markRead, can]);
   const noConversations = recents.length === 0 && unpinned.length === 0;
