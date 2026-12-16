@@ -129,6 +129,7 @@ With the guard on, Humagen fits each model request to the guard before it sends 
    - The run always sends these tools when the agent has them: `get_context`, `agent`, `web_search`, `web_fetch`, `search_conversations`, `start_review`, `submit_review` and `ask_person`.
    - The run also always sends the person's own plugin tools when they fit within the 512 fields beside those. Otherwise the model finds them with the search.
    - `tool_search` searches only the tools the agent has in this run, never those of another agent or another person. A tool it finds still waits for approval where the agent's approvals say so.
+   - An eval that replays a recorded run, and the eval gate that runs an agent's change before it is published, send the tools the same way. The gate measures the current revision and the change under the same rule.
    - A run without the guard, and a guarded run with fewer tools, sends every tool.
 4. When a request would be over 64 KiB, Humagen cuts it before it goes out. Tool output goes first and a person's words go last, each oldest first:
    1. Older tool results are removed, with a note that says how large each was.

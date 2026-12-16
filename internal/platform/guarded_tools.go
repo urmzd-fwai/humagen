@@ -94,11 +94,19 @@ var listableTool = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 // review run gets both; submit_review is pinned, so its wrap-up step still
 // offers it. An unguarded turn gets no tool policy and sends every tool.
 func (p *Platform) requestAgentOptions(req runtime.Request) []native.Option {
-	opts := reviewWrapUpOptions(req)
-	if p.cfg.ProtectedChat != nil {
-		opts = append(opts, guardedToolOptions()...)
+	return append(reviewWrapUpOptions(req), p.toolPolicyOptions()...)
+}
+
+// toolPolicyOptions are a turn's tool policy: guardedToolOptions in a
+// guarded deployment, and none otherwise. Every turn the platform runs
+// takes it from here, a run's (requestAgentOptions) and an eval's
+// candidate's (evaluateCandidate), so an eval measures an agent with the
+// tools its runs send. Call it once for each turn.
+func (p *Platform) toolPolicyOptions() []native.Option {
+	if p.cfg.ProtectedChat == nil {
+		return nil
 	}
-	return opts
+	return guardedToolOptions()
 }
 
 // guardedToolOptions are a guarded turn's tool policy and its tool_search,
