@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.304.1 -->
+## 0.304.1 (2026-12-16)
+
+### Bug Fixes
+
+- **guard**: keep guarded runs under the size limit and explain refusals (#929) ([92b2707](https://github.com/urmzd/humagen/commit/92b270788fdd09f990c4912a1ae7e250b0e8e7d9))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.304.0...v0.304.1)
+
+
 <!-- sr:release 0.303.2 -->
 ## 0.303.2 (2026-12-16)
 
