@@ -19,6 +19,7 @@ export function SessionHandoff({
   onHandedOff: (page: ThreadPage) => void;
 }) {
   const words = defaultCopy.whoAnswers;
+  const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const disclosure = useRef<HTMLDetailsElement>(null);
@@ -26,6 +27,7 @@ export function SessionHandoff({
   const others = (agents ?? []).filter(
     (candidate) => candidate.name !== agent && !isPlatformRole(candidate.name),
   );
+  const target = others.find((candidate) => candidate.name === selected);
   const handOff = (to: string) => {
     setProblem("");
     setBusy(true);
@@ -33,6 +35,7 @@ export function SessionHandoff({
       agent: to,
     })
       .then((result) => {
+        setSelected("");
         onHandedOff(sessionPage(result));
         if (disclosure.current) {
           disclosure.current.open = false;
@@ -49,9 +52,12 @@ export function SessionHandoff({
   return (
     <details ref={disclosure} className="min-w-0 text-aui-sm">
       <summary className="cursor-pointer rounded-aui py-2 text-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent">
-        {words.handOff}
+        <span>{words.handOff}</span>
+        {agents && (
+          <span className="ml-2 text-aui-muted text-aui-xs">{others.length} available</span>
+        )}
       </summary>
-      <div className="max-h-56 overflow-y-auto" aria-busy={busy}>
+      <div className="min-w-0" aria-busy={busy}>
         {agents === null ? (
           <p role="status" className="text-aui-xs text-aui-muted">
             {defaultCopy.chat.agentsLoading}
@@ -59,19 +65,37 @@ export function SessionHandoff({
         ) : others.length === 0 ? (
           <p className="text-aui-xs text-aui-muted">{words.handOffNone}</p>
         ) : (
-          others.map((candidate) => (
-            <button
-              key={candidate.name}
-              type="button"
-              disabled={busy}
-              data-hand-to={candidate.name}
-              onClick={() => handOff(candidate.name)}
-              className="flex min-h-11 w-full items-center gap-2 rounded-aui px-2 text-left text-aui-sm text-aui-fg hover:bg-aui-hover focus-visible:outline-2 focus-visible:outline-aui-accent"
-            >
-              <AgentMark name={candidate.name} size={16} />
-              <span className="min-w-0 truncate">{words.handOffTo(candidate.name)}</span>
-            </button>
-          ))
+          <>
+            <div className="flex max-h-36 flex-wrap gap-1 overflow-y-auto p-1">
+              {others.map(({ name }) => (
+                <button
+                  type="button"
+                  key={name}
+                  aria-pressed={target?.name === name}
+                  className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-aui border border-aui-border px-2 hover:bg-aui-hover aria-pressed:border-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent pointer-coarse:min-h-11"
+                  disabled={busy}
+                  onClick={() => {
+                    setSelected(name);
+                    setProblem("");
+                  }}
+                >
+                  <AgentMark name={name} size={16} />
+                  <span className="break-all">@{name}</span>
+                </button>
+              ))}
+            </div>
+            {target && (
+              <button
+                type="button"
+                data-hand-to={target.name}
+                disabled={busy}
+                className="mt-1 min-h-9 max-w-full break-all rounded-aui bg-aui-fg px-3 text-aui-bg focus-visible:outline-2 focus-visible:outline-aui-accent pointer-coarse:min-h-11"
+                onClick={() => handOff(target.name)}
+              >
+                {words.handOffTo(target.name)}
+              </button>
+            )}
+          </>
         )}
       </div>
       {problem && (

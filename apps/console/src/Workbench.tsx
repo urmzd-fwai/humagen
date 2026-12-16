@@ -115,6 +115,9 @@ export function SessionWorkbench({
   const expanded = !!view.expanded;
   const View = active.view;
   const body = active.fill ? "flex min-h-0 min-w-0 flex-1 flex-col" : "min-w-0";
+  // The conversation toolbar already offers these views. Keep tabs in a sheet
+  // or expanded pane, where the toolbar is behind the workbench.
+  const overview = active.id === "details" && !expanded;
   const content = (
     <LazyFrame bare resetKey={active.id} fallback={<SkeletonRows count={4} />}>
       <View
@@ -164,6 +167,7 @@ export function SessionWorkbench({
       tabs={
         shown.length > 1 ? (
           <BenchStrip
+            overview={overview}
             panel={panel}
             shown={shown}
             active={active.id}
@@ -199,11 +203,13 @@ export function SessionWorkbench({
  * hook started would never bring the open tab into view after a reload.
  */
 function BenchStrip({
+  overview,
   panel,
   shown,
   active,
   onOpen,
 }: {
+  overview: boolean;
   panel: string;
   shown: readonly WorkbenchTab[];
   active: WorkbenchTab["id"];
@@ -211,7 +217,7 @@ function BenchStrip({
 }) {
   const strip = useStrip<HTMLDivElement>(active);
   return (
-    <div className="relative" data-testid="workbench-tabs">
+    <div className={overview ? "relative lg:hidden" : "relative"} data-testid="workbench-tabs">
       <span aria-hidden className={tabRule} />
       <div ref={strip} role="tablist" aria-label={words.tabs} className={tabStrip}>
         {shown.map((tab) => (
@@ -226,7 +232,9 @@ function BenchStrip({
             onClick={() => onOpen(tab.id)}
             className={benchTab}
           >
-            <tab.icon size={16} />
+            <span className="inline-flex max-[23rem]:hidden" aria-hidden>
+              <tab.icon size={16} />
+            </span>
             {tab.label}
           </button>
         ))}

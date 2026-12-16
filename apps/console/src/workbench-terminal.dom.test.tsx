@@ -327,6 +327,7 @@ test("a command the reader runs is shown, recorded for their next message, and s
   const input = (await screen.findByRole("textbox", { name: words.input })) as HTMLInputElement;
   assert.ok(input.getAttribute("aria-describedby"));
   assert.ok(screen.getByText(words.fresh));
+  assert.ok(screen.getByText(words.staging));
   input.focus();
   fireEvent.change(input, { target: { value: "  pnpm test  " } });
   fireEvent.submit(input.closest("form") as HTMLFormElement);
@@ -354,10 +355,14 @@ test("a command the reader runs is shown, recorded for their next message, and s
   // The line is ready for the next command, and Up brings the last one back.
   assert.equal(input.value, "");
   assert.equal(document.activeElement, input);
+  fireEvent.change(input, { target: { value: "unfinished" } });
   fireEvent.keyDown(input, { key: "ArrowUp" });
   assert.equal(input.value, "pnpm test");
   fireEvent.keyDown(input, { key: "ArrowDown" });
-  assert.equal(input.value, "");
+  assert.equal(input.value, "unfinished");
+  fireEvent.click(screen.getByRole("button", { name: /Remove from next message/ }));
+  assert.equal(humanActivity.list(thread).length, 0);
+  assert.ok(within(log).getByTestId("terminal-output"));
 });
 
 test("a command that did not run is said so and is not recorded", async () => {
@@ -421,4 +426,22 @@ test("the address's selection marks its command", () => {
   const entries = within(screen.getByRole("log")).getAllByRole("listitem");
   assert.equal(entries[0]?.getAttribute("aria-current"), null);
   assert.equal(entries[1]?.getAttribute("aria-current"), "true");
+});
+
+test("an access check failure does not enable commands and retry reads access again", async () => {
+  let reads = 0;
+  const { api } = standIn();
+  const check: TerminalApi = {
+    ...api,
+    sandboxes: async () => {
+      if (++reads === 1) throw Error("offline");
+      return boxes();
+    },
+  };
+  render(<Bench api={check} responses={[]} />);
+  const alert = await screen.findByRole("alert");
+  assert.equal(screen.queryByRole("textbox", { name: words.input }), null);
+  fireEvent.click(within(alert).getByRole("button", { name: defaultCopy.sessionPanel.retry }));
+  assert.ok(await screen.findByRole("textbox", { name: words.input }));
+  assert.equal(reads, 2);
 });
