@@ -1,6 +1,6 @@
 ---
 import { docs, site } from "../content/site";
-import { mark } from "../lib/console";
+const home = Astro.url.pathname === "/";
 
 const link =
   "inline-flex min-h-11 items-center rounded-aui px-2 text-aui-sm text-aui-muted transition-colors duration-[var(--aui-dur-press)] hover:bg-aui-hover hover:text-aui-fg";
@@ -9,15 +9,14 @@ const link =
   <div class="site-frame flex h-14 items-center justify-between gap-4 px-5 md:px-10">
     <a
       href="/"
-      class="site-brand humagen-display flex min-w-0 items-center gap-2 rounded-aui text-aui-base font-semibold text-aui-fg"
+      class="site-brand humagen-display flex min-w-0 items-center gap-2 rounded-aui text-xl font-semibold text-aui-fg"
     >
-      <Fragment set:html={mark(23)} />
       {site.name}
     </a>
     <nav aria-label="Main">
       <ul class="flex items-center gap-1">
+        <li><a class={link} href={home ? "#steps" : "/#steps"}>How it works</a></li>
         <li><a class={link} href={docs.href}>{docs.label}</a></li>
-        <li><a class={link} href={site.repo}>GitHub</a></li>
       </ul>
     </nav>
   </div>

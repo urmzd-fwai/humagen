@@ -3,7 +3,7 @@ import type { ImageMetadata } from "astro";
 import Icon from "../components/Icon.astro";
 import { demo, docs, hero, journey, ownership, pages, site } from "../content/site";
 import Base from "../layouts/Base.astro";
-import { mark, primaryButton } from "../lib/console";
+import { markIntro, primaryButton } from "../lib/console";
 import { ogImage } from "../lib/og";
 
 const jsonLd = {
@@ -38,119 +38,85 @@ const chapters = journey.chapters.map((chapter) => ({
 
 <Base page={pages.home} jsonLd={jsonLd}>
   <div class="landing">
-    <section id="overview" tabindex="-1" class="landing-intro" aria-labelledby="hero-title">
-      <div class="landing-card">
-        <div class="landing-mark" aria-hidden="true" set:html={mark(84)} />
+    <section id="overview" class="landing-intro" aria-labelledby="hero-title">
+      <div class="landing-copy">
+        <div class="landing-mark" aria-hidden="true" set:html={markIntro()} />
         <h1 id="hero-title" class="humagen-display">{hero.title}</h1>
-        <p class="landing-lede">{hero.lede}</p>
-        <div class="landing-actions">
-          <a class={primaryButton} href="#request">Explore the demo <Icon name="chevron" class="rotate-90" /></a>
-        </div>
+        <p>{hero.lede}</p>
+        <a class={primaryButton} href="/demo/shift-lead.mp4" id="explore">
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path fill="currentColor" d="M3 1 13 7 3 13Z"/></svg>
+          Explore the demo <span>0:32</span>
+        </a>
+      </div>
+      <a id="request" class="demo-preview" href="/demo/shift-lead.mp4" aria-label="Watch the Shift Lead demo">
+        <img src="/demo/shift-lead.png" width="1640" height="1440" fetchpriority="high"
+          alt="Humagen’s New Agent screen with a blank agent and templates for research, writing and project coordination." />
+      </a>
+      <noscript><p>{demo.setup}</p></noscript>
+    </section>
+    <section id="steps" aria-labelledby="steps-title">
+      <h2 id="steps-title">{journey.heading}</h2>
+      <div class="examples">
+        {chapters.map(({ id, title, body, light, dark, alt }) => (
+          <article id={id}>
+            <h3>{title}</h3>
+            <p id={`${id}-description`}>{body}</p>
+            <a class="tour-zoom" href={light.wide.src} aria-label={`Enlarge screenshot: ${title}`} data-title={title}>
+              <picture class="landing-frame">
+                <source
+                  media="(min-width: 48rem) and (prefers-color-scheme: dark)"
+                  srcset={dark.wide.src}
+                  width={dark.wide.width}
+                  height={dark.wide.height}
+                />
+                <source
+                  media="(min-width: 48rem)"
+                  srcset={light.wide.src}
+                  width={light.wide.width}
+                  height={light.wide.height}
+                />
+                <source
+                  media="(prefers-color-scheme: dark)"
+                  srcset={dark.phone.src}
+                  width={dark.phone.width}
+                  height={dark.phone.height}
+                />
+                <img
+                  src={light.phone.src}
+                  width={light.phone.width}
+                  height={light.phone.height}
+                  alt={alt}
+                  decoding="async"
+                />
+              </picture>
+              <span class="tour-expand" aria-hidden="true"><Icon name="maximize" /></span>
+            </a>
+          </article>
+        ))}
       </div>
     </section>
-
-    <section class="landing-chapter" id="request" tabindex="-1" aria-labelledby="demo-heading">
-      <div class="landing-chapter-inner">
-        <div class="landing-copy">
-          <h2 id="demo-heading" class="humagen-display">{demo.title}</h2>
-          <p>{demo.body}</p>
-          <a class="site-link" href="#setup">See the instructions</a>
-        </div>
-        <div class="demo-player">
-          <video class="demo-film" controls playsinline preload="none" width="1640" height="1440"
-            poster="/demo/shift-lead.png" src="/demo/shift-lead.mp4" aria-label="Create Shift Lead, save instructions and turn shift notes into a checklist" aria-describedby="film-note setup-description result-description">
-            <a href="/demo/shift-lead.mp4">Download the video</a>
-          </video>
-          <button type="button" hidden class={primaryButton} aria-label="Play the Shift Lead demo">Play demo · 0:32</button>
-        </div>
-        <div class="demo-notes">
-          <p id="film-note">{demo.setup}</p>
-          <div class="landing-actions landing-caption-links">
-            <a class="site-link" href="/demo/shift-lead.mp4">Full-size video</a>
-            <a class="site-link" href="/demo/shift-lead.gif">View GIF</a>
-          </div>
-        </div>
+    <section id="workspace" aria-labelledby="workspace-title">
+      <h2 id="workspace-title">{ownership.heading}</h2>
+      <div class="workspace-guide">
+        {ownership.choices.map(({ title, body }) => (
+          <div><h3>{title}</h3><p>{body}</p></div>
+        ))}
       </div>
-    </section>
-    {
-      chapters.map(({ id, title, body, links, light, dark, alt, outcome, caption }, index) => (
-        <section tabindex="-1" class="landing-chapter" id={id} aria-labelledby={`${id}-title`}>
-          <div class="landing-chapter-inner">
-            <div class="landing-copy">
-              <nav class="tour-steps" aria-label={`Demo step ${index + 1} of ${chapters.length}`}>
-                <a href={`#${chapters[index - 1]?.id ?? "request"}`} aria-label={chapters[index - 1]?.title ?? demo.title}>
-                  <Icon name="chevron" class="-rotate-90" />
-                </a>
-                <span>{index + 1} / {chapters.length}</span>
-                <a href={`#${chapters[index + 1]?.id ?? "workspace"}`} aria-label={chapters[index + 1]?.title ?? ownership.heading}>
-                  <Icon name="chevron" class="rotate-90" />
-                </a>
-              </nav>
-              <h2 id={`${id}-title`} class="humagen-display" tabindex="-1">{title}</h2>
-              <p id={`${id}-description`}>{body}</p>
-            </div>
-            <figure class="landing-figure">
-              <a class="tour-zoom" href={light.wide.src} aria-label={`Enlarge screenshot: ${title}`} data-title={title}>
-                <picture class="landing-frame">
-                  <source
-                    media="(min-width: 48rem) and (prefers-color-scheme: dark)"
-                    srcset={dark.wide.src}
-                    width={dark.wide.width}
-                    height={dark.wide.height}
-                  />
-                  <source
-                    media="(min-width: 48rem)"
-                    srcset={light.wide.src}
-                    width={light.wide.width}
-                    height={light.wide.height}
-                  />
-                  <source
-                    media="(prefers-color-scheme: dark)"
-                    srcset={dark.phone.src}
-                    width={dark.phone.width}
-                    height={dark.phone.height}
-                  />
-                  <img
-                    src={light.phone.src}
-                    width={light.phone.width}
-                    height={light.phone.height}
-                    alt={alt}
-                    decoding="async"
-                  />
-                </picture>
-                <span class="tour-expand" aria-hidden="true"><Icon name="maximize" /></span>
-              </a>
-              <figcaption>
-                <strong>{outcome}</strong>
-                <p>{caption}</p>
-                <div class="landing-actions landing-caption-links">
-                  {links.map(({ label, href }) => <a class="site-link" href={href}>{label}</a>)}
-                </div>
-              </figcaption>
-            </figure>
-          </div>
-        </section>
-      ))
-    }
-    <section class="landing-chapter" id="workspace" aria-labelledby="workspace-title">
-      <div class="landing-chapter-inner">
-        <div class="landing-copy">
-          <h2 id="workspace-title" class="humagen-display">{ownership.heading}</h2>
-        </div>
-        <div class="workspace-guide">
-          {ownership.choices.map(({ title, body }) => (
-            <div><h3>{title}</h3><p>{body}</p></div>
-          ))}
-          <div class="workspace-vision"><h3>Our vision</h3><p>{ownership.vision}</p></div>
-          <div class="landing-actions">
-            <a class="site-link" href={docs.href}>Set up your workspace</a>
-            <a class="site-link" href={site.repo}>Explore the code</a>
-          </div>
-        </div>
-      </div>
+      <p class="workspace-vision">{ownership.vision}</p>
+      <a class="site-link" href={docs.href}>Set up your workspace</a>
     </section>
   </div>
-  <dialog class="tour-viewer" aria-labelledby="viewer-heading">
+  <dialog class="tour-viewer demo-player" aria-labelledby="demo-title">
+    <form method="dialog">
+      <h2 id="demo-title">{demo.title}</h2>
+      <button aria-label="Close demo" autofocus>×</button>
+    </form>
+    <video controls playsinline preload="none" width="1640" height="1440"
+      poster="/demo/shift-lead.png" src="/demo/shift-lead.mp4" aria-label={demo.title}
+      aria-describedby="film-note setup-description result-description"></video>
+    <p id="film-note">{demo.setup} <a class="site-link" href="/demo/shift-lead.gif">GIF</a></p>
+  </dialog>
+  <dialog class="tour-viewer screenshot-viewer" aria-labelledby="viewer-heading">
     <form method="dialog">
       <h2 id="viewer-heading"></h2>
       <button aria-label="Close screenshot" autofocus>×</button>
@@ -158,22 +124,27 @@ const chapters = journey.chapters.map((chapter) => ({
     <div class="tour-image"></div>
   </dialog>
   <script>
-    const film = document.querySelector<HTMLVideoElement>(".demo-film");
-    const play = document.querySelector<HTMLButtonElement>(".demo-player button");
-    if (film && play) {
-      film.controls = false;
-      play.hidden = false;
-      play.addEventListener("click", () => {
-        play.hidden = true;
-        film.controls = true;
-        film.focus();
-        film.play().catch(() => {
-          film.controls = true;
-          play.hidden = false;
+    const player = document.querySelector<HTMLDialogElement>(".demo-player");
+    const film = player?.querySelector("video");
+    if (player?.showModal && film) {
+      for (const link of document.querySelectorAll<HTMLAnchorElement>(".landing-intro a")) {
+        link.setAttribute("aria-haspopup", "dialog");
+        link.addEventListener("click", (event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          player.showModal();
+          film.play().catch(() => film.focus());
         });
+      }
+      player.addEventListener("close", () => {
+        film.pause();
+        film.currentTime = 0;
+      });
+      player.addEventListener("click", (event) => {
+        if (event.target === player) player.close();
       });
     }
-    const viewer = document.querySelector<HTMLDialogElement>(".tour-viewer");
+    const viewer = document.querySelector<HTMLDialogElement>(".screenshot-viewer");
     if (viewer?.showModal) {
       const panel = viewer.querySelector(".tour-image")!;
       const heading = viewer.querySelector("#viewer-heading")!;

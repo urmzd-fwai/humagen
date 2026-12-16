@@ -11,7 +11,7 @@ export const site = {
   repo: "https://github.com/urmzd/humagen",
   license: "Apache-2.0",
   releases: "https://github.com/urmzd/humagen/releases",
-  tagline: "Your work. Your agents. Your rules.",
+  tagline: "Build AI agents on your terms.",
   summary:
     "Build agents around your team’s work with Humagen. Control their instructions, tools, permissions and models in one open-source workspace.",
 };
@@ -31,7 +31,7 @@ export const pages = {
     description: site.summary,
     card: {
       title: site.tagline,
-      line: "Choose who does the work, what they can access and where your AI runs.",
+      line: "Choose the tools, the data and where your models run.",
     },
   },
   terms: {
@@ -56,62 +56,50 @@ export const help = { label: "Ask on GitHub", href: `${site.repo}/issues` };
 
 export const hero = {
   title: site.tagline,
-  lede: "Build agents around the way your team works. You decide how they work together, what data they can use and where their models run.",
+  lede: "Give each agent a job. You choose how agents work together, what data they can use and where their models run.",
   status: "Open source under Apache 2.0.",
 };
 
 export const ownership = {
-  heading: "Own the system behind your agents",
+  heading: "Your workspace, your rules",
   choices: [
     {
-      title: "Decide who does what",
-      body: "Give each agent a job. Choose which specialists your main agent can call and which tools each one can use.",
+      title: "Connect your team’s tools",
+      body: "Give each agent a job. Decide which tools it can use and when it needs approval.",
     },
     {
-      title: "Keep your team’s know-how",
-      body: "Turn a checklist or review process into a reusable skill. Compare agent revisions to see how your instructions changed.",
+      title: "Choose your models",
+      body: "Use a hosted provider or run a compatible model yourself. Check where connected tools send data, too.",
     },
     {
-      title: "Choose where your data goes",
-      body: "Use a hosted provider or run a compatible model server yourself. Check what each connected tool sends outside your workspace.",
-    },
-    {
-      title: "Change the code",
-      body: "Humagen is open source. When your workflow changes, you can change the software that runs it.",
+      title: "Own the code",
+      body: "Humagen is open source. Change how agents work together as your team’s needs change.",
     },
   ],
   vision:
-    "We want teams to turn the lessons in each run into better skills, tests and code. Today, people review the evidence and make those changes. Automatic repair is a goal.",
+    "Our goal is a workspace that improves with every run. Today, people review the results and update the rules.",
 };
 
 export const demo = {
-  title: "Build an agent for shift changes",
-  body: "A task without an owner can slip through a shift change. Watch how to create Shift Lead, set the rules and try it on the morning notes.",
+  title: "Build a shift handoff agent",
   setup:
-    "Three clips from a local workspace with sample notes. We edited the pauses. Apple’s on-device model streamed the reply through a custom adapter we built for this recording.",
+    "Apple’s on-device model streamed the reply through a custom adapter. We joined three clips and shortened pauses. The notes are fictional.",
 };
 
 export const journey = {
-  heading: "Build a shift handoff agent",
+  heading: "How Shift Lead catches a missed task",
   chapters: [
     {
       id: "setup",
       title: "Set the rule once",
-      body: "Start with a blank agent. Tell it to list open tasks with an owner and a deadline. If nobody has claimed a task, write “Unassigned.”",
-      alt: "Shift Lead’s saved instructions in revision 2, with the rule for unassigned work.",
-      outcome: "The rule stays with Shift Lead.",
-      caption: "The next person can paste their notes without repeating the instructions.",
-      links: [{ label: "See the checklist", href: "#result" }],
+      body: "Tell Shift Lead to list each task with its owner and deadline. If nobody has claimed it, mark it “Unassigned.”",
+      alt: "Shift Lead’s saved instructions in revision 2, including the rule for unassigned work.",
     },
     {
       id: "result",
-      title: "See what still needs a decision",
-      body: "Leo is counting boxes. Mia is calling the supplier. The notes say nobody has claimed the noon freezer check.",
+      title: "Spot the gap at handoff",
+      body: "The team pastes its notes. Shift Lead flags the noon freezer check as unassigned. A person still decides who takes it.",
       alt: "Shift Lead lists Leo and Mia’s tasks and marks the noon freezer check as unassigned.",
-      outcome: "Unassigned: Noon freezer check",
-      caption:
-        "The team can see the gap and choose who takes it. The agent didn’t assign work or send a message.",
-      links: [{ label: "See what you control", href: "#workspace" }],
     },
   ],
 };

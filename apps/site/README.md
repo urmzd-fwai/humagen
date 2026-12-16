@@ -82,11 +82,10 @@ The older `make showcase` command records a different release handoff.
 - **Type** comes from `@humagen/renderweb/fonts.css`: IBM Plex Sans for text and IBM Plex Mono for code, both under the SIL Open Font License 1.1 (`public/licenses/`).
 - **Icons, the mark, agent initials and buttons** render to static markup at build time through `src/lib/console.ts`. React runs only during the build.
 - **Favicons** in `public/` are copies of `apps/console/public`. A test fails if they drift.
-- **The opening uses the static console mark.** On 2026-12-16 we saw the flying cubes cross the copy on both phone and desktop. Keep the headline and button visible on first paint.
-- **The flow.** Explore the demo opens the video. Two chapters show the results. The workspace section separates current choices from the vision.
+- **The animated console mark stays inside its own space.** The headline and agent builder appear on first paint. Reduced motion shows the still mark.
+- **The flow.** Explore the demo opens the video. The example pairs a saved rule with the checklist it produced. The workspace section separates current choices from the vision.
 - **No band behind a section.** No glow, gradient or second background behind the opening or any chapter. The glow behind the opening ended in a visible seam, and the owner called that split not clean (2026-12-03).
-- **One column edge.** The header, every section and the footer start on the same line: 1.25rem from the edge on a phone, 2.5rem from tablet width. The product page's column is 90rem at most, so the session can fill its screen; a document page's is 63rem.
-- **Docs and GitHub in the masthead.** Keep "Explore the demo" as the only hero action.
+- **How it works and Docs in the masthead.** GitHub stays in the footer. Keep "Explore the demo" as the only hero action.
 - **One filled primary button per page.** Use the console’s neutral primary colors. Use outline buttons or text links for secondary actions.
 - **Copy** follows `packages/components/src/copy.ts`: Title Case buttons, sentence case elsewhere.
 
