@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.305.1 -->
+## 0.305.1 (2026-12-16)
+
+### Bug Fixes
+
+- **guard**: send guarded runs a few tools and let them search for the rest (#937) ([25d25ef](https://github.com/urmzd/humagen/commit/25d25ef4f50f24cf5e03e03996ee167f50e7eebe))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.305.0...v0.305.1)
+
+
 <!-- sr:release 0.305.0 -->
 ## 0.305.0 (2026-12-16)
 
