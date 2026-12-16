@@ -227,7 +227,13 @@ export function useFailureCard({
       failed && ownRetry ? (
         <>
           {right.allowed && retryable ? (
-            <button type="button" className={calloutButton} disabled={retrying} onClick={retry}>
+            // Busy, not disabled: a disabled button drops the keyboard's focus to the page.
+            <button
+              type="button"
+              className={`${calloutButton} aria-disabled:cursor-default aria-disabled:opacity-50`}
+              aria-disabled={retrying || undefined}
+              onClick={retry}
+            >
               <RefreshIcon size={14} aria-hidden />
               {words.retry}
             </button>

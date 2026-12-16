@@ -382,12 +382,8 @@ export function EnvironmentSection({
           </li>
         )}
         {state === "unreachable" && (
-          <li className="pl-9.5">
-            <button
-              type="button"
-              onClick={retry}
-              className="inline-flex min-h-9 pointer-coarse:min-h-11 items-center rounded-aui text-aui-sm text-aui-fg underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-aui-accent"
-            >
+          <li className="flex justify-end">
+            <button type="button" onClick={retry} className={textAction}>
               {words.retry}
             </button>
           </li>
@@ -591,8 +587,8 @@ export function ContextSection({
         onOpen={show ? () => setExpanded(!expanded) : undefined}
       />
       {report === null && (
-        <li className="px-2.5 text-aui-xs text-aui-muted">
-          Session usage unavailable.{" "}
+        <li className="flex items-center justify-between gap-2 px-2.5 text-aui-sm">
+          <span className="text-aui-muted">Session usage unavailable.</span>
           <button type="button" className={textAction} onClick={() => reload((n) => n + 1)}>
             {words.retry}
           </button>

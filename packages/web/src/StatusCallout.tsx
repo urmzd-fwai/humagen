@@ -174,7 +174,8 @@ export function TriesDetails({
           data-testid="tries"
           className={cn(
             "relative flex min-w-0 flex-col gap-2 rounded-aui-sm bg-aui-hover px-2.5 py-2",
-            inline && "basis-full",
+            // Last in the row, so opening the tries leaves Retry and ⋯ where they were.
+            inline && "order-last basis-full",
           )}
         >
           <span className="absolute top-1 right-1">

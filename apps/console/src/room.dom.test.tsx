@@ -1086,6 +1086,69 @@ test("a room offers Retry only to whom the inbox would, and says who may to anyo
   }
 });
 
+test("a Retry that cannot start keeps the keyboard on Retry, says why, and leaves the tries' details below it", async () => {
+  const restore = stubEventSource();
+  try {
+    const ana = { id: "ana", display: "Ana", user: "ana" };
+    const failed = {
+      ...page.turns[1]?.run,
+      origin: "api",
+      status: "failed",
+      answer: "",
+      error: "provider: 529 overloaded",
+      actor: ana,
+    } as never;
+    const shown: ThreadPage = {
+      ...page,
+      turns: [page.turns[0] as ThreadTurn, { kind: "run", run: failed }],
+    };
+    net = stubFetch({
+      "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => shown,
+      "GET /api/v1/projects/Globex/agents": () => ({
+        version: 1,
+        available: { all: true, names: [] },
+        homes: [],
+        default_resolved: null,
+      }),
+      "GET /api/v1/runs/r1/events": () => ({ events: [] }),
+      "POST /api/v1/runs/r1/retry": () =>
+        new Response(JSON.stringify({ error: "the run is already being retried" }), {
+          status: 409,
+        }),
+    });
+    render(
+      <ThreadRoom
+        id="th-0123456789abcdef"
+        me="ana"
+        initial={shown}
+        tick={0}
+        agents={[helper]}
+        projects={tree}
+        root={null}
+        workspaceName="Acme"
+        canRun
+        onOpenChannel={() => {}}
+        onChanged={() => {}}
+      />,
+    );
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    // Opening the tries puts them under the actions: Retry stays where it was.
+    const details = screen.getByRole("button", { name: defaultCopy.turnCallout.showDetails });
+    fireEvent.click(details);
+    const tries = screen.getByTestId("tries");
+    assert.match(tries.className, /order-last/);
+    retry.focus();
+    fireEvent.click(retry);
+    assert.equal(retry.getAttribute("aria-disabled"), "true", "busy while it starts");
+    assert.equal(document.activeElement, retry, "a busy Retry keeps the keyboard");
+    await screen.findByText(/already being retried/);
+    assert.equal(document.activeElement, retry, "a refused Retry keeps the keyboard");
+    assert.equal(retry.getAttribute("aria-disabled"), null);
+  } finally {
+    restore();
+  }
+});
+
 test("a failed turn that acted for nobody is retried here by anyone who may start runs, and nobody else", async () => {
   const restore = stubEventSource();
   try {

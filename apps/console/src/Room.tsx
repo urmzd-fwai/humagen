@@ -413,6 +413,7 @@ function RoomComposer({
           setDraft(text);
           onDraft?.(text);
         }}
+        draftKey={thread}
         tags={tags}
         sessionAgents={sessionAgents}
         plus={plus}
