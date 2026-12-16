@@ -646,6 +646,9 @@ function views(active?: SessionView, hidden: SessionView[] = []) {
 test("the header opens Details, Terminal, Changes, Browser and Files, each pressed while open", () => {
   const { opened, closed } = views("terminal");
   const group = screen.getByRole("group", { name: words.views });
+  const buttons = within(group).getAllByRole("button");
+  assert.equal(buttons[0]?.getAttribute("aria-label"), defaultCopy.details.open(0));
+  assert.equal(buttons[1]?.getAttribute("aria-label"), words.view.files);
   for (const v of ["terminal", "changes", "browser", "files"] as const)
     fireEvent.click(within(group).getByRole("button", { name: words.view[v] }));
   fireEvent.click(within(group).getByRole("button", { name: defaultCopy.details.open(0) }));

@@ -4904,7 +4904,7 @@ export const defaultCopy = {
     tries: (n: number) => (n === 1 ? "1 try" : `${n} tries`),
     /** While the runtime tries again. `of` is the turn's budget, when known. */
     retrying: (attempt: number, of?: number) =>
-      of ? `Retrying, try ${attempt} of ${of}` : `Retrying, try ${attempt}`,
+      of ? `Retrying · ${attempt} of ${of}` : `Retrying · attempt ${attempt}`,
     /** A person's Retry, before its first try has an answer. */
     retryingNow: "Retrying",
     /** A turn that worked after some of its tries failed. */

@@ -245,7 +245,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, { children: ReactNode }>(
       >
         <div
           aria-hidden
-          className="h-8 bg-gradient-to-t from-aui-bg to-transparent"
+          className="absolute inset-x-0 bottom-full h-8 bg-gradient-to-t from-aui-bg to-transparent"
           data-layer="composer-fade"
         />
         <div className="pointer-events-auto bg-aui-bg">{children}</div>

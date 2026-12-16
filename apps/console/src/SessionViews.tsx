@@ -69,7 +69,7 @@ const icon: Record<SessionView, Icon> = {
 };
 
 /** The views with a button of their own in the header, after Details, on a wide header. */
-export const PRIMARY_VIEWS = ["terminal", "changes", "browser", "files"] as const;
+export const PRIMARY_VIEWS = ["files", "changes", "terminal", "browser"] as const;
 /** The views in the More Views menu. On a phone the primary ones join them there. */
 export const SECONDARY_VIEWS = ["artifacts", "background"] as const;
 
@@ -78,8 +78,8 @@ const focus =
 const headerIcon = `inline-flex size-9 shrink-0 pointer-coarse:size-11 items-center justify-center ${focus}`;
 
 /**
- * The header's view controls, in a fixed order: Details, then Terminal,
- * Changes, Browser and Files, then More Views with the rest. Each is pressed
+ * The header's view controls, in a fixed order: Details, then Files,
+ * Changes, Terminal and Browser, then More Views with the rest. Each is pressed
  * while its view is open, and pressing it again closes the pane. In a narrow header
  * only Details and More Views show, and the menu holds every view.
  */
@@ -198,7 +198,7 @@ export function SessionViews({
       ref={group}
       role="group"
       aria-label={words.views}
-      className="relative flex items-center gap-1"
+      className="relative flex items-center gap-0.5"
     >
       <p
         role="status"

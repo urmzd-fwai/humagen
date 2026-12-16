@@ -1026,7 +1026,8 @@ html[data-gallery], html[data-gallery] body, html[data-gallery] #root {
   .humagen-composer-container[data-composer-menu] > .humagen-composer-footer:not([data-has-context]) {
     display: none;
   }
-  .humagen-composer-container > .humagen-composer-footer { order: -1; }
+  /* Keep a lone usage meter out of the gap between Jump and Reply. */
+  .humagen-composer-container > .humagen-composer-footer:not([data-meter-only]) { order: -1; }
 
   .humagen-composer-sheet {
     position: fixed;
