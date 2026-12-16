@@ -11,9 +11,9 @@ export const site = {
   repo: "https://github.com/urmzd/humagen",
   license: "Apache-2.0",
   releases: "https://github.com/urmzd/humagen/releases",
-  tagline: "See how models behave on your own systems",
+  tagline: "Build your own agent system",
   summary:
-    "Humagen is a self-hosted workspace for running agents on real work. Watch what they do, decide what they can change, and keep the record of each run.",
+    "Humagen is an open-source workspace for building and running agents. Choose your models, set permissions and turn feedback into tests.",
 };
 
 /** A link into the repository's docs on GitHub. */
@@ -31,7 +31,7 @@ export const pages = {
     description: site.summary,
     card: {
       title: site.tagline,
-      line: "Run agents on your work, watch what they do, and keep what works.",
+      line: "Choose who does the work, what they can access and where your AI runs.",
     },
   },
   terms: {
@@ -54,63 +54,69 @@ export const deployment = {
 };
 export const help = { label: "Ask on GitHub", href: `${site.repo}/issues` };
 
-/** Button labels are Title Case, as in the console; a text link is sentence case. */
-export const actions = {
-  docs: "Read the docs",
-};
-
 export const hero = {
   title: site.tagline,
-  lede: pages.home.card.line,
+  lede: "Shape your workspace around what matters to you. Choose how agents work together, which data they can use and who runs your models.",
   status: "Open source under Apache 2.0.",
 };
 
 /** A text link in a chapter: sentence case, to the page that owns the detail. */
 export type Link = { label: string; href: string };
 
+export const ownership = {
+  heading: "Decide how the work gets done",
+  body: "Choose a main agent and the tools each agent can use. Pay a provider to run your model or host a compatible server yourself. Check where connected tools send data.",
+  feedback:
+    "Review proposed notes before they enter agent memory. Turn a flagged question into a test by adding your own checks. Reuse a routine as a skill.",
+  vision:
+    "We want you to control the whole system, from security rules to code. Our goal is a workspace that improves with you. Turn scattered ideas into skills, spot patterns in traces and propose fixes in your own pull requests. Today, people connect these steps and verify the results.",
+};
+
+export const demo = {
+  title: "Give the story a better ending",
+  body: "A library needs a short essay about passing on a skill. Watch Essayist draft it from a few notes, then revise one scene in the same conversation.",
+  setup:
+    "We used fictional notes and a custom adapter to connect Humagen to Apple’s on-device model. This silent recording shows two real prompts and their replies.",
+  transcript: [
+    {
+      speaker: "Editor",
+      text: "@essayist Write a short essay for our library newsletter about the value of passing on a skill. Open with this scene: a retired tailor teaches a student to mend a coat. End with the student teaching someone else. Aim for 120 words.",
+    },
+    {
+      speaker: "Essayist",
+      text: 'A retired tailor leans over his workbench, brushing a stray thread from a coat. He looks up at his young apprentice, who is staring at him with wide eyes.\n\n"You\'re going to have to learn how to mend a coat," he says. "Not just fix it, but make it better. That\'s the real art of tailoring."\n\nThe apprentice nods, taking the coat from the tailor\'s hands. He studies the seam, then starts to work, carefully stitching and mending. The tailor watches, his eyes filled with pride.\n\nAs the apprentice finishes, he hands the coat back to the tailor. The tailor smiles, impressed by his work.\n\n"You\'ve got a good eye for detail," he says. "I\'m glad I could teach you this."\n\nThe apprentice beams, ready to pass on his own skills to the next generation.',
+    },
+    {
+      speaker: "Editor",
+      text: "Rewrite only the final paragraph. Show the apprentice teaching a child to sew on a button. End with a line of dialogue. Keep it under 50 words.",
+    },
+    {
+      speaker: "Essayist",
+      text: 'A child peers over the apprentice\'s shoulder.\n\n"Now, hold the button steady, and push the needle through."\n\nThe apprentice deftly pushes the needle through, securing the button. The child beams with pride. \n\n"I\'m ready for my first project," the child declares.',
+    },
+  ],
+};
+
 export const journey = {
-  heading: "From the request to the record",
+  heading: "From a scene to a newsletter draft",
   chapters: [
     {
-      id: "request",
-      title: "Give agents real work",
-      body: "Start with a task your team already does and the context an agent needs to do it.",
-      alt: "A request to check IANA’s Example Domains page in the Humagen conversation.",
-      outcome: "Public-web requests failed.",
-      caption: "Web Researcher could not reach IANA’s Example Domains page or the search service.",
-      links: [{ label: "Projects and sessions", href: `${docs.href}architecture/projects/` }],
+      id: "draft",
+      title: "Read the first draft",
+      body: "The editor asked for a retired tailor, a student and a lesson passed on. The first draft stopped one scene too soon.",
+      alt: "Essayist’s first draft ends with the apprentice ready to teach someone else.",
+      outcome: "The apprentice learned to mend a coat.",
+      caption: "The editor wanted to see the apprentice teach, too.",
+      links: [{ label: "Read the conversation", href: "#transcript" }],
     },
     {
-      id: "parallel",
-      title: "Watch agents work in parallel",
-      body: "See who each agent calls and what each one contributes to the answer.",
-      alt: "The release handoff’s Details panel lists one call for Release Writer and one for Release Reviewer.",
-      outcome: "Two agents got tasks in the same turn.",
-      caption: "Release Lead asked one to identify the blocker and the other to draft the handoff.",
-      links: [{ label: "Agent operations", href: `${docs.href}architecture/agent-operations/` }],
-    },
-    {
-      id: "approval",
-      title: "Put a person in charge of changes",
-      body: "Choose which actions can proceed and which need a person’s approval.",
-      alt: "The Travel Clerk run is waiting for a person to approve a file write.",
-      outcome: "A file write waited for approval.",
-      caption: "Travel Clerk had drafted a refund request from sample booking records.",
-      links: [
-        {
-          label: "Action policies",
-          href: `${docs.href}architecture/agent-operations/#controls-and-action-policy`,
-        },
-      ],
-    },
-    {
-      id: "record",
-      title: "Keep the result and its record",
-      body: "Read the answer alongside the requests and replies that produced it. Run the next test on infrastructure you control.",
-      alt: "The Records agent reports the saved chronology and the conversation keeps its file activity.",
-      outcome: "The checker rejected the CSV’s columns.",
-      caption: "Records saved a chronology from six sample files.",
-      links: [{ label: "Deployment guides", href: deployment.href }],
+      id: "ending",
+      title: "Change just the last paragraph",
+      body: "“Show the apprentice teaching a child to sew on a button. End with a line of dialogue. Keep it under 50 words.”",
+      alt: "The revised ending shows a child learning to sew on a button.",
+      outcome: "A new ending in 41 words.",
+      caption: "The child gets the last line. The editor decides whether to use it.",
+      links: [{ label: "See what you control", href: "#workspace" }],
     },
   ],
 };
