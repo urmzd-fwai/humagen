@@ -57,6 +57,7 @@ type Models struct {
 	scopes    []egressscope.Scope
 	decisions []Decision
 	sent      []int
+	bodies    []string
 	script    []string
 	// counted is true when the guard refuses a request with more text
 	// fields than it reads, as it does for a project it inspects with its
@@ -138,6 +139,14 @@ func (m *Models) Snapshot() ([]egressscope.Scope, []Decision, []int) {
 	return append([]egressscope.Scope(nil), m.scopes...), append([]Decision(nil), m.decisions...), append([]int(nil), m.sent...)
 }
 
+// Sent is every request the API received, in order, whether or not a
+// guard was asked about it.
+func (m *Models) Sent() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.bodies...)
+}
+
 func (m *Models) decide(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Scope       egressscope.Scope `json:"scope"`
@@ -170,6 +179,7 @@ func (m *Models) answer(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	m.mu.Lock()
 	m.sent = append(m.sent, len(body))
+	m.bodies = append(m.bodies, string(body))
 	answer := Text("Done")
 	if len(m.script) > 0 {
 		answer, m.script = m.script[0], m.script[1:]

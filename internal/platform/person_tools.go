@@ -27,6 +27,14 @@ import (
 
 const personToolsGrant = "mcp:person_tools:write"
 
+// personProviderPrefix starts the provider name of a person's plugin
+// server, and so the name of each of its tools (toolprovider.QualifiedName).
+const personProviderPrefix = "person-"
+
+// toolPersonalPluginSetup is the tool that says why a person's plugin tool
+// is missing, offered beside the tools that work.
+const toolPersonalPluginSetup = "personal_plugin_setup"
+
 // errNoPersonTools is a run granted the person's tools for a person who has
 // approved none: no connected server, none whose tools they approved, or none
 // this workspace allows.
@@ -317,7 +325,7 @@ func (p *Platform) personalToolGroup(ctx context.Context, req runtime.Request, a
 		// Other plugins can still work. Make the specific failures discoverable
 		// without adding them to an unrelated plugin's schema or description.
 		out = append(out, &pluginSetupTool{ToolFunc: sdktypes.ToolFunc{
-			Def: sdktypes.ToolDef{Name: "personal_plugin_setup", Description: "Check setup for a personal plugin whose requested tool is missing.", Capability: sdktypes.ToolCapabilityRead, Parameters: schema(nil, nil)},
+			Def: sdktypes.ToolDef{Name: toolPersonalPluginSetup, Description: "Check setup for a personal plugin whose requested tool is missing.", Capability: sdktypes.ToolCapabilityRead, Parameters: schema(nil, nil)},
 			Fn: func(_ context.Context, _ map[string]any) (string, error) {
 				if err := p.aloneWith(req, person); err != nil {
 					return "", err
@@ -356,7 +364,7 @@ func (p *Platform) connectPersonalTools(ctx context.Context, req runtime.Request
 	if !samePersonTools(server.Tools, offered) {
 		return nil, mcptools.ErrHeldBack
 	}
-	prov := toolprovider.Provider{Tenant: req.Tenant, Name: "person-" + server.Name, Transport: toolprovider.TransportHTTP, Endpoint: server.URL}
+	prov := toolprovider.Provider{Tenant: req.Tenant, Name: personProviderPrefix + server.Name, Transport: toolprovider.TransportHTTP, Endpoint: server.URL}
 	opts := []mcptools.Option{mcptools.WithResolver(p.personToolResolver()), mcptools.WithHTTPClient(p.personOAuthHTTPClient(req.Tenant, person, server))}
 	if server.OAuth != "" {
 		prov.CredentialScope = toolprovider.ScopePerson

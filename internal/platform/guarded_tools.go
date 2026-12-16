@@ -1,0 +1,227 @@
+package platform
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/urmzd/humagen-sdk/agent/selector"
+	sdktypes "github.com/urmzd/humagen-sdk/agent/types"
+	"github.com/urmzd/humagen-sdk/orchestration/runtime"
+	"github.com/urmzd/humagen-sdk/orchestration/turn/native"
+
+	"github.com/urmzd/humagen/internal/dataguard"
+)
+
+// A guarded turn with many tools sends its model a few of them and lets it
+// find the rest when it needs them.
+//
+// The data guard reads at most dataguard.MaxFields text fields of a chat
+// request it inspects with its model, and a turn sends its tool definitions
+// whole with every request. The entry agent's tools alone took nearly all
+// of them, so the guard refused its second request before the conversation
+// had grown, and folding older tool steps could not help. A guarded turn
+// whose tool definitions take more than deferToolsAt fields therefore sends
+// only its pinned tools and tool_search (the SDK's selector.DeferredTools),
+// and a tool the search finds is sent from the next step on.
+//
+// Finding a tool is disclosure, not permission. tool_search ranks only the
+// tools the turn was granted and resolved, which hold none of another
+// agent's or another person's, and a found tool still passes its approvals
+// and the action policy. Each turn gets its own policy, so what one turn
+// found is never another's to search.
+
+// deferToolsAt is the most text fields a guarded turn's tool definitions
+// may take before they are deferred: half the guard's limit, so the
+// conversation keeps the other half.
+const deferToolsAt = dataguard.MaxFields / 2
+
+// toolSearchResults is the most tools one tool_search returns. A found
+// tool is sent with every later request while its definition stays in the
+// search's result, so it takes its fields twice: a few at a time keeps the
+// room the deferral made, and the model can search again.
+const toolSearchResults = 3
+
+// pinnedTools are the tools a deferred turn always sends, when it has them:
+//
+//   - get_context: reading the conversation where it was asked is most
+//     runs' first step.
+//   - agent: the entry agent's work is calling specialists.
+//   - web_search and web_fetch: the entry agent's prompt answers from the
+//     web with them.
+//   - search_conversations: the entry agent's prompt starts a progress
+//     question in a private conversation there.
+//   - start_review and submit_review: a review starts and ends with them,
+//     and a review's wrap-up step offers submit_review alone, which it can
+//     do only when submit_review is sent.
+//   - ask_person: a question to the person.
+//
+// The person's own plugin tools are pinned too when they fit (pinnedOf).
+var pinnedTools = []string{
+	ToolGetContext, ToolAgent, ToolWebSearch, ToolWebFetch, ToolSearchConversations,
+	ToolStartReview, ToolSubmitReview, toolAskPerson,
+}
+
+// toolSearchDescription is what tool_search tells the model, before the
+// names of the tools it can load (toolSearchListed). A prompt may name a
+// tool the turn holds back, such as the entry agent's create_schedule "when
+// available" and github_recent_merges "if offered", and that prompt says to
+// report a missing tool, so the model is told the tools exist and to search
+// for one by name before it decides the tool is unavailable.
+const toolSearchDescription = "Load a tool you have but were not sent, then call it from your next step. " +
+	"Search by the tool's name or by what it does; the answer is the definitions of the best matches. " +
+	"Your instructions may name a tool to use when it is available or offered: search for it by name before you decide it is unavailable."
+
+// toolSearchListed is the most tool names tool_search's description lists.
+// The list is one text field however long, and it grows the request by at
+// most 66 bytes a name (listableTool).
+const toolSearchListed = 50
+
+// listableTool matches a tool name tool_search's description may list. A
+// person's plugin server names its own tools, and the description is part
+// of the model's instructions, so a name with anything else in it (a line
+// break, an instruction, thousands of characters) is never written there:
+// it is counted, and the model can still find the tool by searching.
+var listableTool = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// requestAgentOptions are the native options a run's turn adds to the
+// platform's own, the one function runtime.WithRequestAgentOptions takes
+// (a second would replace it): a review run's wrap-up step
+// (reviewWrapUpOptions), and a guarded turn's tool policy. A guarded
+// review run gets both; submit_review is pinned, so its wrap-up step still
+// offers it. An unguarded turn gets no tool policy and sends every tool.
+func (p *Platform) requestAgentOptions(req runtime.Request) []native.Option {
+	opts := reviewWrapUpOptions(req)
+	if p.cfg.ProtectedChat != nil {
+		opts = append(opts, guardedToolOptions()...)
+	}
+	return opts
+}
+
+// guardedToolOptions are a guarded turn's tool policy and its tool_search,
+// new for each turn.
+func guardedToolOptions() []native.Option {
+	g := &guardedTools{deferred: &selector.DeferredTools{DefaultResults: toolSearchResults, MaxResults: toolSearchResults}}
+	return []native.Option{native.WithToolPolicy(g, toolSearch{Tool: g.deferred.Tool(), policy: g})}
+}
+
+// guardedTools is the tool policy of one guarded turn.
+type guardedTools struct {
+	deferred *selector.DeferredTools
+	// held are the tools the latest step held back, which tool_search's
+	// description names. The agent loop reads the turn's tool definitions
+	// again after selecting them, so a step's description names what that
+	// step holds back.
+	mu   sync.Mutex
+	held []string
+}
+
+// Select implements the SDK's agent.ToolPolicy. A turn whose tool
+// definitions fit within deferToolsAt sends them all, as an unguarded turn
+// does, and never tool_search.
+func (g *guardedTools) Select(ctx context.Context, owner string, defs []sdktypes.ToolDef) ([]string, error) {
+	search := slices.IndexFunc(defs, func(d sdktypes.ToolDef) bool { return d.Name == selector.ToolSearchName })
+	if search < 0 {
+		// A sub-agent of the turn inherits the policy but not tool_search,
+		// and a tool it could not find would be no use to it.
+		return toolNames(defs), nil
+	}
+	own := slices.Delete(slices.Clone(defs), search, search+1)
+	if dataguard.ToolFields(own) <= deferToolsAt {
+		return toolNames(own), nil
+	}
+	pinned, rest := pinnedOf(own)
+	// The search ranks only the rest, so it never answers with a tool the
+	// model is already sent.
+	found, err := g.deferred.Select(ctx, owner, append(rest, defs[search]))
+	if err != nil {
+		return nil, err
+	}
+	var held []string
+	for _, d := range rest {
+		if !slices.Contains(found, d.Name) {
+			held = append(held, d.Name)
+		}
+	}
+	g.mu.Lock()
+	g.held = held
+	g.mu.Unlock()
+	return append(toolNames(pinned), found...), nil
+}
+
+// loadable is the end of tool_search's description: the tools the latest
+// step held back, at most toolSearchListed of them and only those with a
+// listable name, and how many others the model can find by searching.
+func (g *guardedTools) loadable() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var names []string
+	for _, name := range g.held {
+		if len(names) < toolSearchListed && listableTool.MatchString(name) {
+			names = append(names, name)
+		}
+	}
+	unlisted := len(g.held) - len(names)
+	switch {
+	case len(g.held) == 0:
+		return ""
+	case len(names) == 0:
+		return fmt.Sprintf(" You can load %d tools: find them by searching.", unlisted)
+	case unlisted > 0:
+		return fmt.Sprintf(" Tools you can load: %s, and %d more you can find by searching.", strings.Join(names, ", "), unlisted)
+	}
+	return " Tools you can load: " + strings.Join(names, ", ") + "."
+}
+
+// pinnedOf splits a turn's tools into those it always sends and the rest:
+// the pinned tools, and the person's plugin tools when all of them fit
+// within deferToolsAt beside the pinned ones. The entry agent's prompt has
+// it use them itself, but a person with many plugins would fill the
+// request again, so then they are found like any other tool.
+func pinnedOf(tools []sdktypes.ToolDef) (pinned, rest []sdktypes.ToolDef) {
+	var person []sdktypes.ToolDef
+	for _, d := range tools {
+		switch {
+		case slices.Contains(pinnedTools, d.Name):
+			pinned = append(pinned, d)
+		case isPersonTool(d.Name):
+			person = append(person, d)
+		default:
+			rest = append(rest, d)
+		}
+	}
+	if len(person) > 0 && dataguard.ToolFields(pinned)+dataguard.ToolFields(person) <= deferToolsAt {
+		return append(pinned, person...), rest
+	}
+	return pinned, append(rest, person...)
+}
+
+// isPersonTool reports whether a tool is one of the person's own plugin
+// tools (personalToolGroup).
+func isPersonTool(name string) bool {
+	return name == toolPersonalPluginSetup || (strings.HasPrefix(name, personProviderPrefix) && strings.Contains(name, "__"))
+}
+
+func toolNames(defs []sdktypes.ToolDef) []string {
+	names := make([]string, len(defs))
+	for i, d := range defs {
+		names[i] = d.Name
+	}
+	return names
+}
+
+// toolSearch is the SDK's tool_search with toolSearchDescription and the
+// names of the tools the turn can load.
+type toolSearch struct {
+	sdktypes.Tool
+	policy *guardedTools
+}
+
+func (t toolSearch) Definition() sdktypes.ToolDef {
+	def := t.Tool.Definition()
+	def.Description = toolSearchDescription + t.policy.loadable()
+	return def
+}

@@ -1093,8 +1093,9 @@ func (p *Platform) executor(groups runtime.ToolGroupSource) (turn.Runtime, error
 		runtime.WithReplicas(p.slots()),
 		runtime.WithAgentOptions(slices.Concat(p.nativeOptions(), p.cfg.AgentOptions, p.cfg.AgentTracing.NativeOptions(), []native.Option{native.WithAttachments(resolve.New(p.files))})...),
 		// A run asked for a review gets a wrap-up step before its step
-		// limit; every other run is left as it was.
-		runtime.WithRequestAgentOptions(reviewWrapUpOptions),
+		// limit, and a guarded run with many tools sends a few of them;
+		// every other run is left as it was.
+		runtime.WithRequestAgentOptions(p.requestAgentOptions),
 		runtime.WithSandboxLogger(p.log),
 	)
 	if err != nil {

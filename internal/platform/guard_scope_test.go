@@ -21,6 +21,7 @@ import (
 	"github.com/urmzd/humagen-sdk/orchestration/runtime"
 	"github.com/urmzd/humagen-sdk/orchestration/session"
 	"github.com/urmzd/humagen-sdk/orchestration/signature"
+	"github.com/urmzd/humagen-sdk/orchestration/turn/native"
 
 	"github.com/urmzd/humagen/internal/dataguard"
 	"github.com/urmzd/humagen/internal/egressscope"
@@ -42,12 +43,26 @@ import (
 // has the projects site and docs.
 func guardedStage(t *testing.T, f *fakes) (*platform.Platform, *guardtest.Models) {
 	t.Helper()
+	return modelStage(t, f, true)
+}
+
+// modelStage is guardedStage, with the Anthropic declaration guarded or, when
+// guarded is false, sent straight to the API as a deployment without a
+// data guard sends it.
+func modelStage(t *testing.T, f *fakes, guarded bool) (*platform.Platform, *guardtest.Models) {
+	t.Helper()
 	m := guardtest.Start(t)
 	var host atomic.Pointer[platform.Platform]
-	registry := platform.NewProtectedChat(m.Guard, m.Scope(func(ctx context.Context) egressscope.Scope { return host.Load().ModelEgressScope(ctx) }), slog.New(slog.DiscardHandler), nil)
 	block, keys := m.Anthropic()
-	registry.Declare("anthropic", "anthropic", block, keys)
 	cfg := f.config()
+	if guarded {
+		registry := platform.NewProtectedChat(m.Guard, m.Scope(func(ctx context.Context) egressscope.Scope { return host.Load().ModelEgressScope(ctx) }), slog.New(slog.DiscardHandler), nil)
+		registry.Declare("anthropic", "anthropic", block, keys)
+		cfg.ProtectedChat = registry
+	} else {
+		var models *platform.ModelFactories
+		cfg.Ext.Providers = map[string]native.ProviderFunc{"anthropic": models.DeclaredModel("anthropic", "anthropic", block, keys)(nil)}
+	}
 	policy, err := auth.ParsePolicy("test", "role operator { allow write on runs }\ngrant operator to anyone")
 	if err != nil {
 		t.Fatal(err)
@@ -56,8 +71,9 @@ func guardedStage(t *testing.T, f *fakes) (*platform.Platform, *guardtest.Models
 	cfg.Workspace = t.TempDir()
 	cfg.Log = slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))
 	cfg.StopGrace = 2 * time.Second
-	cfg.RequirePrimaryPerson = true
-	cfg.ProtectedChat = registry
+	// A deployment without a guard may run a provider of its own only
+	// without primary sign-in.
+	cfg.RequirePrimaryPerson = guarded
 	cfg.DeclaredKinds = map[string]string{"anthropic": "anthropic"}
 	cfg.TestBuiltinProvider, cfg.TestBuiltinModel = "anthropic", "claude-sonnet-5-5"
 	p, err := platform.New(cfg)
