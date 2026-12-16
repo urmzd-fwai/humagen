@@ -1206,12 +1206,17 @@ func (x *Index) Get(tenant, runID string) (Run, error) {
 // lifecycle events up to seq: a consumer that reads the bus beside the
 // observer waits until it has, before it reads the run as that event left
 // it.
+//
+// A run that has ended is folded as far as it ever will be. Observe folds
+// nothing into an ended run, so a run the ledger ended before its final
+// event was observed (End, EndRecordedOutput) never reaches that event's
+// sequence, and a consumer waiting for it would wait forever.
 func (x *Index) GetFolded(tenant, runID string, seq uint64) (Run, bool, error) {
 	r, _, err := x.get(tenant, runID)
 	if err != nil {
 		return Run{}, false, err
 	}
-	return citationSnapshot(r), r.lastSeq >= seq, nil
+	return citationSnapshot(r), r.lastSeq >= seq || r.Status.Terminal(), nil
 }
 
 // Many reads several runs at once, by id: their numbers in one statement

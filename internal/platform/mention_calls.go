@@ -158,13 +158,12 @@ func (p *Platform) callMentioned(ctx context.Context, req runtime.Request, answe
 	}
 	// One place among the runs that wait on a run they called is this run's,
 	// for all of its mentions: they are waited on one after another.
-	if int(p.waiting.Add(1)) >= p.slots() {
-		p.waiting.Add(-1)
+	if release, ok := p.waitFor(req.Tenant, req.RunID); !ok {
 		for i := range calls {
-			calls[i].err = cmpErr(calls[i].err, fmt.Errorf("%w, so %s cannot be asked right now", ErrBusy, calls[i].agent))
+			calls[i].err = cmpErr(calls[i].err, busy(calls[i].agent))
 		}
 	} else {
-		defer p.waiting.Add(-1)
+		defer release()
 		// Every call starts before any is waited on, so the agents work at
 		// the same time.
 		for i := range calls {

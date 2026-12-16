@@ -438,6 +438,14 @@ func audienceOf(allowed []string, q event.Question) (audience []string) {
 	return audience
 }
 
+// noPersonAnswers reports whether a question is one no person answers, by
+// the checks raiseQuestion makes: one an evaluation or a dry run asked, or
+// one of no kind a person answers. It never gets an inbox item.
+func noPersonAnswers(run runs.Run, q event.Question) bool {
+	_, _, ok := questionParts(partKind(q))
+	return IsEvaluation(run) || !ok || q.ID == ""
+}
+
 // raiseQuestion puts a question a run is parked on in the inbox, once, and
 // returns its message. via is the run whose stream showed it, when that is
 // not the run that asked. A question no person answers is inbox.ErrNotFound,
