@@ -159,8 +159,8 @@ test("workspace choices lead to one setup action and a two-link footer", () => {
   assert.equal(workspace.match(/<article>/g)?.length, 3);
   assert.equal(workspace.match(/<a /g)?.length, 1);
   const footer = home.match(/<footer[\s\S]*?<\/footer>/)?.[0] ?? "";
-  assert.deepEqual([...footer.matchAll(/<a [^>]*>([^<]+)<\/a>/g)].map((m) => m[1]), [
-    "GitHub",
-    "Terms",
-  ]);
+  assert.deepEqual(
+    [...footer.matchAll(/<a [^>]*>([^<]+)<\/a>/g)].map((m) => m[1]),
+    ["GitHub", "Terms"],
+  );
 });
