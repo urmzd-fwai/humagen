@@ -1,5 +1,18 @@
 # Changelog
 
+<!-- sr:release 0.305.4 -->
+## 0.305.4 (2026-12-16)
+
+### Bug Fixes
+
+- **ci**: use verified mirror images for Humagen builds and tests (#942) ([3fb43ed](https://github.com/urmzd/humagen/commit/3fb43ed8d6218778077c08dc45e8bf0377992c8d))
+- **ci**: build guard and browser through the same mirror before smoke tests ([ac08bf1](https://github.com/urmzd/humagen/commit/ac08bf1234fabea92802848c718957605c61938e))
+- **ci**: use digest-pinned Google mirror images for Postgres and Buildx ([2eb57c5](https://github.com/urmzd/humagen/commit/2eb57c5b307761c4f967b6c5845deadf32c79e20))
+- **console**: reflect transcript retries in Active runs (#938) ([29c270b](https://github.com/urmzd/humagen/commit/29c270bafa8e663f43bbe4708d57963b3274b3d5))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.305.3...v0.305.4)
+
+
 <!-- sr:release 0.305.3 -->
 ## 0.305.3 (2026-12-16)
 
