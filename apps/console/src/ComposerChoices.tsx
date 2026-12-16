@@ -157,7 +157,7 @@ export function agentPickerRow({
   finder,
   note,
 }: {
-  available: readonly { name: string; description?: string }[] | null;
+  available: readonly { name: string; description?: string; modelLabel?: string }[] | null;
   mentioned: readonly string[];
   onMention?: (name: string) => void;
   defaultAgent?: string;
@@ -194,7 +194,7 @@ export function agentPickerRow({
             available?.map((a) => ({
               id: a.name,
               label: a.name,
-              hint: a.description,
+              hint: [a.modelLabel, a.description].filter(Boolean).join(" · "),
               mark: <AgentMark name={a.name} size={20} />,
               checked: mentioned.includes(a.name),
             })) ?? null

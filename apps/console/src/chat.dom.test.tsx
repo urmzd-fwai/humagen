@@ -307,7 +307,7 @@ test("Home starts in Auto and submits the mode with the first message", async ()
     },
   );
   const bar = screen.getByRole("form", { name: "Message" });
-  assert.deepEqual(within(bar).queryAllByRole("button", { name: /project/i }), []);
+  assert.ok(within(bar).getByRole("button", { name: "Project: Personal" }));
   assert.ok(within(bar).getByRole("button", { name: defaultCopy.chat.plus }));
   const plusMenu = await settings();
   fireEvent.click(within(plusMenu).getByRole("button", { name: /^Approvals/ }));

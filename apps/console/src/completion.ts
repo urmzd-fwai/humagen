@@ -9,6 +9,7 @@ import {
   type Skill,
 } from "./api.ts";
 import { availableOf } from "./availability.ts";
+import { POLICY } from "./models.ts";
 import { type TagOption, type Typing, tagOptions } from "./tags.ts";
 
 /** What the chat bar completes, and the call it makes as a tag is typed. */
@@ -18,7 +19,7 @@ export interface Completion {
   options: TagOption[];
   onQuery: (typing: Typing) => void;
   /** The agents that may answer in the project, for the + menu; null while they load. */
-  agents: { name: string; description?: string }[] | null;
+  agents: { name: string; description?: string; modelLabel?: string }[] | null;
   /** Whether the agents are still being read, for the @ menu's row that says so. */
   agentsLoading: boolean;
   /** Skills loaded for this exact project, also used by the composer picker. */
@@ -200,6 +201,9 @@ export function useCompletion(
       .filter((a) => offered.has(a.spec.name))
       .map((a) => ({
         name: a.spec.name,
+        ...(a.spec.model
+          ? { modelLabel: a.spec.provider === POLICY ? `Policy: ${a.spec.model}` : a.spec.model }
+          : {}),
         ...(a.spec.description ? { description: a.spec.description } : {}),
       }));
   }, [agents, homes, names]);

@@ -596,3 +596,61 @@ test("a sandbox that fails to start says why", async () => {
   );
   assert.match(screen.getByTestId("terminal-start").textContent ?? "", /docker is not running/);
 });
+
+test("the workspace editor keeps the draft through expansion and opens agent choices without sending", async () => {
+  function Editor() {
+    const queue = useQueue({
+      onStart: () => assert.fail("unexpected send"),
+      onInterrupt: () => {},
+    });
+    const agents = [{ name: "editor", modelLabel: "Policy: writing" }];
+    return (
+      <Composer
+        placeholder="Message"
+        queue={queue}
+        tags={{ label: "Agents", options: [], agents }}
+        plus={{
+          menu: (close, attach, leave, _draft, pane) => (
+            <SettingsMenu
+              initialPane={pane}
+              onClose={close}
+              onLeave={leave}
+              onAttach={attach}
+              project={{
+                projects: [],
+                value: "personal",
+                personalProject: "personal",
+                onChange: () => {},
+                onCreated: () => {},
+              }}
+              agents={{ available: agents, mentioned: [], onMention: () => {} }}
+              setup={DEFAULT_SETUP}
+              onSetup={() => {}}
+              options={options}
+              connectHref="/settings/connections"
+            />
+          ),
+        }}
+      />
+    );
+  }
+  render(<Editor />);
+  const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: "One\nTwo" } });
+  box.setSelectionRange(1, 3);
+  fireEvent.click(screen.getByRole("button", { name: "Expand draft" }));
+  assert.equal(
+    screen.getByRole("button", { name: "Collapse draft" }).getAttribute("aria-expanded"),
+    "true",
+  );
+  assert.ok(document.activeElement === box);
+  fireEvent.keyDown(box, { key: "Escape" });
+  assert.equal(
+    screen.getByRole("button", { name: "Expand draft" }).getAttribute("aria-expanded"),
+    "false",
+  );
+  assert.equal(box.value, "One\nTwo");
+  assert.deepEqual([box.selectionStart, box.selectionEnd], [1, 3]);
+  fireEvent.click(screen.getByRole("button", { name: /Choose agents/ }));
+  assert.ok(await screen.findByText("Policy: writing"));
+});
