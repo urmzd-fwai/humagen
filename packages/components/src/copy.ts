@@ -4827,11 +4827,6 @@ export const defaultCopy = {
     body: "It ran out of steps and answered from what it had found so far, so the answer may be incomplete. Ask for less at once to get the rest.",
   },
   /**
-   * A failed run in plain words: the title says what happened to the agent,
-   * the body why and what to do. The runtime's own words wait behind Show details
-   * (`conversation.toolLine.showDetails`, the words a failed step uses).
-   */
-  /**
    * A step in a guarded turn: what the model read was changed to fit the
    * data guard (media left out, or the conversation shortened). The step's
    * detail is the server's own sentence, with counts only.
@@ -4840,6 +4835,11 @@ export const defaultCopy = {
     shortened: "Shortened the conversation for the data guard",
     media: "Left out media for the data guard",
   },
+  /**
+   * A failed run in plain words: the title says what happened to the agent,
+   * the body why and what to do. The runtime's own words wait behind Show details
+   * (`conversation.toolLine.showDetails`, the words a failed step uses).
+   */
   runFailure: {
     /** The agent, when the failure does not say which. */
     someone: "The agent",
@@ -4885,7 +4885,11 @@ export const defaultCopy = {
      */
     line: {
       dataGuardSize:
-        "The conversation grew past the data guard's 64 KiB limit, even with older tool results shortened. Start a new conversation, or ask for less at once.",
+        "The request is larger than the 64 KiB the data guard reads at once. Start a new conversation, or ask for less at once.",
+      dataGuardFields:
+        "The request has more separate parts than the 1,024 the data guard reads at once. Start a new conversation, or ask for less at once.",
+      dataGuardTools:
+        "The agent's instructions and tools leave the conversation too little room under the data guard's limit in this project. An admin can give the agent fewer tools.",
       dataGuardPolicy: (providers: string) =>
         `The data guard's policy kept the request from ${providers || "its model provider"}. The project may not allow that model, or the conversation holds something the policy keeps from it, such as a secret. An admin can check the project's guard policy.`,
       dataGuardUnreadable: (providers: string) =>

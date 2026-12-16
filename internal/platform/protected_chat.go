@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 
 	"github.com/urmzd/humagen-sdk/orchestration/isolation"
@@ -22,38 +23,67 @@ type ProtectedChat struct {
 	log      *slog.Logger
 	metrics  *metrics.Set
 	declared map[string]chatDeclaration
-	// cuts is who to tell, for each run with a turn going, what the data
-	// guard's fitting changed in what its model read (watchCuts).
-	cuts sync.Map
+	// turns are the guarded turns going, by run: what each one's person
+	// asked, and who to tell what the data guard's fitting changed in what
+	// its model read (watchTurn).
+	turns sync.Map
 }
 
-// watchCuts has report told what dataguard.Fit changes in the model
-// requests of tenant's run, until the returned func is called. A model
-// call finds its run by the claim the runtime carries on its context, as
-// ModelEgressScope does.
-func (c *ProtectedChat) watchCuts(tenant, run string, report func(dataguard.Cut)) func() {
+// turnWatch is one guarded turn as dataguard.Fit sees it.
+type turnWatch struct {
+	asked  string
+	report func(dataguard.Cut)
+}
+
+// watchTurn has dataguard.Fit read asked as the person's words in the model
+// requests of tenant's run, and tell report what it changed in them, until
+// the returned func is called. A model call finds its run by the claim the
+// runtime carries on its context, as ModelEgressScope does.
+func (c *ProtectedChat) watchTurn(tenant, run, asked string, report func(dataguard.Cut)) func() {
 	if c == nil {
 		return func() {}
 	}
 	// A pointer, so a later turn of the same run that took the key over is
-	// not removed by this one's release: funcs do not compare.
-	key, w := tenant+"\x00"+run, &cutWatch{report}
-	c.cuts.Store(key, w)
-	return func() { c.cuts.CompareAndDelete(key, w) }
+	// not removed by this one's release.
+	key, w := tenant+"\x00"+run, &turnWatch{asked: asked, report: report}
+	c.turns.Store(key, w)
+	return func() { c.turns.CompareAndDelete(key, w) }
 }
 
-type cutWatch struct{ report func(dataguard.Cut) }
-
-// reportCut is dataguard.Fit's report: it tells the run the request was
-// made for, when one is watching.
-func (c *ProtectedChat) reportCut(ctx context.Context, cut dataguard.Cut) {
+// turn is the guarded turn the request ctx carries is for, if one is
+// watched.
+func (c *ProtectedChat) turn(ctx context.Context) (*turnWatch, bool) {
 	claim, ok := isolation.RunFrom(ctx)
 	if c == nil || !ok {
-		return
+		return nil, false
 	}
 	req := claim.Request()
-	if w, ok := c.cuts.Load(req.Tenant + "\x00" + req.Run); ok {
-		w.(*cutWatch).report(cut)
+	w, ok := c.turns.Load(req.Tenant + "\x00" + req.Run)
+	if !ok {
+		return nil, false
+	}
+	return w.(*turnWatch), true
+}
+
+// fitWatch is the ProtectedChat as dataguard.Fit's Watcher.
+type fitWatch struct{ c *ProtectedChat }
+
+// Asked implements dataguard.Watcher.
+func (f fitWatch) Asked(ctx context.Context) string {
+	if w, ok := f.c.turn(ctx); ok {
+		return w.asked
+	}
+	return ""
+}
+
+// Wrote implements dataguard.Watcher: text is a prompt the platform writes
+// into a turn itself (hostPrompts).
+func (fitWatch) Wrote(text string) bool { return slices.Contains(hostPrompts, text) }
+
+// Report implements dataguard.Watcher.
+func (f fitWatch) Report(ctx context.Context, cut dataguard.Cut) {
+	if w, ok := f.c.turn(ctx); ok && w.report != nil {
+		w.report(cut)
 	}
 }
 

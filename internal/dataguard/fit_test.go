@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/urmzd/humagen-sdk/agent"
 	"github.com/urmzd/humagen-sdk/agent/provider/fallback"
 	sdktypes "github.com/urmzd/humagen-sdk/agent/types"
 	"github.com/urmzd/humagen-sdk/durable/run"
@@ -20,21 +23,38 @@ import (
 type wireModel struct {
 	name     string
 	overhead int
-	mu       sync.Mutex
-	sent     []sdktypes.Request
-	sizes    []int
+	// fieldOverhead is the fields the wire form has beyond the measure;
+	// messageScale and fixedScale, when set, are the share of the measure
+	// its format takes for the messages and for the rest (the tools).
+	fieldOverhead            int
+	messageScale, fixedScale float64
+	mu                       sync.Mutex
+	sent                     []sdktypes.Request
+	sizes                    []int
 }
 
 func (m *wireModel) Name() string { return m.name }
 
 func (m *wireModel) Stream(_ context.Context, req sdktypes.Request) (<-chan sdktypes.Delta, error) {
 	size := requestSize(req.Messages.All(), req) + m.overhead
+	messages := messagesFields(req.Messages.All())
+	fixed := requestFields(req.Messages.All(), req) - messages
+	if m.messageScale > 0 {
+		messages = int(float64(messages) * m.messageScale)
+	}
+	if m.fixedScale > 0 {
+		fixed = int(float64(fixed) * m.fixedScale)
+	}
+	fields := messages + fixed + m.fieldOverhead
 	m.mu.Lock()
 	m.sent = append(m.sent, req)
 	m.sizes = append(m.sizes, size)
 	m.mu.Unlock()
 	out := make(chan sdktypes.Delta, 2)
-	if size > MaxBytes {
+	if fields > MaxFields {
+		err := run.NonRetryable(&Refusal{Reason: ReasonFields, Fields: fields, MessageFields: messages, Destination: "api.example.invalid"})
+		out <- sdktypes.ErrorDelta{Error: &sdktypes.ProviderError{Provider: m.name, Model: "m", Kind: sdktypes.ErrorKindPermanent, Err: err}}
+	} else if size > MaxBytes {
 		err := run.NonRetryable(&Refusal{Reason: ReasonSize, Size: size, Destination: "api.example.invalid"})
 		out <- sdktypes.ErrorDelta{Error: &sdktypes.ProviderError{Provider: m.name, Model: "m", Kind: sdktypes.ErrorKindPermanent, Err: err}}
 	} else {
@@ -266,7 +286,7 @@ func TestFitReportsWhatItChanged(t *testing.T) {
 	var cuts []Cut
 	report := func(_ context.Context, c Cut) { mu.Lock(); cuts = append(cuts, c); mu.Unlock() }
 	ctx := t.Context()
-	out, err := Fit(&wireModel{name: "anthropic", overhead: 2_000}, report).Stream(ctx, req)
+	out, err := Fit(&wireModel{name: "anthropic", overhead: 2_000}, watcher{report: report}).Stream(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +302,7 @@ func TestFitReportsWhatItChanged(t *testing.T) {
 	}
 	// A request that needed no change is not reported.
 	cuts = nil
-	out, err = Fit(&wireModel{name: "anthropic"}, report).Stream(ctx, review(1, 100))
+	out, err = Fit(&wireModel{name: "anthropic"}, watcher{report: report}).Stream(ctx, review(1, 100))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,17 +313,11 @@ func TestFitReportsWhatItChanged(t *testing.T) {
 }
 
 func TestFitNeverSendsTheSameRequestTwice(t *testing.T) {
-	// Many small steps: their markup is over the limit and no part is
-	// worth cutting. The request is sent once, and the error does not say
-	// anything was shortened.
-	msgs := []sdktypes.Message{sdktypes.UserMsg(sdktypes.Text("Check every file."))}
-	for i := range 200 {
-		id := "c" + strings.Repeat("x", i%7) + string(rune('a'+i%26))
-		msgs = append(msgs,
-			sdktypes.AssistantMsg(sdktypes.ToolCallPart{ID: id, Name: "stat", Arguments: map[string]any{"n": i}}),
-			sdktypes.ToolResults(sdktypes.ToolOK(id, sdktypes.Text("ok"))))
-	}
-	req := sdktypes.Request{Messages: sdktypes.ForModel(msgs)}
+	// Small steps with signed reasoning, which are never folded: their
+	// markup puts the wire over the limit and no part is worth cutting.
+	// The request is sent once, and the error does not say anything was
+	// shortened.
+	req := steps(30, true)
 	size := requestSize(req.Messages.All(), req)
 	if size > MaxBytes-fitMargin {
 		t.Fatalf("fixture is %d bytes, want it within the first budget", size)
@@ -409,8 +423,303 @@ func TestFitPassesOtherRefusalsOn(t *testing.T) {
 	}
 }
 
+// watcher is a Watcher of a test's turn.
+type watcher struct {
+	asked  string
+	report func(context.Context, Cut)
+	// prompts are what the host writes into a turn itself.
+	prompts []string
+}
+
+func (w watcher) Asked(context.Context) string { return w.asked }
+
+func (w watcher) Wrote(text string) bool { return slices.Contains(w.prompts, text) }
+
+func (w watcher) Report(ctx context.Context, c Cut) {
+	if w.report != nil {
+		w.report(ctx, c)
+	}
+}
+
 type providerFunc func(context.Context, sdktypes.Request) (<-chan sdktypes.Delta, error)
 
 func (f providerFunc) Stream(ctx context.Context, req sdktypes.Request) (<-chan sdktypes.Delta, error) {
 	return f(ctx, req)
+}
+
+// steps is a run of n small tool steps after an ask, each thinking signed
+// when signed is true.
+func steps(n int, signed bool) sdktypes.Request {
+	msgs := []sdktypes.Message{
+		sdktypes.SystemMsg(sdktypes.Text("You check repositories.")),
+		sdktypes.UserMsg(sdktypes.Text("Check every package for a missing license header.")),
+	}
+	for i := range n {
+		id := fmt.Sprintf("call_%03d", i)
+		var parts []sdktypes.AssistantPart
+		if signed {
+			parts = append(parts, sdktypes.ThinkingPart{Text: "Next package.", Signature: "c2lnbmVkIHRoaW5raW5n"})
+		}
+		parts = append(parts, sdktypes.ToolCallPart{ID: id, Name: "read_file", Arguments: map[string]any{"path": fmt.Sprintf("pkg/p%03d/doc.go", i)}})
+		msgs = append(msgs, sdktypes.AssistantMsg(parts...), sdktypes.ToolResults(sdktypes.ToolOK(id, sdktypes.Text("package p // no header"))))
+	}
+	return sdktypes.Request{Messages: sdktypes.ForModel(msgs), Tools: review(0, 0).Tools}
+}
+
+// paired reports whether every tool call in msgs is answered later and
+// every result answers an earlier call.
+func paired(msgs []sdktypes.Message) bool {
+	open := map[string]bool{}
+	for _, m := range msgs {
+		for _, p := range partsOf(m) {
+			switch v := p.(type) {
+			case sdktypes.ToolCallPart:
+				open[v.ID] = true
+			case sdktypes.ToolResultPart:
+				if !open[v.CallID] {
+					return false
+				}
+				delete(open, v.CallID)
+			}
+		}
+	}
+	return len(open) == 0
+}
+
+func TestFitFoldsOldStepsUnderTheFieldLimit(t *testing.T) {
+	req := steps(120, false)
+	if n := requestFields(req.Messages.All(), req); n <= MaxFields {
+		t.Fatalf("fixture has %d fields, want it over %d", n, MaxFields)
+	}
+	model := &wireModel{name: "anthropic"}
+	var cuts []Cut
+	if err := streamErr(t, Fit(model, watcher{report: func(_ context.Context, c Cut) { cuts = append(cuts, c) }}), req); err != nil {
+		t.Fatalf("a 120-step run failed: %v", err)
+	}
+	sent, _ := model.calls()
+	got := sent[len(sent)-1].Messages.All()
+	if n := requestFields(got, req); n > MaxFields {
+		t.Fatalf("sent %d fields", n)
+	}
+	if !paired(got) {
+		t.Fatal("a folded request split a call from its result")
+	}
+	if userText(got[1]) != "Check every package for a missing license header." {
+		t.Fatal("the ask was folded")
+	}
+	all := req.Messages.All()
+	if last, want := got[len(got)-1].(sdktypes.SystemMessage).Parts[0].(sdktypes.ToolResultPart), all[len(all)-1].(sdktypes.SystemMessage).Parts[0].(sdktypes.ToolResultPart); last.CallID != want.CallID || last.Text() != want.Text() {
+		t.Fatal("the newest result was folded")
+	}
+	// Roles keep their order: an assistant message is never next to one.
+	for i := 1; i < len(got); i++ {
+		_, a := got[i-1].(sdktypes.AssistantMessage)
+		_, b := got[i].(sdktypes.AssistantMessage)
+		if a && b {
+			t.Fatalf("messages %d and %d are both the assistant's", i-1, i)
+		}
+	}
+	note := got[2].(sdktypes.AssistantMessage).Parts[0].(sdktypes.TextPart).Text
+	if !strings.HasPrefix(note, "[8 earlier tool steps were folded here to keep the request within the 1024 text fields the data guard reads. They called: read_file {\"path\":\"pkg/p000/doc.go\"}") {
+		t.Fatalf("first note = %.200q", note)
+	}
+	if len(cuts) != 1 || cuts[0].Folded == 0 || cuts[0].Folded%foldStep != 0 || !strings.Contains(cuts[0].Summary(), "folded") {
+		t.Fatalf("reported %+v", cuts)
+	}
+}
+
+func TestFitNeverFoldsSignedReasoning(t *testing.T) {
+	req := steps(120, true)
+	model := &wireModel{name: "anthropic"}
+	err := streamErr(t, Fit(model, nil), req)
+	var refusal *Refusal
+	if !errors.As(err, &refusal) || refusal.Reason != ReasonFields || sdktypes.KindOf(err) != sdktypes.ErrorKindInvalidRequest {
+		t.Fatalf("err = %v, want a refusal for fields the fallback chain does not repeat", err)
+	}
+	sent, _ := model.calls()
+	for _, r := range sent {
+		if r.Messages.Len() != req.Messages.Len() {
+			t.Fatalf("a step with signed reasoning was folded: %d messages of %d", r.Messages.Len(), req.Messages.Len())
+		}
+	}
+	if len(sent) != 1 {
+		t.Fatalf("sent %d times, want once: nothing could be folded", len(sent))
+	}
+}
+
+func TestFitCutsArgumentsWithoutDroppingThem(t *testing.T) {
+	// The start of the content is dense with escaped characters and the
+	// rest is plain: a cut must count the escapes where it cuts, or it
+	// falls short and drops the whole call's arguments.
+	content := strings.Repeat("\"\n", 6_000) + strings.Repeat("a", 60_000)
+	req := sdktypes.Request{Messages: sdktypes.ForModel([]sdktypes.Message{
+		sdktypes.UserMsg(sdktypes.Text("Write the fixture.")),
+		sdktypes.AssistantMsg(sdktypes.ToolCallPart{ID: "w1", Name: "write_file", Arguments: map[string]any{"path": "fixture.txt", "content": content}}),
+		sdktypes.ToolResults(sdktypes.ToolOK("w1", sdktypes.Text("Wrote fixture.txt."))),
+		sdktypes.UserMsg(sdktypes.Text("Now check it.")),
+	})}
+	model := &wireModel{name: "anthropic", overhead: 1_000}
+	if err := streamErr(t, Fit(model, nil), req); err != nil {
+		t.Fatal(err)
+	}
+	sent, sizes := model.calls()
+	call := sent[len(sent)-1].Messages.All()[1].(sdktypes.AssistantMessage).Parts[0].(sdktypes.ToolCallPart)
+	kept, _ := call.Arguments["content"].(string)
+	if call.Arguments["path"] != "fixture.txt" || !strings.HasPrefix(kept, strings.Repeat("\"\n", 6_000)) || sizes[len(sizes)-1] > MaxBytes {
+		t.Fatalf("arguments became %d keys, content of %d bytes; request sizes %v", len(call.Arguments), len(kept), sizes)
+	}
+}
+
+func TestFitKeepsTheAskFromTheStepLimitPrompt(t *testing.T) {
+	ask := "Please review: " + code(60_000)
+	for _, tc := range []struct {
+		name  string
+		last  string
+		watch Watcher
+	}{
+		// The SDK's own step-limit prompt is not the person's.
+		{"step limit", agent.DefaultForceFinalPrompt, nil},
+		// A message the SDK adds that Fit does not know by its words: the
+		// turn's ask, as the platform names it, decides.
+		{"named ask", "Continue from the handoff above.", watcher{asked: ask}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := sdktypes.Request{Messages: sdktypes.ForModel([]sdktypes.Message{
+				sdktypes.SystemMsg(sdktypes.Text("You review pull requests.")),
+				sdktypes.UserMsg(sdktypes.Text("Hello.")),
+				sdktypes.AssistantMsg(sdktypes.Text("Hi.")),
+				sdktypes.UserMsg(sdktypes.Text(ask)),
+				sdktypes.AssistantMsg(sdktypes.ToolCallPart{ID: "c1", Name: "read_file", Arguments: map[string]any{"path": "a.go"}}),
+				sdktypes.ToolResults(sdktypes.ToolOK("c1", sdktypes.Text("package a"))),
+				sdktypes.UserMsg(sdktypes.Text(tc.last)),
+			})}
+			model := &wireModel{name: "anthropic"}
+			_ = streamErr(t, Fit(model, tc.watch), req)
+			sent, _ := model.calls()
+			for _, r := range sent {
+				if userText(r.Messages.All()[3]) != ask {
+					t.Fatal("the person's newest ask was cut")
+				}
+			}
+		})
+	}
+}
+
+// openModel is a wireModel that, like the guard of a project inspected for
+// secrets alone, reads a request of any count of text fields.
+func openModel() *wireModel { return &wireModel{name: "anthropic", fieldOverhead: -1 << 30} }
+
+func TestFitFoldsOnlyWhereTheGuardCounts(t *testing.T) {
+	req := steps(120, false)
+	model := openModel()
+	if err := streamErr(t, Fit(model, nil), req); err != nil {
+		t.Fatal(err)
+	}
+	if sent, _ := model.calls(); len(sent) != 1 || sent[0].Messages.Len() != req.Messages.Len() {
+		t.Fatal("a request the guard reads at any count was folded")
+	}
+}
+
+func TestFitFoldsTheRestOfTheTurnOnceTheGuardCounted(t *testing.T) {
+	model := &wireModel{name: "anthropic"}
+	fit := Fit(model, nil)
+	if err := streamErr(t, fit, steps(120, false)); err != nil {
+		t.Fatal(err)
+	}
+	if sent, _ := model.calls(); len(sent) != 2 {
+		t.Fatalf("first request sent %d times, want twice: as it was, then folded", len(sent))
+	}
+	// The turn's next request is folded before it is sent.
+	if err := streamErr(t, fit, steps(121, false)); err != nil {
+		t.Fatal(err)
+	}
+	if sent, _ := model.calls(); len(sent) != 3 {
+		t.Fatalf("%d requests in all, want the next one sent once, folded", len(sent))
+	}
+}
+
+// toolset is n tool definitions of one small schema each.
+func toolset(n int) []sdktypes.ToolDef {
+	tools := make([]sdktypes.ToolDef, n)
+	for i := range tools {
+		tools[i] = sdktypes.ToolDef{Name: fmt.Sprintf("tool_%02d", i), Description: "Read a file in the repository.", Parameters: sdktypes.ParameterSchema{
+			Type: "object", Required: []string{"path"}, Properties: map[string]sdktypes.PropertyDef{"path": {Type: "string", Description: "The path."}}}}
+	}
+	return tools
+}
+
+func TestFitFoldsByEachFormatsShareOfTheFields(t *testing.T) {
+	// Each format's share of the measure, for the messages and for the tool
+	// definitions apart, as the real adapters write them: an OpenAI
+	// Responses tool step takes 16 fields where the measure has 20, and a
+	// tool definition 18 where it has 15. The guard's count of the messages
+	// alone decides how far to fold, in one fold.
+	for _, format := range []struct {
+		name            string
+		messages, fixed float64
+	}{
+		{"anthropic", 1.05, 1.0},
+		{"openai-chat", 0.9, 1.2},
+		{"openai-responses", 0.8, 1.2},
+		{"gemini", 0.7, 1.0},
+	} {
+		for _, n := range []int{20, 40} {
+			for _, length := range []int{120, 200} {
+				t.Run(fmt.Sprintf("%s/%d-tools/%d-steps", format.name, n, length), func(t *testing.T) {
+					req := steps(length, false)
+					req.Tools = toolset(n)
+					model := &wireModel{name: format.name, messageScale: format.messages, fixedScale: format.fixed}
+					if err := streamErr(t, Fit(model, nil), req); err != nil {
+						t.Fatalf("the run failed: %v", err)
+					}
+					if sent, _ := model.calls(); len(sent) != 2 {
+						t.Fatalf("sent %d times, want twice: as it was, then folded once", len(sent))
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestFitSaysWhenTheToolsAloneAreTooMany(t *testing.T) {
+	// The tool definitions alone are over the guard's limit: no fold makes
+	// room, and the refusal says the tools are why.
+	req := steps(10, false)
+	req.Tools = toolset(80)
+	model := &wireModel{name: "anthropic"}
+	err := streamErr(t, Fit(model, nil), req)
+	if sent, _ := model.calls(); len(sent) != 1 {
+		t.Fatalf("sent %d times, want once: no fold can make room", len(sent))
+	}
+	if err == nil || !strings.Contains(err.Error(), "the agent's instructions and tool definitions alone take ") ||
+		!strings.Contains(err.Error(), "too many for a project the guard inspects with its model: give the agent fewer tools") {
+		t.Fatalf("err = %v, want it to say the tools alone are too many", err)
+	}
+}
+
+// bigResult is a tool result holding a JSON document of about n fields.
+func bigResult(n int) string {
+	entries := make([]string, n/2)
+	for i := range entries {
+		entries[i] = fmt.Sprintf(`"k%03d":"v"`, i)
+	}
+	return "{" + strings.Join(entries, ",") + "}"
+}
+
+func TestFitBlamesTheConversationWhenItIsTheCause(t *testing.T) {
+	// 40 tool definitions take more than half the guard's fields, and the
+	// newest tool result alone about 1,000: folding the older steps leaves
+	// the newest result over the limit by itself, so the conversation is
+	// why, not the tools.
+	req := steps(10, false)
+	msgs := append(req.Messages.All(),
+		sdktypes.AssistantMsg(sdktypes.ToolCallPart{ID: "call_big", Name: "read_file", Arguments: map[string]any{"path": "big.json"}}),
+		sdktypes.ToolResults(sdktypes.ToolOK("call_big", sdktypes.Text(bigResult(1_000)))))
+	req.Messages = sdktypes.ForModel(msgs)
+	req.Tools = toolset(40)
+	model := &wireModel{name: "anthropic"}
+	err := streamErr(t, Fit(model, nil), req)
+	if err == nil || !strings.Contains(err.Error(), "separate text fields, more than the 1024 the guard reads at once") || strings.Contains(err.Error(), "tool definitions alone") {
+		t.Fatalf("err = %v, want the conversation's fields as the reason, not the tools", err)
+	}
 }

@@ -863,6 +863,47 @@ test("a fallback chain's failure is said per model: a busy model wins over a gua
   assert.equal(isRetryable(held), false);
 });
 
+test("a fallback chain's timeout names only the model that did not answer", () => {
+  const exhausted = (inner: string) =>
+    `durable: max attempts exhausted: runtime: run r1: agent "humagen" version 1.0.0: ${inner}`;
+  const refused =
+    'provider anthropic (model claude-sonnet-5-5): Post "https://api.anthropic.com/v1/messages": data guard: request withheld by policy: the guard\'s policy refused the request to api.anthropic.com';
+  const slow = exhausted(`all 2 providers failed: ${refused}\nprovider openai (model gpt-5): context deadline exceeded`);
+  const failure = failureOf(slow, "r");
+  assert.equal(failure.cause, "provider_timeout");
+  assert.equal(failure.message, defaultCopy.runFailure.line.providerTimeout("OpenAI"));
+});
+
+test("a request over the guard's limits is said without claiming a cut", () => {
+  const exhausted = (inner: string) =>
+    `durable: max attempts exhausted: runtime: run r1: agent "humagen" version 1.0.0: ${inner}`;
+  const uncut = failureOf(
+    exhausted(
+      "provider anthropic (model claude-sonnet-5-5): data guard: request withheld by policy: chat request exceeds 65536 bytes (it was 81234 bytes), more than the guard inspects at once; start a new conversation or ask for less at once",
+    ),
+    "r",
+  );
+  assert.equal(uncut.cause, "data_guard");
+  assert.equal(uncut.message, defaultCopy.runFailure.line.dataGuardSize);
+  assert.doesNotMatch(uncut.message, /shorten|cut|fold/i);
+  const fields = failureOf(
+    exhausted(
+      "provider anthropic (model claude-sonnet-5-5): data guard: request withheld by policy: chat request has 1302 separate text fields, more than the 1024 the guard reads at once, even with the conversation shortened; start a new conversation or ask for less at once",
+    ),
+    "r",
+  );
+  assert.equal(fields.message, defaultCopy.runFailure.line.dataGuardFields);
+  assert.equal(isRetryable(fields), false);
+  const tools = failureOf(
+    exhausted(
+      "provider anthropic (model claude-sonnet-5-5): data guard: request withheld by policy: chat request has 1302 separate text fields, more than the 1024 the guard reads at once; the agent's instructions and tool definitions alone take 1210 of them, too many for a project the guard inspects with its model: give the agent fewer tools",
+    ),
+    "r",
+  );
+  assert.equal(tools.message, defaultCopy.runFailure.line.dataGuardTools);
+  assert.equal(isRetryable(tools), false);
+});
+
 test("a turn whose model input was fitted to the data guard shows it as a step", () => {
   const to = adapter();
   const summary =
@@ -876,6 +917,8 @@ test("a turn whose model input was fitted to the data guard shows it as a step",
   ]);
   const media = to(ev("run.action.taken.v1", { name: "data_guard_fit", summary: "Humagen left out 1 image.", data: { media: 1 } }, 8));
   assert.ok(media[0]?.type === "task.upserted" && media[0].task.title === defaultCopy.guardFit.media);
+  const folded = to(ev("run.action.taken.v1", { name: "data_guard_fit", summary: "Humagen folded 40 earlier tool steps.", data: { folded: 40 } }, 9));
+  assert.ok(folded[0]?.type === "task.upserted" && folded[0].task.title === defaultCopy.guardFit.shortened);
 });
 
 test("each failed try is said, and the turn fails only on the last", () => {

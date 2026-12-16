@@ -1097,11 +1097,11 @@ func (p *Platform) executor(groups runtime.ToolGroupSource) (turn.Runtime, error
 	if err != nil {
 		return nil, fmt.Errorf("platform: sandbox: %w", err)
 	}
-	var watchCuts func(tenant, run string, report func(dataguard.Cut)) func()
+	var watchTurn func(tenant, run, asked string, report func(dataguard.Cut)) func()
 	if p.cfg.ProtectedChat != nil {
-		watchCuts = p.cfg.ProtectedChat.watchCuts
+		watchTurn = p.cfg.ProtectedChat.watchTurn
 	}
-	return callExecutor{protectedChat: p.cfg.ProtectedChat != nil, watchCuts: watchCuts, checkPerson: p.checkTurnPerson, inner: exec, resolve: p.resolveRevision, repository: p.loadRepositoryGuidance, bind: p.bindOperationContext, release: p.releaseTurn, mentioned: p.callMentioned, entry: p.entryTurn, hear: p.hearTurn, calledFailed: p.calledFailedForGood, reviewed: p.reviewedTurn}, nil
+	return callExecutor{protectedChat: p.cfg.ProtectedChat != nil, watchTurn: watchTurn, checkPerson: p.checkTurnPerson, inner: exec, resolve: p.resolveRevision, repository: p.loadRepositoryGuidance, bind: p.bindOperationContext, release: p.releaseTurn, mentioned: p.callMentioned, entry: p.entryTurn, hear: p.hearTurn, calledFailed: p.calledFailedForGood, reviewed: p.reviewedTurn}, nil
 }
 
 // Invoke accepts an event for the one agent it names and starts its run. The

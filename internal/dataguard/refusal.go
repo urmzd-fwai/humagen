@@ -13,6 +13,12 @@ import (
 // and Fit keeps a chat request under it.
 const MaxBytes = 65536
 
+// MaxFields is the most separate text fields the guard reads in one chat
+// request: its MAX_CHAT_TEXTS (deploy/data-guard/chat.py), counted as
+// chatFields counts them. A request with more is refused here, before the
+// guard is asked, and Fit keeps a chat request under it.
+const MaxFields = 1024
+
 // Reason is why a request did not go out: the guard refused it, or no
 // decision was made.
 type Reason string
@@ -20,6 +26,8 @@ type Reason string
 const (
 	// ReasonSize is a request over the guard's limit.
 	ReasonSize Reason = "size"
+	// ReasonFields is a request with more text fields than the guard reads.
+	ReasonFields Reason = "fields"
 	// ReasonPolicy is a request the guard's policy refused: the project
 	// does not allow its destination, or it holds a finding the policy
 	// keeps from that destination.
@@ -46,6 +54,9 @@ type Refusal struct {
 	// Size is the request's size in bytes, for ReasonSize. Zero when the
 	// guard measured it.
 	Size int
+	// Fields is how many text fields the request has, for ReasonFields,
+	// and MessageFields how many of them its conversation's messages take.
+	Fields, MessageFields int
 	// Destination is the host the request was for, where known.
 	Destination string
 	// Wait is how long the guard was waited for, for ReasonTimeout.
@@ -89,6 +100,8 @@ func (r *Refusal) why() string {
 			return fmt.Sprintf("chat request exceeds %d bytes (it was %d bytes), more than the guard inspects at once", MaxBytes, r.Size)
 		}
 		return "the guard refused the request" + to + " as larger than it inspects at once"
+	case ReasonFields:
+		return fmt.Sprintf("chat request has %d separate text fields, more than the %d the guard reads at once", r.Fields, MaxFields)
 	case ReasonPolicy:
 		return "the guard's policy refused the request" + to + ": the project's policy does not list this model, or the request holds a secret, a tenant name, a restricted term or personal data the guard could not redact"
 	case ReasonUnreadable:
@@ -118,6 +131,13 @@ func (r *Refusal) why() string {
 func IsSize(err error) bool {
 	var r *Refusal
 	return errors.As(err, &r) && r.Reason == ReasonSize
+}
+
+// tooLarge reports whether err is a request refused for its size or its
+// count of text fields: what Fit can make smaller.
+func tooLarge(err error) bool {
+	var r *Refusal
+	return errors.As(err, &r) && (r.Reason == ReasonSize || r.Reason == ReasonFields)
 }
 
 // withDestination is err naming host, when err is a refusal that names no

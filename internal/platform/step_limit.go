@@ -35,6 +35,12 @@ const stepLimitPrompt = "You have reached the step limit for this request, so yo
 	"and that the work may be incomplete, and name what you did not get to. " +
 	"Do not claim anything you did not check."
 
+// hostPrompts are the messages the platform writes into a turn itself, as
+// a user message the model reads. They are not the person's words, so the
+// data guard's fitting never takes one for the person's newest message
+// (fitWatch.Wrote). A new prompt of the host's belongs here.
+var hostPrompts = []string{stepLimitPrompt}
+
 // stepLimitOptions are the options every native turn runner is built with
 // for its step limit: the platform's default, and a forced answer at the
 // limit instead of a failure.

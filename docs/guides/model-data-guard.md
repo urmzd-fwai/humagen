@@ -124,19 +124,20 @@ The guard refuses a chat request over 64 KiB. With the guard on, `web_fetch` ret
 With the guard on, Humagen fits each model request to the guard before it sends it. The guard still inspects every request whole, and its limit does not change.
 
 1. Humagen replaces each image, audio clip, video, document and file with a short note, for example `[image omitted: the data guard cannot inspect images]`. This covers a tool's result, such as a browser screenshot, a person's attachment and a model's own output. A data URL in text gets a note too. The model reads the note, so it knows the media was there.
-2. When a request would be over 64 KiB, Humagen cuts it before it goes out. Tool output goes first and a person's words go last, each oldest first:
+2. In a project it inspects with its model, the guard reads at most 1,024 separate text fields in one request: each key, string and number. A simple tool step takes about 20. The guard refuses such a request without a reason. Humagen counts the request's fields by the guard's own rules, and only when that count is over 1,024 does it take the refusal for one about fields. It then folds the oldest completed tool steps, eight at a time, into a pair of notes, and sends the request again. Humagen counts the conversation's messages apart from the rest of the request: the instructions and tool definitions stay the same however the conversation is folded. So it folds the messages by the share of its estimate the guard counted for them, and each format, with its own number of fields a step and a tool, fits in one fold. For the rest of the turn it folds each request before it is sent. A project that inspects secrets alone reads any number of fields, so its requests are never folded. The first note names the calls the steps made, and the second says their results are left out. Each call stays paired with its result, and the messages keep their order. Humagen never folds the person's messages, the newest tool results, or a step whose reasoning carries a provider's signature.
+3. When a request would be over 64 KiB, Humagen cuts it before it goes out. Tool output goes first and a person's words go last, each oldest first:
    1. Older tool results are removed, with a note that says how large each was.
    2. The model's own text and the arguments of its tool calls, nested ones included, are shortened.
    3. The newest tool results are shortened, and keep their start.
    4. The person's other messages are shortened.
 
-   The system prompt, the tools, the person's first and newest messages and the model's reasoning are never cut.
-3. Humagen measures the request before the provider encodes it, with an allowance for each block's markup. If the transport still measures the request over 64 KiB, Humagen cuts it further and sends it again, at most three times in all. It never sends the same bytes twice.
-4. A request that is still over the limit fails. Humagen does not try a fallback model, because that model meets the same limit.
+   The system prompt, the tools, the person's first and newest messages and the model's reasoning are never cut. The person's messages are known by who wrote them, not by their role: a message Humagen or the Humagen SDK adds, such as the prompt at the step limit, is not the person's.
+4. Humagen measures the request before the provider encodes it, with an allowance for each block's markup, and the transport measures its exact bytes and fields. If it is still over a limit, Humagen cuts or folds it further and sends it again, at most three times in all. It never sends the same bytes twice.
+5. A request that is still over a limit fails. Humagen does not try a fallback model, because that model meets the same limit.
 
 The run shows a step, **Shortened the conversation for the data guard** or **Left out media for the data guard**, the first time in a turn that either happens. The step gives counts and sizes only, never the content that was cut.
 
-The run's own history is not changed: each request is cut again from the full conversation. A long PR review or coding run keeps working while its content is what makes it large. Humagen cuts content, not steps. A run with very many steps can still be refused: their markup alone can pass 64 KiB, and the guard reads at most 1,024 separate text fields in one request. Start a new conversation then.
+The run's own history is not changed: each request is cut again from the full conversation. A long PR review or coding run keeps working, with its oldest steps folded and its oldest tool output removed first. A run whose steps carry signed reasoning, such as a model that thinks before each call, can still reach the field limit, because those steps are never folded. Start a new conversation then.
 
 ### When the guard holds a request back
 
@@ -144,6 +145,8 @@ A run that the guard holds back fails with the reason. The error starts with `da
 
 | Reason in the error | What it means | What to do |
 | --- | --- | --- |
+| `... the agent's instructions and tool definitions alone take N of them, too many for a project the guard inspects with its model` | The agent's instructions and tools leave the conversation too little room: they alone are over the limit, or the conversation, folded as far as it goes, would fit without them. When the conversation alone is over the limit, the refusal does not name the tools. | Give the agent fewer tools. |
+| `chat request has N separate text fields, more than the 1024 the guard reads at once` | The request has more fields than the guard reads even after Humagen folded it, for example because its steps carry signed reasoning. | Start a new conversation, or ask for less at once. |
 | `chat request exceeds 65536 bytes` | The request is over 64 KiB even after Humagen cut it. The system prompt, the tools and the newest message alone are too large. | Start a new conversation, or ask for less at once. |
 | `the guard's policy refused the request to <host>` | The project's policy does not list this model, or the request holds a secret, a tenant name, a restricted term or personal data the guard could not redact. The guard does not say which. | Ask an admin to check the project's entry in `policy.json`. A fallback model at another address is still tried. |
 | `the guard could not read the request` | The request holds something the guard cannot inspect: encoded data such as long base64 text, more than 1024 separate text fields, or a format it does not know. | Start a new conversation without that content. |

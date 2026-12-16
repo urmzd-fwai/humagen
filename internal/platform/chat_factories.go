@@ -349,7 +349,7 @@ func modelProviderKey(kind, name string, b spec.ModelBlock, keyOf KeyFunc, id *w
 		if guarded != nil {
 			// What the guard cannot inspect, or what is over its limit,
 			// is cut before it is sent, not refused after.
-			r = dataguard.Fit(r, w.protection.reportCut)
+			r = dataguard.Fit(r, fitWatch{w.protection})
 		}
 		return w.wrap(name, r), nil
 	}

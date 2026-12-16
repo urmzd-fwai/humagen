@@ -129,10 +129,10 @@ func (p *Platform) resolveCallPart(ctx context.Context, tenant string, part call
 // request. It composes the sandbox; it never owns an agent loop.
 type callExecutor struct {
 	protectedChat bool
-	// watchCuts has a turn told what the data guard's fitting changed in
-	// its model's requests while it runs (ProtectedChat.watchCuts). Nil
-	// without a guard.
-	watchCuts   func(tenant, run string, report func(dataguard.Cut)) func()
+	// watchTurn has the data guard's fitting read the person's words in a
+	// turn's model requests while it runs, and tell the turn what it
+	// changed in them (ProtectedChat.watchTurn). Nil without a guard.
+	watchTurn   func(tenant, run, asked string, report func(dataguard.Cut)) func()
 	checkPerson func(context.Context, runtime.Request, event.Envelope) error
 	bind        func(context.Context, runtime.Request) func()
 	inner       turn.Runtime
@@ -415,9 +415,9 @@ func (e callExecutor) Turn(ctx context.Context, def turn.Pinned, in turn.Input, 
 		return nil
 	}
 	var cuts *guardCuts
-	if e.watchCuts != nil {
+	if e.watchTurn != nil {
 		cuts = &guardCuts{}
-		defer e.watchCuts(req.Tenant, req.RunID, cuts.add)()
+		defer e.watchTurn(req.Tenant, req.RunID, req.Text, cuts.add)()
 	}
 	out, err := e.inner.Turn(ctx, req.Definition, in, send)
 	// Said once the turn is over, from here: a model call is no place to
@@ -514,6 +514,7 @@ func (g *guardCuts) add(c dataguard.Cut) {
 	g.most.Media = max(g.most.Media, c.Media)
 	g.most.Removed = max(g.most.Removed, c.Removed)
 	g.most.Shortened = max(g.most.Shortened, c.Shortened)
+	g.most.Folded = max(g.most.Folded, c.Folded)
 	g.most.Before = max(g.most.Before, c.Before)
 	g.most.After = max(g.most.After, c.After)
 }
@@ -530,6 +531,6 @@ func (g *guardCuts) report(ctx context.Context, send func(context.Context, event
 	if !seen {
 		return
 	}
-	data, _ := json.Marshal(map[string]int{"media": c.Media, "removed": c.Removed, "shortened": c.Shortened, "before_bytes": c.Before, "after_bytes": c.After})
+	data, _ := json.Marshal(map[string]int{"media": c.Media, "removed": c.Removed, "shortened": c.Shortened, "folded": c.Folded, "before_bytes": c.Before, "after_bytes": c.After})
 	_ = send(ctx, event.Action{Name: ActionGuardFit, Summary: c.Summary(), Data: data})
 }

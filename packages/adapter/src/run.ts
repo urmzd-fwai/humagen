@@ -537,8 +537,8 @@ export function adapter(
           return [{ type: "task.upserted", task: task(id, p.name, {}) }];
         }
         if (p.name === GUARD_FIT) {
-          const fit = p.data as { removed?: number; shortened?: number } | undefined;
-          const cut = (fit?.removed ?? 0) + (fit?.shortened ?? 0) > 0;
+          const fit = p.data as { removed?: number; shortened?: number; folded?: number } | undefined;
+          const cut = (fit?.removed ?? 0) + (fit?.shortened ?? 0) + (fit?.folded ?? 0) > 0;
           return [
             {
               type: "task.upserted",
@@ -967,12 +967,15 @@ function innerLine(error: string): string {
 export function failureLine(error: string | undefined, cause = failureCause(error)): string {
   const text = error ?? "";
   const words = defaultCopy.runFailure.line;
-  const providers = providersIn(text);
+  // In a fallback chain each model's failure is a line of its own: a cause
+  // names only the models whose lines say it.
+  const { guard, other } = guardLines(text);
+  const providers = providersIn(guard && other && cause !== "data_guard" ? other : text);
   const provider = listed(providers);
   switch (cause) {
     case "data_guard":
       // Only the models the guard held back are named.
-      return dataGuardLine(text, listed(providersIn(guardLines(text).guard)));
+      return dataGuardLine(text, listed(providersIn(guard)));
     case "provider_error": {
       const status = /\bstatus (\d{3})\b/i.exec(text)?.[1];
       const model = /\(model ([^,)\s]+)/i.exec(text)?.[1];
@@ -1008,6 +1011,8 @@ export function failureLine(error: string | undefined, cause = failureCause(erro
 function dataGuardLine(text: string, provider: string): string {
   const words = defaultCopy.runFailure.line;
   if (/chat request exceeds \d+ bytes|larger than it inspects at once/i.test(text)) return words.dataGuardSize;
+  if (/instructions and tool definitions alone take \d+ of them/i.test(text)) return words.dataGuardTools;
+  if (/separate text fields, more than the \d+ the guard reads/i.test(text)) return words.dataGuardFields;
   if (/the guard's policy refused/i.test(text)) return words.dataGuardPolicy(provider);
   if (/the guard could not read the request/i.test(text)) return words.dataGuardUnreadable(provider);
   if (/project changed while the guard/i.test(text)) return words.dataGuardProjectChanged;

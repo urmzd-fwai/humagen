@@ -5,54 +5,124 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"unicode/utf8"
 
+	"github.com/urmzd/humagen-sdk/agent"
 	"github.com/urmzd/humagen-sdk/agent/provider/wrapper"
 	sdktypes "github.com/urmzd/humagen-sdk/agent/types"
 )
 
 // Fit returns p sending each request in a form the guard can inspect, and
-// within its limit (MaxBytes), instead of failing the run on a refusal no
-// model could pass:
+// within its limits (MaxBytes, MaxFields), instead of failing the run on a
+// refusal no model could pass:
 //
 //   - Media the guard cannot inspect (images, audio, video, documents,
 //     files and data URLs) is replaced by a short note, wherever it is: a
 //     tool's result, such as a browser screenshot, a person's attachment,
 //     or a model's own output.
-//   - A request that would be over the limit is cut before it is sent, the
-//     way a compaction would shorten it, but without a model call. Tool
-//     output goes first and a person's words last: older tool results,
-//     then the model's own text and the arguments of its tool calls, then
-//     the newest tool results, then the person's other messages, each
-//     oldest first. The system prompt, the tools, the person's first and
-//     newest messages and the model's reasoning are never cut. Each cut
-//     leaves a note for the model, and report is told, so the person can
-//     be too.
+//   - A request the guard refuses for having more text fields than it
+//     reads is folded and sent again: the oldest completed tool steps,
+//     each a call and its result, become one short pair of notes for every
+//     foldStep steps, so the calls and their results stay paired and the
+//     roles keep their order. A step whose reasoning carries a provider's
+//     signature, the newest tool results and every message the person
+//     wrote are never folded. The guard applies that limit only to a
+//     project it inspects with its model, so Fit folds only once the guard
+//     has refused, and from then on folds each request of the turn before
+//     it is sent.
+//   - A request that would be over the size limit is cut before it is
+//     sent, the way a compaction would shorten it, but without a model
+//     call. Tool output goes first and a person's words last: older tool
+//     results, then the model's own text and the arguments of its tool
+//     calls, then the newest tool results, then the person's other
+//     messages, each oldest first. The system prompt, the tools, the
+//     person's first and newest messages and the model's reasoning are
+//     never cut. Each cut leaves a note for the model.
 //   - The request is measured as the Humagen SDK holds it, with an
 //     allowance for each block's markup, so a margin is left. When the
-//     transport still measures it over the limit, it is cut further by as
-//     much as it was over and sent again, at most fitAttempts times in all,
-//     and never twice the same.
-//   - A request still over the limit fails with an error the fallback chain
+//     transport still measures it over a limit, it is cut or folded
+//     further by as much as it was over and sent again, at most
+//     fitAttempts times in all, and never twice the same.
+//   - A request still over a limit fails with an error the fallback chain
 //     does not pass on: every model meets the same limit.
 //
 // Nothing here weakens the guard: every request is still inspected whole.
 // The cuts are a pure function of the request, so a replayed turn sends
 // the same bytes.
 //
-// report, when not nil, is told about each request Fit changed and sent,
-// with the request's context. It may be called from any goroutine.
-func Fit(p sdktypes.Provider, report func(context.Context, Cut)) sdktypes.Provider {
-	f := &fitted{report: report}
-	f.Base = wrapper.NewBase(p, func(next sdktypes.Provider) sdktypes.Provider { return Fit(next, report) })
+// watch, when not nil, names the person's words in the turn a request is
+// for and is told what Fit changed in each request it sent.
+func Fit(p sdktypes.Provider, watch Watcher) sdktypes.Provider {
+	f := &fitted{watch: watch}
+	f.Base = wrapper.NewBase(p, func(next sdktypes.Provider) sdktypes.Provider { return Fit(next, watch) })
 	return f
+}
+
+// Watcher is the turn a request is for, as Fit sees it. Its methods may be
+// called from any goroutine.
+type Watcher interface {
+	// Asked is what the person asked in the turn the request ctx carries
+	// is for, or empty when that is not known. The newest message that
+	// holds it is the person's ask, and is never cut: a message the Humagen
+	// SDK adds, such as its step-limit prompt, is not.
+	Asked(ctx context.Context) string
+	// Report is told what Fit changed in a request it sent.
+	Report(ctx context.Context, c Cut)
+	// Wrote reports whether text is a message the host writes into a turn
+	// itself, such as its prompt at the step limit: not the person's.
+	Wrote(text string) bool
+}
+
+// wrote reports whether the host or the Humagen SDK wrote text, not the
+// person.
+func (f *fitted) wrote(text string) bool {
+	return sdkAuthored(text) || (f.watch != nil && f.watch.Wrote(strings.TrimSpace(text)))
 }
 
 type fitted struct {
 	wrapper.Base
-	report func(context.Context, Cut)
+	watch Watcher
+	// share is what the guard's last refusal of this turn for its count
+	// of text fields measured (fieldShare): once set, the limit applies
+	// here, and each later request is folded before it is sent.
+	mu    sync.Mutex
+	share *fieldShare
+}
+
+// fieldShare is how a guard's count of a request's text fields splits:
+// fixed is what the request takes outside its conversation's messages (the
+// model's settings, the tool definitions and, in some formats, the
+// instructions), which no fold changes; the messages took counted of the
+// guard's fields where the fitter measured measured.
+type fieldShare struct{ fixed, counted, measured int }
+
+// room is the measured message fields a request may take for the guard to
+// count no more than limit in all. The message fields of a format are
+// counted in about the same share of the measure, step for step; the fixed
+// part is not scaled. It is zero or less when the fixed part alone leaves
+// no room.
+func (s fieldShare) room(limit int) int {
+	if s.counted <= 0 {
+		return limit - s.fixed
+	}
+	return (limit - s.fixed) * s.measured / s.counted
+}
+
+func (f *fitted) learned() *fieldShare {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.share
+}
+
+func (f *fitted) learn(s fieldShare) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.share = &s
 }
 
 const (
@@ -62,6 +132,11 @@ const (
 	// fitSlack is how much further under the limit a request is cut after
 	// the transport measured it over.
 	fitSlack = 1 << 10
+	// fieldMargin is the room left under MaxFields for what the measure of
+	// fields cannot see, and fieldSlack how much further under it a
+	// request is folded after the transport counted it over.
+	fieldMargin = 64
+	fieldSlack  = 16
 	// fitAttempts is how many times one request is fitted and sent.
 	fitAttempts = 3
 )
@@ -75,18 +150,29 @@ type Cut struct {
 	Removed int
 	// Shortened is how many parts were cut, keeping their start.
 	Shortened int
+	// Folded is how many older tool steps were folded into notes.
+	Folded int
 	// Before and After are the request's measured size, in bytes, before
 	// and after the cuts.
 	Before, After int
 }
 
 // Changed reports whether anything was changed.
-func (c Cut) Changed() bool { return c.Media+c.Removed+c.Shortened > 0 }
+func (c Cut) Changed() bool { return c.Media+c.Removed+c.Shortened+c.Folded > 0 }
+
+// shortened reports whether the conversation was cut or folded.
+func (c Cut) shortened() bool { return c.Removed+c.Shortened+c.Folded > 0 }
 
 // Summary says what was changed, in words a person reads.
 func (c Cut) Summary() string {
 	var b strings.Builder
+	if c.Folded > 0 {
+		fmt.Fprintf(&b, "To keep the request within the %d text fields the data guard reads, Humagen folded %s into notes. The model saw which tools they called, not their results.", MaxFields, count(c.Folded, "earlier tool step", "earlier tool steps"))
+	}
 	if c.Removed+c.Shortened > 0 {
+		if b.Len() > 0 {
+			b.WriteString(" ")
+		}
 		fmt.Fprintf(&b, "To keep the request under %s, Humagen", guardLimit)
 		if c.Removed > 0 {
 			fmt.Fprintf(&b, " removed %s", count(c.Removed, "earlier part", "earlier parts"))
@@ -117,14 +203,24 @@ func count(n int, one, many string) string {
 
 // Stream implements sdktypes.Provider.
 func (f *fitted) Stream(ctx context.Context, req sdktypes.Request) (<-chan sdktypes.Delta, error) {
-	budget := MaxBytes - fitMargin
+	budget := limits{bytes: MaxBytes - fitMargin, fields: math.MaxInt}
+	if share := f.learned(); share != nil {
+		budget.fields = max(share.room(MaxFields-fieldMargin), 1)
+	}
+	asked := ""
+	if f.watch != nil {
+		asked = f.watch.Asked(ctx)
+	}
 	var last fitResult
-	for attempt := 1; ; attempt++ {
-		sent, cut := fitRequest(req, budget)
-		if attempt > 1 && cut.size >= last.size {
+	// Each limit has its own refits: one that folds for fields says
+	// nothing about how far the size is over, nor the other way round.
+	refits := map[Reason]int{}
+	for sends := 0; ; sends++ {
+		sent, cut := fitRequest(req, budget, asked, f.wrote)
+		if sends > 0 && cut.size >= last.size && cut.fields >= last.fields {
 			// The cuts left nothing more to take: sending the same bytes
 			// again would meet the same refusal.
-			return nil, &sizeStop{err: last.err, cut: last.Removed+last.Shortened > 0}
+			return nil, &fitStop{err: last.err, cut: last.shortened()}
 		}
 		out, err := f.Base.Stream(ctx, sent)
 		if err == nil {
@@ -134,31 +230,53 @@ func (f *fitted) Stream(ctx context.Context, req sdktypes.Request) (<-chan sdkty
 				return nil, err
 			}
 			e, failed := first.(sdktypes.ErrorDelta)
-			if !failed || !IsSize(e.Error) {
-				if f.report != nil && cut.Changed() {
-					f.report(ctx, cut.Cut)
+			if !failed || !tooLarge(e.Error) {
+				if f.watch != nil && cut.Changed() {
+					f.watch.Report(ctx, cut.Cut)
 				}
 				return replay(ctx, first, open, out), nil
 			}
 			err = e.Error
 		}
-		if !IsSize(err) {
+		if !tooLarge(err) {
 			return nil, err
 		}
 		cut.err = err
 		var over *Refusal
-		if attempt < fitAttempts && !cut.exhausted && errors.As(err, &over) && over.Size > MaxBytes {
-			// The wire was over by as much as the measured request must
-			// shrink.
-			budget = cut.size - (over.Size - MaxBytes) - fitSlack
-			if budget > 0 {
-				last = cut
+		if errors.As(err, &over) && refits[over.Reason] < fitAttempts-1 {
+			next := budget
+			switch {
+			case over.Reason == ReasonSize && over.Size > MaxBytes && !cut.exhausted:
+				// The wire was over by as much as the measured request
+				// must shrink.
+				next.bytes = cut.size - (over.Size - MaxBytes) - fitSlack
+			case over.Reason == ReasonFields && over.Fields > MaxFields:
+				share := fieldShare{fixed: over.Fields - over.MessageFields, counted: over.MessageFields, measured: cut.fields}
+				f.learn(share)
+				room := share.room(MaxFields - fieldSlack)
+				// The instructions and tool definitions are why only when
+				// they alone leave the conversation no room, or when the
+				// conversation, folded as far as it goes, would fit by
+				// itself. Otherwise the conversation is too large.
+				if room <= 0 || (cut.foldedAll && share.counted <= MaxFields-fieldSlack) {
+					return nil, &fitStop{err: err, cut: cut.shortened(), fixed: share.fixed}
+				}
+				if !cut.foldedAll {
+					next.fields = room
+				}
+			}
+			if next != budget && next.bytes > 0 && next.fields > 0 {
+				refits[over.Reason]++
+				budget, last = next, cut
 				continue
 			}
 		}
-		return nil, &sizeStop{err: err, cut: cut.Removed+cut.Shortened > 0}
+		return nil, &fitStop{err: err, cut: cut.shortened()}
 	}
 }
+
+// limits are the measured size and fields a request is fitted to.
+type limits struct{ bytes, fields int }
 
 // firstDelta waits for the stream's first delta. open is false for a
 // stream that closed without one.
@@ -201,35 +319,45 @@ func drain(in <-chan sdktypes.Delta) {
 	}
 }
 
-// sizeStop is a request still over the limit after it was cut. Its kind is
-// an invalid request, which the Humagen SDK's fallback rule never passes to
+// fitStop is a request still over a limit after it was cut. Its kind is an
+// invalid request, which the Humagen SDK's fallback rule never passes to
 // the next model (fallback.DefaultFallbackOn): that model would be refused
 // the same. Its text is the refusal's, so the person reads the reason.
-type sizeStop struct {
+type fitStop struct {
 	err error
 	cut bool
+	// fixed, when set, is the text fields the request's instructions and
+	// tool definitions take alone, too many for the guard to read with any
+	// conversation.
+	fixed int
 }
 
-func (e *sizeStop) Error() string {
+func (e *fitStop) Error() string {
+	if e.fixed > 0 {
+		return fmt.Sprintf("%s; the agent's instructions and tool definitions alone take %d of them, too many for a project the guard inspects with its model: give the agent fewer tools", e.err, e.fixed)
+	}
 	if e.cut {
-		return e.err.Error() + ", even with older tool results and messages shortened; start a new conversation or ask for less at once"
+		return e.err.Error() + ", even with the conversation shortened; start a new conversation or ask for less at once"
 	}
 	return e.err.Error() + "; start a new conversation or ask for less at once"
 }
 
-func (e *sizeStop) Unwrap() error { return e.err }
+func (e *fitStop) Unwrap() error { return e.err }
 
 // ErrorKind implements sdktypes.KindReporter.
-func (e *sizeStop) ErrorKind() sdktypes.ErrorKind { return sdktypes.ErrorKindInvalidRequest }
+func (e *fitStop) ErrorKind() sdktypes.ErrorKind { return sdktypes.ErrorKindInvalidRequest }
 
 // fitResult says what fitRequest did.
 type fitResult struct {
 	Cut
-	// exhausted is true when the request is still over the budget with
-	// everything that may be cut removed: a lower budget cuts nothing more.
-	exhausted bool
-	// size is the request's measured size as fitted.
-	size int
+	// exhausted is true when the request is still over the size budget
+	// with everything that may be cut removed, and foldedAll when it is
+	// still over the field budget with every step that may be folded
+	// folded: a lower budget changes nothing more.
+	exhausted, foldedAll bool
+	// size is the request's measured size as fitted, and fields the
+	// measured fields of its messages.
+	size, fields int
 	// err is the transport's refusal of the request, once it was sent.
 	err error
 }
@@ -249,18 +377,31 @@ type spot struct {
 	rank      int
 }
 
-// fitRequest is req with its media replaced by notes and, when it measures
-// over budget bytes, cut to fit it (see Fit).
-func fitRequest(req sdktypes.Request, budget int) (sdktypes.Request, fitResult) {
+// fitRequest is req with its media replaced by notes, folded when it
+// counts over the field budget, and cut when it measures over the size
+// budget (see Fit). asked is the person's words in the turn, if known.
+func fitRequest(req sdktypes.Request, budget limits, asked string, wrote func(string) bool) (sdktypes.Request, fitResult) {
 	msgs := req.Messages.All()
 	var res fitResult
 	for i, m := range msgs {
 		msgs[i] = withoutMedia(m, &res.Media)
 	}
+	person := persons(msgs, asked, wrote)
+	fields := messagesFields(msgs)
+	if fields > budget.fields {
+		var notes map[int]bool
+		msgs, person, notes, res.Folded, fields = fold(msgs, person, fields, budget.fields)
+		res.foldedAll = fields > budget.fields
+		// A note is the fitter's own, not the person's.
+		for i := range notes {
+			person[i] = false
+		}
+	}
+	res.fields = fields
 	res.Before = requestSize(msgs, req)
-	need := res.Before - budget
+	need := res.Before - budget.bytes
 	if need > 0 {
-		for _, s := range spots(msgs) {
+		for _, s := range spots(msgs, person) {
 			if need <= 0 {
 				break
 			}
@@ -275,11 +416,159 @@ func fitRequest(req sdktypes.Request, budget int) (sdktypes.Request, fitResult) 
 			}
 		}
 		res.exhausted = need > 0
+		res.fields = messagesFields(msgs)
 	}
-	res.size = budget + need
+	res.size = budget.bytes + need
 	res.After = res.size
 	req.Messages = sdktypes.ForModel(msgs)
 	return req, res
+}
+
+// foldStep is how many older tool steps one pair of notes stands for. A
+// fixed span keeps a folded start of the conversation the same from one
+// request to the next, so a provider's prompt cache still reads it.
+const foldStep = 8
+
+// fold folds the oldest completed tool steps of msgs, foldStep at a time,
+// into a pair of notes until the request counts no more than budget of its
+// fields fields. A step is an assistant message of tool calls and the
+// messages of all their results. A step whose reasoning carries a
+// provider's signature, the step of the newest results, and any message
+// the person wrote are never folded. Each span becomes an assistant note
+// naming its calls and a user note saying their results are left out, so
+// the roles keep their order and no call is left without its result.
+//
+// It returns the messages, the person's messages and the notes by their
+// new index, how many steps were folded, and the fields left.
+func fold(msgs []sdktypes.Message, person map[int]bool, fields, budget int) ([]sdktypes.Message, map[int]bool, map[int]bool, int, int) {
+	newestResults := -1
+	for i, m := range msgs {
+		if slices.ContainsFunc(partsOf(m), isToolResult) {
+			newestResults = i
+		}
+	}
+	type step struct{ from, to int }
+	var steps []step
+	for i := 0; i < len(msgs); i++ {
+		if end, ok := foldable(msgs, person, i); ok && end < newestResults {
+			steps = append(steps, step{i, end})
+			i = end
+		}
+	}
+	// Spans of up to foldStep steps that follow one another, oldest first.
+	var spans [][]step
+	for _, st := range steps {
+		if n := len(spans); n > 0 {
+			last := spans[n-1]
+			if len(last) < foldStep && last[len(last)-1].to+1 == st.from {
+				spans[n-1] = append(last, st)
+				continue
+			}
+		}
+		spans = append(spans, []step{st})
+	}
+	replace := map[int][]sdktypes.Message{}
+	skip := map[int]bool{}
+	folded := 0
+	for _, span := range spans {
+		if fields <= budget {
+			break
+		}
+		from, to := span[0].from, span[len(span)-1].to
+		calls, removed := make([]string, 0, len(span)), 0
+		for i := from; i <= to; i++ {
+			removed += messageFields(msgs[i])
+			if a, ok := msgs[i].(sdktypes.AssistantMessage); ok {
+				for _, p := range a.Parts {
+					if c, ok := p.(sdktypes.ToolCallPart); ok {
+						calls = append(calls, callGist(c))
+					}
+				}
+			}
+			skip[i] = true
+		}
+		notes := []sdktypes.Message{
+			sdktypes.AssistantMsg(sdktypes.Text(fmt.Sprintf("[%s folded here to keep the request within the %d text fields the data guard reads. They called: %s.]", count(len(span), "earlier tool step was", "earlier tool steps were"), MaxFields, strings.Join(calls, "; ")))),
+			sdktypes.UserMsg(sdktypes.Text("[The results of those steps are left out. Call a tool again if you need one.]")),
+		}
+		replace[from] = notes
+		fields -= removed - messageFields(notes[0]) - messageFields(notes[1])
+		folded += len(span)
+	}
+	if folded == 0 {
+		return msgs, person, nil, 0, fields
+	}
+	out := make([]sdktypes.Message, 0, len(msgs))
+	outPerson, notes := map[int]bool{}, map[int]bool{}
+	for i, m := range msgs {
+		if r, ok := replace[i]; ok {
+			for _, n := range r {
+				notes[len(out)] = true
+				out = append(out, n)
+			}
+		}
+		if skip[i] {
+			continue
+		}
+		if person[i] {
+			outPerson[len(out)] = true
+		}
+		out = append(out, m)
+	}
+	return out, outPerson, notes, folded, fields
+}
+
+// foldable reports whether msgs[i] starts a completed tool step that may be
+// folded, and the index of its last message: an assistant message of tool
+// calls without a signed reasoning, then messages holding only the results
+// of all those calls, none of them the person's.
+func foldable(msgs []sdktypes.Message, person map[int]bool, i int) (int, bool) {
+	a, ok := msgs[i].(sdktypes.AssistantMessage)
+	if !ok {
+		return 0, false
+	}
+	open := map[string]bool{}
+	for _, p := range a.Parts {
+		switch v := p.(type) {
+		case sdktypes.ToolCallPart:
+			open[v.ID] = true
+		case sdktypes.ThinkingPart:
+			if v.Signature != "" || v.Redacted {
+				return 0, false
+			}
+		}
+	}
+	if len(open) == 0 {
+		return 0, false
+	}
+	for j := i + 1; j < len(msgs) && len(open) > 0; j++ {
+		parts := partsOf(msgs[j])
+		if person[j] || len(parts) == 0 || !slices.ContainsFunc(parts, isToolResult) {
+			return 0, false
+		}
+		for _, p := range parts {
+			r, ok := p.(sdktypes.ToolResultPart)
+			if !ok || !open[r.CallID] {
+				return 0, false
+			}
+			delete(open, r.CallID)
+		}
+		if len(open) == 0 {
+			return j, true
+		}
+	}
+	return 0, false
+}
+
+// callGist names a folded call for the model: its tool and the start of its
+// arguments, short enough that no gist reads as encoded data.
+func callGist(c sdktypes.ToolCallPart) string {
+	args, _ := json.Marshal(c.Arguments)
+	gist := strings.ToValidUTF8(string(args), "")
+	if len(gist) > 60 {
+		gist = strings.ToValidUTF8(gist[:60], "") + "…"
+	}
+	return c.Name + " " + gist
 }
 
 // Allowances for what a provider's encoding adds to each block and each
@@ -321,16 +610,17 @@ func requestSize(msgs []sdktypes.Message, req sdktypes.Request) int {
 	return n
 }
 
-// spots lists what may be cut, in the order it is cut (see the ranks). The
-// system prompt, the person's first message (the brief) and newest message
-// (the ask), and the model's reasoning are never listed.
-func spots(msgs []sdktypes.Message) []spot {
+// spots lists what may be cut, in the order it is cut (see the ranks).
+// person marks the messages the person wrote (persons). The system
+// prompt, the person's first message (the brief) and newest message (the
+// ask), and the model's reasoning are never listed.
+func spots(msgs []sdktypes.Message, person map[int]bool) []spot {
 	newestResults, brief, ask := -1, -1, -1
 	for i, m := range msgs {
 		if slices.ContainsFunc(partsOf(m), isToolResult) {
 			newestResults = i
 		}
-		if u, ok := m.(sdktypes.UserMessage); ok && slices.ContainsFunc(u.Parts, func(p sdktypes.UserPart) bool { _, ok := p.(sdktypes.TextPart); return ok }) {
+		if person[i] {
 			if brief < 0 {
 				brief = i
 			}
@@ -365,6 +655,56 @@ func spots(msgs []sdktypes.Message) []spot {
 	}
 	slices.SortStableFunc(out, func(a, b spot) int { return a.rank - b.rank })
 	return out
+}
+
+// persons marks the messages the person wrote: by provenance, not by
+// role. When the turn's ask is known, the newest message that holds it is
+// the person's newest, and nothing after it is theirs. A user message the
+// host or the Humagen SDK wrote (wrote) is never theirs: such as a step
+// limit's prompt, an answer-format retry or a stopped turn's note.
+func persons(msgs []sdktypes.Message, asked string, wrote func(string) bool) map[int]bool {
+	out := map[int]bool{}
+	asked = strings.TrimSpace(asked)
+	last := len(msgs) - 1
+	if asked != "" {
+		for i := len(msgs) - 1; i >= 0; i-- {
+			if strings.Contains(userText(msgs[i]), asked) {
+				last = i
+				break
+			}
+		}
+	}
+	for i, m := range msgs[:last+1] {
+		if t := userText(m); t != "" && !wrote(t) {
+			out[i] = true
+		}
+	}
+	return out
+}
+
+// userText is the text a user message holds, empty for any other message.
+func userText(m sdktypes.Message) string {
+	u, ok := m.(sdktypes.UserMessage)
+	if !ok {
+		return ""
+	}
+	var b strings.Builder
+	for _, p := range u.Parts {
+		if t, ok := p.(sdktypes.TextPart); ok {
+			b.WriteString(t.Text)
+		}
+	}
+	return b.String()
+}
+
+// sdkAuthored reports whether text is a user message the Humagen SDK writes
+// itself: agent.DefaultForceFinalPrompt, its retry of an answer in the
+// wrong format (structured.go) and its note of a stopped turn (stop.go).
+func sdkAuthored(text string) bool {
+	text = strings.TrimSpace(text)
+	return text == agent.DefaultForceFinalPrompt ||
+		strings.HasPrefix(text, "Your previous answer was not accepted:") ||
+		strings.HasPrefix(text, "<turn_stopped>")
 }
 
 func isToolResult(p sdktypes.Part) bool { _, ok := p.(sdktypes.ToolResultPart); return ok }
@@ -416,22 +756,50 @@ func shrink(msgs []sdktypes.Message, s spot, need int) (saved int, whole bool) {
 	return saved, whole
 }
 
-// cutText is text kept to about keep bytes as JSON, with a note where it
+// cutText is text kept to at most keep bytes as JSON, with a note where it
 // was cut, or the removed note when too little of it would be left.
 func cutText(text string, keep int, removed string) string {
-	quoted := quotedLen(text)
 	cut := fmt.Sprintf("\n[%%d bytes cut here to keep the request under %s.]", guardLimit)
-	keep -= quotedLen(cut) + 8
-	if keep < minKept || quoted == 0 {
+	keep -= quotedLen(fmt.Sprintf(cut, len(text))) - 2
+	if keep < minKept || quotedLen(text) <= keep {
+		if quotedLen(text) <= keep {
+			return text
+		}
 		return removed
 	}
-	// Escapes make JSON longer than the text: keep the same share of both.
-	n := len(text) * keep / quoted
-	if n >= len(text) {
-		return text
+	n := jsonPrefix(text, keep-2)
+	return text[:n] + fmt.Sprintf(cut, len(text)-n)
+}
+
+// jsonPrefix is the length of the longest start of s, cut on a whole
+// character, that takes at most budget bytes inside a JSON string, each
+// character counted as encoding/json escapes it.
+func jsonPrefix(s string, budget int) int {
+	used := 0
+	for i, r := range s {
+		w := jsonRuneLen(s[i:], r)
+		if used+w > budget {
+			return i
+		}
+		used += w
 	}
-	head := strings.ToValidUTF8(text[:n], "")
-	return head + fmt.Sprintf(cut, len(text)-len(head))
+	return len(s)
+}
+
+// jsonRuneLen is how many bytes encoding/json writes for the character r
+// at the start of s.
+func jsonRuneLen(s string, r rune) int {
+	switch {
+	case r == '"' || r == '\\' || r == '\n' || r == '\r' || r == '\t' || r == '\b' || r == '\f':
+		return 2
+	case r < 0x20 || r == '<' || r == '>' || r == '&' || r == '\u2028' || r == '\u2029':
+		return 6
+	case r == utf8.RuneError:
+		if _, size := utf8.DecodeRuneInString(s); size == 1 {
+			return 6
+		}
+	}
+	return utf8.RuneLen(r)
 }
 
 // maxArgDepth bounds how deep cutArguments looks into a call's arguments.
@@ -493,7 +861,10 @@ func cutArguments(args map[string]any, need int) (map[string]any, bool) {
 			need -= before - after
 		}
 	}
-	if need > 0 {
+	// Strings cut exactly come within a few bytes; only arguments whose
+	// bulk is not strings, such as a long list of numbers, are left over by
+	// more than a part worth keeping, and are replaced whole.
+	if need > minKept {
 		note := map[string]any{"omitted": fmt.Sprintf("[These arguments were removed to keep the request under %s.]", guardLimit)}
 		kept, _ := json.Marshal(out)
 		if instead, _ := json.Marshal(note); len(kept) > len(instead)+minKept {

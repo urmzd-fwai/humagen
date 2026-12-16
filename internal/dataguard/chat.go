@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -88,9 +89,10 @@ func (t chatTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, refused(ReasonUnavailable)
 	}
+	original := body
 	body, err = t.guard.approveChat(r.Context(), raw, body)
 	if err != nil {
-		return nil, withDestination(err, u.Host)
+		return nil, fieldsRefusal(withDestination(err, u.Host), u.Path, original)
 	}
 	if t.scope(r.Context()) != scope {
 		return nil, errNewScope
@@ -136,4 +138,20 @@ func (c *Client) approveChat(ctx context.Context, raw, original []byte) ([]byte,
 	default:
 		return nil, unverified(resp.StatusCode)
 	}
+}
+
+// fieldsRefusal is err said as a refusal for too many text fields, when the
+// guard could not read a request that has more than it reads (MaxFields).
+// The guard gives no reason, and applies the limit only where it runs its
+// model: a project that inspects secrets alone is read at any count, so the
+// count decides only once the guard has refused.
+func fieldsRefusal(err error, path string, body []byte) error {
+	var r *Refusal
+	if !errors.As(err, &r) || r.Reason != ReasonUnreadable {
+		return err
+	}
+	if n, messages := chatFieldParts(path, body); n > MaxFields {
+		return run.NonRetryable(&Refusal{Reason: ReasonFields, Fields: n, MessageFields: messages, Destination: r.Destination})
+	}
+	return err
 }

@@ -11,6 +11,8 @@ var failureReasons = []struct {
 }{
 	// The data guard's reason, in fixed words (internal/dataguard/refusal.go).
 	{regexp.MustCompile(`(?is)\bdata guard:.*(chat request exceeds \d+ bytes|larger than it inspects)`), "The conversation grew past the data guard's 64 KiB limit. Start a new conversation, or ask for less at once."},
+	{regexp.MustCompile(`(?is)\bdata guard:.*instructions and tool definitions alone take \d+ of them`), "The agent's instructions and tools leave the conversation too little room under the data guard's limit in this project. Ask an admin to give it fewer tools."},
+	{regexp.MustCompile(`(?is)\bdata guard:.*separate text fields, more than the \d+ the guard reads`), "The request had more separate parts than the data guard reads at once. Start a new conversation, or ask for less at once."},
 	{regexp.MustCompile(`(?is)\bdata guard:.*the guard's policy refused`), "The data guard's policy kept the request from the model. An admin can check the project's guard policy."},
 	{regexp.MustCompile(`(?is)\bdata guard:.*the guard could not read the request`), "The data guard could not read the request, so it held it back."},
 	{regexp.MustCompile(`(?is)\bdata guard:.*project changed while the guard`), "The conversation's project changed while the data guard was checking the request. Try again."},
