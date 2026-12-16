@@ -71,6 +71,7 @@ Edit the page's `card` in `src/content/site.ts`. `src/lib/og.ts` draws the card 
 ### Refresh the console screens
 
 The [film](public/demo/essay.mp4) and [GIF](public/demo/essay.gif) show two turns in one private Humagen session.
+The 30-second edit adds six captions above the console. It joins two takes, shortens the second wait and revisits the saved conversation.
 The original capture used the console and server at `20103d7d1`. The writing agent had no tool grants.
 A custom loopback adapter passed text to Apple Foundation Models through `SystemLanguageModel.default` and streamed the reply back to Humagen.
 The adapter was specific to the recording. Humagen used its OpenAI-compatible provider interface.

@@ -56,7 +56,7 @@ export const help = { label: "Ask on GitHub", href: `${site.repo}/issues` };
 
 export const hero = {
   title: site.tagline,
-  lede: "Shape your workspace around what matters to you. Choose how agents work together, which data they can use and who runs your models.",
+  lede: "Give each agent a job, choose what it can access and decide where your AI runs. Turn the routines your team relies on into skills you can use again.",
   status: "Open source under Apache 2.0.",
 };
 
@@ -64,19 +64,34 @@ export const hero = {
 export type Link = { label: string; href: string };
 
 export const ownership = {
-  heading: "Decide how the work gets done",
-  body: "Choose a main agent and the tools each agent can use. Pay a provider to run your model or host a compatible server yourself. Check where connected tools send data.",
-  feedback:
-    "Review proposed notes before they enter agent memory. Turn a flagged question into a test by adding your own checks. Reuse a routine as a skill.",
+  heading: "Make the next job easier",
+  choices: [
+    {
+      title: "Keep your instructions with the agent",
+      body: "Essayist already knows to write short paragraphs. Set that preference once in the agent’s instructions. Next time, bring the new material.",
+    },
+    {
+      title: "Give each job the access it needs",
+      body: "Essayist could draft a newsletter without access to a mailing list. You choose which tools to grant and which actions need approval.",
+    },
+    {
+      title: "Choose who processes your data",
+      body: "Pay a provider or run a compatible model server yourself. Check where your connected tools send data, too.",
+    },
+    {
+      title: "Put corrections to work",
+      body: "When an agent repeats a mistake, a reviewer can turn the flagged question into a test. You define what a good answer must include.",
+    },
+  ],
   vision:
-    "We want you to control the whole system, from security rules to code. Our goal is a workspace that improves with you. Turn scattered ideas into skills, spot patterns in traces and propose fixes in your own pull requests. Today, people connect these steps and verify the results.",
+    "Our goal is a workspace you can improve yourself, from security rules to code. Use traces to spot recurring problems, propose fixes in your own pull requests and check later runs. People connect those steps today. Automatic repair remains a goal.",
 };
 
 export const demo = {
-  title: "Give the story a better ending",
-  body: "A library needs a short essay about passing on a skill. Watch Essayist draft it from a few notes, then revise one scene in the same conversation.",
+  title: "From a few notes to a better ending",
+  body: "Pick Essayist, describe a story for the library newsletter and watch the draft take shape. Want a different ending? Ask in the same conversation.",
   setup:
-    "We used fictional notes and a custom adapter to connect Humagen to Apple’s on-device model. This silent recording shows two real prompts and their replies.",
+    "We joined two takes from one chat and shortened the second wait. Actual response times vary. Apple’s on-device model streamed both replies through a custom adapter. The notes are fictional.",
   transcript: [
     {
       speaker: "Editor",
@@ -102,20 +117,20 @@ export const journey = {
   chapters: [
     {
       id: "draft",
-      title: "Read the first draft",
-      body: "The editor asked for a retired tailor, a student and a lesson passed on. The first draft stopped one scene too soon.",
+      title: "Catch what the draft missed",
+      body: "The story was supposed to end with the student teaching someone else. Read the draft as it arrives and check it against your request.",
       alt: "Essayist’s first draft ends with the apprentice ready to teach someone else.",
-      outcome: "The apprentice learned to mend a coat.",
-      caption: "The editor wanted to see the apprentice teach, too.",
+      outcome: "The first draft stops one scene too soon.",
+      caption: "The apprentice is ready to teach. We never see it happen.",
       links: [{ label: "Read the conversation", href: "#transcript" }],
     },
     {
       id: "ending",
-      title: "Change just the last paragraph",
-      body: "“Show the apprentice teaching a child to sew on a button. End with a line of dialogue. Keep it under 50 words.”",
+      title: "Revise one paragraph without starting over",
+      body: "Ask for a child learning to sew on a button. Essayist can use the earlier draft, so you don’t have to paste it again.",
       alt: "The revised ending shows a child learning to sew on a button.",
       outcome: "A new ending in 41 words.",
-      caption: "The child gets the last line. The editor decides whether to use it.",
+      caption: "The child gets the last line. Both versions stay in the conversation for you to compare.",
       links: [{ label: "See what you control", href: "#workspace" }],
     },
   ],
