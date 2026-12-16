@@ -187,7 +187,7 @@ spec:
 
   execution:
     workspace: ""           # agents' files. Empty is the user cache directory
-    concurrency: 4          # a run that calls another agent waits in one place while it runs in another
+    concurrency: 4          # a run that calls other agents waits in one place, however many it asks at once, while they run in others
     max_depth: 4            # 1 to 7: a deeper call would pass the bus's hop limit of 8
     max_fan_out: 16
     ledger_retention: 90d   # how long the run ledger keeps a run after it ended. Left out: 90d. off keeps every run. At least 7d; see Run ledger retention

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -60,12 +61,77 @@ const defaultConcurrency = 4
 // ErrBusy reports that no place is free for another run to wait in.
 var ErrBusy = errors.New("platform: too many runs are waiting on other runs")
 
+// busy is the refusal of a call to agent when no place is free. It says the
+// refusal passes, so a model asks again later or goes on without the
+// answer instead of failing its run.
+func busy(agent string) error {
+	return fmt.Errorf("%w, so %s cannot be asked right now. This passes as those runs finish: ask again after your other calls answer, or go on without %s and say so", ErrBusy, agent, agent)
+}
+
 // slots is how many runs execute at once.
 func (p *Platform) slots() int {
 	if p.cfg.Concurrency > 0 {
 		return p.cfg.Concurrency
 	}
 	return defaultConcurrency
+}
+
+// waitPlaces are the places of the runs on this process that wait on runs
+// they called. A run waiting holds the execution slot it runs in, so the
+// last slot is never given to a waiter: there is always one for work that
+// answers somebody. A place is a run's, not a call's. A run that calls
+// several agents at once holds one slot however many it waits on, so its
+// calls share its place: a reviewer that asks four specialists in parallel
+// takes one place, not four.
+type waitPlaces struct {
+	mu    sync.Mutex
+	held  map[string]int
+	total int
+	// own numbers the places taken with no run to share them.
+	own int
+}
+
+// take gives the run named key a place among slots, or shares the one it
+// holds. An empty key is a place of its own. It returns the release, which
+// is safe to call more than once, and false when no place is free.
+func (w *waitPlaces) take(key string, slots int) (func(), bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.held == nil {
+		w.held = map[string]int{}
+	}
+	if key == "" {
+		w.own++
+		key = "\x00own-" + strconv.Itoa(w.own)
+	}
+	if w.held[key] == 0 {
+		if w.total+1 >= slots {
+			return nil, false
+		}
+		w.total++
+	}
+	w.held[key]++
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			if w.held[key]--; w.held[key] <= 0 {
+				delete(w.held, key)
+				w.total--
+			}
+		})
+	}, true
+}
+
+// waitFor takes a place for a run that is about to wait on a run it called
+// (waitPlaces.take).
+func (p *Platform) waitFor(tenant, run string) (func(), bool) {
+	key := ""
+	if run != "" {
+		key = tenant + "\x00" + run
+	}
+	return p.waiting.take(key, p.slots())
 }
 
 // callKey names a call so that making it again joins the run it started. A
@@ -101,20 +167,19 @@ func (p *Platform) attach(ctx context.Context, parent runtime.Request, target, t
 
 func (p *Platform) waitForCall(ctx context.Context, parent runtime.Request, req call.Request, tool string, report func(event.Action) error) (string, error) {
 	// Keep one execution slot for work that can answer waiting callers.
-	if int(p.waiting.Add(1)) >= p.slots() {
-		p.waiting.Add(-1)
-		return "", fmt.Errorf("%w, so %s cannot be asked right now", ErrBusy, req.Agent)
+	release, ok := p.waitFor(parent.Tenant, parent.RunID)
+	if !ok {
+		return "", busy(req.Agent)
 	}
 	// The place is given back once the run has ended, before its usage is
 	// rolled up: waiting on the ledger is not waiting on a run.
-	var release sync.Once
-	defer release.Do(func() { p.waiting.Add(-1) })
+	defer release()
 
 	child, err := p.launchAttachedCall(ctx, parent, req, tool, report)
 	if err != nil {
 		return "", err
 	}
-	return p.awaitAttachedCall(ctx, parent, child, func() { release.Do(func() { p.waiting.Add(-1) }) })
+	return p.awaitAttachedCall(ctx, parent, child, release)
 }
 
 func (p *Platform) launchAttachedCall(ctx context.Context, parent runtime.Request, req call.Request, tool string, report func(event.Action) error) (runs.Run, error) {

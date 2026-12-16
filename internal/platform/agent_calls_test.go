@@ -195,6 +195,31 @@ func TestARunWithASessionIsOfferedOneWayToCallAnAgent(t *testing.T) {
 	}
 }
 
+// A model that reads a session that is not there is told which ID failed
+// and how to read a session without guessing one, so it does not try ID
+// after ID until its step limit.
+func TestReadingAMissingSessionNamesTheIDAndHowToGetOne(t *testing.T) {
+	const guessed = "s_0123456789abcdef0123456789abcdef"
+	c := &cast{says: map[string][][]sdktypes.Delta{
+		"lead": {agenttest.ToolCallResponse("read", "session_read", map[string]any{"session": guessed}), say("That session is not there.")},
+	}}
+	p := stage(t, c, platform.Config{Limits: call.Limits{MaxDepth: 2, MaxFanOut: 4}})
+	root, err := p.StartSession(t.Context(), admin, platform.SessionInput{Project: "~", Agent: "lead", Text: "Read the earlier session"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	await(t, p, sessionRun(t, root).ID, runs.Completed)
+	sent := c.requests("lead")
+	if len(sent) < 2 {
+		t.Fatalf("lead's model was sent %d requests", len(sent))
+	}
+	for _, want := range []string{"session: not found", `no session has the ID "` + guessed + `"`, "leave the ID out to read your own session", "Do not guess an ID"} {
+		if !strings.Contains(sent[1], want) {
+			t.Fatalf("the tool result does not say %q: %s", want, sent[1])
+		}
+	}
+}
+
 // When the action policy asks about calling agents, a call the platform
 // makes for a mention waits for a person as the same call made by the model
 // does: the root parks on one approval per call, through the wrapper every

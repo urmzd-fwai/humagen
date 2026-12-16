@@ -77,7 +77,11 @@ A saved revision is not rewritten: it keeps loading as it is, and is read this
 way each time it runs. The runtime's own calling verbs (`session_call`,
 `session_listen`, `session_status`) and per-agent `tag_<agent>` tools are not
 offered to any run. `session_read` and `session_link` are still offered to a
-run with a session: they read and cite another session, and call nothing.
+run with a session: they read and cite another session, and call nothing. A
+session that is not there is reported with the ID the model gave and how to
+read one without guessing: use an ID a link or a tool's answer gave, or leave
+the ID out to read its own session (`agentSessions` in
+`internal/platform/session_verbs.go`).
 
 The tool has one definition, in the system tool registry
 ([agent operations](agent-operations.md#tool-declarations)): its description,
