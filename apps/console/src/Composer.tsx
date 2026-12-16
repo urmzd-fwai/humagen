@@ -108,7 +108,7 @@ const SEND_UP = "M12 19V5m-6 6 6-6 6 6";
 const MIC =
   "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3";
 
-const tool = `${composerIconControl} mb-0.5 pointer-coarse:mb-0 text-aui-muted hover:text-aui-fg disabled:opacity-40`;
+const tool = `${composerIconControl} text-aui-muted hover:text-aui-fg disabled:opacity-40`;
 
 /**
  * What to put in the box: text that replaces the draft or goes ahead of it,
@@ -882,7 +882,7 @@ export function Composer({
           e.preventDefault();
           send(false);
         }}
-        className="humagen-composer relative flex flex-col gap-1 rounded-[1.25rem] border border-aui-border bg-aui-surface p-1.5 transition-colors focus-within:border-aui-fg motion-reduce:transition-none"
+        className="humagen-composer relative flex flex-col gap-1 rounded-[1.25rem] border border-aui-border bg-aui-surface px-1.5 py-1 transition-colors focus-within:border-aui-fg motion-reduce:transition-none"
       >
         {mic && (
           <LazyFrame fallback={null} instead={null} resetKey={lit}>
@@ -1143,12 +1143,8 @@ export function Composer({
             {kept || note}
           </output>
         )}
-        {/*
-          One row: + on the left, the words, and on the right two plain icon
-          buttons of equal weight, Send (or Stop while anything runs) and the
-          microphone. The row grows upward with the words; the buttons stay
-          on its last line. Both are always there: talk or type at any time.
-        */}
+        {/* Draft input and live conversation have distinct capability gates.
+            Send becomes Stop while a run is active. */}
         <div className="humagen-composer-row flex items-center gap-1">
           <input
             ref={picker}
@@ -1204,7 +1200,8 @@ export function Composer({
             placeholder={
               mentioned.length > 0
                 ? `Message ${mentioned.map((name) => `@${name}`).join(", ")}`
-                : emptyText || placeholder || defaultCopy.chat.placeholder
+                : emptyText ||
+                  (queue.running ? "Queue a reply" : placeholder || defaultCopy.chat.placeholder)
             }
             onChange={(e) => {
               change(e.target.value);
@@ -1245,6 +1242,7 @@ export function Composer({
             <button
               type="button"
               className={tool}
+              data-layer="live-voice"
               aria-label={defaultCopy.liveVoice.open}
               title={defaultCopy.liveVoice.open}
               onClick={() => onLiveVoice(canDictate ? dictate : undefined)}
@@ -1261,7 +1259,13 @@ export function Composer({
               className={`${tool} humagen-composer-mic ${listening || recording ? "bg-aui-accent-soft text-aui-accent hover:bg-aui-accent-soft hover:text-aui-accent" : ""}`}
               aria-label={micLabel}
               aria-pressed={listening || recording}
-              title={micLabel}
+              title={
+                listening || recording
+                  ? micLabel
+                  : records
+                    ? "Record a voice note for this draft"
+                    : "Dictate into this draft"
+              }
               disabled={transcribing}
               onClick={dictate}
             >

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { emptyTurn, type Task } from "@humagen/core";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ActiveRuns } from "./ActiveRuns.tsx";
 import type { Run } from "./adapter.ts";
 import type { TraceNode } from "./api.ts";
 import { stubEventSource, stubFetch } from "./dom.ts";
+import { RunSteps } from "./RunSteps.tsx";
 
 const at = "2026-12-04T10:00:00Z";
 
@@ -164,5 +166,55 @@ test("a Stop the server refuses says why on the list", async () => {
     cleanup();
     restoreEvents();
     net.restore();
+  }
+});
+
+test("steps reflect observed calls, separate requests from starts and keep arguments out", () => {
+  const skill: Task = {
+    id: "s",
+    title: "Use skill",
+    tool: "use_skill",
+    input: JSON.stringify({ name: "plain-language", task: "private draft" }),
+    status: "complete",
+  };
+  const helper: Task = {
+    id: "a",
+    title: "editor",
+    subagent: { name: "editor" },
+    status: "in_progress",
+  };
+  const turn = emptyTurn("r", { name: "writer" });
+  const draw = (tasks: Task[], status: typeof turn.status = "working") => (
+    <RunSteps turn={{ ...turn, tasks, status }} />
+  );
+  const view = render(draw([]));
+  try {
+    assert.equal(view.container.childElementCount, 0);
+    view.rerender(draw([skill, helper]));
+    const line = () => view.container.querySelector("summary")?.textContent ?? "";
+    assert.match(line(), /Requested/);
+    assert.match(view.container.textContent ?? "", /plain-language/);
+    assert.doesNotMatch(view.container.textContent ?? "", /private draft/);
+    view.rerender(draw([skill, { ...helper, subagent: { name: "editor", runId: "child" } }]));
+    assert.match(line(), /Started/);
+    view.rerender(draw([skill, helper], "stopped"));
+    assert.match(line(), /No result/);
+    for (const [status, text] of [
+      ["waiting", "Waiting"],
+      ["error", "Failed"],
+      ["denied", "Denied"],
+      ["complete", "Call returned"],
+    ] as const) {
+      view.rerender(
+        draw([
+          { ...skill, input: "{" },
+          { ...helper, status },
+        ]),
+      );
+      assert.ok(line().includes(text));
+      assert.doesNotMatch(view.container.textContent ?? "", /plain-language/);
+    }
+  } finally {
+    cleanup();
   }
 });
