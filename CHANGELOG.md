@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.307.0 -->
+## 0.307.0 (2026-12-16)
+
+### Features
+
+- **settings**: let Personal projects use their owners' connected accounts (#945) ([18dd45c](https://github.com/urmzd/humagen/commit/18dd45c472c589afb248de4500d05c691d1dc260))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.306.2...v0.307.0)
+
+
 <!-- sr:release 0.306.2 -->
 ## 0.306.2 (2026-12-16)
 
