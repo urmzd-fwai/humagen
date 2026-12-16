@@ -32,7 +32,7 @@ Without a checkout, run the published bundle. Set the same variables as [`.envrc
 npx humagen-slack
 ```
 
-`humagen-slack` on npm is the file the `humagen` binary carries: one bundle with no dependencies, at the server's version. It needs Node.js 22 or later.
+`humagen-slack` on npm is the file the `humagen` binary carries: one bundle with no dependencies, at the server's version. It needs Node.js 22.21 or a later 22, or 24.5 or later. On those versions both the Socket Mode connection and the app's Web API calls take the proxy that `NODE_USE_ENV_PROXY` names. On 24.0 to 24.4 the Web API calls take it, but the connection goes to Slack directly. Before 22.21, neither takes it.
 
 ## What it does
 

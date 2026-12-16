@@ -47,8 +47,9 @@ app; `make release-build` builds one that carries both.
 
 The Slack app is in the binary too, bundled into one JavaScript file. When a
 workspace turns on `surfaces.slack`, the server writes it to your cache
-directory and runs it, so the only other thing it needs is Node.js 22 or newer
-on `PATH`.
+directory and runs it, so the only other thing it needs is Node.js on `PATH`:
+22.21 or a later 22, or 24.5 or later. Earlier versions do not send its Slack
+connection through a proxy that `NODE_USE_ENV_PROXY` names.
 
 ### Sandbox tools on macOS and Linux
 
