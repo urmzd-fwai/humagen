@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.306.2 -->
+## 0.306.2 (2026-12-16)
+
+### Bug Fixes
+
+- **site**: keep the hero visible and show how to build an agent around team rules (#944) ([67cca55](https://github.com/urmzd/humagen/commit/67cca5531e77fac63ed02552066d2a9437d64e8d))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.306.1...v0.306.2)
+
+
 <!-- sr:release 0.306.1 -->
 ## 0.306.1 (2026-12-16)
 
