@@ -1216,6 +1216,33 @@ body {
     [data-layer="composer-placeholder-notice"] { display: none; }
   }
 }
+/* Size the jump control's space against the conversation, including when
+   Details narrows it. Keep the scrollbar and keyboard focus ring clear. */
+[data-docked] { container: conversation / inline-size; }
+@container conversation (width >= 48rem) {
+  /* The message column already has 1rem of padding on each side. Keep
+     these gutters stable so scrolling never rewraps the transcript. */
+  [data-docked] > [role="log"] { padding-inline: 2rem; }
+  [data-docked] > [data-layer="composer-dock"] > [data-layer="composer-fade"] { height: 0.5rem; }
+  [data-docked] > div > [data-layer="thread-jump"] {
+    left: auto;
+    /* Stay beside the column even on a very wide monitor. */
+    right: max(
+      calc(var(--aui-thread-gutter, 0px) + 0.5rem),
+      calc((100% + var(--aui-thread-gutter, 0px) - var(--container-4xl)) / 2 - 1.5rem)
+    );
+    translate: none;
+  }
+}
+@container conversation (width < 48rem) {
+  /* Trade the floating dock's end padding for a shorter viewport.
+     The button has 0.5rem of clearance above and below it. */
+  [data-docked] > [data-jump] {
+    margin-bottom: calc(var(--aui-thread-dock-h, 0px) + 3rem);
+  }
+  [data-docked] > [data-jump] > .aui-thread-turns { padding-bottom: 0; }
+}
+
 .humagen-composer-bar { flex-wrap: wrap; }
 .humagen-composer-input { min-width: 0; }
 .humagen-composer-submit {

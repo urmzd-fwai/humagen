@@ -19,6 +19,8 @@ export interface TextRun {
   boxes: Box[];
   /** Inside the page's main column, where text must never overlap. */
   main: boolean;
+  /** A line inside the scrolling thread, including its inline controls. */
+  transcript?: boolean;
   /**
    * The layer it is drawn in: "" for the page, or the name of the floating
    * piece it is in (`data-layer`), such as a menu or a list that opens over
@@ -45,6 +47,7 @@ export interface Control {
   navigationDrawer?: { bounds: Box; hitbox: Box };
   /** A control on the page itself, outside a floating surface. */
   pageControl?: boolean;
+  threadJump?: boolean;
   /** A field a person types into: its text size, which below 16px makes Safari zoom on focus. */
   font?: number;
 }
@@ -137,6 +140,18 @@ export function judge(s: Snapshot, rules: Rules): Problem[] {
     }
   }
   for (const c of s.controls) {
+    if (c.threadJump) {
+      for (const t of s.texts) {
+        if (!t.transcript) continue;
+        if (
+          t.boxes.some((line) => {
+            const { w, h } = overlap(c.box, line);
+            return w > SLACK && h > SLACK;
+          })
+        )
+          problems.push({ check: "overlap", detail: `Jump to latest covers "${t.text}"` });
+      }
+    }
     if (s.drawerButton && c.pageControl) {
       const shared = overlap(s.drawerButton, c.box);
       if (shared.w > SLACK && shared.h > SLACK) {
@@ -252,6 +267,9 @@ export function collect(): Snapshot {
       text: value.slice(0, 48),
       boxes,
       main: Boolean(main?.contains(parent)),
+      ...(parent.closest(".aui-thread-turns") && !parent.closest(FLOATING)
+        ? { transcript: true }
+        : {}),
       // A menu, dialog, listbox or tooltip floats over the page on purpose: its
       // text is checked against its own lines, not against the page under it.
       layer:
@@ -420,6 +438,9 @@ export function collect(): Snapshot {
       size: { width: whole.width, height: whole.height },
       inline,
       ...(!opensDrawer && main?.contains(el) && !el.closest(FLOATING) ? { pageControl: true } : {}),
+      ...(el.matches('[data-docked] > div > [data-layer="thread-jump"]')
+        ? { threadJump: true }
+        : {}),
       ...(navigationBackdrop ? { navigationBackdrop: true } : {}),
       ...(navigationDrawer ? { navigationDrawer } : {}),
       ...(typed ? { font: Number.parseFloat(st.fontSize) } : {}),
