@@ -1,6 +1,6 @@
 {
   "name": "@humagen/slackhost",
-  "version": "0.305.2",
+  "version": "0.305.3",
   "private": true,
   "type": "module",
   "description": "The Slack host loop: a Web API client and one turn kept in step with Slack (reactions, session status, native streaming, overflow), shared by every Slack app built on humagen.",

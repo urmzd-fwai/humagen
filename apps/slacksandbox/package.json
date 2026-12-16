@@ -1,6 +1,6 @@
 {
   "name": "@humagen/slacksandbox",
-  "version": "0.305.2",
+  "version": "0.305.3",
   "private": true,
   "type": "module",
   "description": "Real-Slack test bench: app manifest generator, fixture poster, live streaming, and an interactive Socket Mode handler.",

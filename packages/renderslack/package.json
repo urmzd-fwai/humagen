@@ -1,6 +1,6 @@
 {
   "name": "@humagen/renderslack",
-  "version": "0.305.2",
+  "version": "0.305.3",
   "private": true,
   "type": "module",
   "description": "Render humagen components to Slack Block Kit JSON via a custom React reconciler.",

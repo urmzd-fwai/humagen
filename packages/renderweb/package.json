@@ -1,6 +1,6 @@
 {
   "name": "@humagen/renderweb",
-  "version": "0.305.2",
+  "version": "0.305.3",
   "private": true,
   "type": "module",
   "description": "DOM implementations of the humagen primitives, plus theme tokens.",

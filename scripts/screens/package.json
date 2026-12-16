@@ -1,6 +1,6 @@
 {
   "name": "@humagen/screens",
-  "version": "0.305.2",
+  "version": "0.305.3",
   "private": true,
   "type": "module",
   "description": "Captures every console screen at phone and desktop width and fails on a broken layout.",

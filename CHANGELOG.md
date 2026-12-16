@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.305.3 -->
+## 0.305.3 (2026-12-16)
+
+### Bug Fixes
+
+- **console**: hide a lone usage meter while a phone keyboard is open (#940) ([9c354bb](https://github.com/urmzd/humagen/commit/9c354bbed92cafafcf773849728d2fa4d55288c2))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.305.2...v0.305.3)
+
+
 <!-- sr:release 0.305.2 -->
 ## 0.305.2 (2026-12-16)
 

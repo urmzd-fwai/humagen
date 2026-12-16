@@ -1,6 +1,6 @@
 {
   "name": "@humagen/primitives",
-  "version": "0.305.2",
+  "version": "0.305.3",
   "private": true,
   "type": "module",
   "description": "The primitive contract every humagen renderer implements, plus surface context.",

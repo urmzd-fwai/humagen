@@ -2,7 +2,7 @@
   "name": "humagen",
   "private": true,
   "type": "module",
-  "version": "0.305.2",
+  "version": "0.305.3",
   "packageManager": "pnpm@11.6.0",
   "scripts": {
     "build": "turbo run build",
