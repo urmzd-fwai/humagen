@@ -5,7 +5,9 @@ package slackmanifest
 
 import (
 	"fmt"
+	"slices"
 
+	"github.com/urmzd/humagen/pkg/connectionauth"
 	"github.com/urmzd/humagen/pkg/spec"
 )
 
@@ -124,12 +126,27 @@ type Copy struct {
 	// scopes the link signs in with (LinkUserScopes). Empty, it asks for
 	// neither.
 	RedirectURL string
+	// MCP turns on Slack's MCP server (https://mcp.slack.com/mcp) for the
+	// app, settings.is_mcp_enabled, which is the switch under Agents in the
+	// app's settings, and adds the user scopes the slack-mcp connection asks
+	// for (MCPUserScopes). A person then connects Slack tools through this
+	// app's OAuth client. The connection returns to RedirectURL, so it is
+	// used with one. Off, the manifest asks for neither, and a push turns
+	// off a switch someone turned on by hand.
+	MCP bool
 }
 
 // LinkUserScopes are the user scopes "Sign in with Slack" asks for when a
 // person links their Slack account (platform.SlackAccount): who they are,
 // and nothing they can read or do.
 var LinkUserScopes = []string{"openid", "profile"}
+
+// MCPUserScopes are the user scopes the slack-mcp connection asks for
+// (connectionauth.SlackMCPProvider): searching and reading public channels,
+// and posting a message the person approves. Slack's MCP server checks each
+// tool's scopes on the person's user token
+// (https://docs.slack.dev/ai/slack-mcp-server/).
+func MCPUserScopes() []string { return connectionauth.SlackMCPProvider().Scopes }
 
 func Build(name string, c Copy) Manifest {
 	var m Manifest
@@ -169,6 +186,14 @@ func Build(name string, c Copy) Manifest {
 	if c.RedirectURL != "" {
 		m.OAuth.RedirectURLs = []string{c.RedirectURL}
 		m.OAuth.Scopes.User = append([]string(nil), LinkUserScopes...)
+	}
+	if c.MCP {
+		m.Settings.MCP = true
+		for _, scope := range MCPUserScopes() {
+			if !slices.Contains(m.OAuth.Scopes.User, scope) {
+				m.OAuth.Scopes.User = append(m.OAuth.Scopes.User, scope)
+			}
+		}
 	}
 	m.Settings.Events.Bot = []string{"agent_session_stopped", "app_home_opened", "app_mention", "assistant_thread_started", "message.channels", "message.groups", "message.im", "message.mpim", "reaction_added"}
 	m.Settings.Interactivity.Enabled = true
