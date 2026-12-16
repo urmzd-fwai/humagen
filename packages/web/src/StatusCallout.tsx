@@ -95,7 +95,9 @@ export function StatusCallout({
         <div
           data-callout-actions=""
           data-aui-block-id={blockId}
-          className={cn("flex min-w-0 flex-wrap items-center gap-2", !compact && "pt-1")}
+          // Compact, the actions join the callout's own row: a problem a host adds
+          // (basis-full) then takes a line of its own under them, not inside them.
+          className={compact ? "contents" : "flex min-w-0 flex-wrap items-center gap-2 pt-1"}
         >
           {actions}
         </div>
