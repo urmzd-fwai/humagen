@@ -413,7 +413,7 @@ body:has(.landing) footer {
 }
 
 .landing-lede {
-  max-width: 38ch;
+  max-width: 46ch;
 }
 
 .landing-copy p {
@@ -536,7 +536,8 @@ body:has(.landing) .site-header a:focus-visible,
   }
 
   .landing-chapter-inner {
-    grid-template-columns: minmax(12rem, 2fr) minmax(0, 5fr);
+    max-width: 75rem;
+    grid-template-columns: minmax(14rem, 3fr) minmax(0, 5fr);
     column-gap: clamp(2.5rem, 5vw, 4.75rem);
   }
 
@@ -636,3 +637,75 @@ html:has(.tour-viewer[open]) { overflow: hidden; }
   color: var(--aui-muted);
 }
 .tour-zoom:is(:hover, :focus-visible) .tour-expand { color: var(--aui-fg); }
+
+/* Keep the recorded conversation close to its original CSS pixel size. */
+.essay-player {
+  position: relative;
+  inline-size: min(100%, 46rem, 78svh);
+}
+
+.essay-player button {
+  position: absolute;
+  inset: auto 50% 30% auto;
+  transform: translateX(50%);
+}
+
+.essay-player button[hidden] { display: none; }
+
+.essay-film {
+  display: block;
+  inline-size: 100%;
+  height: auto;
+  border-radius: var(--radius-aui-lg);
+  border: 1px solid var(--aui-border);
+}
+
+.landing-figure .tour-zoom {
+  inline-size: min(100%, 48rem);
+}
+
+.landing-frame {
+  padding: clamp(0.75rem, 1.5vw, 1.5rem);
+}
+
+.landing-frame img {
+  inline-size: 100%;
+}
+
+.workspace-guide, .demo-transcript {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 62ch;
+  font-size: 1.125rem;
+  line-height: 1.6;
+}
+
+.workspace-guide h3, .demo-transcript h3 {
+  font-weight: 600;
+}
+
+.demo-transcript {
+  margin-inline: auto;
+  padding: 3rem 1.25rem 5rem;
+  scroll-snap-align: start;
+}
+
+.demo-transcript h2 {
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+
+.demo-transcript p {
+  white-space: pre-line;
+  margin-block-start: 0.5rem;
+}
+
+@media (min-width: 48rem) {
+  .landing-figure {
+    justify-items: center;
+  }
+  .landing-figure figcaption {
+    inline-size: min(100%, 65ch);
+  }
+}
