@@ -98,12 +98,16 @@ const chapters = journey.chapters.map((chapter) => ({
     <section id="workspace" aria-labelledby="workspace-title">
       <h2 id="workspace-title">{ownership.heading}</h2>
       <div class="workspace-guide">
-        {ownership.choices.map(({ title, body }) => (
-          <div><h3>{title}</h3><p>{body}</p></div>
+        {ownership.choices.map(({ icon, title, body }) => (
+          <article>
+            <Icon name={icon} size={24} />
+            <h3>{title}</h3>
+            <p>{body}</p>
+          </article>
         ))}
       </div>
       <p class="workspace-vision">{ownership.vision}</p>
-      <a class="site-link" href={docs.href}>Set up your workspace</a>
+      <a class={primaryButton} href={docs.href}>Set up your workspace <Icon name="chevron" /></a>
     </section>
   </div>
   <dialog class="tour-viewer demo-player" aria-labelledby="demo-title">
