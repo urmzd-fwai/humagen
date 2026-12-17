@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.311.1 -->
+## 0.311.1 (2026-12-17)
+
+### Bug Fixes
+
+- protect private coordination, drafts and conversation cursors (#954) ([73aab22](https://github.com/urmzd/humagen/commit/73aab22f804884ce626e297b5969b69373b9e10f))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.311.0...v0.311.1)
+
+
 <!-- sr:release 0.311.0 -->
 ## 0.311.0 (2026-12-17)
 
