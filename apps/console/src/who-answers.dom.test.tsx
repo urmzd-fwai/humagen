@@ -767,6 +767,63 @@ test("a handoff sent before the person moved to another tab keeps its outcome an
   assert.ok(within(section()).getByRole("button", { name: words.handBackTo("Lead") }));
   assert.equal(handOff(), null, "the question went with the answer");
   assert.equal(posts().length, 1);
+  assert.notEqual(
+    document.activeElement,
+    within(section()).getByRole("button", { name: words.handOffLabel }),
+    "a tab opened after the answer does not take focus for it",
+  );
+});
+
+test("a handoff answered on a tab opened again while it was sent takes focus to Hand Off", async () => {
+  current();
+  restoreEvents = stubEventSource();
+  const read = roomSession();
+  const answer = held();
+  net = stubFetch({
+    "GET /api/v1/sessions/s_1": () => read,
+    "GET /api/v1/projects/~/agents": () => ({
+      available: { all: true, names: agents.map((a) => a.name) },
+      homes: [],
+      default_resolved: null,
+    }),
+    "POST /api/v1/sessions/s_1/handoff": () => answer.promise,
+  });
+  const at = (view: { panel: "details"; bench?: "changes" }) => (
+    <ThreadRoom
+      id="s_1"
+      me="ana"
+      initial={sessionPage(read)}
+      agents={revisions}
+      projects={tree}
+      root={null}
+      workspaceName="Acme"
+      canRun
+      view={view}
+      onView={() => {}}
+      onOpenChannel={() => {}}
+      onOpenThread={() => {}}
+      onChanged={() => {}}
+      tick={0}
+    />
+  );
+  const shown = render(at({ panel: "details" }));
+  const section = () => screen.getByRole("region", { name: coordination.title });
+  const trigger = () => within(section()).getByRole("button", { name: words.handOffLabel });
+  await waitFor(() => assert.equal(trigger().getAttribute("aria-disabled"), null));
+  open();
+  pick("helper");
+  fireEvent.click(handOff() as HTMLElement);
+  await waitFor(() => assert.equal(posts().length, 1));
+  shown.rerender(at({ panel: "details", bench: "changes" }));
+  shown.rerender(at({ panel: "details" }));
+  // Back on Details while it is sent: a keyboard user reaches the aria-disabled Hand Off.
+  await waitFor(() => assert.equal(handOff()?.getAttribute("aria-disabled"), "true"));
+  (handOff() as HTMLElement).focus();
+  answer.answer({ ...session("helper", "lead"), thread: read.thread });
+  await waitFor(() => assert.equal(handOff(), null));
+  await waitFor(() =>
+    assert.equal(document.activeElement, trigger(), "focus goes to Hand Off, not the page"),
+  );
 });
 
 test("a handoff in the transcript is one quiet line naming who handed it and to whom", () => {

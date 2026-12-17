@@ -136,7 +136,17 @@ export interface HandoffState {
    * else's handoff landed in its place.
    */
   done?: { to: string; back?: string; elsewhere?: boolean };
+  /**
+   * Where focus goes once an answer is drawn, for whichever Details tab shows
+   * it: the request may have been sent from a tab since left and opened again.
+   * `at` orders it after that tab opened, so a tab opened after the answer
+   * does not take focus for a request it never showed.
+   */
+  focus?: { to: "trigger" | "keep"; at: number };
 }
+
+/** Orders a tab's opening and an answer's focus: see `HandoffState.focus`. */
+let focusOrder = 0;
 
 /**
  * Hands a session to another agent from now on, without changing the
@@ -182,6 +192,7 @@ export function SessionHandoff({
 }) {
   const own = useState<HandoffState>({});
   const [state, setState] = kept ?? own;
+  const [opened] = useState(() => ++focusOrder);
   const { asking, busy, problem, backProblem, done } = state;
   const set = (next: HandoffState) => setState((was) => ({ ...was, ...next }));
   const box = useRef<HTMLDivElement>(null);
@@ -244,7 +255,15 @@ export function SessionHandoff({
       rereading.current = agents === null ? "reading" : undefined;
       if (menu && document.activeElement !== menu) menu.focus();
     }
-    const want = focusNext.current;
+    // An answer's focus, set by whichever tab sent it, is taken once: by this
+    // tab if it was open when the answer came and focus was in the handoff,
+    // or went with what the answer removed.
+    const answered = state.focus;
+    if (answered) setState((was) => (was.focus === answered ? { ...was, focus: undefined } : was));
+    const at = document.activeElement;
+    const held = !at || at === document.body || !at.isConnected || box.current?.contains(at);
+    const want =
+      focusNext.current ?? (answered && answered.at > opened && held ? answered.to : null);
     if (!want) return;
     focusNext.current = null;
     const trigger = menu ?? backButton.current;
@@ -267,15 +286,18 @@ export function SessionHandoff({
         now === to
           ? { to, back: kind === "off" ? handedFrom(page, to) : undefined }
           : { to: now, elsewhere: true },
+      focus: { to: "trigger", at: ++focusOrder },
     });
-    focusNext.current = "trigger";
   };
 
   const fail = (kind: "off" | "back", text: string, retry: boolean) => {
     if (kind === "off") {
-      set({ busy: undefined, problem: { text, retry } });
       // Retrying cannot help a refusal: the way on is Keep It.
-      if (!retry) focusNext.current = "keep";
+      set({
+        busy: undefined,
+        problem: { text, retry },
+        ...(retry ? {} : { focus: { to: "keep" as const, at: ++focusOrder } }),
+      });
       return;
     }
     if (retry) {
@@ -287,8 +309,8 @@ export function SessionHandoff({
       busy: undefined,
       backProblem: { text, retry },
       done: was.done && { to: was.done.to },
+      focus: { to: "trigger", at: ++focusOrder },
     }));
-    focusNext.current = "trigger";
   };
 
   const send = (to: string, kind: "off" | "back") => {
