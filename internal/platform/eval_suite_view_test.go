@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	sdktypes "github.com/urmzd/humagen-sdk/agent/types"
+	evaltrace "github.com/urmzd/humagen-sdk/eval/trace"
 	"github.com/urmzd/humagen-sdk/orchestration/event"
 	"github.com/urmzd/humagen/internal/wire"
 	"github.com/urmzd/humagen/pkg/auth"
@@ -228,5 +230,38 @@ func finishEvalHistory(t *testing.T, p *Platform, suite evals.Suite, output stri
 	run.Finish([]evals.Result{{CaseID: "case", Output: output, Passed: true}}, nil, time.Now())
 	if err := p.Evals.Save("acme", run); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestEvalSuiteToolCatalogRoundtripRejectsClientSnapshots(t *testing.T) {
+	p, err := New(Config{Workspace: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Close() }()
+	privateEvalTraceRun(t, p, "original", "ana")
+	snapshot, err := evaltrace.NewToolCatalogSnapshot(guardedReplayPolicyVersion, "rev", []sdktypes.ToolDef{{Name: "read", Description: "retained private schema"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	suite := evals.Suite{Name: "recorded", Target: evals.Agent, Subject: "writer", Cases: []evals.Case{{ID: "case", Input: "query", Checks: []evals.Check{{Kind: evals.Contains, Value: "answer"}}, Trace: &evals.Trace{Run: "original", ToolCatalog: snapshot}}}}
+	if err := p.Evals.Put("acme", suite, false); err != nil {
+		t.Fatal(err)
+	}
+	who := auth.Principal{Tenant: "acme", Subject: "ana", Kind: auth.User, Roles: []auth.Role{auth.Admin}}
+	view := p.EvalSuiteView(suite)
+	if view.Cases[0].Trace.ToolCatalog != nil || suite.Cases[0].Trace.ToolCatalog == nil {
+		t.Fatal("view leaked or mutated snapshot")
+	}
+	merged, err := p.MergeEvalSuiteReplay(who, view, true)
+	if err != nil || merged.Cases[0].Trace.ToolCatalog == nil || merged.Cases[0].Trace.ToolCatalog.Digest != snapshot.Digest {
+		t.Fatalf("roundtrip: %+v %v", merged, err)
+	}
+	if _, err := p.MergeEvalSuiteReplay(who, suite, true); !errors.Is(err, auth.ErrForbidden) {
+		t.Fatalf("client catalog accepted: %v", err)
+	}
+	view.Cases[0].Input = "changed"
+	if _, err := p.MergeEvalSuiteReplay(who, view, true); !errors.Is(err, evals.ErrInvalid) {
+		t.Fatalf("changed input retained catalog: %v", err)
 	}
 }

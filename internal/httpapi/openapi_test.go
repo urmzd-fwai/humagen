@@ -873,6 +873,12 @@ func shapeProblems(s *apiSpec, name string, value any, written bool) []string {
 	typ := reflect.TypeOf(value)
 	seen := map[string]bool{}
 	for _, f := range jsonFields(typ) {
+		// EvalTrace's retained tool catalog is internal store evidence:
+		// EvalSuiteView omits it and MergeEvalSuiteReplay rejects client
+		// submissions. It is not part of the public wire contract.
+		if name == "EvalTrace" && f.name == "tool_catalog" {
+			continue
+		}
 		seen[f.name] = true
 		if !props[f.name] {
 			out = append(out, fmt.Sprintf("%s: %s marshals %q and the schema has no such property", name, typ, f.name))
