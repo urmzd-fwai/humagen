@@ -29,6 +29,7 @@ import (
 	"github.com/urmzd/humagen/pkg/clients"
 	"github.com/urmzd/humagen/pkg/egressguard"
 	"github.com/urmzd/humagen/pkg/integrations/github"
+	"github.com/urmzd/humagen/pkg/integrations/slack"
 	"github.com/urmzd/humagen/pkg/projects"
 	"github.com/urmzd/humagen/pkg/reposettings"
 	"github.com/urmzd/humagen/pkg/runs"
@@ -89,8 +90,9 @@ const maxWebhookBody = 4 << 20
 // seat is one client on a surface: its record as it was when the connector was
 // built, and the connector.
 type seat struct {
-	client clients.Client
-	peer   Peer
+	slackPoster slack.API
+	client      clients.Client
+	peer        Peer
 	// verifier is nil for a Connection, which verifies inside its handler.
 	verifier verifier
 	// files reads source at a commit for the console (GitHubSource). Nil

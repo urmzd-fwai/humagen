@@ -78,9 +78,10 @@ type SessionInput struct {
 
 // SessionMessageOptions choose a mentioned agent's continuing or fresh child.
 type SessionMessageOptions struct {
-	Agent string `json:"agent,omitempty"`
-	Fresh bool   `json:"fresh,omitempty"`
-	Label string `json:"label,omitempty"`
+	Relay *ConsoleRelay `json:"relay,omitempty"`
+	Agent string        `json:"agent,omitempty"`
+	Fresh bool          `json:"fresh,omitempty"`
+	Label string        `json:"label,omitempty"`
 }
 type SessionPostInput struct {
 	MessageInput
@@ -438,6 +439,11 @@ func (p *Platform) PostSession(ctx context.Context, who auth.Principal, id strin
 	if len(options) > 0 {
 		option = options[0]
 	}
+	if option.Relay != nil {
+		if err := option.Relay.prepare(who, &in); err != nil {
+			return SessionView{}, err
+		}
+	}
 	posted, err := p.postSession(ctx, who, id, in, option)
 	if err != nil {
 		return SessionView{}, err
@@ -448,6 +454,9 @@ func (p *Platform) PostSession(ctx context.Context, who auth.Principal, id strin
 	// opened a child session says it in the child.
 	if posted.Message.ID != "" {
 		sp := sessionPosted(posted)
+		if option.Relay != nil {
+			sp.OriginDelivery = p.relayConsole(ctx, who, id, *option.Relay, posted)
+		}
 		view.Posted = &sp
 	}
 	return view, err

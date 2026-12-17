@@ -549,7 +549,7 @@ func (p *Platform) dial(c clients.Client, secrets resolved) (*seat, error) {
 		if err != nil {
 			return nil, refused(err)
 		}
-		return &seat{client: c, peer: peer, verifier: cfg.Verifier, guard: guard}, nil
+		return &seat{client: c, peer: peer, verifier: cfg.Verifier, guard: guard, slackPoster: api}, nil
 	case clients.GitHub:
 		guard := p.guardFor(c)
 		var api github.API

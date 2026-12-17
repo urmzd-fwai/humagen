@@ -760,6 +760,7 @@ func serve(o Options, args []string, d serveDefaults) error {
 	}
 	for _, app := range slack {
 		app.client = slackClients[app.tenant]
+		p.BindSlackRelay(app.tenant, app.choice.Team, app.client, func(ctx context.Context) (string, error) { return app.keys.Resolve(ctx, app.choice.BotToken.Ref) })
 	}
 	noteSlackPeople(p, o.notes)
 	postReleaseNotes(p, file.cfg, release.Running(o.Version.Version), o.Changelog, log)

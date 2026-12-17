@@ -2718,11 +2718,11 @@ export interface ThreadPage {
   turns: ThreadTurn[];
   next: string | null;
   answers: ThreadAnswers;
-  /** Existing agent sessions offered by the canonical mention chooser. */
+  /** Sessions offered for mentions. */
   sessionAgents?: string[];
   specialists?: AgentSession["children"];
   whoAnswers?: AgentSession["who_answers"];
-  /** Who coordinates the session, and where that is set. */
+  /** Session coordinator and source. */
   coordinator?: AgentSession["coordinator"];
 }
 
@@ -2740,6 +2740,7 @@ export type ThreadRule =
 
 /** What posting a message did. */
 export interface ThreadPosted {
+  originDelivery?: "sent" | "unconfirmed" | "blocked";
   thread: Thread;
   message: ThreadMessage;
   runs: Run[];
@@ -2749,14 +2750,14 @@ export interface ThreadPosted {
   reason?: string;
 }
 
-/** One place in a project where threads live, and who answers there. */
+/** Project channel and responders. */
 export interface Channel {
   project: string;
   name: string;
   title?: string;
   purpose?: string;
   default?: string;
-  /** The Slack channel it is bound to: a Slack thread there is a shared thread here. */
+  /** Bound Slack threads are shared here. */
   slack?: { client: string; channel: string; direction?: BridgeDirection };
   archived?: boolean;
   managed?: string;

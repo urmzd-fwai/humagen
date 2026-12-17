@@ -240,14 +240,15 @@ func surfaceRoot(th threads.Thread, sf threads.Surface) error {
 // mentions it refused, and why it started what it did or nothing. Repeated
 // is a message already posted, which starts nothing again.
 type SessionPosted struct {
-	PublicReply string               `json:"public_reply,omitempty"`
-	Message     SessionPostedMessage `json:"message"`
-	Runs        []runs.Run           `json:"runs"`
-	Notified    []string             `json:"notified"`
-	Refused     []threads.Mention    `json:"refused"`
-	Rule        threads.Rule         `json:"rule"`
-	Reason      string               `json:"reason,omitempty"`
-	Repeated    bool                 `json:"repeated,omitempty"`
+	OriginDelivery string               `json:"origin_delivery,omitempty"`
+	PublicReply    string               `json:"public_reply,omitempty"`
+	Message        SessionPostedMessage `json:"message"`
+	Runs           []runs.Run           `json:"runs"`
+	Notified       []string             `json:"notified"`
+	Refused        []threads.Mention    `json:"refused"`
+	Rule           threads.Rule         `json:"rule"`
+	Reason         string               `json:"reason,omitempty"`
+	Repeated       bool                 `json:"repeated,omitempty"`
 }
 
 // SessionPostedMessage is a posted message's id and its text as read.

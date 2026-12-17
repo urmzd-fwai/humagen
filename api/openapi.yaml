@@ -18608,6 +18608,7 @@ components:
         refused: {type: array, items: {$ref: "#/components/schemas/ThreadMention"}}
         rule: {type: string}
         reason: {type: string}
+        origin_delivery: {type: string, enum: [sent, blocked, unconfirmed]}
         public_reply: {type: string, description: "A tool-free reply for the public Slack thread. No session or run was created."}
         repeated: {type: boolean, description: The message was already posted; nothing started again.}
     ThreadSurface:
@@ -25291,12 +25292,22 @@ components:
           maxItems: 5
           description: Inline uploaded files, at most 25 MiB decoded bytes in total.
           items: {$ref: "#/components/schemas/Upload"}
+    ConsoleRelay:
+      description: Mirror only the typed text to the root destination shown by the console.
+      type: object
+      additionalProperties: false
+      required: [destination, text, key]
+      properties:
+        destination: {$ref: "#/components/schemas/ThreadSurface"}
+        text: {type: string, minLength: 1, maxLength: 8000}
+        key: {type: string, minLength: 1, maxLength: 128}
     SessionPostInput:
       description: A session message with optional routing to a mentioned agent.
       type: object
       additionalProperties: false
       required: [text]
       properties:
+        relay: {$ref: "#/components/schemas/ConsoleRelay"}
         force_ask:
           type: boolean
           description: Require human approval for permitted tool actions in runs started by this message. Does not change the session approval mode.

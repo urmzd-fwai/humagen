@@ -222,6 +222,10 @@ func (s *Server) postSession(w http.ResponseWriter, r *http.Request, who auth.Pr
 	if !decode(w, r, &in) {
 		return
 	}
+	if in.Relay != nil && !s.browserCall(r) {
+		s.problem(w, platform.ErrForbidden)
+		return
+	}
 	v, err := s.P.PostSession(r.Context(), who, r.PathValue("id"), in.MessageInput, in.SessionMessageOptions)
 	if err != nil {
 		s.problem(w, err)

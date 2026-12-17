@@ -324,3 +324,49 @@ test("a command's block folds long output, says when output was cut, and says ho
   fireEvent.click(within(block).getByRole("button", { name: words.showAll(60) }));
   assert.equal(within(block).getByTestId("command-output").textContent?.split("\n").length, 60);
 });
+
+for (const kind of ["github", "slack"]) {
+  test(`normal Send shows the ${kind} destination and mirrors only the typed text`, async () => {
+    const surface = {
+      client: "app",
+      channel: kind === "github" ? "sample/project" : "C0123",
+      ts: kind === "github" ? "pull/42" : "1700000000.000100",
+    };
+    const parent =
+      kind === "github"
+        ? "github://sample/project/pull/42"
+        : "slack://T0TEAM/C0123/1700000000.000100";
+    const thread = { ...sessionPage.thread, surface, session: { agent: "lead", parent } };
+    sessionRoom(
+      { ...sessionPage, thread },
+      {
+        "GET /api/v1/sessions/s_bang": () => ({ ...sessionOf([]), thread }),
+        "POST /api/v1/sessions/s_bang/messages": () => ({
+          ...sessionOf([commandMessage("m-1", "cover the shift", "")]),
+          thread,
+          posted: { rule: "default", origin_delivery: "sent" },
+        }),
+      },
+    );
+    fireEvent.change(box(), { target: { value: "cover the shift" } });
+    const notice = await screen.findByTestId("relay-notice");
+    assert.match(
+      notice.textContent ?? "",
+      kind === "github" ? /sample\/project PR #42/ : /Slack · C0123/,
+    );
+    assert.equal(posts().length, 0);
+    fireEvent.change(box(), { target: { value: "!pwd" } });
+    assert.equal(screen.queryByTestId("relay-notice"), null);
+    fireEvent.change(box(), { target: { value: "cover the shift" } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await waitFor(() => assert.equal(posts().length, 1));
+    const body = posts()[0]?.body as {
+      text: string;
+      relay: { text: string; destination: typeof surface; key: string };
+    };
+    assert.deepEqual(body.relay.destination, surface);
+    assert.equal(body.relay.text, "cover the shift");
+    assert.ok(body.relay.key);
+    await screen.findByText("Humagen posted for you in");
+  });
+}

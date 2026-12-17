@@ -24,6 +24,21 @@ configured redirect URL. `redirect_url` may be left out: it is then
 `server.public_url` followed by `/connections/callback`, held to the same
 rule: HTTPS, or plain HTTP only on a loopback address.
 
+## Sending from a linked conversation
+
+When the composer links to Slack or GitHub, **Send** also asks Humagen to
+post your text in that Slack thread or GitHub issue or pull request.
+The app writes “Humagen on behalf of” followed by your display name or
+handle. You do not need a personal posting token. Check the destination
+before sending. Anyone who can read that thread can read the text.
+
+Humagen checks session membership, outbound access and the client's
+existing action grants. The channel must appear in `action_channels`
+or the repository in `action_repositories`. If delivery is blocked, the
+message stays in the session. If delivery is uncertain, check the original
+thread before sending again. This copy excludes uploads, terminal activity
+added by the console, and `!` commands. Agent delivery rules stay the same.
+
 ## Accounts a person links
 
 A person links their own GitHub account and Slack account in the console,

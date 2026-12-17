@@ -43,5 +43,6 @@ export function sessionPosted(session: AgentSession): ThreadPosted {
     refused: message.mentions.filter((mention) => mention.refused),
     rule: (session.posted?.rule ?? "default") as ThreadPosted["rule"],
     reason: session.posted?.reason,
+    ...(session.posted?.origin_delivery ? { originDelivery: session.posted.origin_delivery } : {}),
   };
 }

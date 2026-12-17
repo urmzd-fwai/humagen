@@ -3087,6 +3087,7 @@ export interface SessionPosted {
   refused: ThreadMention[];
   rule: string;
   reason?: string;
+  origin_delivery?: "sent" | "blocked" | "unconfirmed";
   /** A tool-free reply for the public Slack thread. No session or run was created. */
   public_reply?: string;
   /** The message was already posted; nothing started again. */
@@ -7538,8 +7539,16 @@ export interface SideThreadInput {
   uploads?: Upload[];
 }
 
+/** Mirror only the typed text to the root destination shown by the console. */
+export interface ConsoleRelay {
+  destination: ThreadSurface;
+  text: string;
+  key: string;
+}
+
 /** A session message with optional routing to a mentioned agent. */
 export interface SessionPostInput {
+  relay?: ConsoleRelay;
   /** Require human approval for permitted tool actions in runs started by this message. Does not change the session approval mode. */
   force_ask?: boolean;
   /** Inline uploaded files, at most 25 MiB decoded bytes in total. */

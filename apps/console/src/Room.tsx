@@ -271,6 +271,7 @@ export function postedLine(p: ThreadPosted): string {
  */
 function RoomComposer({
   thread,
+  relay,
   hasMessages = false,
   queuePlace,
   placeholder,
@@ -304,9 +305,8 @@ function RoomComposer({
   /** The row under the box. */
   footer?: ReactNode;
   sessionAgents?: string[];
-  /** Text controls in the bar, before Send: the conversation's approval mode. */
-  /** The conversation it posts in, whose first message, posted where it started, may have said something. */
   thread?: string;
+  relay?: { destination: NonNullable<Thread["surface"]>; label: string; url: string };
   hasMessages?: boolean;
   placeholder: string;
   tags: Completion;
@@ -322,9 +322,11 @@ function RoomComposer({
     pick?: QueuedMessage["pick"],
     uploads?: QueuedMessage["uploads"],
     command?: boolean,
+    mirror?: { destination: NonNullable<Thread["surface"]>; text: string; key: string },
   ) => Promise<ThreadPosted>;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
+  const [shared, setShared] = useState<string>();
   const [waiting, setWaiting] = useState<string[]>([]);
   const waitingNow = useRef<string[]>([]);
   // What is typed so far, for the room it leaves what the person did by hand.
@@ -342,6 +344,7 @@ function RoomComposer({
   const queue = useQueue({
     onStart: (m) => {
       setProblem(null);
+      setShared(undefined);
       // A "!" message runs its command and starts no run. Where none may
       // run, it is not sent to the agent: it waits in the box, saying why.
       const command = commands !== undefined && bangCommand(m.text) !== null;
@@ -352,7 +355,11 @@ function RoomComposer({
       }
       // What the person did by hand in the workbench since their last message
       // goes with this one, and is cleared once it is posted.
-      const post = (text: string) => onPost(text, m.pick, m.uploads);
+      const mirror =
+        relay && m.text.trim() && !command
+          ? { destination: relay.destination, text: m.text, key: m.id }
+          : undefined;
+      const post = (text: string) => onPost(text, m.pick, m.uploads, undefined, mirror);
       (command
         ? onPost(m.text, undefined, undefined, true)
         : thread
@@ -360,7 +367,14 @@ function RoomComposer({
           : post(m.text)
       )
         .then((p) => {
-          setProblem(postedLine(p) || null);
+          if (mirror && p.originDelivery === "sent") setShared(thread);
+          const delivery =
+            !mirror || p.originDelivery === "sent"
+              ? ""
+              : p.originDelivery === "blocked"
+                ? "Saved here only. Humagen cannot post to this destination."
+                : "Saved here. Check the original thread before sending again. Delivery was not confirmed.";
+          setProblem([delivery, postedLine(p)].filter(Boolean).join(" ") || null);
           const ids = p.runs.filter((run) => isWorking(run.status)).map((run) => run.id);
           waitingNow.current = ids;
           setWaiting(ids);
@@ -408,6 +422,24 @@ function RoomComposer({
     <div className="flex flex-col gap-2">
       <Problem message={problem ?? session.problem} />
       {thread && <HumanActivityList conversation={thread} draft={draft} />}
+      {relay && !(commands !== undefined && bangCommand(draft) !== null) && (
+        <p
+          className="px-2 text-aui-sm text-aui-muted [overflow-wrap:anywhere]"
+          data-testid="relay-notice"
+        >
+          <span role="status">
+            {shared === thread && !draft ? "Humagen posted for you in" : "Humagen posts for you in"}
+          </span>{" "}
+          <a
+            href={relay.url}
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium text-aui-fg underline underline-offset-2"
+          >
+            {relay.label}
+          </a>
+        </p>
+      )}
       <Composer
         hasMessages={hasMessages}
         placeholder={placeholder}
@@ -1177,6 +1209,21 @@ export function ThreadRoom({
   const approvalSaved = (approval: ThreadPage["thread"]["approval"]) =>
     setPage((p) => (p.thread.id === th.id ? { ...p, thread: { ...p.thread, approval } } : p));
   const place = usePlace(th);
+  const relay =
+    id.startsWith("s_") &&
+    th.id === id &&
+    th.surface &&
+    th.session &&
+    place?.url &&
+    ((place.kind === "slack" && th.session.parent.startsWith("slack://")) ||
+      (place.kind === "github" && th.session.parent.startsWith("github://")))
+      ? {
+          destination: th.surface,
+          url: place.url,
+          label:
+            place.kind === "slack" ? "Slack · " + th.surface.channel : "GitHub · " + place.label,
+        }
+      : undefined;
   // The next message is posted only: chosen under the composer, cleared once sent.
   // The root message: the first a person posted. Its sender and origin head the session.
   const rootMessage = turns.find((t) => t.message)?.message;
@@ -1666,6 +1713,7 @@ export function ThreadRoom({
                         )}
                         {posts && (
                           <RoomComposer
+                            relay={relay}
                             hasMessages={turns.some(
                               (turn) => turn.kind === "message" || turn.kind === "run",
                             )}
@@ -1729,12 +1777,13 @@ export function ThreadRoom({
                             }}
                             autoFocus={sharing ? false : undefined}
                             commands={commandsHere(sessionOptions?.terminal, id.startsWith("s_"))}
-                            onPost={(text, pick, uploads, command) =>
+                            onPost={(text, pick, uploads, command, mirror) =>
                               // It follows the newest message, so a run it starts reads the conversation so far.
                               coworking
                                 .post(id, {
                                   text,
                                   ...pick,
+                                  ...(mirror ? { relay: mirror } : {}),
                                   uploads,
                                   ...(command ? { command } : {}),
                                 })
