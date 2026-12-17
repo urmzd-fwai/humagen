@@ -612,7 +612,9 @@ test("a run-only conversation's Active runs uses its transcript's retry projecti
       data: { attempt: 2, terminal: false, error: "provider unavailable" },
     });
   });
-  const label = defaultCopy.turnCallout.retrying(3, 5);
+  // One try has failed, so the second is under way: the runtime's attempt
+  // number also counts a park and its resume, and is not the try's place.
+  const label = defaultCopy.turnCallout.retrying(2, 5);
   const transcript = within(document.querySelector<HTMLElement>(`[data-turn-id="${running.id}"]`)!);
   await transcript.findByText(label);
   assert.ok(list.getByRole("button", { name: new RegExp(label) }));

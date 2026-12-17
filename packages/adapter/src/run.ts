@@ -368,7 +368,8 @@ export function adapter(
         acceptedAt = Date.parse(e.time);
         return [{ type: "turn.started", turnId: e.run ?? "", agent: { name: e.agent ?? "" } }];
       case "run.started.v1":
-        return [{ type: "activity", activity: "thinking" }];
+        // The first try begins. A later one is resumed.
+        return [{ type: "try.started" }, { type: "activity", activity: "thinking" }];
       case "run.context.loaded.v1": {
         const data = e.data;
         const repository = typeof data?.repository === "string"
@@ -410,7 +411,9 @@ export function adapter(
             out.push({ type: "task.upserted", task: task(call, open.tool?.name, { status: denied ? "denied" : "in_progress" }) });
           }
         }
-        out.push({ type: "activity", activity: "thinking" });
+        // Every later attempt is resumed, after a park or a failed try. It
+        // begins with the answers in, so a try that fails keeps them.
+        out.push({ type: "try.started" }, { type: "activity", activity: "thinking" });
         return out;
       }
       case "run.parked.v1": {
@@ -654,12 +657,27 @@ export function adapter(
       case "run.failed.v1": {
         const l = e.data;
         // A failed try may still be tried again by the durable engine: it is
-        // said as a try, and only a terminal failure ends the turn.
-        const tried: TurnEvent[] =
-          l?.attempt && l.attempt > 0
-            ? [{ type: "try.failed", try: tryOf(l.attempt, e.time, l.error) }]
-            : [];
-        if (!l?.terminal) return tried;
+        // said as a try, and only a terminal failure ends the turn. The
+        // ledger ends a turn whose last try failed (see `settled`).
+        const known = !!l?.attempt && l.attempt > 0;
+        const tried: TurnEvent[] = known
+          ? [{ type: "try.failed", try: tryOf(l.attempt as number, e.time, l.error) }]
+          : [];
+        if (!l?.terminal) {
+          if (!known) return tried;
+          // The try's steps are its own, and the next try starts its answer
+          // over: it says again what it says, with call ids that can repeat
+          // the failed try's. Nothing it was writing is still being written,
+          // and a file it was publishing was not published.
+          const closed = [...unwritten(), ...publishing.splice(0).map((id) => unpublishedFile(id))];
+          streamed = false;
+          tools.clear();
+          toolStarted.clear();
+          shown.clear();
+          started.clear();
+          calling.clear();
+          return [...closed, ...tried];
+        }
         return [
           ...tried,
           ...unwritten(),

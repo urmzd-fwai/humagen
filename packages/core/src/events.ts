@@ -8,6 +8,7 @@ import type {
   Rating,
   Task,
   Try,
+  TryMark,
   Turn,
 } from "./types";
 
@@ -41,7 +42,16 @@ export type TurnEvent =
   | { type: "turn.completed"; durationMs?: number }
   | { type: "attachment.upserted"; attachment: Attachment }
   | { type: "turn.failed"; failure: Failure }
-  /** One try failed and the runtime tries again, or, with the turn's own failure, the last. */
+  /**
+   * A try began: the first, or a later one after a park or a failed try. What
+   * the turn holds when it begins is not this try's to take back if it fails.
+   */
+  | { type: "try.started" }
+  /**
+   * One try failed and the runtime tries again, or, with the turn's own
+   * failure, the last. What the try said and did goes with it, and the
+   * answer is back where the try began, for the next try to write.
+   */
   | { type: "try.failed"; try: Try }
   | { type: "turn.stopped" }
   | { type: "stop.updated"; stop: Turn["stop"] }
@@ -116,13 +126,17 @@ export function reduce(turn: Turn, event: TurnEvent): Turn {
     case "text.delta":
       return { ...turn, status: "working", text: turn.text + event.text };
     case "reasoning.delta": {
-      // Thinking that goes on with no words or steps since is one piece.
+      // Thinking that goes on with no words or steps since is one piece,
+      // within one try: a try that fails takes its own pieces back.
       const thoughts = turn.thoughts ?? [];
       const last = thoughts[thoughts.length - 1];
       const at = turn.text.length;
       const after = turn.tasks.length;
       const next =
-        last && last.at === at && last.after === after
+        last &&
+        last.at === at &&
+        last.after === after &&
+        thoughts.length > (turn.tryMark?.thoughts ?? 0)
           ? [...thoughts.slice(0, -1), { ...last, text: last.text + event.text }]
           : [...thoughts, { at, after, text: event.text }];
       return { ...turn, reasoning: (turn.reasoning ?? "") + event.text, thoughts: next };
@@ -174,17 +188,28 @@ export function reduce(turn: Turn, event: TurnEvent): Turn {
         ...(event.durationMs === undefined ? {} : { durationMs: event.durationMs }),
       };
     case "turn.failed":
-      return { ...turn, status: "failed", failure: event.failure };
+      return { ...lastTryShown(turn), status: "failed", failure: event.failure };
+    case "try.started":
+      return { ...turn, tryMark: markOf(turn) };
     case "try.failed": {
       // A try is said once, however often its event is read.
+      const known = turn.tries?.find((t) => t.attempt === event.try.attempt);
       const tries = (turn.tries ?? []).filter((t) => t.attempt !== event.try.attempt);
+      const { kept, text, tasks } = takeBack(turn);
+      const said =
+        text.trim() || tasks.length
+          ? { text, tasks }
+          : known
+            ? { text: known.text, tasks: known.tasks }
+            : {};
       return {
         ...turn,
-        tries: [...tries, event.try].sort((a, b) => a.attempt - b.attempt),
+        ...kept,
+        tries: [...tries, { ...event.try, ...said }].sort((a, b) => a.attempt - b.attempt),
       };
     }
     case "turn.stopped":
-      return { ...turn, status: "stopped", activity: "idle" };
+      return { ...lastTryShown(turn), status: "stopped", activity: "idle" };
     case "stop.updated":
       return { ...turn, stop: event.stop };
     case "activity":
@@ -194,6 +219,57 @@ export function reduce(turn: Turn, event: TurnEvent): Turn {
     case "handoff":
       return { ...turn, handoff: event.handoff };
   }
+}
+
+const NOTHING: TryMark = { text: 0, reasoning: 0, thoughts: 0, tasks: 0 };
+
+/** Where a try that begins now begins: the turn's lengths. */
+function markOf(turn: Turn): TryMark {
+  return {
+    text: turn.text.length,
+    reasoning: turn.reasoning?.length ?? 0,
+    thoughts: turn.thoughts?.length ?? 0,
+    tasks: turn.tasks.length,
+  };
+}
+
+/**
+ * A failed try's words and steps, and the turn as it was when the try began.
+ * A try adds to the answer and appends its steps, so what it added is
+ * whatever lies past its mark.
+ */
+function takeBack(turn: Turn): { kept: Partial<Turn>; text: string; tasks: Turn["tasks"] } {
+  const m = turn.tryMark ?? NOTHING;
+  return {
+    kept: {
+      text: turn.text.slice(0, m.text),
+      tasks: turn.tasks.slice(0, m.tasks),
+      ...(turn.reasoning === undefined ? {} : { reasoning: turn.reasoning.slice(0, m.reasoning) }),
+      ...(turn.thoughts === undefined ? {} : { thoughts: turn.thoughts.slice(0, m.thoughts) }),
+    },
+    text: turn.text.slice(m.text),
+    tasks: turn.tasks.slice(m.tasks),
+  };
+}
+
+/**
+ * A turn that ends with nothing said since its last try failed shows that
+ * try: the answer is what the run had said when it ended, and the try keeps
+ * its error.
+ */
+function lastTryShown(turn: Turn): Turn {
+  const tries = turn.tries ?? [];
+  const last = tries[tries.length - 1];
+  const m = turn.tryMark ?? NOTHING;
+  if (!last || (!last.text && !last.tasks?.length)) return turn;
+  if (turn.text.length > m.text || turn.tasks.length > m.tasks) return turn;
+  const { text, tasks, ...bare } = last;
+  return {
+    ...turn,
+    text: turn.text + (text ?? ""),
+    tasks: [...turn.tasks, ...(tasks ?? [])],
+    tries: [...tries.slice(0, -1), bare],
+  };
 }
 
 export function replay(events: TurnEvent[], seed: Turn = emptyTurn("", { name: "" })): Turn {

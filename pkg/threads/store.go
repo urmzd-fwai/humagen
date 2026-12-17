@@ -234,6 +234,17 @@ func (s *Store) Watch(tenantName string) (<-chan Notice, func()) {
 	return s.notices.Watch(tenantName)
 }
 
+// Notify tells a tenant's watchers that something shown with thread id
+// changed where the thread store does not keep it, such as one of its runs
+// ending in the run index with nothing published on the bus. Nothing is
+// written: a watcher reads the thread again, as for any notice.
+func (s *Store) Notify(tenantName, id string, at time.Time) {
+	if id == "" {
+		return
+	}
+	s.tell(tenantName, Notice{ID: id, At: at})
+}
+
 // Relay carries the threads' notices to and from the other processes on
 // their database through r until ctx ends (see pkg/notice).
 func (s *Store) Relay(ctx context.Context, r notice.Relay, report func(error)) error {

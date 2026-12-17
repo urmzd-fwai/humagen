@@ -239,12 +239,24 @@ func (p *Platform) endNow(ctx context.Context, run runs.Run) {
 // over marks a run ended with change and frees its place under any
 // concurrency limit in the one critical section admission takes. A new run
 // is then never refused for a place a run that has already ended still held.
+//
+// A run that ends is told to the watchers of its thread, a session's stream
+// among them, which read it again. The ledger can end a run with nothing
+// published: one whose every try failed is failed there after its last
+// failure, which the runtime reports as one more try (settleFromLedger). A
+// watcher that heard only that try would show the run working for ever.
 func (p *Platform) over(change func() (runs.Run, bool)) (runs.Run, bool) {
-	p.admission.Lock()
-	defer p.admission.Unlock()
-	run, ended := change()
-	if ended {
-		p.free(run)
+	run, ended := func() (runs.Run, bool) {
+		p.admission.Lock()
+		defer p.admission.Unlock()
+		run, ended := change()
+		if ended {
+			p.free(run)
+		}
+		return run, ended
+	}()
+	if ended && p.Threads != nil {
+		p.Threads.Notify(run.Tenant, run.Thread, run.UpdatedAt)
 	}
 	return run, ended
 }

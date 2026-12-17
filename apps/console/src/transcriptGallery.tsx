@@ -205,7 +205,11 @@ function RetryDock() {
   const turn: Turn = {
     ...emptyTurn(run.id, { name: run.agent }),
     status: "working",
-    tries: [{ attempt: 12, error: "provider unavailable" }],
+    // Twelve failed tries with no budget known: the longest retry wording.
+    tries: Array.from({ length: 12 }, (_, i) => ({
+      attempt: i + 1,
+      error: "provider unavailable",
+    })),
   };
   const label = turnRetryLabel(turn, defaultCopy) ?? "";
   const other = { ...run, id: "other", root: "other", agent: "scout", text: "Read the source" };

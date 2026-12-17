@@ -737,7 +737,14 @@ Admission and spend are counted in the shared store on Postgres (see [Storage](#
   (`runs:read`) keeps a report on the run's record (`runs.Report`, one per
   run, bounded), and the project's action items list it as kind `bug` to
   whoever may read its conversation. Mark Done moves the bug to completed action items and preserves the original report. Every run is given `runs.MaxTries`
-  tries. `StatusCallout` in `packages/web` is the shared callout, in red,
+  tries. While it is tried again the callout counts the try under way from
+  the failed ones, never past the budget, and each try writes the answer
+  afresh: a failed try's words and steps stay with it behind Show Details
+  (`try.started` and `try.failed` in `packages/core`). A run whose last try
+  failed is ended from the ledger with nothing published, so the platform
+  tells its thread's watchers whenever the run index ends a run, and a
+  session's stream reads it again (`over` in `internal/platform/hooks.go`).
+  `StatusCallout` in `packages/web` is the shared callout, in red,
   amber and blue. Tested in `pkg/runs`, `internal/httpapi`, the adapter and
   the console's DOM tests.
 - A local session works in a directory on the person's machine

@@ -121,16 +121,38 @@ function clock(at?: string): string {
     : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
-/** Every try as text, for Copy and for a report. */
+/**
+ * Every try as text, for Copy and for a report. Tries are counted by their
+ * place, as the turn's "N tries" counts them: the runtime's attempt number
+ * also counts a park and its resume.
+ */
 export function triesText(tries: Try[], copy: Copy): string {
   return tries
-    .map((t) => `${copy.turnCallout.tryLine(t.attempt)}${t.at ? ` (${t.at})` : ""}\n${t.error}`)
+    .map((t, i) => `${copy.turnCallout.tryLine(i + 1)}${t.at ? ` (${t.at})` : ""}\n${t.error}`)
     .join("\n\n");
+}
+
+/** The steps a replaced try took, each with how it ended, in one line. */
+function tryStepsLine(tasks: NonNullable<Try["tasks"]>, copy: Copy): string {
+  const state = copy.turnCallout.tryStepState;
+  return copy.turnCallout.trySteps(
+    tasks
+      .map((task) => {
+        const ended =
+          task.status === "complete" || task.status === "error" || task.status === "denied"
+            ? state[task.status]
+            : state.unfinished;
+        return `${task.title} ${ended}`;
+      })
+      .join(", "),
+  );
 }
 
 /**
  * Each try, behind Show Details: its number, its time and its error as the
- * runtime said it, in monospace, with one Copy for all of them.
+ * runtime said it, in monospace, with one Copy for all of them. A try a later
+ * one replaced also shows what it said and the steps it took: the answer
+ * shows only the try under way.
  */
 export function TriesDetails({
   tries,
@@ -184,15 +206,32 @@ export function TriesDetails({
             <CopyButton text={triesText(tries, copy)} label={words.copy} />
           </span>
           <ol className="m-0 flex min-w-0 list-none flex-col gap-2 p-0 pr-9">
-            {tries.map((t) => (
+            {tries.map((t, i) => (
               <li key={t.attempt} className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-aui-2xs text-aui-muted">
-                  {words.tryLine(t.attempt)}
+                  {words.tryLine(i + 1)}
                   {t.at && <> · {clock(t.at)}</>}
                 </span>
                 <code className="whitespace-pre-wrap font-aui-mono text-aui-2xs text-aui-fg/85 [overflow-wrap:anywhere]">
                   {t.error}
                 </code>
+                {t.text?.trim() && (
+                  <blockquote
+                    aria-label={words.trySaid}
+                    data-try-said=""
+                    className="m-0 mt-0.5 line-clamp-2 border-aui-border border-l-2 pl-2 text-aui-2xs text-aui-muted [overflow-wrap:anywhere]"
+                  >
+                    {t.text.replace(/\s+/g, " ").trim()}
+                  </blockquote>
+                )}
+                {t.tasks && t.tasks.length > 0 && (
+                  <span
+                    data-try-steps=""
+                    className="text-aui-2xs text-aui-muted [overflow-wrap:anywhere]"
+                  >
+                    {tryStepsLine(t.tasks, copy)}
+                  </span>
+                )}
               </li>
             ))}
           </ol>
@@ -228,11 +267,20 @@ export function turnCalloutState(turn: Turn): "failed" | "retrying" | "retried" 
   return null;
 }
 
-/** The retry status used both in the transcript and a run's compact summary. */
+/**
+ * The retry status used both in the transcript and a run's compact summary.
+ * The try under way is counted from the failed ones, because the runtime's
+ * budget counts failures and its attempt numbers count every time it took
+ * the run up, a park and its resume included. Once every try in the budget
+ * has failed no other comes, and the label says so until the record ends
+ * the turn: it never names a try past the budget.
+ */
 export function turnRetryLabel(turn: Turn, copy: Copy): string | undefined {
   if (turnCalloutState(turn) !== "retrying") return undefined;
-  const next = (turn.tries?.at(-1)?.attempt ?? 0) + 1;
-  return copy.turnCallout.retrying(next, turn.triesAllowed);
+  const failed = turn.tries?.length ?? 0;
+  const of = turn.triesAllowed;
+  if (of && failed >= of) return copy.turnCallout.allTriesFailed(of);
+  return copy.turnCallout.retrying(failed + 1, of);
 }
 
 /**

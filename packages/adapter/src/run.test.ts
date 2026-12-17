@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { UnknownEvent } from "@humagen/client/types";
 import { defaultCopy } from "@humagen/components/copy";
 import { type FailureCause, type FailureKind, isRetryable } from "@humagen/core";
+import { follow } from "./fold.ts";
 import {
   adapter,
   failureCause,
@@ -103,6 +104,123 @@ test("a retried attempt is not a failed turn", () => {
   assert.deepEqual(to(ev("run.failed.v1", { error: "timeout", terminal: false })), []);
   const [last] = to(ev("run.failed.v1", { error: "timeout", terminal: true }));
   assert.equal(last?.type, "turn.failed");
+});
+
+// One try of the run a session started from Home in a container without a
+// sandbox, as its events arrived: the model says a line, calls a tool that
+// fails, says another line and calls two more, and the try fails. Every try
+// after the first is resumed, says the same and calls with the same ids.
+function attempt(n: number): RunEvent[] {
+  const at = n * 100;
+  const call = (seq: number, id: string, name: string, phase: string) =>
+    ev("run.delta.tool.call.v1", { id, name, phase }, at + seq);
+  const done = (seq: number, id: string, name: string) =>
+    ev("run.delta.tool.done.v1", { id, name, error: `tool not found: ${name}` }, at + seq);
+  return [
+    n === 1 ? ev("run.started.v1", { attempt: 1 }, at) : ev("run.resumed.v1", { attempt: n }, at),
+    ev("run.delta.text.v1", { text: "I'll draft the plan in the scratchpad first." }, at + 1),
+    call(2, "multi-0-0", "file_write", "requested"),
+    call(3, "multi-0-0", "file_write", "executing"),
+    done(4, "multi-0-0", "file_write"),
+    ev("run.delta.text.v1", { text: "\n\nThe draft is there. Reading it back with everything else in the folder." }, at + 5),
+    call(6, "multi-1-0", "file_read", "requested"),
+    call(7, "multi-1-1", "file_list", "requested"),
+    call(8, "multi-1-1", "file_list", "executing"),
+    done(9, "multi-1-1", "file_list"),
+    call(10, "multi-1-0", "file_read", "executing"),
+    done(11, "multi-1-0", "file_read"),
+    ev("run.failed.v1", { attempt: n, error: "runtime: too many consecutive failed tool turns: 2 turns" }, at + 12),
+  ];
+}
+
+const answer = "I'll draft the plan in the scratchpad first.\n\nThe draft is there. Reading it back with everything else in the folder.";
+
+test("each try after a failed one writes the answer afresh, and the failed try keeps its words and steps", () => {
+  const f = follow({ id: "r1", agent: "lead" });
+  f.apply(ev("run.accepted.v1", {}, 0));
+  for (const e of [...attempt(1), ...attempt(2)]) f.apply(e);
+  // The second try is under way, said once: not appended to the first.
+  let turn = f.apply(ev("run.resumed.v1", { attempt: 3 }, 300));
+  assert.equal(turn.status, "working");
+  assert.equal(turn.text, "");
+  assert.deepEqual(turn.tasks, []);
+  assert.deepEqual(turn.tries?.map((t) => [t.attempt, t.text, t.tasks?.map((s) => `${s.title}:${s.status}`)]), [
+    [1, answer, ["File write:error", "File read:error", "File list:error"]],
+    [2, answer, ["File write:error", "File read:error", "File list:error"]],
+  ]);
+  // A step the next try calls with the failed try's id starts again, not failed.
+  turn = f.apply(ev("run.delta.text.v1", { text: "I'll draft the plan in the scratchpad first." }, 301));
+  turn = f.apply(ev("run.delta.tool.call.v1", { id: "multi-0-0", name: "file_write", phase: "requested" }, 302));
+  assert.equal(turn.text, "I'll draft the plan in the scratchpad first.");
+  assert.deepEqual(turn.tasks.map((t) => [t.id, t.status]), [["multi-0-0", "in_progress"]]);
+});
+
+test("a run whose every try failed ends from its record showing the last try, with each try's error", () => {
+  const f = follow({ id: "r1", agent: "lead" });
+  f.apply(ev("run.accepted.v1", {}, 0));
+  for (let n = 1; n <= RUN_TRIES; n++) for (const e of attempt(n)) f.apply(e);
+  // The engine's last failure is not terminal: the ledger ends the run.
+  let turn = f.turn;
+  assert.equal(turn.status, "working");
+  assert.equal(turn.tries?.length, RUN_TRIES);
+  turn = f.settle({
+    id: "r1",
+    tenant: "acme",
+    agent: "lead",
+    rev: 1,
+    origin: "api",
+    text: "Write a plan",
+    root: "r1",
+    depth: 0,
+    thread: "s_1",
+    lease: 0,
+    granted: 0,
+    calls: 0,
+    status: "failed",
+    error: "durable: max attempts exhausted: runtime: too many consecutive failed tool turns: 2 turns",
+    created_at: "2026-10-09T00:00:00Z",
+    updated_at: "2026-10-09T00:00:05Z",
+  });
+  assert.equal(turn.status, "failed");
+  // The answer is the last try's, once; the earlier tries keep theirs.
+  assert.equal(turn.text, answer);
+  assert.equal(turn.tasks.length, 3);
+  assert.equal(turn.tries?.length, RUN_TRIES);
+  assert.equal(turn.tries?.at(-1)?.text, undefined);
+  assert.ok(turn.tries?.slice(0, -1).every((t) => t.text === answer && t.tasks?.length === 3));
+  assert.ok(turn.tries?.every((t) => t.error === "runtime: too many consecutive failed tool turns: 2 turns"));
+});
+
+test("a terminal failure leaves the failed try's words as the answer", () => {
+  const f = follow({ id: "r1", agent: "lead" });
+  f.apply(ev("run.accepted.v1", {}, 0));
+  for (const e of attempt(1).slice(0, -1)) f.apply(e);
+  const turn = f.apply(ev("run.failed.v1", { attempt: 1, terminal: true, error: "non-retryable" }, 50));
+  assert.equal(turn.status, "failed");
+  assert.equal(turn.text, answer);
+  assert.deepEqual(turn.tries, [{ attempt: 1, at: "2026-10-09T00:00:00Z", error: "non-retryable" }]);
+});
+
+test("a try that fails closes what it was writing and publishing, and starts the next try's answer over", () => {
+  const to = adapter({ writing: true });
+  to(ev("run.delta.text.v1", { text: "Half" }, 1));
+  to(ev("run.delta.tool.call.v1", { id: "t1", name: "file_write", phase: "requested", arguments_bytes: 2048 }, 2));
+  to(ev("run.delta.tool.call.v1", { id: "p1", name: "publish_artifact", phase: "requested" }, 3));
+  const out = to(ev("run.failed.v1", { attempt: 1, error: "timeout" }, 4));
+  assert.deepEqual(out.map((e) => e.type), ["task.upserted", "attachment.upserted", "try.failed"]);
+  const sized = out[0];
+  assert.ok(sized?.type === "task.upserted" && sized.task.writtenBytes === undefined);
+  const card = out[1];
+  assert.ok(card?.type === "attachment.upserted" && card.attachment.type === "artifact" && card.attachment.phase === "failed");
+  // The next try's first words are the start of its answer again.
+  assert.deepEqual(to(ev("run.resumed.v1", { attempt: 2 }, 5)).map((e) => e.type), ["try.started", "activity"]);
+  assert.deepEqual(to(ev("run.delta.text.v1", { text: "Half" }, 6)).map((e) => e.type), ["activity", "text.delta"]);
+  // Its completion repeats the whole answer of a try that streamed nothing.
+  const quiet = adapter();
+  quiet(ev("run.delta.text.v1", { text: "Half" }, 1));
+  quiet(ev("run.failed.v1", { attempt: 1, error: "timeout" }, 2));
+  const done = quiet(ev("run.completed.v1", { text: "Whole" }, 3));
+  assert.deepEqual(done.filter((e) => e.type === "text.delta"), [{ type: "text.delta", text: "Whole" }]);
 });
 
 test("a tool call keeps its name when the done event omits it", () => {
