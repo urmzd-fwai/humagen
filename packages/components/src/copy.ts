@@ -6596,6 +6596,7 @@ export const defaultCopy = {
       calls: "Model calls",
       cost: "Cost",
     },
+    contextLeft: (tokens: string) => `${tokens} tokens remaining`,
     contextUsed: (used: string, window: string) => `${used} of ${window} tokens`,
     /** Memory: what this session keeps for every agent answering in it. */
     memory: "Memory",

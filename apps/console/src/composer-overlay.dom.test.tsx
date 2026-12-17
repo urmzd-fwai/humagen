@@ -132,7 +132,7 @@ test("the composer floats over the conversation, and the list keeps room for it 
   }
 });
 
-test("the docked log reserves jump space only while reading history", () => {
+test("the jump control floats above the dock without resizing it while reading history", () => {
   const view = (busy: boolean) => (
     <Thread busy={busy} footer={<div>Reply</div>}>
       <p>Keep it under 50 words.</p>
@@ -148,7 +148,9 @@ test("the docked log reserves jump space only while reading history", () => {
   assert.ok(!log.contains(jump()));
   const band = jump()?.parentElement;
   assert.equal(band?.dataset.layer, "composer-above");
-  assert.match(band?.className ?? "", /(^|\s)h-12(\s|$)/);
+  assert.ok(band?.classList.contains("absolute"));
+  assert.ok(band?.classList.contains("bottom-full"));
+  assert.ok(!band?.classList.contains("bg-aui-bg"));
   assert.doesNotMatch(jump()?.className ?? "", /(^|\s)absolute(\s|$)/);
   assert.equal(log.dataset.jump, jump()?.dataset.look);
   rerender(view(true));

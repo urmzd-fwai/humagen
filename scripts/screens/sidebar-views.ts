@@ -230,7 +230,13 @@ export function wavePreview(path: string): Scene {
     path,
     act: async (page) => {
       const wave = page.getByRole("slider", { name: "Turns in this conversation" });
+      if ((page.viewportSize()?.width ?? 0) < 768) {
+        await page.locator(".aui-wave").waitFor({ state: "attached" });
+        assert.equal(await wave.isVisible(), false);
+        return;
+      }
       await wave.waitFor();
+      assert.ok((await wave.locator("rect").count()) >= 2);
       await wave.focus();
       await page.keyboard.press("Home");
       const tip = page.getByRole("tooltip");

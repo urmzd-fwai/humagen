@@ -611,6 +611,9 @@ export function ContextSection({
                     ? words.contextUsed(count(tokens), count(window))
                     : count(tokens) + " tokens · window unknown"}
               </p>
+              {tokens != null && window != null && window > 0 && (
+                <p>{words.contextLeft(count(Math.max(0, window - tokens)))}</p>
+              )}
             </div>
           )}
           {total && (
