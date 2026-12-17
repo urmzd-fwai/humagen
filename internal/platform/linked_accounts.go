@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/urmzd/humagen/pkg/accounts"
 	"github.com/urmzd/humagen/pkg/audit"
@@ -29,8 +30,7 @@ import (
 // asks the surface who signed in (GitHub's GET /user, Slack's OpenID Connect
 // userInfo) and keeps only the answer, in Accounts. The token is used for
 // that one request, revoked at the surface after it, and never written:
-// nothing Humagen does needs to act as the person on the surface, so
-// nothing holds the means to.
+// posting requires a separate grant bound to the resulting link.
 //
 // Whom a surface's user acts for reads the link first, then the client's
 // people map, each time it is asked (surface_people.go). A link puts its
@@ -112,6 +112,7 @@ func (p *Platform) accountPreset(who auth.Principal, c *ConnectionPreset) error 
 		return err
 	}
 	c.Connected, c.Account = true, &held
+	c.Posting = p.ConnectionAuth.PostingEnabled(who.Tenant, who.Subject, c.ID, postingID(held))
 	return nil
 }
 
@@ -148,7 +149,18 @@ func (p *Platform) AuthorizeAccount(ctx context.Context, who auth.Principal, nam
 	if err != nil {
 		return connectionauth.Authorization{}, err
 	}
-	out, err := p.ConnectionAuth.BeginBound(ctx, who.Tenant, who.Subject, name, accountProvider(name).Resource, binding)
+	var out connectionauth.Authorization
+	if in.Posting {
+		surface, _ := accountSurface(name)
+		held, e := p.Accounts.Of(who.Tenant, surface, who.Subject)
+		if e != nil || !who.Can(auth.RunsWrite) {
+			err = ErrForbidden
+		} else {
+			out, err = p.ConnectionAuth.BeginPosting(ctx, who.Tenant, who.Subject, name, binding, postingID(held))
+		}
+	} else {
+		out, err = p.ConnectionAuth.BeginBound(ctx, who.Tenant, who.Subject, name, accountProvider(name).Resource, binding)
+	}
 	if completion := attempt.Finish(err); completion != nil {
 		p.LogAuditCompletionFailure(completion)
 	}
@@ -230,6 +242,13 @@ func (p *Platform) recordEnded(who auth.Principal, provider, route string) {
 }
 
 func (p *Platform) linkAccount(ctx context.Context, who auth.Principal, name, nonce, code, binding string) error {
+	surface, _ := accountSurface(name)
+	if handled, err := p.ConnectionAuth.CompletePosting(ctx, who.Tenant, who.Subject, name, nonce, code, binding, func(id connectionauth.PostingIdentity) bool {
+		held, e := p.Accounts.Of(who.Tenant, surface, who.Subject)
+		return e == nil && who.Can(auth.RunsWrite) && postingID(held) == id
+	}); handled || err != nil {
+		return err
+	}
 	raw, err := p.ConnectionAuth.CompleteIdentity(ctx, who.Tenant, who.Subject, name, nonce, code, identityPath[name], binding)
 	if err != nil {
 		return err
@@ -416,10 +435,21 @@ func (p *Platform) UnlinkAccount(who auth.Principal, client, id string) error {
 	}
 	removed, err := p.Accounts.Remove(who.Tenant, surface, team, id)
 	if err == nil {
+		if p.ConnectionAuth != nil {
+			provider := GitHubAccount
+			if surface == accounts.Slack {
+				provider = SlackAccount
+			}
+			err = p.ConnectionAuth.Disconnect(who.Tenant, removed.Subject, provider)
+		}
 		p.log.Info("platform: an administrator unlinked an account", "tenant", who.Tenant, "by", who.Subject, "surface", surface, "account", id, "person", removed.Subject)
 	}
 	if completion := attempt.Finish(err); completion != nil {
 		p.LogAuditCompletionFailure(completion)
 	}
 	return err
+}
+
+func postingID(a accounts.Account) connectionauth.PostingIdentity {
+	return connectionauth.PostingIdentity{User: a.ID, Team: a.Team, Linked: a.At.UTC().Format(time.RFC3339Nano)}
 }

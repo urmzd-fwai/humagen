@@ -533,9 +533,10 @@ export function Connections({
     reload();
     setRevision((v) => v + 1);
   };
-  const connect = (preset: ConnectionPreset, scope: "person" | "workspace") =>
+  const connect = (preset: ConnectionPreset, scope: "person" | "workspace", posting = false) =>
     void act(async () => {
       const auth = await connectionApi.authorize(preset.id, {
+        ...(posting ? { posting: true } : {}),
         scope,
         ...(preset.endpoint ? { endpoint: preset.endpoint } : {}),
       });
@@ -931,7 +932,7 @@ export function Connections({
               presets={presets}
               busy={busy}
               canConnect={canConnect}
-              onConnect={(preset) => connect(preset, "person")}
+              onConnect={(preset, posting) => connect(preset, "person", posting)}
               onDisconnect={disconnect}
             />
           )}

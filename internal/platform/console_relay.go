@@ -1,27 +1,30 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
-	gh "github.com/urmzd/humagen-sdk/orchestration/connectors/github"
-	chat "github.com/urmzd/humagen-sdk/orchestration/connectors/slack"
 	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/clients"
+	"github.com/urmzd/humagen/pkg/integrations/github"
 	"github.com/urmzd/humagen/pkg/integrations/slack"
 	"github.com/urmzd/humagen/pkg/threads"
 )
 
-// ConsoleRelay is the destination shown at Send and the text before the
+// ConsoleRelay is the destination in the session header and the text before the
 // console adds workbench activity. A client cannot select a different target.
 type ConsoleRelay struct {
+	Retry       string          `json:"retry,omitempty"`
 	Destination threads.Surface `json:"destination"`
 	Text        string          `json:"text"`
 	Key         string          `json:"key"`
@@ -39,64 +42,70 @@ func (r *ConsoleRelay) prepare(who auth.Principal, in *MessageInput) error {
 	return nil
 }
 
-// BindSlackRelay connects the embedded app to its own existing bot resolver.
-// Embedded apps have no connector seat. The platform never saves the token.
-func (p *Platform) BindSlackRelay(tenant, team, client string, resolve func(context.Context) (string, error)) {
-	if tenant != "" && team != "" && client == SlackAppClient(team) && resolve != nil {
-		p.slackRelays.Store([3]string{tenant, team, client}, resolve)
-	}
+// Keep only an opaque fingerprint and a receipt. A crashed write is ambiguous
+// and must never be replayed just because the provider acknowledgement was lost.
+type relayReceipt struct {
+	Digest, Status string
+	At             time.Time
 }
 
-func (p *Platform) relaySlack(ctx context.Context, c clients.Client, sf threads.Surface, text string) error {
-	var api slack.API
-	if c.Managed == clients.ManagedApp {
-		resolver, ok := p.slackRelays.Load([3]string{c.Tenant, c.Identity.Team, c.ID})
-		if !ok || c.Slack.Machine == "" {
-			return ErrForbidden
-		}
-		token, err := resolver.(func(context.Context) (string, error))(ctx)
-		if err != nil || token == "" {
-			return ErrForbidden
-		}
-		api = slack.NewHTTPAPI(token, guarded(p.clientHTTP(), p.guardFor(c), slack.Classifier{}))
-	} else if host := p.surfaces[string(c.Surface)]; host != nil {
-		if st := host.seat(c.Tenant, c.ID); st != nil && st.client.Identity.Team == c.Identity.Team {
-			api = st.slackPoster
-		}
-	}
-	if api == nil {
-		return ErrForbidden
-	}
-	// Treat Slack control sequences such as broadcast mentions as text.
-	text = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(text)
-	ts, err := api.PostMessage(ctx, chat.Message{Workspace: c.Identity.Team, Channel: sf.Channel, ThreadTS: sf.TS, Text: text})
-	if err != nil || ts == "" {
-		return fmt.Errorf("Slack delivery unconfirmed")
-	}
-	return nil
+func relayKey(who auth.Principal, id, mid string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(who.Subject+"\x00"+id+"\x00"+mid)))
 }
 
-func (p *Platform) relayGitHub(ctx context.Context, c clients.Client, sf threads.Surface, text string) error {
-	host := p.surfaces[string(c.Surface)]
-	if host == nil {
-		return ErrForbidden
+func (p *Platform) RelayStatus(who auth.Principal, id, mid string) string {
+	it, err := p.relayReceipts.Lookup(who.Tenant, relayKey(who, id, mid))
+	if err != nil || it.Value.Status == "pending" && p.now().Sub(it.Value.At) > time.Minute {
+		return "unconfirmed"
 	}
-	st := host.seat(c.Tenant, c.ID)
-	if st == nil || st.commenter == nil || st.client.Identity.Installation != c.Identity.Installation {
-		return ErrForbidden
-	}
-	owner, repo, _ := strings.Cut(sf.Channel, "/")
-	_, number, _ := strings.Cut(sf.TS, "/")
-	n, err := strconv.Atoi(number)
-	if err != nil || n < 1 || strconv.Itoa(n) != number {
-		return ErrForbidden
-	}
-	id, err := st.commenter.CreateComment(ctx, gh.Ref{Owner: owner, Repo: repo, Number: n}, text)
-	if err != nil || id <= 0 {
-		return fmt.Errorf("GitHub delivery unconfirmed")
-	}
-	return nil
+	return it.Value.Status
 }
+
+func (p *Platform) queueRelay(who auth.Principal, id string, r ConsoleRelay, posted Posted) string {
+	m := posted.Message
+	if m.By != who.Subject || m.Via != threads.ViaConsole || m.ID == "" || m.Thread != id {
+		return "blocked"
+	}
+	if posted.Repeated {
+		return p.RelayStatus(who, id, m.ID)
+	}
+	key := relayKey(who, id, m.ID)
+	r.Retry = ""
+	receipt := relayReceipt{Digest: relayDigest(r), Status: "pending", At: p.now()}
+	_, err := p.relayReceipts.Update(who.Tenant, key, func(old relayReceipt, exists bool) (relayReceipt, error) {
+		if exists && (old.Digest != receipt.Digest || old.Status != "blocked" && old.Status != "connect") {
+			return old, ErrForbidden
+		}
+		return receipt, nil
+	})
+	if err != nil {
+		return p.RelayStatus(who, id, m.ID)
+	}
+	finish := func(status string) string {
+		receipt.Status = status
+		if err := p.relayReceipts.Put(who.Tenant, key, receipt); err != nil {
+			return "unconfirmed"
+		}
+		return status
+	}
+	select {
+	case p.relaySlots <- struct{}{}:
+	default:
+		return finish("blocked")
+	}
+	p.relayWork.Add(1)
+	go func() {
+		defer p.relayWork.Done()
+		defer func() { <-p.relaySlots }()
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		finish(p.relayConsole(ctx, who, id, r, posted))
+	}()
+	return "pending"
+}
+
+var repoPath = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$`)
+var issuePath = regexp.MustCompile(`^(pull|issues)/[1-9][0-9]*$`)
 
 // The console already accepted this turn. An unavailable integration must
 // never turn it into a retry of the agent run.
@@ -116,7 +125,7 @@ func (p *Platform) relayConsole(ctx context.Context, who auth.Principal, id stri
 	if err != nil || !c.Enabled || !c.AllowsOutcomes() {
 		return "blocked"
 	}
-	var send func(context.Context, clients.Client, threads.Surface, string) error
+	provider, team := GitHubAccount, ""
 	switch c.Surface {
 	case clients.Slack:
 		if c.Slack == nil || c.Identity.Team == "" || sf.TS == "" || th.Session.Parent != surfacePlace(c.Identity.Team, sf.Channel, sf.TS) ||
@@ -129,22 +138,35 @@ func (p *Platform) relayConsole(ctx context.Context, who auth.Principal, id stri
 				return "blocked"
 			}
 		}
-		send = p.relaySlack
+		provider, team = SlackAccount, c.Identity.Team
 	case clients.GitHub:
 		if c.GitHub == nil || !c.AllowsAction("github_comment") || !slices.ContainsFunc(c.GitHub.ActionRepositories, func(repo string) bool { return strings.EqualFold(repo, sf.Channel) }) ||
 			(!strings.HasPrefix(sf.TS, "issues/") && !strings.HasPrefix(sf.TS, "pull/")) || th.Session.Parent != "github://"+sf.Channel+"/"+sf.TS {
 			return "blocked"
 		}
-		send = p.relayGitHub
+		if !repoPath.MatchString(sf.Channel) || !issuePath.MatchString(sf.TS) {
+			return "blocked"
+		}
 	default:
 		return "blocked"
 	}
-	name := strings.Join(strings.Fields(p.nameOf(who.Tenant, who.Subject)), " ")
-	if name == "" || name == someone || strings.ContainsAny(name, "@<>") {
+
+	surface, _ := accountSurface(provider)
+	account, err := p.Accounts.Of(who.Tenant, surface, who.Subject)
+	if err != nil || account.Team != team || p.ConnectionAuth == nil {
+		return "connect"
+	}
+	grant := postingID(account)
+	token, err := p.ConnectionAuth.PostingToken(ctx, who.Tenant, who.Subject, provider, grant)
+	if err != nil || token == "" {
+		return "connect"
+	}
+	current, err := p.Accounts.Of(who.Tenant, surface, who.Subject)
+	if err != nil || postingID(current) != grant {
 		return "blocked"
 	}
-	text := "Humagen on behalf of " + name + "\n\n" + r.Text
-	if c.Surface == clients.Slack && utf8.RuneCountInString(text) > 40000 {
+	live, err := p.Clients.Get(who.Tenant, c.ID)
+	if err != nil || live.Version != c.Version || !live.Enabled {
 		return "blocked"
 	}
 	attempt, err := p.BeginAudit(who, audit.Change{Action: "session.relay", Resource: "session", ID: id, Subject: who.Subject, Route: "POST /api/v1/sessions/{id}/messages", Rule: string(auth.RunsWrite)})
@@ -153,7 +175,7 @@ func (p *Platform) relayConsole(ctx context.Context, who auth.Principal, id stri
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	err = send(ctx, c, sf, text)
+	err = p.postAsPerson(ctx, c, sf, r.Text, token)
 	if completion := attempt.Finish(err); completion != nil {
 		p.LogAuditCompletionFailure(completion)
 	}
@@ -161,4 +183,60 @@ func (p *Platform) relayConsole(ctx context.Context, who auth.Principal, id stri
 		return "unconfirmed"
 	}
 	return "sent"
+}
+
+func (p *Platform) postAsPerson(ctx context.Context, c clients.Client, sf threads.Surface, text, token string) error {
+	var endpoint string
+	var payload map[string]any
+	var httpClient *http.Client
+	status := http.StatusOK
+	if c.Surface == clients.Slack {
+		endpoint = "https://slack.com/api/chat.postMessage"
+		text = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(text)
+		payload = map[string]any{"channel": sf.Channel, "thread_ts": sf.TS, "text": text, "unfurl_links": false, "unfurl_media": false, "metadata": map[string]any{"event_type": "humagen_console_reply", "event_payload": map[string]string{"origin": "console"}}}
+		httpClient = guarded(p.clientHTTP(), p.guardFor(c), slack.Classifier{})
+	} else {
+		_, number, _ := strings.Cut(sf.TS, "/")
+		endpoint = "https://api.github.com/repos/" + sf.Channel + "/issues/" + number + "/comments"
+		payload = map[string]any{"body": text}
+		status = http.StatusCreated
+		httpClient = guarded(p.clientHTTP(), p.guardFor(c), github.Classifier{})
+	}
+	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return ErrForbidden
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(raw))
+	if err != nil {
+		return ErrForbidden
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return ErrForbidden
+	}
+	defer resp.Body.Close()
+	var result struct {
+		OK          bool
+		TS, Channel string
+		ID          int64
+	}
+	if resp.StatusCode != status || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result) != nil {
+		return ErrForbidden
+	}
+	if c.Surface == clients.Slack {
+		if !result.OK || result.TS == "" || result.Channel != sf.Channel {
+			return ErrForbidden
+		}
+	} else if result.ID <= 0 {
+		return ErrForbidden
+	}
+	return nil
+}
+
+func relayDigest(r ConsoleRelay) string {
+	raw, _ := json.Marshal(r)
+	return fmt.Sprintf("%x", sha256.Sum256(raw))
 }

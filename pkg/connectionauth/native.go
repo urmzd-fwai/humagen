@@ -12,6 +12,14 @@ func nativeToken(tx transaction, tok *oauth2.Token) (map[string]string, bool) {
 	if tok == nil || tok.AccessToken == "" {
 		return nil, false
 	}
+	// An installation token must never replace a personal token on rotation.
+	if tx.Posting != nil && tx.Provider == "slack-account" {
+		if !strings.EqualFold(tok.Type(), "user") && !strings.EqualFold(tok.Type(), "Bearer") {
+			return nil, false
+		}
+		tok.TokenType = "Bearer"
+		return nil, true
+	}
 	if tx.Native && tx.Provider == SlackMCPName && tx.Resource == SlackMCPResource {
 		ok, _ := tok.Extra("ok").(bool)
 		return nil, ok && strings.EqualFold(tok.Type(), "Bearer")

@@ -486,6 +486,8 @@ func sameTools(a, b []toolprovider.Tool) bool {
 // Close releases what New opened: MCP sessions, and whatever a backend
 // handed it to close. It is safe to call more than once.
 func (p *Platform) Close() error {
+	// Complete bounded console posts before their audit and receipt stores close.
+	p.relayWork.Wait()
 	// What the egress gate counted since the last write is recorded
 	// before the stores close.
 	var errs []error

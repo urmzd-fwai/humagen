@@ -109,8 +109,9 @@ type Manager struct {
 }
 
 type transaction struct {
-	Revocation   *revokeTarget `json:",omitempty"`
-	AccountProof *consentProof `json:",omitempty"`
+	Posting      *PostingIdentity `json:",omitempty"`
+	Revocation   *revokeTarget    `json:",omitempty"`
+	AccountProof *consentProof    `json:",omitempty"`
 	Grant        string
 	Native       bool
 	Owner        string
@@ -266,7 +267,7 @@ func (m *Manager) checkPerson(ctx context.Context, tenant, person string) error 
 func (m *Manager) Begin(ctx context.Context, tenant, person, provider string) (Authorization, error) {
 	return m.BeginFor(ctx, tenant, person, person, provider, "")
 }
-func (m *Manager) begin(ctx context.Context, tenant, person, owner, provider string, p Provider, binding string, label *string) (Authorization, error) {
+func (m *Manager) begin(ctx context.Context, tenant, person, owner, provider string, p Provider, binding string, label *string, posting *PostingIdentity) (Authorization, error) {
 	if err := m.checkPerson(ctx, tenant, person); err != nil {
 		return Authorization{}, err
 	}
@@ -322,7 +323,7 @@ func (m *Manager) begin(ctx context.Context, tenant, person, owner, provider str
 	}
 	nonceText := base64.RawURLEncoding.EncodeToString(nonce)
 	verifier := oauth2.GenerateVerifier()
-	tx := transaction{Revocation: grantTarget(md, clientSecret), AccountProof: proof, Grant: nonceText, Native: p.AuthorizationURL != "", Owner: owner, Provider: provider, Person: person, Resource: p.Resource, Issuer: md.Issuer, ClientID: clientID, ClientSecret: clientSecret, TokenURL: md.TokenEndpoint, AuthStyle: style, Verifier: verifier, Expires: m.now().Add(10 * time.Minute), Binding: bindingDigest(binding), Revoke: p.Revoke}
+	tx := transaction{Posting: posting, Revocation: grantTarget(md, clientSecret), AccountProof: proof, Grant: nonceText, Native: p.AuthorizationURL != "", Owner: owner, Provider: provider, Person: person, Resource: p.Resource, Issuer: md.Issuer, ClientID: clientID, ClientSecret: clientSecret, TokenURL: md.TokenEndpoint, AuthStyle: style, Verifier: verifier, Expires: m.now().Add(10 * time.Minute), Binding: bindingDigest(binding), Revoke: p.Revoke}
 	// The state hash is stored with the encrypted transaction. It is not a key
 	// supplied by the callback and cannot select another person's record.
 	pending := struct {
@@ -373,6 +374,9 @@ func (m *Manager) begin(ctx context.Context, tenant, person, owner, provider str
 			prompt = "consent select_account"
 		}
 		options = append(options, oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", prompt))
+	}
+	if posting != nil && provider == "slack-account" {
+		options = append(options, oauth2.SetAuthURLParam("user_scope", "chat:write"), oauth2.SetAuthURLParam("team", posting.Team))
 	}
 	if p.Name == "slack" || slackMCP(p) {
 		options = append(options, oauth2.SetAuthURLParam("scope", strings.Join(p.Scopes, ",")))
@@ -702,7 +706,12 @@ func (m *Manager) exchange(ctx context.Context, tenant, person, owner, provider,
 	if !tx.Native {
 		options = append(options, oauth2.SetAuthURLParam("resource", tx.Resource))
 	}
-	tok, err := config.Exchange(context.WithValue(ctx, oauth2.HTTPClient, m.client), code, options...)
+	var tok *oauth2.Token
+	if tx.Posting != nil && provider == "slack-account" {
+		tok, err = m.slackPostingToken(ctx, tx, code)
+	} else {
+		tok, err = config.Exchange(context.WithValue(ctx, oauth2.HTTPClient, m.client), code, options...)
+	}
 	if err != nil {
 		if rejectedToken(err) {
 			m.authFailure(ctx, tenant, tx)
@@ -877,6 +886,11 @@ func (m *Manager) Disconnect(tenant, person, provider string) error {
 		return ErrInvalid
 	}
 	batch := m.records.Batch()
+	if provider == "slack-account" || provider == "github-account" {
+		if err := m.changeAccount(batch, tenant, postingKey(person, provider), nil); err != nil {
+			return err
+		}
+	}
 	if err := m.changeAccount(batch, tenant, recordKey("account", person, provider), nil); err != nil {
 		return err
 	}

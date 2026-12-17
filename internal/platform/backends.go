@@ -269,6 +269,12 @@ func (p *Platform) openStores(cfg Config) error {
 	p.picks = pickStore(perRequest)
 	p.audiences = audienceStore(perRequest)
 	p.deliveries = deliveryStore(perRequest)
+	relayStore := perRequest
+	if relayStore == nil {
+		relayStore = state.NewMemory()
+	}
+	p.relayReceipts = state.NewTable[relayReceipt](relayStore, "console-relays")
+	p.relaySlots = make(chan struct{}, 32)
 	// A conversation that came from a corpus item pulls that item.
 	p.RegisterContextResolver("corpus", p.corpusContext)
 	p.RegisterContextResolver("github", p.githubContext)

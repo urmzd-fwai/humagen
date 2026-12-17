@@ -237,6 +237,7 @@ type ThreadSummary struct {
 // SessionView is a session with a page of its messages
 // (GET /api/v1/sessions/{id}, and every session write).
 type SessionView struct {
+	Delivery string `json:"delivery,omitempty"`
 	SessionSummary
 	Usage    *RunUsage        `json:"usage,omitempty"`
 	Voice    *VoiceUsage      `json:"voice,omitempty"`

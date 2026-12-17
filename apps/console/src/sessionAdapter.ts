@@ -2,7 +2,7 @@ import type { AgentSession } from "../../../packages/client/src/generated/types.
 import type { ThreadPage, ThreadPosted, ThreadTurn } from "./api.ts";
 import { cacheSessionFeedback } from "./sessionFeedback.ts";
 
-/** Preserve the server's permission metadata while existing controls migrate. */
+/** Keep session access metadata. */
 export function sessionPage(session: AgentSession): ThreadPage {
   if (!session.thread) throw new Error("The session response is missing its access metadata.");
   // Specialist calls belong to the parent run's activity.
@@ -29,10 +29,13 @@ export function sessionPage(session: AgentSession): ThreadPage {
   };
 }
 
-/** Posting returns the newest human message and only the answers to that message. */
+/** Match the receipt even when another person posts. */
 export function sessionPosted(session: AgentSession): ThreadPosted {
   const page = sessionPage(session);
-  const index = page.turns.findLastIndex((turn) => turn.kind === "message");
+  const mid = session.posted?.message?.id;
+  const index = page.turns.findLastIndex(
+    (turn) => turn.kind === "message" && (!mid || turn.message?.id === mid),
+  );
   const message = page.turns[index]?.message;
   if (!message) throw new Error("The session response is missing the posted message.");
   return {

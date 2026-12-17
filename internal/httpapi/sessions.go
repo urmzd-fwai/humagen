@@ -215,6 +215,9 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request, who auth.Pri
 		s.problem(w, err)
 		return
 	}
+	if mid := q.Get("delivery"); mid != "" && s.browserCall(r) {
+		v.Delivery = s.P.RelayStatus(who, r.PathValue("id"), mid)
+	}
 	ok(w, 200, v)
 }
 func (s *Server) postSession(w http.ResponseWriter, r *http.Request, who auth.Principal) {

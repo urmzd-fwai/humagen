@@ -1598,10 +1598,11 @@ turn whose run is parked on a question a person answers carries
 `ask`: whether the reader may answer it, and whom it is for, so a
 surface offers the answer only to the people it is for.
  */
-  async getSession(id: string, since?: string, before?: string, around?: string, summary?: boolean, limit?: number, view?: "thread", options?: RequestOptions): Promise<AgentSession | ThreadPage> {
+  async getSession(id: string, delivery?: string, since?: string, before?: string, around?: string, summary?: boolean, limit?: number, view?: "thread", options?: RequestOptions): Promise<AgentSession | ThreadPage> {
     let path = "/api/v1/sessions/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
+    if (delivery !== undefined && delivery !== null) _q.set("delivery", String(delivery));
     if (since !== undefined && since !== null) _q.set("since", String(since));
     if (before !== undefined && before !== null) _q.set("before", String(before));
     if (around !== undefined && around !== null) _q.set("around", String(around));
@@ -1615,10 +1616,11 @@ surface offers the answer only to the people it is for.
     });
   }
 
-  async getSessionRaw(id: string, since?: string, before?: string, around?: string, summary?: boolean, limit?: number, view?: "thread", options?: RequestOptions): Promise<ApiResponse<AgentSession | ThreadPage>> {
+  async getSessionRaw(id: string, delivery?: string, since?: string, before?: string, around?: string, summary?: boolean, limit?: number, view?: "thread", options?: RequestOptions): Promise<ApiResponse<AgentSession | ThreadPage>> {
     let path = "/api/v1/sessions/{id}";
     path = path.replace("{id}", encodeURIComponent(String(id)));
     const _q = new URLSearchParams();
+    if (delivery !== undefined && delivery !== null) _q.set("delivery", String(delivery));
     if (since !== undefined && since !== null) _q.set("since", String(since));
     if (before !== undefined && before !== null) _q.set("before", String(before));
     if (around !== undefined && around !== null) _q.set("around", String(around));

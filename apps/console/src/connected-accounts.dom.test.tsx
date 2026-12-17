@@ -46,13 +46,14 @@ const linkedGitHub = github({
   },
 });
 
-test("each surface is one row with one control: Connect, or the account and Disconnect", () => {
+test("linking and authorizing posting as a linked person are separate", () => {
   const connected: string[] = [];
   const disconnected: string[] = [];
+  const posting: string[] = [];
   render(
     <ConnectedAccounts
       presets={[linkedGitHub, slack()]}
-      onConnect={(p) => connected.push(p.id)}
+      onConnect={(p, allow) => (allow ? posting : connected).push(p.id)}
       onDisconnect={(p) => disconnected.push(p.id)}
     />,
   );
@@ -63,7 +64,9 @@ test("each surface is one row with one control: Connect, or the account and Disc
     gh.querySelector("img")?.getAttribute("src"),
     "https://avatars.githubusercontent.com/u/42",
   );
-  assert.equal(within(gh).getAllByRole("button").length, 1);
+  assert.deepEqual(posting, []);
+  fireEvent.click(within(gh).getByRole("button", { name: "Allow posting as @octocat" }));
+  assert.deepEqual(posting, ["github-account"]);
   fireEvent.click(within(gh).getByRole("button", { name: "Disconnect GitHub" }));
   assert.deepEqual(disconnected, ["github-account"]);
 

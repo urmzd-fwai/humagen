@@ -26,18 +26,29 @@ rule: HTTPS, or plain HTTP only on a loopback address.
 
 ## Sending from a linked conversation
 
-When the composer links to Slack or GitHub, **Send** also asks Humagen to
-post your text in that Slack thread or GitHub issue or pull request.
-The app writes “Humagen on behalf of” followed by your display name or
-handle. You do not need a personal posting token. Check the destination
-before sending. Anyone who can read that thread can read the text.
+Under **Settings → Connected accounts**, link your account. Choose
+**Allow posting as** to authorize future sends. Linking alone keeps
+your messages in Humagen. Disconnecting removes the local grant.
+You can also revoke access at the provider.
 
-Humagen checks session membership, outbound access and the client's
-existing action grants. The channel must appear in `action_channels`
-or the repository in `action_repositories`. If delivery is blocked, the
-message stays in the session. If delivery is uncertain, check the original
-thread before sending again. This copy excludes uploads, terminal activity
-added by the console, and `!` commands. Agent delivery rules stay the same.
+With permission, **Send** copies your text in the background to the
+Slack thread, GitHub issue or pull request in the session header.
+Everyone who can read that conversation can read your text. The provider
+identifies you as the author. Agent messages keep their existing identity.
+Uploads, appended terminal activity and `!` commands stay out of the copy.
+
+Humagen checks membership, outbound access and the client's action grants.
+The channel must appear in `action_channels` or the repository in
+`action_repositories`. Slack needs a separate user `chat:write` grant.
+The identity flow still requests only `openid` and `profile`. Check that
+the Slack app allows the additional user permission before rollout.
+GitHub uses the app's user authorization and needs comment permission.
+
+Humagen encrypts the posting credential separately from tool connections.
+A failed permission check leaves the message in Humagen. Use **Retry delivery**
+after fixing access. The retry sends only the saved text and starts no run.
+If delivery is uncertain, check the original thread. A restart can interrupt
+an in-flight post. Humagen does not automatically replay it.
 
 ## Accounts a person links
 

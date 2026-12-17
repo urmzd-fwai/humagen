@@ -12,9 +12,8 @@ const words = defaultCopy.plugins.accounts;
 const surfaceOf = (id: string) => id.replace(/-account$/, "");
 
 /**
- * Who you are on GitHub and on Slack: one row per surface, with its one
- * control. Not linked, the control is Connect; linked, the row shows the
- * account's login and picture, and the control is Disconnect. A surface the
+ * Linking proves identity. Posting as that identity needs separate consent.
+ * A surface the
  * deployment has not set up for linking, and that you have not linked, is
  * not shown. The GitHub row says, before and after linking, when the server
  * reports that your own account may not start runs (`asking_needs_grant`).
@@ -29,7 +28,7 @@ export function ConnectedAccounts({
   presets: ConnectionPreset[];
   busy?: boolean;
   canConnect?: boolean;
-  onConnect: (preset: ConnectionPreset) => void;
+  onConnect: (preset: ConnectionPreset, posting?: boolean) => void;
   onDisconnect: (preset: ConnectionPreset) => void;
 }) {
   const shown = presets.filter((p) => p.kind === "account_oauth" && (p.available || p.connected));
@@ -95,6 +94,32 @@ export function ConnectedAccounts({
                     />
                   )}
                 </span>
+              )}
+              {account && canConnect && p.available && (
+                <div className="basis-full pl-12 text-aui-xs text-aui-muted">
+                  {p.posting ? (
+                    <>
+                      Send copies your messages to the original {p.name} thread as you. Disconnect
+                      to stop.
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="block min-h-11 max-w-full text-left font-medium text-aui-fg underline underline-offset-2 [overflow-wrap:anywhere] sm:inline-block sm:min-h-8"
+                        disabled={busy}
+                        onClick={() => onConnect(p, true)}
+                      >
+                        Allow posting as {login}
+                      </button>
+                      <span aria-hidden className="hidden sm:inline">
+                        {" "}
+                        ·{" "}
+                      </span>
+                      Send will also post your text in the original {p.name} thread.
+                    </>
+                  )}
+                </div>
               )}
               {p.asking_needs_grant && (
                 <p

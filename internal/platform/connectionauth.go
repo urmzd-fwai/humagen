@@ -19,6 +19,7 @@ import (
 // ConnectionPreset lists a service and the next available connection action.
 // Availability never implies that credentials have been verified.
 type ConnectionPreset struct {
+	Posting           bool                        `json:"posting,omitempty"`
 	Credentials       []connectionauth.Credential `json:"credentials,omitempty"`
 	ID                string                      `json:"id"`
 	Name              string                      `json:"name"`
@@ -272,6 +273,7 @@ func (p *Platform) toolHostRefusal(hosts []string) string {
 // ConnectionAuthorizationInput describes consent requested by the person. The
 // scope is explicit; the platform supplies and authorizes the credential owner.
 type ConnectionAuthorizationInput struct {
+	Posting      bool                         `json:"posting,omitempty"`
 	Label        string                       `json:"label,omitempty"`
 	Endpoint     string                       `json:"endpoint,omitempty"`
 	Scope        string                       `json:"scope,omitempty"`
