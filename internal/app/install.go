@@ -2,9 +2,11 @@ package app
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -158,6 +160,66 @@ var (
 	githubSlug = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
 )
 
+// githubAppJSON is Humagen's GitHub App manifest: the permissions, events and
+// settings every Humagen app asks for. docs/reference/github.md#the-github-app
+// shows it, and TestGitHubAppManifestIsTheDocumentedOne keeps the two the same.
+//
+//go:embed github_app.json
+var githubAppJSON []byte
+
+// githubManifest is a GitHub App manifest
+// (docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
+type githubManifest struct {
+	Name           string `json:"name"`
+	URL            string `json:"url"`
+	Description    string `json:"description"`
+	Public         bool   `json:"public"`
+	HookAttributes struct {
+		URL    string `json:"url"`
+		Active bool   `json:"active"`
+	} `json:"hook_attributes"`
+	RedirectURL           string            `json:"redirect_url,omitempty"`
+	SetupURL              string            `json:"setup_url,omitempty"`
+	CallbackURLs          []string          `json:"callback_urls,omitempty"`
+	RequestOAuthOnInstall bool              `json:"request_oauth_on_install,omitempty"`
+	SetupOnUpdate         bool              `json:"setup_on_update,omitempty"`
+	DefaultPermissions    map[string]string `json:"default_permissions"`
+	DefaultEvents         []string          `json:"default_events"`
+}
+
+// githubAppManifest reads githubAppJSON. A field the type does not know is an
+// error, so the command never drops part of the documented manifest unnoticed.
+func githubAppManifest() (githubManifest, error) {
+	var m githubManifest
+	dec := json.NewDecoder(bytes.NewReader(githubAppJSON))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&m); err != nil {
+		return githubManifest{}, fmt.Errorf("github_app.json: %w", err)
+	}
+	return m, nil
+}
+
+// githubAppFor is the manifest `install github` registers: Humagen's, with
+// the person's app name and webhook URL, and this command's own return
+// addresses. GitHub sends the registration code to redirect_url and the new
+// installation to setup_url. While the app asks for user authorization on
+// install, GitHub sends the installation to the callback URL instead, so the
+// console's OAuth settings are left out: this command links no account.
+func githubAppFor(name, hook, here string) (githubManifest, error) {
+	m, err := githubAppManifest()
+	if err != nil {
+		return githubManifest{}, err
+	}
+	m.Name = name
+	m.HookAttributes.URL = hook
+	m.RedirectURL = here + "/callback"
+	m.SetupURL = here + "/installed"
+	m.CallbackURLs = nil
+	m.RequestOAuthOnInstall = false
+	m.SetupOnUpdate = false
+	return m, nil
+}
+
 // githubApp is what GitHub answers when a manifest becomes an app.
 type githubApp struct {
 	ID            int64  `json:"id"`
@@ -236,14 +298,11 @@ func (i installer) github(args []string) error {
 	if err != nil {
 		return err
 	}
-	manifest, err := json.Marshal(map[string]any{
-		"name": *appName, "url": "https://github.com/urmzd/humagen", "public": false,
-		"description":     "Reviews pull requests and answers on issues, through Humagen.",
-		"hook_attributes": map[string]any{"url": *hook, "active": true},
-		"redirect_url":    here + "/callback", "setup_url": here + "/installed",
-		"default_permissions": map[string]string{"issues": "write", "pull_requests": "write", "checks": "write", "contents": "read", "metadata": "read", "actions": "read"},
-		"default_events":      []string{"issues", "issue_comment", "pull_request", "pull_request_review", "pull_request_review_comment"},
-	})
+	registration, err := githubAppFor(*appName, *hook, here)
+	if err != nil {
+		return err
+	}
+	manifest, err := json.Marshal(registration)
 	if err != nil {
 		return err
 	}

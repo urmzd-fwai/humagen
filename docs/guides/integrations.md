@@ -89,8 +89,12 @@ list, write the secret as a value. See [clients](../reference/clients.md#secrets
 ## GitHub installation
 
 Use GitHub's [manifest registration flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)
-with [humagen's manifest](https://github.com/urmzd/humagen/blob/main/examples/github-review/app-manifest.json).
-Replace its app name, webhook URL and callback URL.
+with [Humagen's manifest](../reference/github.md#the-github-app). Replace its
+app name and hosts, add a `redirect_url` for your callback receiver, and drop
+`callback_urls`, `request_oauth_on_install` and `setup_on_update` unless you
+link accounts through the console.
+`humagenctl install github` registers and installs the app for you, and
+gives its credentials to the server ([GitHub guide](github.md#install)).
 
 1. Submit JSON in the `manifest` form field to `https://github.com/settings/apps/new`,
    with random `state`. Organization apps use `/organizations/ORG/settings/apps/new`.
@@ -101,17 +105,15 @@ Replace its app name, webhook URL and callback URL.
    Slack/Anthropic fields, then install the app on the selected repository.
 
 The callback receiver must keep credentials out of browser responses and logs.
-The template's localhost callback is a placeholder, not a receiver started by
-`humagenctl serve`. Registration callback and 1Password-writing automation are not
-implemented here. The transcript's temporary setup page is not bundled, and its
+`humagenctl serve` starts no callback receiver, and nothing here writes to
+1Password. The transcript's temporary setup page is not bundled, and its
 passkey prompt does not establish that an app was created.
 
 | Setting | Value |
 |---|---|
 | Webhook URL | Your forwarder's public URL, targeting `/connectors/github` on port 8383 |
-| Events | `issues`, `issue_comment`, `pull_request`, `pull_request_review`, `pull_request_review_comment` |
-| Review permissions | Issues write, Pull requests write, Checks write, Contents read, Metadata read |
-| Optional fix/check permissions | Contents write and Actions write; Actions read for observing CI |
+| Events and permissions | [Humagen's manifest](../reference/github.md#the-github-app) |
+| Checks write | Add it: the variables below turn on `HUMAGEN_GITHUB_CHECKS` |
 
 A public third-party relay such as smee receives the webhook payload. Use an
 approved sandbox repository for a trial and relay only GitHub deliveries to the

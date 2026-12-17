@@ -38,9 +38,17 @@ humagenctl install github --webhook-url https://hooks.example.com/connectors/git
 Your browser opens GitHub twice:
 
 1. **Register the app.** GitHub shows the app's name, which you may change,
-   and its permissions. Select **Create GitHub App**.
+   and its permissions ([The GitHub App](../reference/github.md#the-github-app)).
+   Select **Create GitHub App**.
 2. **Install it.** Choose the account, then all repositories or only the
    ones you select. Select **Install**.
+
+The app asks for write access to contents, pull requests, issues and
+actions, which fixes, pushes, drafts, merges and check reruns use. The client
+the command creates turns none of those features on: each needs its own
+switch. Check progress, approvals that wait for clean checks and workflow file
+changes need more permissions
+([The GitHub App](../reference/github.md#the-github-app)).
 
 Return to the terminal. It prints the app, the account and the agent that
 answers. You copy nothing: GitHub gives the app's private key and webhook

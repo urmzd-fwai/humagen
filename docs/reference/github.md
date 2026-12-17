@@ -44,6 +44,94 @@ The default client may route to any agent. One created through the API routes
 to its default agent and its `agents` list, and an event rule or a bot that
 names any other agent is refused when the client is saved.
 
+## The GitHub App
+
+Every Humagen GitHub App asks for the permissions and events in this
+manifest. It matches Humagen's own app as of 2026-12-16.
+`humagenctl install github` registers an app from it, with your app name and
+webhook URL ([GitHub guide](../guides/github.md#install)). To register one by
+hand with GitHub's [manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest),
+replace the name and the two hosts, and add a `redirect_url` that receives
+GitHub's code. For a trial without console sign-in, also drop
+`callback_urls`, `request_oauth_on_install` and `setup_on_update`, as the
+command does. GitHub returns the private key, the webhook secret and the
+client secret. Keep them in a secret store, never in the manifest.
+
+The command reads the manifest from `internal/app/github_app.json`, and a test
+fails when the copy below differs from it.
+
+```json
+{
+  "name": "humagen-yourorg",
+  "url": "https://withhumagen.com",
+  "description": "The Humagen agent on GitHub. Mention @humagen in an issue or pull request to ask for a review, a change or an answer. Link your GitHub account in Humagen first.",
+  "public": false,
+  "hook_attributes": {
+    "url": "https://HOOKS_HOST/connectors/github",
+    "active": true
+  },
+  "callback_urls": ["https://CONSOLE_HOST/connections/callback"],
+  "request_oauth_on_install": true,
+  "setup_on_update": true,
+  "default_permissions": {
+    "actions": "write",
+    "contents": "write",
+    "issues": "write",
+    "metadata": "read",
+    "pull_requests": "write"
+  },
+  "default_events": [
+    "issues",
+    "issue_comment",
+    "pull_request",
+    "pull_request_review",
+    "pull_request_review_comment",
+    "pull_request_review_thread",
+    "workflow_run"
+  ]
+}
+```
+
+| Permission | Access | Used for |
+|------------|--------|----------|
+| Contents | Read and write | Checkouts and file reads. Write: [requested fixes](#requested-fixes) (`/fix`), [pushes to a pull request's branch](#push-a-fix-to-a-pull-requests-branch), [fix pull requests](#separate-fix-pull-requests), [drafts](#open-a-draft-from-a-coding-session) and [merges](#merge-from-a-private-session) |
+| Pull requests | Read and write | Reviews, review comments, fix pull requests and drafts |
+| Issues | Read and write | Answer comments and reactions on issues and pull requests |
+| Actions | Read and write | `github_workflow_status`. Write: `/check` reruns a workflow run ([Running and observing checks](#running-and-observing-checks)) |
+| Metadata | Read-only | Required by GitHub. Who may write to a repository |
+
+The manifest leaves out these permissions and events. Add one only for the feature that needs it:
+
+| Permission or event | Access | Add it for |
+|---------------------|--------|------------|
+| Checks | Read-only | An approval that waits for clean checks (`review.approve: when_clean`, [Posting](#posting)), and `check_run` event rules |
+| Checks | Read and write | `HUMAGEN_GITHUB_CHECKS` ([Check progress](#check-progress)) |
+| Commit statuses | Read-only | An approval that waits for clean checks. Without both read permissions, such a review is never an approval |
+| Workflows | Read and write | A push that changes files under `.github/workflows/` |
+| `check_run`, `push` events | | Event rules on them ([Event automations](#event-automations)). `check_run` also needs Checks read |
+
+| Event | Used for |
+|-------|----------|
+| `issues` | Mentions in a new issue's body, and event rules on issues ([Event automations](#event-automations)) |
+| `issue_comment` | Mentions in comments on issues and pull requests |
+| `pull_request` | Mentions in a new or ready pull request's body, [automatic review](#automatic-review), review requests, event rules on pull requests, and dismissing the app's approvals of an earlier head after a push |
+| `pull_request_review`, `pull_request_review_comment` | Mentions in reviews and review comments |
+| `pull_request_review_thread` | Finding feedback when a review thread is resolved or reopened ([Native reviews and feedback](#native-reviews-and-feedback)) |
+| `workflow_run` | Failed-workflow comments (`HUMAGEN_GITHUB_FAILED_WORKFLOWS`) |
+
+The console installs the app and links the installer's account in one pass.
+That flow ends at the callback URL. `request_oauth_on_install` makes GitHub
+send the installer there, in place of a setup URL. `setup_on_update` sends
+people to the setup URL after an installation changes. GitHub ignores it while
+the setup URL is blank, as it is with `request_oauth_on_install`. In the app's
+settings, also turn on **Expire user authorization tokens**, and generate a
+client secret if registration did not give you one ([connections](connections.md)).
+
+`humagenctl install github` leaves out the callback URL and both settings.
+GitHub sends a new installation to the command's own setup URL only while the
+app asks for no user authorization, and the command links no account. Add them
+in the app's settings before you link accounts through the console.
+
 ## Who may ask
 
 With primary sign-in, the asker must link their numeric GitHub ID to an active Humagen account with permission to start runs.

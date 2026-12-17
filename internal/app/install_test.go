@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -127,6 +128,25 @@ func TestInstallGitHubRegistersInstallsAndConnects(t *testing.T) {
 	if manifest["name"] != "Humagen Acme" || manifest["hook_attributes"].(map[string]any)["url"] != "https://hooks.example/connectors/github" || !strings.HasSuffix(manifest["redirect_url"].(string), "/callback") || !strings.HasSuffix(manifest["setup_url"].(string), "/installed") {
 		t.Fatalf("manifest = %v", manifest)
 	}
+	// The permissions and events are Humagen's documented ones; the console's
+	// OAuth settings would send GitHub's answers past this command.
+	documented, err := githubAppManifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var registered githubManifest
+	raw, _ := json.Marshal(manifest)
+	if err := json.Unmarshal(raw, &registered); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(registered.DefaultPermissions, documented.DefaultPermissions) || !reflect.DeepEqual(registered.DefaultEvents, documented.DefaultEvents) || registered.Description != documented.Description || registered.URL != documented.URL || registered.Public || !registered.HookAttributes.Active {
+		t.Errorf("registered %v %v, want the documented %v %v", registered.DefaultPermissions, registered.DefaultEvents, documented.DefaultPermissions, documented.DefaultEvents)
+	}
+	for _, key := range []string{"callback_urls", "request_oauth_on_install", "setup_on_update"} {
+		if _, ok := manifest[key]; ok {
+			t.Errorf("manifest has %s: %v", key, manifest[key])
+		}
+	}
 	want := map[string]any{
 		"name": "github", "surface": "github", "default_agent": "code-reviewer",
 		"identity":    map[string]any{"app_id": "4242", "installation": "77", "owners": []any{"acme"}},
@@ -140,6 +160,48 @@ func TestInstallGitHubRegistersInstallsAndConnects(t *testing.T) {
 	}
 	if got := out.String(); !strings.Contains(got, "Connected GitHub App") || !strings.Contains(got, "mention @humagen-acme on a pull request in acme") || strings.Contains(got, "hook-value") || strings.Contains(got, "PRIVATE KEY") {
 		t.Fatalf("output = %q", got)
+	}
+}
+
+// TestGitHubAppManifestIsTheDocumentedOne holds the manifest `install github`
+// registers to the one docs/reference/github.md shows under The GitHub App.
+func TestGitHubAppManifestIsTheDocumentedOne(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/reference/github.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(doc), "\n## The GitHub App\n")
+	if !ok {
+		t.Fatal("docs/reference/github.md has no section The GitHub App")
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	block := regexp.MustCompile("(?s)```json\n(.*?)```").FindStringSubmatch(section)
+	if block == nil {
+		t.Fatal("The GitHub App shows no JSON manifest")
+	}
+	var shown, embedded any
+	if err := json.Unmarshal([]byte(block[1]), &shown); err != nil {
+		t.Fatalf("the documented manifest: %v", err)
+	}
+	if err := json.Unmarshal(githubAppJSON, &embedded); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(shown, embedded) {
+		t.Errorf("docs/reference/github.md shows\n%s\ninternal/app/github_app.json holds\n%s", block[1], githubAppJSON)
+	}
+	// Read and written again, the file is unchanged: no key is dropped,
+	// renamed or matched only by Go's case-insensitive field names.
+	decoded, err := githubAppManifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var again any
+	raw, _ := json.Marshal(decoded)
+	if err := json.Unmarshal(raw, &again); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(again, embedded) {
+		t.Errorf("github_app.json read and written again is\n%s", raw)
 	}
 }
 

@@ -1,0 +1,29 @@
+{
+  "name": "humagen-yourorg",
+  "url": "https://withhumagen.com",
+  "description": "The Humagen agent on GitHub. Mention @humagen in an issue or pull request to ask for a review, a change or an answer. Link your GitHub account in Humagen first.",
+  "public": false,
+  "hook_attributes": {
+    "url": "https://HOOKS_HOST/connectors/github",
+    "active": true
+  },
+  "callback_urls": ["https://CONSOLE_HOST/connections/callback"],
+  "request_oauth_on_install": true,
+  "setup_on_update": true,
+  "default_permissions": {
+    "actions": "write",
+    "contents": "write",
+    "issues": "write",
+    "metadata": "read",
+    "pull_requests": "write"
+  },
+  "default_events": [
+    "issues",
+    "issue_comment",
+    "pull_request",
+    "pull_request_review",
+    "pull_request_review_comment",
+    "pull_request_review_thread",
+    "workflow_run"
+  ]
+}

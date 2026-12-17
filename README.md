@@ -185,7 +185,7 @@ Name where each secret lives (`env:NAME`, `keychain:SERVICE`, `op://VAULT/ITEM/F
 
 | Example | Description |
 |---------|-------------|
-| [`github-review`](examples/github-review/) | Review agent, fixer agent and GitHub App manifest. `go run ./examples/github-review` renders a preview with no model or token |
+| [`github-review`](examples/github-review/) | Review agent and fixer agent. `go run ./examples/github-review` renders a preview with no model or token |
 | [`slack`](examples/slack/) | Slack app manifest |
 | [`ui/basic`](examples/ui/basic/) | Render shared UI components |
 
