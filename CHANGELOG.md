@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.310.0 -->
+## 0.310.0 (2026-12-17)
+
+### Features
+
+- **console**: deliver Slack and GitHub messages under the linked user identity (#950) ([6d0c4eb](https://github.com/urmzd/humagen/commit/6d0c4eb98822b3dca137be1539ae0c1c04ae2426))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.309.0...v0.310.0)
+
+
 <!-- sr:release 0.309.0 -->
 ## 0.309.0 (2026-12-17)
 
