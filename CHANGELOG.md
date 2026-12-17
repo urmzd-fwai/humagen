@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.311.2 -->
+## 0.311.2 (2026-12-17)
+
+### Bug Fixes
+
+- **console**: compact mobile sidebar and simplify origin label (#955) ([1f4cab0](https://github.com/urmzd/humagen/commit/1f4cab039ebf4a44e9678a626fb931251d03ab4c))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.311.1...v0.311.2)
+
+
 <!-- sr:release 0.311.1 -->
 ## 0.311.1 (2026-12-17)
 
