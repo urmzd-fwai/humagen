@@ -723,3 +723,49 @@ func TestFitBlamesTheConversationWhenItIsTheCause(t *testing.T) {
 		t.Fatalf("err = %v, want the conversation's fields as the reason, not the tools", err)
 	}
 }
+
+// Large fixed tool lists cannot be repaired by folding or cutting messages.
+// A bounded discovery window leaves space for Fit to do its usual work,
+// even with a long completed tool history.
+func TestFitCumulativeToolDefinitionsVersusBoundedWindow(t *testing.T) {
+	for _, tc := range []struct {
+		name                           string
+		count, properties, description int
+		reason                         Reason
+	}{
+		{"fields", 24, 16, 0, ReasonFields},
+		{"bytes", 16, 3, 5000, ReasonSize},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := steps(0, false)
+			var defs []sdktypes.ToolDef
+			for i := range tc.count {
+				props := map[string]sdktypes.PropertyDef{}
+				for j := range tc.properties {
+					props[fmt.Sprintf("arg%d", j)] = sdktypes.PropertyDef{Type: "string", Description: "A described parameter."}
+				}
+				defs = append(defs, sdktypes.ToolDef{Name: fmt.Sprintf("tool_%d", i), Description: strings.Repeat("Read the workspace. ", tc.description/20), Parameters: sdktypes.ParameterSchema{Type: "object", Properties: props}})
+			}
+			req.Tools = defs
+			err := streamErr(t, Fit(&wireModel{name: "test"}, nil), req)
+			var refused *Refusal
+			if !errors.As(err, &refused) || refused.Reason != tc.reason {
+				t.Fatalf("unbounded fixed tools: got %v; want %v", err, tc.reason)
+			}
+			req = steps(55, false)
+			req.Tools = defs
+			if err := streamErr(t, Fit(&wireModel{name: "test"}, nil), req); err == nil {
+				t.Fatal("long history unexpectedly fit with unbounded fixed definitions")
+			}
+			req.Tools = defs[:3]
+			model := &wireModel{name: "test"}
+			if err := streamErr(t, Fit(model, nil), req); err != nil {
+				t.Fatalf("bounded window could not fit long history: %v", err)
+			}
+			sent, sizes := model.calls()
+			if !paired(sent[len(sent)-1].Messages.All()) || sizes[len(sizes)-1] > MaxBytes {
+				t.Fatal("fitted history did not retain tool call/result pairs or exceeded size limit")
+			}
+		})
+	}
+}

@@ -389,6 +389,12 @@ func TestAnApprovedCallToAFoundToolRunsAfterTheTurnResumes(t *testing.T) {
 	if res.Parked != nil || saved.CallCount() != 1 || res.Text != "Saved." {
 		t.Fatalf("Result = %+v, save_agent ran %d times; want it run once after the approval", res, saved.CallCount())
 	}
+	// The old offered window is restored for the replayed batch only,
+	// not unioned into every subsequent live model request.
+	calls := g.model.Requests()
+	if slices.Contains(offeredTools(calls[len(calls)-1]), ToolSaveAgent) {
+		t.Fatal("the live continuation retained the old discovery window")
+	}
 }
 
 // A tool group's members are deferred and found like any other tool.
@@ -546,5 +552,52 @@ func TestToolSearchListsOnlyPlainToolNames(t *testing.T) {
 	}
 	if len(desc) > len(toolSearchDescription)+toolSearchListed*66+100 {
 		t.Errorf("tool_search's description is %d bytes", len(desc))
+	}
+}
+
+// A new discovery window may unload a tool but cannot grant it. A call to
+// the unloaded tool fails, and the agent can find it again.
+func TestAGuardedDiscoveryWindowAllowsRediscoveryButNotHiddenCalls(t *testing.T) {
+	catalog := manyTools(30)
+	g := newGuardedTurn(grants(catalog), catalog,
+		agenttest.ToolCallResponse("s1", selector.ToolSearchName, map[string]any{"query": "admin_tool_01", "k": 1}),
+		agenttest.ToolCallResponse("s2", selector.ToolSearchName, map[string]any{"query": "admin_tool_02", "k": 1}),
+		agenttest.ToolCallResponse("hidden", "admin_tool_01", map[string]any{}),
+		agenttest.ToolCallResponse("s3", selector.ToolSearchName, map[string]any{"query": "admin_tool_01", "k": 1}),
+		agenttest.ToolCallResponse("found", "admin_tool_01", map[string]any{}),
+		agenttest.TextResponse("Done."))
+	g.run(t, g.runner(t), native.Turn{Text: "Find tools."})
+	calls := g.model.Requests()
+	if len(calls) != 6 {
+		t.Fatalf("got %d calls", len(calls))
+	}
+	if slices.Contains(offeredTools(calls[2]), "admin_tool_01") || !slices.Contains(offeredTools(calls[4]), "admin_tool_01") {
+		t.Fatalf("unload and rediscovery failed: %v / %v", offeredTools(calls[2]), offeredTools(calls[4]))
+	}
+	if n := catalog[1].(*agenttest.MockTool).CallCount(); n != 1 {
+		t.Fatalf("tool ran %d times, want once", n)
+	}
+}
+
+// A few very verbose tools can exhaust bytes without coming close to the
+// field threshold. The byte budget must defer them too.
+func TestAGuardedTurnDefersToolsByBytesEvenWhenFieldsFit(t *testing.T) {
+	var catalog []sdktypes.Tool
+	for i := range 8 {
+		catalog = append(catalog, mockTool(fmt.Sprintf("verbose_%d", i), strings.Repeat("Read the workspace. ", 270)))
+	}
+	if n := dataguard.ToolFields(toolDefs(catalog)); n > deferToolsAt {
+		t.Fatalf("fixture takes %d fields, want it under %d", n, deferToolsAt)
+	}
+	g := newGuardedTurn(grants(catalog), catalog,
+		agenttest.ToolCallResponse("search", selector.ToolSearchName, map[string]any{"query": "verbose_0", "k": 3}),
+		agenttest.TextResponse("Done."))
+	g.run(t, g.runner(t), native.Turn{Text: "Find a tool."})
+	calls := g.model.Requests()
+	if len(calls) != 2 || !slices.Equal(offeredTools(calls[0]), []string{selector.ToolSearchName}) {
+		t.Fatalf("first request did not defer the verbose tools: %v", calls)
+	}
+	if !slices.Contains(offeredTools(calls[1]), "verbose_0") || !toolsFit(calls[1].Tools) {
+		t.Fatalf("found tools do not fit or target missing: %v", offeredTools(calls[1]))
 	}
 }
