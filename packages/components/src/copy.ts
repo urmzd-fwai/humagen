@@ -5310,6 +5310,25 @@ export const defaultCopy = {
     recordHint: "Record a voice note for this draft",
     dictateHint: "Dictate into this draft",
   },
+  /** The Steps card under an answer: the calls a run made, in order, and each one's state. */
+  runSteps: {
+    title: "Steps",
+    done: (done: number, total: number) => `${done} of ${total} done`,
+    list: "Recorded steps",
+    skill: (name?: string) => (name ? `Skill · ${name}` : "Skill"),
+    state: {
+      returned: "Call returned",
+      done: "Done",
+      failed: "Failed",
+      denied: "Denied",
+      noResult: "No result",
+      waiting: "Waiting",
+      pending: "Pending",
+      started: "Started",
+      requested: "Requested",
+      running: "Running",
+    },
+  },
   /** Emoji reactions under a message: each emoji's name, the picker, and its failure. */
   reactions: {
     like: "Like",
@@ -6676,6 +6695,37 @@ export const defaultCopy = {
     },
     contextLeft: (tokens: string) => `${tokens} tokens remaining`,
     contextUsed: (used: string, window: string) => `${used} of ${window} tokens`,
+    /** A context size with no window to measure it against. */
+    contextNoWindow: (used: string) => `${used} tokens · window unknown`,
+    contextTokens: (used: string) => `${used} tokens`,
+    contextCalls: (calls: number, shown: string) => `${shown} ${calls === 1 ? "call" : "calls"}`,
+    contextUnreported: "Token count not reported",
+    /** The Context row opened: the latest context an agent reported, and whose. */
+    contextLatest: (agent?: string) =>
+      agent ? `Latest reported context · @${agent}` : "Latest reported context",
+    /** The session's usage, from the server's report; partial when the report was cut. Visible answers when there is no report. */
+    usageTitle: {
+      full: "Session usage",
+      partial: "Session usage (partial)",
+      visible: "Visible answers",
+    },
+    usageUnavailable: "Session usage unavailable.",
+    agentsCapped: (max: number) => `Up to ${max} agents shown.`,
+    /** A row whose value the panel is still reading. */
+    checking: "Checking…",
+    /** The working files shared by the session, and their size. */
+    workingFiles: "Working files",
+    bytes: (bytes: string) => `${bytes} bytes`,
+    /** The deployment's default image, by name. */
+    defaultImage: "Default image",
+    /** The Sandbox row opened: how this session's tools are isolated. */
+    isolation: {
+      isolated:
+        "Each run gets its own sandbox instance. Session files can carry over between runs.",
+      shared: "Tools run in a directory on the server. This session has no isolated instance.",
+      checking: "Checking the session runtime…",
+      unknown: "Isolation could not be verified.",
+    },
     /** Memory: what this session keeps for every agent answering in it. */
     memory: "Memory",
     memoryEmpty: "Nothing kept yet",
