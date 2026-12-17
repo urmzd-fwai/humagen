@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.311.0 -->
+## 0.311.0 (2026-12-17)
+
+### Features
+
+- **install**: register GitHub Apps from Humagen's one manifest (#953) ([42e4bb7](https://github.com/urmzd/humagen/commit/42e4bb76a6ac58f7d68fae0c32be7a31b1affebf))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.310.3...v0.311.0)
+
+
 <!-- sr:release 0.310.3 -->
 ## 0.310.3 (2026-12-17)
 
