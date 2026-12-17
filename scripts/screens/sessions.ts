@@ -115,6 +115,69 @@ async function filesReady(page: Page): Promise<void> {
   if ((page.viewportSize()?.width ?? 0) >= 1024) await assertComposerFooterAlignment(page);
 }
 
+/**
+ * DES-076: from 1024px a session's pane has one width for every tab, so the
+ * header keeps its view buttons beside any of them. Opens Details, then each
+ * view the header offers (the Workspace, Terminal, Browser, then Changes, the
+ * state captured), and checks the switcher stays wide and neither the pane
+ * nor the conversation moves. Under 1024px the pane is a sheet over the page.
+ */
+async function paneTabsReady(page: Page): Promise<void> {
+  await readySession(page);
+  await page.getByTestId("session-panel").first().waitFor();
+  if ((page.viewportSize()?.width ?? 0) < 1024) return;
+  // The dock eases to its width: wait until two reads 100ms apart agree.
+  const measure = async () => {
+    await page.evaluate(() => {
+      (globalThis as { lastDock?: number }).lastDock = undefined;
+    });
+    await page.waitForFunction(
+      () => {
+        const g = globalThis as { lastDock?: number };
+        const dock = document.querySelector(".humagen-inspector-dock");
+        const width = dock?.getBoundingClientRect().width ?? 0;
+        const same = width > 0 && width === g.lastDock;
+        g.lastDock = width;
+        return same;
+      },
+      undefined,
+      { polling: 100 },
+    );
+    return page.evaluate(() => {
+      const width = (selector: string) =>
+        Math.round(document.querySelector(selector)?.getBoundingClientRect().width ?? 0);
+      return {
+        pane: width(".humagen-inspector-dock > .humagen-inspector[open]"),
+        conversation: width("[data-docked]"),
+        switcher: document
+          .querySelector("[data-session-switcher]")
+          ?.getAttribute("data-session-switcher"),
+      };
+    });
+  };
+  const first = await measure();
+  assert.equal(first.switcher, "wide", "Details leaves the header its view buttons");
+  assert.ok(first.pane >= 320, "the pane is docked beside the conversation");
+  for (const view of ["files", "terminal", "browser", "changes"]) {
+    // A view the session cannot open yet (no sandbox) says why instead; it is skipped.
+    const button = page.locator(
+      `[data-session-switcher] > button[data-session-view="${view}"]:not([aria-disabled="true"])`,
+    );
+    if (!(await button.count())) continue;
+    await button.click();
+    await page.waitForURL((url) =>
+      view === "files"
+        ? url.searchParams.get("panel") === "files"
+        : url.searchParams.get("bench") === view,
+    );
+    assert.deepEqual(
+      await measure(),
+      first,
+      `${view} keeps the pane, the conversation and the header`,
+    );
+  }
+}
+
 /** A bounded acceptance set. Every state is captured at each configured width and theme. */
 /**
  * A session's Details with its Memory section in view. Two notes are kept
@@ -1599,6 +1662,11 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
       name: "session-details-files",
       path: `${session}?panel=files`,
       act: filesReady,
+    },
+    {
+      name: "session-pane-tabs",
+      path: `${session}?panel=details`,
+      act: paneTabsReady,
     },
     {
       // DES-093: a session's own memory, in its Details.

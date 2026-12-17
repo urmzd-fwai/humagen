@@ -178,14 +178,19 @@ test("with only Details built the pane is the Details it was: no strip, the same
   assert.ok(screen.getByRole("heading", { name: details.title }));
 });
 
-test("Details has the width every other tab has, so switching tabs moves nothing beside the pane", () => {
-  for (const view of [{ panel: "details" }, { panel: "details", bench: "terminal" }] as const) {
+test("only the sheet under 1024px is sized by its tab: Details reads narrow there, any other tab wide", () => {
+  // Docked, the pane's width comes from the room beside it and never from `data-wide`
+  // (styles.css, checked in session-context-panel.dom.test.tsx), so a tab change moves nothing.
+  for (const [view, wide] of [
+    [{ panel: "details" }, false],
+    [{ panel: "details", bench: "terminal" }, true],
+  ] as const) {
     bench(view);
     const pane = document.querySelector("[data-layer=inspector]");
     assert.equal(
       pane?.hasAttribute("data-wide"),
-      true,
-      view.panel + (("bench" in view && view.bench) || ""),
+      wide,
+      ("bench" in view && view.bench) || "details",
     );
     cleanup();
   }
@@ -206,7 +211,7 @@ test("a tab opens at its address, is given the session and its selection, and na
   assert.ok(screen.getByRole("heading", { name: words.tab.terminal }));
   const probe = within(screen.getByRole("tabpanel", { name: words.tab.terminal }));
   assert.ok(probe.getByText(`${thread} box-1 may ask`));
-  // Every tab has the pane's one width; a tab that fills it gets the whole height.
+  // A tab other than Details takes the wide sheet under 1024px; one that fills the pane gets its whole height.
   const pane = document.querySelector("[data-layer=inspector]");
   assert.equal(pane?.hasAttribute("data-wide"), true);
   assert.equal(pane?.hasAttribute("data-fill"), true);
@@ -244,6 +249,10 @@ test("a strip whose tabs go on past its edge marks that edge with a chevron that
   fireEvent.click(edge("end") as HTMLButtonElement);
   fireEvent.click(edge("start") as HTMLButtonElement);
   assert.deepEqual(moved, [150, -150]);
+  // A press leaves focus where it was, so Escape still reaches the pane.
+  for (const side of ["start", "end"]) {
+    assert.equal(fireEvent.mouseDown(edge(side) as HTMLButtonElement), false, side);
+  }
 });
 
 test("a reader who may not post is given no way to ask from a tab", () => {

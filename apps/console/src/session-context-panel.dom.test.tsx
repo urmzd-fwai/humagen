@@ -6,10 +6,11 @@ import type { ResponseState, ResponseTool } from "@humagen/core";
 import { UsersIcon } from "@humagen/renderweb";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { GitHubPull } from "../../../packages/client/src/generated/types.ts";
+import { App } from "./App.tsx";
 import type { Run } from "./adapter.ts";
 import type { TraceNode } from "./api.ts";
 import { ConversationPage } from "./ConversationShell.tsx";
-import { stubFetch } from "./dom.ts";
+import { stubEventSource, stubFetch } from "./dom.ts";
 import type { PaneTab } from "./pane.ts";
 import type { ConversationView, WorkbenchTabId } from "./route.ts";
 import { SessionActions } from "./SessionActions.tsx";
@@ -33,7 +34,7 @@ import {
   sandboxState,
 } from "./sessionContext.ts";
 import { type SessionSummary, summarize } from "./sessionSummary.ts";
-import { SESSION_RAIL_BELOW, SIDEBAR_WIDTH } from "./sidebarState.ts";
+import { SESSION_RAIL_BELOW, SIDEBAR_KEY, SIDEBAR_WIDTH } from "./sidebarState.ts";
 import { SessionWorkbench } from "./Workbench.tsx";
 import type { ConversationSandboxes } from "./workspace-files.ts";
 
@@ -725,6 +726,11 @@ test("beside a session's pane the conversation keeps room for a header that does
   };
   const floor = rem("--conversation-floor");
   const narrowest = rem("--session-pane-min");
+  // Past its ample width the conversation leaves the rest to the pane, never short of its floor.
+  assert.ok(
+    rem("--conversation-ample") >= floor,
+    "the conversation's ample width is over its floor",
+  );
   // The floor is the page's border box: its 1px border and the header's 24px padding each side.
   assert.ok(floor - 2 - 48 >= HEADER_FOLD_PX, `a ${floor}px page folds the header`);
   // Below the rail's bound, the default sidebar, the floor, the narrowest pane and two gaps do not fit.
@@ -735,6 +741,60 @@ test("beside a session's pane the conversation keeps room for a header that does
   for (const selector of session) assert.doesNotMatch(selector, /data-wide/, selector.trim());
   // The jump control is in the composer's dock: nothing places it beside the column any more.
   assert.doesNotMatch(css, /thread-jump/);
+});
+
+test("the shell tells the pane's width how the sidebar is drawn: its rail while a session's pane is open under the rail's bound", async () => {
+  const happy = (window as unknown as { happyDOM: { setViewport(v: object): void } }).happyDOM;
+  const restoreEvents = stubEventSource();
+  const net = stubFetch({
+    "GET /api/v1/me": () => ({
+      principal: { subject: "ada", tenant: "acme", kind: "user", name: "Ada", roles: ["member"] },
+      permissions: ["runs:read", "runs:write"],
+    }),
+    "GET /api/v1/branding": () => ({ name: "Humagen", title: "Humagen" }),
+  });
+  window.localStorage.removeItem(SIDEBAR_KEY);
+  const shell = () =>
+    waitFor(() => {
+      const el = document.querySelector<HTMLElement>(".humagen-shell[data-sidebar]");
+      assert.ok(el, "the console's shell");
+      return el;
+    });
+  try {
+    for (const [width, address, sidebar] of [
+      [1024, "?panel=details", "rail"],
+      [SESSION_RAIL_BELOW - 1, "?panel=details&bench=changes", "rail"],
+      [1100, "?panel=files", "rail"],
+      // No pane, or room for the sidebar beside one: the saved choice, open.
+      [1100, "", "open"],
+      [SESSION_RAIL_BELOW, "?panel=details", "open"],
+      [1280, "?panel=files", "open"],
+    ] as const) {
+      const at = `${width} ${address || "no pane"}`;
+      happy.setViewport({ width, height: 800 });
+      window.history.replaceState(null, "", `/messages/${thread}${address}`);
+      render(<App />);
+      const el = await shell();
+      assert.equal(el.hasAttribute("data-session-pane"), address !== "", at);
+      assert.equal(el.getAttribute("data-sidebar"), sidebar, at);
+      cleanup();
+    }
+    // Opened over the rail, the sidebar is drawn open (the pane narrows, styles.css),
+    // and the saved choice is left alone.
+    happy.setViewport({ width: 1100, height: 800 });
+    window.history.replaceState(null, "", `/messages/${thread}?panel=details`);
+    render(<App />);
+    const el = await shell();
+    fireEvent.click(within(el).getAllByRole("button", { name: /^Open sidebar/ })[0] as HTMLElement);
+    await waitFor(() => assert.equal(el.getAttribute("data-sidebar"), "open"));
+    assert.equal(window.localStorage.getItem(SIDEBAR_KEY), null);
+  } finally {
+    cleanup();
+    happy.setViewport({ width: 1024, height: 768 });
+    window.history.replaceState(null, "", "/");
+    net.restore();
+    restoreEvents();
+  }
 });
 
 test("More Views holds Artifacts and Background Tasks; steps, search and side chats are not views of their own", async () => {

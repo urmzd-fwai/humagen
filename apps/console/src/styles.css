@@ -822,14 +822,17 @@ details[open] > :not(summary) {
   }
   /*
    * A session's pane has one width for every tab and the Workspace, so a tab
-   * change moves nothing: two fifths of the room the sidebar leaves, from
-   * 20rem to 44rem, leaving the conversation its floor. The floor keeps the
-   * header 520px wide inside its padding (HEADER_FOLD_PX, SessionViews.tsx),
-   * so it does not fold. Short of room the sidebar gives way first: to its
-   * rail below SESSION_RAIL_BELOW (App.tsx), else down to 15rem.
+   * change moves nothing. Of the room the sidebar leaves, the conversation
+   * takes three fifths, at least its floor and, past 40rem, no more until the
+   * pane has 44rem (Show Two Tabs needs 42rem). The pane takes the rest, from
+   * 20rem. The floor keeps the header 520px wide inside its padding
+   * (HEADER_FOLD_PX, SessionViews.tsx), so it does not fold. Short of room
+   * the sidebar gives way first: to its rail below SESSION_RAIL_BELOW
+   * (App.tsx), else down to 15rem.
    */
   .humagen-shell[data-session-pane] {
     --conversation-floor: 36rem;
+    --conversation-ample: 40rem;
     --session-pane-min: 20rem;
     --session-sidebar: min(
       var(--humagen-sidebar-w),
@@ -837,9 +840,14 @@ details[open] > :not(summary) {
       max(15rem, 100% - var(--conversation-floor) - var(--session-pane-min) - 1rem)
     );
     --session-room: calc(100% - var(--session-sidebar) - 1rem);
+    --session-conversation: clamp(
+      var(--conversation-floor),
+      var(--session-room) * 0.6,
+      var(--conversation-ample)
+    );
     --session-pane: clamp(
       var(--session-pane-min),
-      min(var(--session-room) * 0.4, var(--session-room) - var(--conversation-floor)),
+      var(--session-room) - var(--session-conversation),
       44rem
     );
   }
