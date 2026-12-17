@@ -3348,7 +3348,8 @@ At desktop widths a docked pane leaves at least 30rem for the conversation.
 From 1024 through 1103px the sidebar temporarily becomes a rail. Closing the
 pane restores the saved preference. Expand hides the conversation from view,
 keyboard navigation and assistive technology. Reading content is limited to
-56rem. Show Conversation restores the column.
+56rem. Show Conversation restores the column. A file or section opened from
+an expanded pane opens the Workspace expanded.
 
 Workspace lists files before selection. Files, Scratchpads, Artifacts, Sandboxes
 and Memories share one scrolling tab strip. Arrow keys, Home and End move

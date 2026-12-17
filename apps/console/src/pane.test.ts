@@ -4,6 +4,7 @@ import {
   activeKey,
   closeTab,
   MAX_PANE_TABS,
+  openPane,
   openTab,
   paneTabs,
   parseTab,
@@ -66,4 +67,21 @@ test("the pane's tabs, active tab, full and split survive a copied address", () 
   const address = href(view);
   assert.match(address, /^\/messages\/t-1\?panel=files&/);
   assert.deepEqual(at(address), JSON.parse(JSON.stringify(view)));
+});
+
+test("a tab opened from an expanded pane keeps the pane filling the page", () => {
+  // A file opened from expanded Details opens the Workspace expanded, not docked.
+  assert.deepEqual(openPane({ panel: "details", expanded: true }, { kind: "file", ref: "a.md" }), {
+    panel: "workspace",
+    tabs: ["file:a.md"],
+    active: "file:a.md",
+    expanded: true,
+  });
+  assert.equal(
+    openPane({ panel: "workspace", expanded: true }, { kind: "artifacts" }).expanded,
+    true,
+  );
+  // A docked pane, or none, opens docked.
+  assert.equal(openPane({ panel: "details" }, { kind: "files" }).expanded, undefined);
+  assert.equal(openPane({}, { kind: "files" }).expanded, undefined);
 });
