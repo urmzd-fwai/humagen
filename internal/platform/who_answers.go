@@ -209,7 +209,9 @@ var platformRoles = []string{BuiltinApprover, BuiltinHousekeeper, BuiltinSkillRu
 
 // platformRole reports whether agent is one of the platformRoles in tenant,
 // as the platform wrote it. A workspace's own agent that held one of those
-// names first (housekeeperTaken) is not one: it answers like any agent.
+// names first (housekeeperTaken) is not one: it answers like any agent. Only
+// a first revision someone else wrote says so; a revision that cannot be
+// read is an error, so a handoff never goes ahead on a failed read.
 func (p *Platform) platformRole(ctx context.Context, tenant, agent string) (bool, error) {
 	if !slices.Contains(platformRoles, agent) {
 		return false, nil
@@ -219,9 +221,16 @@ func (p *Platform) platformRole(ctx context.Context, tenant, agent string) (bool
 		return false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("platform: whether @%s is a platform role: %w", agent, err)
 	}
-	return p.checkBuiltinOwner(ctx, tenant, rev) == nil, nil
+	if rev.CreatedBy == "platform" {
+		return true, nil
+	}
+	first, err := p.Catalog().Get(ctx, tenant, agent, 1)
+	if err != nil {
+		return false, fmt.Errorf("platform: whether @%s is a platform role: %w", agent, err)
+	}
+	return first.CreatedBy == "platform", nil
 }
 
 type handedOffKey struct{}
