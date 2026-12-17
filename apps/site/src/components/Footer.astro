@@ -1,25 +1,16 @@
 ---
-import { doc, docs, pages, site } from "../content/site";
+import { pages, site } from "../content/site";
 import { mark } from "../lib/console";
 ---
 <footer class="border-t border-aui-border">
-  <div class="site-text site-frame flex flex-col gap-4 px-5 py-8 text-aui-sm text-aui-muted md:px-10">
+  <div class="site-frame flex flex-wrap items-center justify-between gap-4 px-5 py-5 text-aui-sm md:px-10">
     <div class="flex items-center gap-2 text-aui-fg">
       <Fragment set:html={mark(18)} />
       <span class="humagen-display font-semibold">{site.name}</span>
     </div>
-    <ul class="flex flex-wrap gap-x-5 gap-y-2">
-      <li><a href={docs.href}>{docs.label}</a></li>
-      <li><a href={site.repo}>GitHub</a></li>
-      <li><a href={doc("docs/reference/spec.md")}>Spec reference</a></li>
-      <li><a href={`${site.repo}/issues`}>Report an issue</a></li>
-      <li><a href={pages.terms.path}>Terms</a></li>
-      <li><a href="/llms.txt">llms.txt</a></li>
-    </ul>
-    <p class="text-aui-xs">
-      Open source under the <a href={doc("LICENSE")}>Apache License 2.0</a>. Set in IBM Plex Sans
-      and IBM Plex Mono, under the{" "}
-      <a href="/licenses/ibm-plex-sans-OFL.txt">SIL Open Font License</a>.
-    </p>
+    <nav aria-label="Footer" class="flex gap-6 text-aui-muted">
+      <a class="inline-flex min-h-11 items-center hover:underline" href={site.repo}>GitHub</a>
+      <a class="inline-flex min-h-11 items-center hover:underline" href={pages.terms.path}>Terms</a>
+    </nav>
   </div>
 </footer>

@@ -64,20 +64,22 @@ export const ownership = {
   heading: "Your workspace, your rules",
   choices: [
     {
-      title: "Connect your team’s tools",
-      body: "Give each agent a job. Decide which tools it can use and when it needs approval.",
+      icon: "shield",
+      title: "Set permissions",
+      body: "Choose which tools each agent can use and when it must ask for approval.",
     },
     {
-      title: "Choose your models",
-      body: "Use a hosted provider or run a compatible model yourself. Check where connected tools send data, too.",
+      icon: "server",
+      title: "Choose where AI runs",
+      body: "Use a hosted model or run a compatible one yourself. Connected tools can still send data elsewhere.",
     },
     {
-      title: "Own the code",
-      body: "Humagen is open source. Change how agents work together as your team’s needs change.",
+      icon: "layers",
+      title: "Change the workflow",
+      body: "Review a run, then adjust the instructions or edit the open source code before the next one.",
     },
-  ],
-  vision:
-    "Our goal is a workspace that improves with every run. Today, people review the results and update the rules.",
+  ] as const,
+  vision: "Our goal is a workspace that learns from each run. Today, you decide what to change.",
 };
 
 export const demo = {

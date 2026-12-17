@@ -152,3 +152,15 @@ test("the intro, headline and builder appear together with a direct video fallba
     assert.ok(existsSync(join(dist, path)));
   }
 });
+
+test("workspace choices lead to one setup action and a two-link footer", () => {
+  const home = readFileSync(join(dist, "index.html"), "utf8");
+  const workspace = home.match(/<section id="workspace"[\s\S]*?<\/section>/)?.[0] ?? "";
+  assert.equal(workspace.match(/<article>/g)?.length, 3);
+  assert.equal(workspace.match(/<a /g)?.length, 1);
+  const footer = home.match(/<footer[\s\S]*?<\/footer>/)?.[0] ?? "";
+  assert.deepEqual(
+    [...footer.matchAll(/<a [^>]*>([^<]+)<\/a>/g)].map((m) => m[1]),
+    ["GitHub", "Terms"],
+  );
+});
