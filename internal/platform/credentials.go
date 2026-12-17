@@ -40,6 +40,11 @@ import (
 //   - a run from the console or the API acts for the person signed in
 //     (ActorOf), and so does Run Now on a schedule when they wrote what it
 //     runs, and otherwise it acts for nobody (Schedules.Authored);
+//   - a schedule firing on its own clock acts for the person who wrote what
+//     it runs only when it is filed in that person's own Personal project,
+//     where nobody else may change its words, and the workspace lets
+//     Personal projects use their owners' accounts
+//     (personalScheduleOwner);
 //   - a run a surface asks for a person its client maps (act_as) acts for
 //     that person (PersonActor);
 //   - a run a Slack or GitHub connector raised acts for the person who
@@ -51,11 +56,11 @@ import (
 //   - a retry of a failed turn acts for whoever the turn acted for, and only
 //     that person may ask for one (mayRetry); a turn that answered a message
 //     in a shared thread answers that message again (retryAnswer);
-//   - everything else acts for nobody: a machine asking as itself, a
-//     schedule firing on its own clock, the platform's own housekeeping, an
-//     eval, a run another agent called, and a GitHub user nobody linked
-//     and the client maps to nobody. A GitHub user is read only from their
-//     own verified installation's delivery.
+//   - everything else acts for nobody: a machine asking as itself, any
+//     other schedule firing on its own clock, the platform's own
+//     housekeeping, an eval, a run another agent called, and a GitHub user
+//     nobody linked and the client maps to nobody. A GitHub user is read
+//     only from their own verified installation's delivery.
 //
 // What a person answers a run steers what its tools are asked next, and a
 // called run's answer is its caller's. So a run that uses the credential of

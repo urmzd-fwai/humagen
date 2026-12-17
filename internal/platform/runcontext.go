@@ -113,10 +113,7 @@ func (p *Platform) resolveRunSettings(ctx context.Context, tenant, project strin
 // connected none. It is nil, no grant, for any other project, for anyone
 // but the project's owner, and when the workspace has not opted in.
 func (p *Platform) personalAccounts(ctx context.Context, tenant, project, person string) ([]string, error) {
-	p.runSettings.mu.RLock()
-	on := p.runSettings.personal[tenant]
-	p.runSettings.mu.RUnlock()
-	if !on || !p.cfg.RequirePrimaryPerson || project == "" || person == "" {
+	if !p.personalAccountsOn(tenant) || project == "" || person == "" {
 		return nil, nil
 	}
 	pr, ok := p.Projects.Tree(tenant).Get(project)
@@ -132,6 +129,15 @@ func (p *Platform) personalAccounts(ctx context.Context, tenant, project, person
 		ids = append(ids, c.ID)
 	}
 	return ids, nil
+}
+
+// personalAccountsOn reports whether a workspace's Personal projects may use
+// their owners' connected accounts: its file opts in
+// (workspace.run.personal_accounts), with primary sign-in.
+func (p *Platform) personalAccountsOn(tenant string) bool {
+	p.runSettings.mu.RLock()
+	defer p.runSettings.mu.RUnlock()
+	return p.runSettings.personal[tenant] && p.cfg.RequirePrimaryPerson
 }
 
 // resolveGranted is resolveSettings with grant, the run's own personal

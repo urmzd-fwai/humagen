@@ -207,8 +207,10 @@ spec:
 ```
 
 With it, a run the owner starts in their Personal project uses every account
-they connected, and only theirs. A shared project, a run acting for someone
-else, and a conversation someone else reads still get none
+they connected, and only theirs. So does a schedule they wrote there, such as
+a weekday morning brief, when its clock fires it: each run is a private
+session only they read. A shared project, a run acting for someone else, and
+a conversation someone else reads still get none
 ([Personal tool server grants](spec.md#personal-tool-server-grants)).
 
 A person keeps at most 16 servers. Their approved lists, input schemas

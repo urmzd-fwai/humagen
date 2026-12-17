@@ -2143,7 +2143,7 @@ below may do, and what it prefers. A person adds their own level through
 | `ceilings.tool_servers` | ceiling | none | at most 64 hosts, in lower case, a person's own tool servers may be on. Default deny: only `workspace.run` opens it, and a project or a person only narrows it |
 | `ceilings.credentials` | ceiling | none | at most 64 opaque IDs of accounts people connected to their own tool servers. With primary sign-in, a run uses a connected account only when the run's own project lists its ID, or `personal_accounts` grants it. Default deny: only the run's project opens it, and the workspace, a project above it or a person only narrows it. No wildcard |
 | `ceilings.egress` | ceiling | none | at most 64 hosts, in lower case, a run's sandbox may reach through the egress gate, on ports 80 and 443: an exact name, or `*.domain` for its subdomains (not the domain itself). Default deny: only `workspace.run` opens it, and a project or a person only narrows it. It takes effect only with the `egress` slot set to `gate` ([Egress](#egress)) |
-| `personal_accounts` | grant, on `workspace.run` only | off | `true` lets a run filed in a person's own Personal project, acting for that person, use the accounts that person connected, as if the project listed their IDs in `ceilings.credentials`. With primary sign-in only. It grants no other person's account, nothing in a shared project, and nothing to a run that acts for someone else. The workspace's and the person's `ceilings.credentials` still narrow it. A project's `run` and a person's own level cannot name it ([Personal tool server grants](#personal-tool-server-grants)) |
+| `personal_accounts` | grant, on `workspace.run` only | off | `true` lets a run filed in a person's own Personal project, acting for that person, use the accounts that person connected, as if the project listed their IDs in `ceilings.credentials`. With primary sign-in only. It grants no other person's account, nothing in a shared project, and nothing to a run that acts for someone else. A schedule the person wrote in their own Personal project acts for them on its clock, in a private session. The workspace's and the person's `ceilings.credentials` still narrow it. A project's `run` and a person's own level cannot name it ([Personal tool server grants](#personal-tool-server-grants)) |
 | `preferences.model` | preference | the agent's model | `provider/model`, or `policy/<name>` for one of the workspace's model policies, used in place of the agent's own. One the ceilings do not allow is passed over |
 | `preferences.compaction_tokens` | preference | never compacts | 1,024 to 2,000,000: the input size, in tokens, past which a run's history is summarized before its next model call |
 
@@ -2238,7 +2238,8 @@ it:
 | Run Now on a schedule | whoever pressed it, when they wrote what it runs (whoever last changed its text, or its creator while nobody has, unless someone else has since chosen its agent or its project, whose instructions and notes go ahead of the text); anyone else's press acts for nobody. When the answer may hold what their own credentials reached, `deliver` does not post it in the project, hold it for the owners or send it to someone else who created the schedule: it goes to them alone, saying why |
 | Retry on a failed turn in the inbox or on its callout in a console conversation, and Retry or Resume in the Slack app | whoever the turn acted for. A turn that acted for a person is retried only by that person, as themselves, and anyone else, an operator included, is refused, except a turn the Slack app asked as itself, which it asks again the same way, by the person who asked or an operator: under a dev sign-in, one that acted for `dev`. A turn that acted for nobody is retried for nobody: in the inbox and its conversation by anyone who may start runs, in the Slack app by the person who asked or an operator |
 | Regenerate in a console conversation | the person pressing it, as anything they send there, so it is offered only on a turn that acted for them |
-| asked by a machine as itself, a schedule on its own clock, an eval, housekeeping, or another agent's call | nobody |
+| a schedule on its own clock, filed in its author's own Personal project, with `workspace.run.personal_accounts` on and primary sign-in | the person who wrote what it runs, when they also created it and can still sign in with `schedules:write`, unless the platform file declares it or an assignment owns it. Nobody else may change a Personal project's schedules. Each run is a private session that person alone reads ([Personal tool server grants](#personal-tool-server-grants)) |
+| asked by a machine as itself, any other schedule on its own clock, an eval, housekeeping, or another agent's call | nobody |
 | raised by GitHub | nobody: no client maps GitHub logins to people yet |
 
 A person connects a credential in one of two ways:
@@ -2838,11 +2839,36 @@ connected only when all of these are true:
 2. The run is not one another agent called.
 3. The conversation is one that person alone reads, as above.
 
+A schedule acts for nobody on its own clock, since anyone with
+`schedules:write` may change its words. One exception: with
+`personal_accounts` on, a schedule filed in a person's own Personal project
+acts for that person on its clock, so a weekday morning brief can read their
+calendar and mail. Nobody else may file, change, pause, run or delete a
+schedule there, so its words are theirs. It acts for them only when all of
+these are true:
+
+1. The person wrote what the schedule runs: they last changed its text, or
+   created it while nobody has, and nobody else has since chosen its agent
+   or its project.
+2. The person created the schedule, so its answers go to the person it acts
+   for. One someone else created and they moved in and rewrote acts for
+   nobody.
+3. The Personal project is theirs.
+4. The platform file does not declare the schedule, and no assignment owns
+   it.
+5. The person can still sign in, and the workspace policy still gives them
+   `schedules:write`, as Run Now asks of whoever presses it.
+
+Each of its runs, and each run of it that person starts with Run Now, is a
+private session that person alone reads, so the rule above applies to it as
+to any of their runs. Every other schedule acts for nobody on its clock, as
+before.
+
 It never grants another person's account, an account in a shared project, or
-an account to a run that acts for someone else: a schedule or an agent run
-someone else started, or a GitHub run. The workspace's and the person's own
-`run.ceilings.credentials` still narrow it, and an account must still be on a
-host `run.ceilings.tool_servers` allows. The IDs are read when the run is
+an account to a run that acts for someone else: a schedule someone else
+wrote, an agent run someone else started, or a GitHub run. The workspace's
+and the person's own `run.ceilings.credentials` still narrow it, and an
+account must still be on a host `run.ceilings.tool_servers` allows. The IDs are read when the run is
 admitted and pinned to it, so an account connected later reaches the next
 run. Each call checks the grant again: a disconnected account, or the setting
 turned off, stops the next call.
