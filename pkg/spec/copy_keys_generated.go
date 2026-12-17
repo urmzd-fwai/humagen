@@ -3337,7 +3337,6 @@ var copyKeyList = []string{
 	"sessionPanel.contextRows.prompt",
 	"sessionPanel.contextRows.window",
 	"sessionPanel.contextUnreported",
-	"sessionPanel.defaultImage",
 	"sessionPanel.files",
 	"sessionPanel.image",
 	"sessionPanel.isolation.checking",

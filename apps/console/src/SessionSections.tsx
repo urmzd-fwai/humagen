@@ -326,7 +326,9 @@ export function EnvironmentSection({
           testId="panel-image"
           mark={<LayersIcon size={16} />}
           label={
-            image.name === defaultCopy.sessionSetup.defaultImage ? words.defaultImage : image.name
+            image.name === defaultCopy.sessionSetup.defaultImage
+              ? defaultCopy.sessionSetup.defaultImageValue
+              : image.name
           }
           sub={runtime && <span title={runtime}>{runtime}</span>}
           value={

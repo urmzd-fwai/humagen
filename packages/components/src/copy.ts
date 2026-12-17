@@ -6716,8 +6716,6 @@ export const defaultCopy = {
     /** The working files shared by the session, and their size. */
     workingFiles: "Working files",
     bytes: (bytes: string) => `${bytes} bytes`,
-    /** The deployment's default image, by name. */
-    defaultImage: "Default image",
     /** The Sandbox row opened: how this session's tools are isolated. */
     isolation: {
       isolated:
@@ -6794,7 +6792,7 @@ export const defaultCopy = {
   sessionSetup: {
     image: "Environment",
     defaultImage: "Default",
-    /** The default image, said on the control under the composer. */
+    /** The default image, said on the control under the composer and on Details' Image row. */
     defaultImageValue: "Default image",
     defaultHint: (ref: string) => (ref ? `Everyone's · ${ref}` : "Everyone's"),
     checking: "Checking",
