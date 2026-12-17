@@ -2209,10 +2209,10 @@ export function Menu<T extends string>({
               "--humagen-pop-origin": `${up ? "bottom" : "top"} ${align}`,
             } as CSSProperties
           }
-          className={`humagen-glass-pop humagen-pop absolute z-40 flex max-h-80 max-w-[min(22rem,calc(100vw-2rem))] flex-col rounded-aui-lg p-1 ${
+          className={`humagen-glass-pop humagen-pop absolute z-40 flex max-h-80 flex-col rounded-aui-lg p-1 ${
             pane
               ? "left-0 w-full"
-              : `min-w-full ${quiet ? "w-max min-w-44" : ""} ${align === "right" ? "right-0" : "left-0"}`
+              : `max-w-[min(22rem,calc(100vw-2rem))] min-w-full ${quiet ? "w-max min-w-44" : ""} ${align === "right" ? "right-0" : "left-0"}`
           } ${up ? "bottom-full mb-1.5" : "top-full mt-1.5"}`}
         >
           {header && (
