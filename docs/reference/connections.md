@@ -48,7 +48,20 @@ Humagen encrypts the posting credential separately from tool connections.
 A failed permission check leaves the message in Humagen. Use **Retry delivery**
 after fixing access. The retry sends only the saved text and starts no run.
 If delivery is uncertain, check the original thread. A restart can interrupt
-an in-flight post. Humagen does not automatically replay it.
+an in-flight post, including after the provider accepted it but before Humagen
+saved the receipt. A pending receipt eventually reads as unconfirmed. Neither
+an unconfirmed nor a missing receipt proves the post failed, so Humagen does
+not automatically replay it or offer a delivery retry. Resubmitting the same
+message key does not start another run.
+
+Reconciliation would need positive evidence of the specific post, bound to
+its saved destination, original linked identity and a unique correlation
+value recorded before the send. Slack's console metadata and GitHub's
+matching app attribution let the connectors ignore their own echoes when the
+provider supplies them, but neither alone identifies a particular receipt. The current relay does not retain the
+provider's message or comment ID. Text matches and absence from a bounded
+history read are not proof of delivery or non-delivery. Until verified
+provider correlation is available, leave ambiguous receipts unconfirmed.
 
 ## Accounts a person links
 
