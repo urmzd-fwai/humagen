@@ -1,5 +1,13 @@
 import { defaultCopy } from "@humagen/components";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type SetStateAction,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { AgentSession } from "../../../packages/client/src/generated/types.ts";
 import { ApiError, call, coworking, type ThreadPage } from "./api.ts";
 import { agentShown } from "./branding.ts";
@@ -111,6 +119,26 @@ function Steady({ now, other }: { now: string; other: string }) {
 const waiting = "aria-disabled:cursor-default aria-disabled:opacity-50";
 
 /**
+ * Where a session's handoff stands. The room keeps it (`ThreadRoom`), not
+ * the Details tab, so it outlives the tab: someone who moves to Changes
+ * while a handoff is sent, or after, comes back to its outcome and Hand Back.
+ */
+export interface HandoffState {
+  /** The agent picked, which the question asks about; nothing is sent until its Hand Off. */
+  asking?: string;
+  /** Which request is on its way: the question's Hand Off or Hand Back. */
+  busy?: "off" | "back";
+  problem?: { text: string; retry: boolean };
+  backProblem?: { text: string; retry: boolean };
+  /**
+   * The last handoff the server answered: the agent that coordinates since,
+   * the agent it came from, which Hand Back returns to, and whether someone
+   * else's handoff landed in its place.
+   */
+  done?: { to: string; back?: string; elsewhere?: boolean };
+}
+
+/**
  * Hands a session to another agent from now on, without changing the
  * workspace default (DES-093). Hand Off opens the console's `Menu` of the
  * agents it may go to; picking one only asks "Hand to <name>?", and the
@@ -125,7 +153,8 @@ const waiting = "aria-disabled:cursor-default aria-disabled:opacity-50";
  * controls are aria-disabled, so focus stays on them; a failure says so and
  * keeps the question to try again, unless the server refused it. Once it went
  * through, a status says so and Hand Back offers the way back, until the next
- * handoff: a Hand Back is not offered to undo itself.
+ * handoff: a Hand Back is not offered to undo itself. All of that is `kept`
+ * by the room when it gives it, so leaving the tab loses none of it.
  */
 export function SessionHandoff({
   thread,
@@ -139,6 +168,7 @@ export function SessionHandoff({
   failed = false,
   onRetry,
   onHandedOff,
+  kept,
 }: Omit<HandoffCandidates, "agents"> & {
   thread: string;
   /** The agents that may answer in the session's project, null while they load. */
@@ -147,17 +177,13 @@ export function SessionHandoff({
   failed?: boolean;
   onRetry?: () => void;
   onHandedOff: (page: ThreadPage) => void;
+  /** Where the handoff stands, kept by the room so it outlives the tab; else the tab keeps it. */
+  kept?: [HandoffState, Dispatch<SetStateAction<HandoffState>>];
 }) {
-  // The agent picked, which the question asks about; nothing is sent until its Hand Off.
-  const [asking, setAsking] = useState<string>();
-  // Which request is on its way: the question's Hand Off or Hand Back.
-  const [busy, setBusy] = useState<"off" | "back">();
-  const [problem, setProblem] = useState<{ text: string; retry: boolean }>();
-  const [backProblem, setBackProblem] = useState<{ text: string; retry: boolean }>();
-  // The last handoff the server answered: the agent that coordinates since, the
-  // agent it came from, which Hand Back returns to, and whether someone else's
-  // handoff landed in its place.
-  const [done, setDone] = useState<{ to: string; back?: string; elsewhere?: boolean }>();
+  const own = useState<HandoffState>({});
+  const [state, setState] = kept ?? own;
+  const { asking, busy, problem, backProblem, done } = state;
+  const set = (next: HandoffState) => setState((was) => ({ ...was, ...next }));
   const box = useRef<HTMLDivElement>(null);
   const handOffButton = useRef<HTMLButtonElement>(null);
   const keepButton = useRef<HTMLButtonElement>(null);
@@ -168,7 +194,8 @@ export function SessionHandoff({
   const rereading = useRef<"asked" | "reading">(undefined);
   // Where focus goes once the next render is drawn.
   const focusNext = useRef<"trigger" | "handOff" | "keep" | null>(null);
-  // Only the newest request may answer, and none once the pane is gone.
+  // Only the newest request may answer. One sent before the tab was left
+  // still does: what it comes to is the room's (`kept`), and so is the page.
   const asked = useRef(0);
   // Whether a Space came down on the question's Hand Off: one that came down on the menu picked.
   const spaceDown = useRef(false);
@@ -194,21 +221,13 @@ export function SessionHandoff({
       ? done.back
       : undefined;
 
-  useEffect(
-    () => () => {
-      asked.current++;
-    },
-    [],
-  );
-
   // Changed from elsewhere: a question about the agent that now coordinates,
   // or one no longer offered, goes away, and focus in it goes to Hand Off.
   useEffect(() => {
     if (!asking || busy || (asking !== coordinator && offered.has(asking))) return;
     if (box.current?.querySelector("[data-handoff-question]")?.contains(document.activeElement))
       focusNext.current = "trigger";
-    setAsking(undefined);
-    setProblem(undefined);
+    set({ asking: undefined, problem: undefined });
   });
 
   useLayoutEffect(() => {
@@ -238,32 +257,38 @@ export function SessionHandoff({
    * offered to be undone in turn.
    */
   const landed = (page: ThreadPage, to: string, kind: "off" | "back") => {
-    setBusy(undefined);
-    setAsking(undefined);
-    setProblem(undefined);
-    setBackProblem(undefined);
     const now = coordinatorOf(page);
-    setDone(
-      now === to
-        ? { to, back: kind === "off" ? handedFrom(page, to) : undefined }
-        : { to: now, elsewhere: true },
-    );
+    set({
+      busy: undefined,
+      asking: undefined,
+      problem: undefined,
+      backProblem: undefined,
+      done:
+        now === to
+          ? { to, back: kind === "off" ? handedFrom(page, to) : undefined }
+          : { to: now, elsewhere: true },
+    });
     focusNext.current = "trigger";
   };
 
   const fail = (kind: "off" | "back", text: string, retry: boolean) => {
-    setBusy(undefined);
     if (kind === "off") {
-      setProblem({ text, retry });
+      set({ busy: undefined, problem: { text, retry } });
       // Retrying cannot help a refusal: the way on is Keep It.
       if (!retry) focusNext.current = "keep";
       return;
     }
-    setBackProblem({ text, retry });
-    if (!retry) {
-      setDone((d) => d && { to: d.to });
-      focusNext.current = "trigger";
+    if (retry) {
+      set({ busy: undefined, backProblem: { text, retry } });
+      return;
     }
+    setState((was) => ({
+      ...was,
+      busy: undefined,
+      backProblem: { text, retry },
+      done: was.done && { to: was.done.to },
+    }));
+    focusNext.current = "trigger";
   };
 
   const send = (to: string, kind: "off" | "back") => {
@@ -271,9 +296,7 @@ export function SessionHandoff({
     const n = ++asked.current;
     // Who coordinated when it was sent, so a failure says "still" only when nobody else moved it.
     const before = coordinator;
-    setBusy(kind);
-    setProblem(undefined);
-    setBackProblem(undefined);
+    set({ busy: kind, problem: undefined, backProblem: undefined });
     call<AgentSession>("POST", `/api/v1/sessions/${encodeURIComponent(thread)}/handoff`, {
       agent: to,
     })
@@ -313,8 +336,7 @@ export function SessionHandoff({
 
   const keep = () => {
     if (busy) return;
-    setAsking(undefined);
-    setProblem(undefined);
+    set({ asking: undefined, problem: undefined });
     focusNext.current = "trigger";
   };
 
@@ -470,10 +492,7 @@ export function SessionHandoff({
           filterLabel={words.handOffFilter}
           disabled={agents === null}
           onChange={(to) => {
-            setAsking(to);
-            setProblem(undefined);
-            setDone(undefined);
-            setBackProblem(undefined);
+            set({ asking: to, problem: undefined, done: undefined, backProblem: undefined });
             spaceDown.current = false;
             focusNext.current = "handOff";
           }}

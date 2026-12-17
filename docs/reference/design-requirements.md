@@ -1626,12 +1626,17 @@ This replaces the composer routing picker and the workspace join controls.
   to Keep It. Hand Back fails the same way: an alert it describes, with focus
   kept on Hand Back to try again, or, refused, Hand Back goes and focus
   moves to Hand Off.
+- Where the handoff stands (the question, a request on its way, a failure,
+  the outcome and Hand Back) is the room's, not the Details tab's: someone
+  who moves to Changes while it is sent, or after, finds it as it is when
+  they come back, and a request answered while they were away still lands.
 - While the agents load, Hand Off is `aria-disabled`, so it can hold focus.
   Agents that could not be read show a line and Retry; focus goes from Retry
   to Hand Off while they are read again, and back to Retry if they still
   cannot be.
   See `who-answers.dom.test.tsx` (with the room's own: no Hand Off in a
-  child session, a read-only archive, or for someone who may only read),
+  child session, a read-only archive, or for someone who may only read, and
+  a handoff kept across a change of tab),
   `menu.dom.test.tsx`, `crew.dom.test.tsx`,
   `TestASessionIsNeverHandedToAPlatformRole` and
   `TestPlatformRoleFailsClosedOnARevisionItCannotRead`. The

@@ -704,6 +704,71 @@ for (const [what, read, canRun] of [
   });
 }
 
+test("a handoff sent before the person moved to another tab keeps its outcome and Hand Back for their return", async () => {
+  current();
+  restoreEvents = stubEventSource();
+  const read = roomSession();
+  const answer = held();
+  net = stubFetch({
+    "GET /api/v1/sessions/s_1": () => read,
+    "GET /api/v1/projects/~/agents": () => ({
+      available: { all: true, names: agents.map((a) => a.name) },
+      homes: [],
+      default_resolved: null,
+    }),
+    "POST /api/v1/sessions/s_1/handoff": () => answer.promise,
+  });
+  const at = (view: { panel: "details"; bench?: "changes" }) => (
+    <ThreadRoom
+      id="s_1"
+      me="ana"
+      initial={sessionPage(read)}
+      agents={revisions}
+      projects={tree}
+      root={null}
+      workspaceName="Acme"
+      canRun
+      view={view}
+      onView={() => {}}
+      onOpenChannel={() => {}}
+      onOpenThread={() => {}}
+      onChanged={() => {}}
+      tick={0}
+    />
+  );
+  const shown = render(at({ panel: "details" }));
+  const section = () => screen.getByRole("region", { name: coordination.title });
+  await waitFor(() =>
+    assert.equal(
+      within(section())
+        .getByRole("button", { name: words.handOffLabel })
+        .getAttribute("aria-disabled"),
+      null,
+    ),
+  );
+  open();
+  pick("helper");
+  fireEvent.click(handOff() as HTMLElement);
+  await waitFor(() => assert.equal(posts().length, 1));
+  // To Changes while it is sent, and back while it still is: it still says so.
+  shown.rerender(at({ panel: "details", bench: "changes" }));
+  assert.equal(screen.queryByRole("region", { name: coordination.title }), null);
+  shown.rerender(at({ panel: "details" }));
+  // The section's own status: the room has others.
+  const spoken = () => within(section()).getByRole("status").textContent ?? "";
+  await waitFor(() => assert.equal(handOff()?.getAttribute("aria-disabled"), "true"));
+  assert.equal(spoken(), words.handingOffTo("Helper"));
+  // Away again when the server answers: the room hears it, and so does the tab on return.
+  shown.rerender(at({ panel: "details", bench: "changes" }));
+  answer.answer({ ...session("helper", "lead"), thread: read.thread });
+  await new Promise((r) => setTimeout(r, 50));
+  shown.rerender(at({ panel: "details" }));
+  await waitFor(() => assert.equal(spoken(), words.handedTo("Helper")));
+  assert.ok(within(section()).getByRole("button", { name: words.handBackTo("Lead") }));
+  assert.equal(handOff(), null, "the question went with the answer");
+  assert.equal(posts().length, 1);
+});
+
 test("a handoff in the transcript is one quiet line naming who handed it and to whom", () => {
   render(<HandoffEvent id="m-3" who="Ada" from="lead" to="helper" />);
   const note = screen.getByRole("note");
