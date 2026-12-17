@@ -6,7 +6,7 @@ import { agentShown } from "./branding.ts";
 import { coordinatorFrom } from "./SessionPanel.tsx";
 import { sessionPage } from "./sessionAdapter.ts";
 import { AgentMark, button, Empty, Menu, type Option, primary, textAction } from "./ui.tsx";
-import { isPlatformRole } from "./workers.ts";
+import { refusesHandoff } from "./workers.ts";
 
 const words = defaultCopy.whoAnswers;
 
@@ -47,7 +47,7 @@ export function handoffOptions({
 }: HandoffCandidates): Option[] {
   const eligible = new Map(
     agents
-      .filter((a) => a.name !== coordinator && a.name !== answering && !isPlatformRole(a.name))
+      .filter((a) => a.name !== coordinator && a.name !== answering && !refusesHandoff(a.name))
       .map((a) => [a.name, a]),
   );
   const taken = new Set<string>();

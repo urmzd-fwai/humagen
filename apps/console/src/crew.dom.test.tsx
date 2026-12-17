@@ -244,23 +244,19 @@ test("the schedule form offers no platform role and starts on the workspace defa
   );
 });
 
-test("a GitHub rule, a session's handoff and a client's default never offer a platform role", async () => {
-  keepCrew({ jobs: {} });
-  keepCrew({ fallback: "field-notes" });
-  net = stubFetch({
-    "GET /api/v1/agents": () => ({ agents, jobs: currentJobs, builtin }),
-    "GET /api/v1/projects": () => ({ projects: [] }),
-  });
-  const client = {
-    id: "gh",
-    name: "GitHub",
-    surface: "github",
-    agents: ["*"],
-    default_agent: "humagen",
-    enabled: true,
-    github: { automations: [] },
-  } as unknown as Client;
-  render(<GitHubRules client={client} canWrite onChanged={() => {}} />);
+const githubClient = {
+  id: "gh",
+  name: "GitHub",
+  surface: "github",
+  agents: ["*"],
+  default_agent: "humagen",
+  enabled: true,
+  github: { automations: [] },
+} as unknown as Client;
+
+/** The agents a GitHub rule's picker offers, once the list it reads is in. */
+async function ruleAgents(): Promise<string[]> {
+  render(<GitHubRules client={githubClient} canWrite onChanged={() => {}} />);
   // The jobs come with the list the rules read.
   await waitFor(() =>
     assert.equal(
@@ -271,13 +267,14 @@ test("a GitHub rule, a session's handoff and a client's default never offer a pl
   fireEvent.click(await screen.findByRole("button", { name: "Add Rule" }));
   const pick = (await screen.findByLabelText("Agent")) as HTMLSelectElement;
   await waitFor(() => assert.ok([...pick.options].some((o) => o.value === "field-notes")));
-  assert.deepEqual(
-    [...pick.options].map((o) => o.value),
-    ["humagen", "humagen-writer", "field-notes"],
-  );
   assert.equal(pick.value, "field-notes", "the workspace default is chosen first");
+  const offered = [...pick.options].map((o) => o.value);
   cleanup();
+  return offered;
+}
 
+/** The agents a session's handoff menu offers, by handle, in its order. */
+function handoffAgents(): (string | undefined)[] {
   render(
     <SessionHandoff
       thread="s_1"
@@ -288,18 +285,59 @@ test("a GitHub rule, a session's handoff and a client's default never offer a pl
   );
   // The agents a person may pick to hand to, by the name people see, before Hand Off asks.
   fireEvent.click(screen.getByRole("button", { name: defaultCopy.whoAnswers.handOffLabel }));
-  const handTo = within(screen.getByRole("listbox"))
+  const offered = within(screen.getByRole("listbox"))
     .getAllByRole("option")
     .map((o) => o.getAttribute("aria-label")?.match(/@([\w-]+)/)?.[1]);
-  assert.deepEqual(handTo, ["field-notes", "humagen-writer"]);
   cleanup();
+  return offered;
+}
 
-  render(<InstalledClientSetup client={{ ...client, default_agent: "" }} onChanged={() => {}} />);
+/** The agents a client's default agent may be. */
+async function clientDefaults(): Promise<string[]> {
+  render(
+    <InstalledClientSetup client={{ ...githubClient, default_agent: "" }} onChanged={() => {}} />,
+  );
   const defaults = (await screen.findByLabelText("Default agent")) as HTMLSelectElement;
   await waitFor(() => assert.equal(defaults.disabled, false));
-  const named = [...defaults.options].map((o) => o.value);
+  const offered = [...defaults.options].map((o) => o.value);
+  cleanup();
+  return offered;
+}
+
+test("on an older server, a GitHub rule, a session's handoff and a client's default never offer a platform role", async () => {
+  keepCrew({ jobs: {} });
+  keepCrew({ fallback: "field-notes" });
+  net = stubFetch({
+    "GET /api/v1/agents": () => ({ agents, jobs }),
+    "GET /api/v1/projects": () => ({ projects: [] }),
+  });
+  assert.deepEqual(await ruleAgents(), ["humagen", "humagen-writer", "field-notes"]);
+  assert.deepEqual(handoffAgents(), ["field-notes", "humagen-writer"]);
+  const named = await clientDefaults();
   for (const role of roles) assert.ok(!named.includes(role), `${role} is not offered`);
   assert.ok(named.includes("field-notes"));
+});
+
+test("on a current server, a GitHub rule and a client's default offer the platform roles, and a session's handoff never does", async () => {
+  // RFC 0021: a role may take other work, so a worker picker offers it; the
+  // server refuses to hand a session to one, so the handoff leaves it out.
+  keepCrew({ jobs: {} });
+  keepCrew({ fallback: "field-notes" });
+  net = stubFetch({
+    "GET /api/v1/agents": () => ({ agents, jobs: currentJobs, builtin }),
+    "GET /api/v1/projects": () => ({ projects: [] }),
+  });
+  assert.deepEqual(await ruleAgents(), [
+    "humagen",
+    "approver",
+    "housekeeper",
+    "skill-runner",
+    "humagen-writer",
+    "field-notes",
+  ]);
+  assert.deepEqual(handoffAgents(), ["field-notes", "humagen-writer"]);
+  const named = await clientDefaults();
+  for (const role of roles) assert.ok(named.includes(role), `${role} is offered`);
 });
 
 const settings: Settings = {

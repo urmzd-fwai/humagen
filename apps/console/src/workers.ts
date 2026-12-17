@@ -3,7 +3,7 @@ import { type AgentJob, crew, crewListeners, keepCrew } from "./agentJobs.ts";
 import { opening, type Revision } from "./api.ts";
 import { workspaceCoordinator } from "./branding.ts";
 
-/** Older servers mark the platform roles by these jobs. */
+/** Older servers still reject these jobs as workers. Current servers return specialist. */
 const ROLES: ReadonlySet<AgentJob> = new Set<AgentJob>(["approval", "housekeeper", "skill_runner"]);
 
 /**
@@ -20,14 +20,25 @@ export const agentJob = (name: string): AgentJob | undefined =>
   Object.hasOwn(crew.jobs, name) ? crew.jobs[name] : undefined;
 
 /**
- * Whether an agent is a platform role, which takes no work: by its job on an
- * older server, by its built-in name on a current one. A workspace's own
- * agent that held the housekeeper's name first is `custom`, and takes work.
+ * Whether an agent is a platform role an older server refuses as a worker.
+ * RFC 0021 lets a current server's roles take other work, so its pickers
+ * offer them (DES-156).
  */
 export function isPlatformRole(name: string): boolean {
   const job = agentJob(name);
-  if (job !== undefined && ROLES.has(job)) return true;
-  return ROLE_NAMES.has(name) && crew.builtin.includes(name) && job !== "custom";
+  return job !== undefined && ROLES.has(job);
+}
+
+/**
+ * Whether a session may not be handed to an agent: a platform role, by its
+ * job on an older server and by its built-in name on a current one, whose
+ * `Platform.HandOff` refuses it (DES-093). A workspace's own agent that held
+ * the housekeeper's name first is `custom`, and takes a handoff. Only the
+ * handoff asks this; every other picker asks `isPlatformRole`.
+ */
+export function refusesHandoff(name: string): boolean {
+  if (isPlatformRole(name)) return true;
+  return ROLE_NAMES.has(name) && crew.builtin.includes(name) && agentJob(name) !== "custom";
 }
 
 /** The agents of `names` that may be given work: every one but a platform role, in order. */
