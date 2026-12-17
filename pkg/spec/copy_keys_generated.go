@@ -4283,6 +4283,7 @@ var copyKeyList = []string{
 	"whoAnswers.failed",
 	"whoAnswers.handBack",
 	"whoAnswers.handOff",
+	"whoAnswers.handOffFailed",
 	"whoAnswers.handOffFilter",
 	"whoAnswers.handOffLabel",
 	"whoAnswers.handOffNone",

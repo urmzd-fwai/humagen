@@ -68,6 +68,7 @@ func TestBrandingRefuses(t *testing.T) {
 		"markup in a name":                          {system: `name: "<b>Acme</b>"`, want: "branding.name: plain text"},
 		"an unknown field":                          {system: `favicon_dir: ./icons`, want: "favicon_dir"},
 		"a misspelled placeholder in the AI notice": {system: `copy: {dock.aiNotice: "{nmae} is AI."}`, want: "{nmae} is not a placeholder here"},
+		"another text's placeholder in a handoff":   {system: `copy: {whoAnswers.handOffFailed: "{name} still has it."}`, want: "{name} is not a placeholder here"},
 		"terms that are not https":                  {system: `terms_url: http://acme.example/terms`, want: "branding.terms_url"},
 		"terms that are a script":                   {platform: `terms_url: "javascript:alert(1)"`, want: "branding.terms_url"},
 		"terms with no host":                        {system: `terms_url: "https:///terms"`, want: "branding.terms_url"},

@@ -4664,9 +4664,12 @@ export const defaultCopy = {
     handOffNone: "No other agent can coordinate this session.",
     handOffUnread: "Could not load the agents this session can go to.",
     failed: "Could not change who answers. Try again.",
-    /** A failed handoff, once the session read again says who still coordinates. */
-    handOffFailed: (agent: string) =>
-      `The handoff did not go through, so ${agent} still coordinates. Try again.`,
+    /**
+     * A failed handoff, once the session read again says who still
+     * coordinates: {agent}, the one placeholder it takes. A string, so a
+     * workspace's branding.copy can still reword it.
+     */
+    handOffFailed: "The handoff did not go through, so {agent} still coordinates. Try again.",
     /** A failed handoff, once the session read again says another agent took it meanwhile. */
     handOffFailedMoved: (agent: string) =>
       `The handoff did not go through, and ${agent} coordinates now. Try again.`,

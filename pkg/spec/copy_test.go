@@ -11,7 +11,7 @@ kind: System
 spec:
   branding:
     welcome: {title: "Welcome to {name}", text: "Ask the field team anything."}
-    copy: {navigation.agents: Assistants}
+    copy: {navigation.agents: Assistants, whoAnswers.handOffFailed: "Still with {agent}. Try again."}
     email: {subject: "{name} updates", multiple: "{count} updates wait in {name}."}
 ---
 api_version: humagen/v1
@@ -36,6 +36,10 @@ spec:
 	}
 	if m.Email.Subject != "{name} updates" || m.Email.Footer != "Sent by {name}." {
 		t.Fatalf("email = %+v", m.Email)
+	}
+	// A key a release kept a string, with the one placeholder it takes, for overrides written before it named the agent.
+	if m.Copy["whoAnswers.handOffFailed"] != "Still with {agent}. Try again." {
+		t.Fatalf("handoff copy = %q", m.Copy["whoAnswers.handOffFailed"])
 	}
 	if len(CopyKeys()) < 100 || !copyKeys["navigation.agents"] {
 		t.Fatalf("copy keys: %d", len(CopyKeys()))

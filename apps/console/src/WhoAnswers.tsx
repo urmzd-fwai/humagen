@@ -301,7 +301,7 @@ export function SessionHandoff({
             fail(
               kind,
               now === before
-                ? words.handOffFailed(agentShown(now))
+                ? words.handOffFailed.split("{agent}").join(agentShown(now))
                 : words.handOffFailedMoved(agentShown(now)),
               true,
             );

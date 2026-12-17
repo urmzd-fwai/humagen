@@ -399,7 +399,7 @@ test("a Hand Back that failed says so, keeps focus on Hand Back, and tries again
   back.focus();
   fireEvent.click(back);
   const alert = await screen.findByRole("alert");
-  assert.equal(alert.textContent, words.handOffFailed("Helper"));
+  assert.equal(alert.textContent, words.handOffFailed.replace("{agent}", "Helper"));
   assert.equal(document.activeElement, back, "focus stays on Hand Back, which is the retry");
   assert.equal(back.hasAttribute("aria-disabled"), false);
   assert.ok(back.getAttribute("aria-describedby")?.split(" ").includes(alert.id));
@@ -455,7 +455,7 @@ test("a failure keeps the question, says who still coordinates once the session 
   const send = handOff() as HTMLButtonElement;
   fireEvent.click(send);
   const alert = await screen.findByRole("alert");
-  assert.equal(alert.textContent, words.handOffFailed("Lead"));
+  assert.equal(alert.textContent, words.handOffFailed.replace("{agent}", "Lead"));
   assert.equal(document.activeElement, send, "focus stays on Hand Off, which is the retry");
   assert.equal(send.hasAttribute("aria-disabled"), false);
   assert.ok(send.getAttribute("aria-describedby")?.includes(alert.id));
