@@ -124,7 +124,8 @@ const waiting = "aria-disabled:cursor-default aria-disabled:opacity-50";
  * Nothing looks done before the server answers. While it is sent the
  * controls are aria-disabled, so focus stays on them; a failure says so and
  * keeps the question to try again, unless the server refused it. Once it went
- * through, a status says so and Hand Back offers the way back.
+ * through, a status says so and Hand Back offers the way back, until the next
+ * handoff: a Hand Back is not offered to undo itself.
  */
 export function SessionHandoff({
   thread,
@@ -153,12 +154,18 @@ export function SessionHandoff({
   const [busy, setBusy] = useState<"off" | "back">();
   const [problem, setProblem] = useState<{ text: string; retry: boolean }>();
   const [backProblem, setBackProblem] = useState<{ text: string; retry: boolean }>();
-  // The last handoff the server confirmed, and the agent it came from, which Hand Back returns to.
-  const [done, setDone] = useState<{ to: string; back?: string }>();
+  // The last handoff the server answered: the agent that coordinates since, the
+  // agent it came from, which Hand Back returns to, and whether someone else's
+  // handoff landed in its place.
+  const [done, setDone] = useState<{ to: string; back?: string; elsewhere?: boolean }>();
   const box = useRef<HTMLDivElement>(null);
   const handOffButton = useRef<HTMLButtonElement>(null);
   const keepButton = useRef<HTMLButtonElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  // Retry was pressed ("asked"), and the agents are read again ("reading"):
+  // focus goes with it to Hand Off, and back to Retry if they still cannot be read.
+  const rereading = useRef<"asked" | "reading">(undefined);
   // Where focus goes once the next render is drawn.
   const focusNext = useRef<"trigger" | "handOff" | "keep" | null>(null);
   // Only the newest request may answer, and none once the pane is gone.
@@ -183,7 +190,9 @@ export function SessionHandoff({
     : [];
   const offered = new Set(options.map((o) => o.value));
   const back =
-    done && done.to === coordinator && done.back && offered.has(done.back) ? done.back : undefined;
+    done && done.to === coordinator && !done.elsewhere && done.back && offered.has(done.back)
+      ? done.back
+      : undefined;
 
   useEffect(
     () => () => {
@@ -203,22 +212,42 @@ export function SessionHandoff({
   });
 
   useLayoutEffect(() => {
+    const menu = box.current?.querySelector<HTMLButtonElement>("button[aria-haspopup=listbox]");
+    const stage = rereading.current;
+    if (stage && failed) {
+      // Read again and failed again: Retry is back, and so is focus.
+      if (stage === "reading") {
+        rereading.current = undefined;
+        retryButton.current?.focus();
+      }
+    } else if (stage) {
+      // Hand Off, aria-disabled while the agents load, holds focus until they are read.
+      rereading.current = agents === null ? "reading" : undefined;
+      if (menu && document.activeElement !== menu) menu.focus();
+    }
     const want = focusNext.current;
     if (!want) return;
     focusNext.current = null;
-    const trigger =
-      box.current?.querySelector<HTMLButtonElement>("button[aria-haspopup=listbox]") ??
-      backButton.current;
+    const trigger = menu ?? backButton.current;
     ({ trigger, handOff: handOffButton.current, keep: keepButton.current })[want]?.focus();
   });
 
-  /** The page the server gave back has the session with `to`, or not. */
-  const landed = (page: ThreadPage, to: string) => {
+  /**
+   * The page the server gave back: the session went to `to`, or someone
+   * else's handoff landed in its place. A Hand Back that went through is not
+   * offered to be undone in turn.
+   */
+  const landed = (page: ThreadPage, to: string, kind: "off" | "back") => {
     setBusy(undefined);
     setAsking(undefined);
     setProblem(undefined);
     setBackProblem(undefined);
-    setDone(coordinatorOf(page) === to ? { to, back: handedFrom(page, to) } : undefined);
+    const now = coordinatorOf(page);
+    setDone(
+      now === to
+        ? { to, back: kind === "off" ? handedFrom(page, to) : undefined }
+        : { to: now, elsewhere: true },
+    );
     focusNext.current = "trigger";
   };
 
@@ -240,6 +269,8 @@ export function SessionHandoff({
   const send = (to: string, kind: "off" | "back") => {
     if (busy) return;
     const n = ++asked.current;
+    // Who coordinated when it was sent, so a failure says "still" only when nobody else moved it.
+    const before = coordinator;
     setBusy(kind);
     setProblem(undefined);
     setBackProblem(undefined);
@@ -250,7 +281,7 @@ export function SessionHandoff({
         if (n !== asked.current) return;
         const page = sessionPage(result);
         onHandedOff(page);
-        landed(page, to);
+        landed(page, to, kind);
       })
       .catch(async (error: unknown) => {
         if (n !== asked.current) return;
@@ -265,8 +296,15 @@ export function SessionHandoff({
           if (n !== asked.current) return;
           onHandedOff(page);
           const now = coordinatorOf(page);
-          if (now === to) landed(page, to);
-          else fail(kind, words.handOffFailed(agentShown(now)), true);
+          if (now === to) landed(page, to, kind);
+          else
+            fail(
+              kind,
+              now === before
+                ? words.handOffFailed(agentShown(now))
+                : words.handOffFailedMoved(agentShown(now)),
+              true,
+            );
         } catch {
           if (n === asked.current) fail(kind, words.handOffUnconfirmed, true);
         }
@@ -294,7 +332,14 @@ export function SessionHandoff({
       {/* One polite status, always there: what is being sent, then what went through. */}
       <div className="flex min-w-0 flex-wrap items-center gap-x-2">
         <p role="status" className="text-aui-xs text-aui-muted">
-          {done && done.to === coordinator && <span>{words.handedTo(agentShown(done.to))}</span>}
+          {done && done.to === coordinator && (
+            // Kept in sight while a request is sent, so nothing moves, but only the request is said.
+            <span aria-hidden={busy ? true : undefined}>
+              {done.elsewhere
+                ? words.coordinatesNow(agentShown(done.to))
+                : words.handedTo(agentShown(done.to))}
+            </span>
+          )}
           {said && <span className="sr-only">{said}</span>}
         </p>
         {back && (
@@ -398,7 +443,15 @@ export function SessionHandoff({
           title={words.handOffUnread}
           action={
             onRetry && (
-              <button type="button" className={textAction} onClick={onRetry}>
+              <button
+                ref={retryButton}
+                type="button"
+                className={textAction}
+                onClick={() => {
+                  rereading.current = "asked";
+                  onRetry();
+                }}
+              >
                 {defaultCopy.retry}
               </button>
             )

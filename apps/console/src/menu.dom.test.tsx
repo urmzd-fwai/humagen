@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { Menu, type Option } from "./ui.tsx";
 
 // The shared Menu once open: its filter is a combobox over the list, its
@@ -207,4 +207,52 @@ test("a pane's menu opens in the room its scroller has, never taller than that r
   const low = screen.getByRole("listbox").closest<HTMLElement>(".humagen-glass-pop");
   assert.ok(low?.className.includes("bottom-full"));
   assert.equal(low?.style.maxHeight, `${500 - 300 - 12}px`);
+});
+
+test("a long menu's list, once clicked into, names the row the keys reach; the filter names it once it has focus again", () => {
+  render(<Menu label="Agent" value="" shows="Pick" options={many} onChange={() => {}} />);
+  openMenu("Agent");
+  const filter = screen.getByRole("combobox");
+  const list = screen.getByRole("listbox");
+  assert.equal(list.hasAttribute("aria-activedescendant"), false);
+  // A click on a heading, the padding or the scrollbar moves focus to the list.
+  act(() => list.focus());
+  assert.equal(document.activeElement, list);
+  fireEvent.keyDown(list, { key: "ArrowDown" });
+  const second = within(list).getAllByRole("option")[1];
+  assert.equal(list.getAttribute("aria-activedescendant"), second?.id);
+  assert.equal(second?.getAttribute("data-via"), "keys");
+  act(() => filter.focus());
+  assert.equal(list.hasAttribute("aria-activedescendant"), false);
+  assert.equal(filter.getAttribute("aria-activedescendant"), second?.id);
+});
+
+test("a pane's menu that waits is aria-disabled, so it keeps focus, and opens on nothing", () => {
+  render(
+    <Menu
+      pane
+      disabled
+      label="Hand off"
+      value=""
+      shows="Hand Off"
+      options={few}
+      onChange={() => {}}
+    />,
+  );
+  const control = screen.getByRole("button", { name: "Hand off" }) as HTMLButtonElement;
+  assert.equal(control.disabled, false, "a disabled button would drop focus to the page");
+  assert.equal(control.getAttribute("aria-disabled"), "true");
+  control.focus();
+  assert.equal(document.activeElement, control);
+  fireEvent.click(control);
+  fireEvent.keyDown(control, { key: "ArrowDown" });
+  assert.equal(control.getAttribute("aria-expanded"), "false");
+  assert.equal(screen.queryByRole("listbox"), null);
+  cleanup();
+  // Any other menu that waits is disabled, as before.
+  render(<Menu disabled label="Agent" value="lead" options={few} onChange={() => {}} />);
+  assert.equal(
+    (screen.getByRole("button", { name: "Agent: Lead" }) as HTMLButtonElement).disabled,
+    true,
+  );
 });

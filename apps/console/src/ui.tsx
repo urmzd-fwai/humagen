@@ -1995,7 +1995,8 @@ export function Menu<T extends string>({
   /**
    * On a line of its own in a pane: a text action (44px on touch), a panel as
    * wide as the line inside the pane's scroller, and on touch it opens on the
-   * list, not the filter, so no keyboard covers it.
+   * list, not the filter, so no keyboard covers it. While `disabled` it is
+   * aria-disabled, so it keeps focus that was on it or was moved to it.
    */
   pane?: boolean;
   /** What the button says, when it is not the chosen option's label. */
@@ -2013,6 +2014,7 @@ export function Menu<T extends string>({
   const [active, setActive] = useState(0);
   // Whether keys moved to the active row, which is then ringed.
   const [byKeys, setByKeys] = useState(false);
+  // Whether the list holds focus, not the filter: it opens there on touch, and takes it when clicked.
   const [onList, setOnList] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -2164,10 +2166,16 @@ export function Menu<T extends string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        disabled={disabled}
+        disabled={pane ? undefined : disabled}
+        aria-disabled={pane && disabled ? true : undefined}
         // A click from the keyboard (detail 0) opens with the row ringed.
-        onClick={(e) => (open ? hide() : show(e.detail === 0))}
+        onClick={(e) => {
+          if (pane && disabled) return;
+          if (open) hide();
+          else show(e.detail === 0);
+        }}
         onKeyDown={(e) => {
+          if (pane && disabled) return;
           if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
             e.preventDefault();
             show(true);
@@ -2175,7 +2183,7 @@ export function Menu<T extends string>({
         }}
         className={
           pane
-            ? `${textAction} disabled:cursor-not-allowed disabled:opacity-50`
+            ? `${textAction} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`
             : quiet
               ? "inline-flex h-7 max-w-60 items-center gap-1 rounded-aui px-1.5 text-aui-sm text-aui-muted transition-colors hover:bg-aui-hover hover:text-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent disabled:cursor-not-allowed disabled:opacity-50 aria-expanded:bg-aui-hover aria-expanded:text-aui-fg"
               : `flex ${filterHeight} pointer-coarse:h-11 w-full min-w-0 items-center gap-2 rounded-aui border border-input bg-aui-bg px-2.5 text-left text-aui-sm text-aui-fg transition-colors hover:border-aui-ring focus-visible:border-aui-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aui-ring disabled:cursor-not-allowed disabled:opacity-50 aria-expanded:border-aui-accent`
@@ -2226,6 +2234,8 @@ export function Menu<T extends string>({
                 "aria-expanded": true,
                 "aria-autocomplete": "list",
                 "aria-activedescendant": activeId,
+                // Whichever holds focus names the active row: the filter, or the list once clicked.
+                onFocus: () => setOnList(false),
               }}
               className="mb-1 shrink-0"
             />
@@ -2237,6 +2247,7 @@ export function Menu<T extends string>({
             aria-label={label}
             aria-activedescendant={listFocused ? activeId : undefined}
             tabIndex={-1}
+            onFocus={() => setOnList(true)}
             className={`aui-scroll min-h-0 overflow-y-auto outline-none ${pane ? "overscroll-contain" : ""}`}
           >
             {shown.length === 0 && (

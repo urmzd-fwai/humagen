@@ -1596,8 +1596,13 @@ This replaces the composer routing picker and the workspace join controls.
   its handle). "In this session" comes first, the previous coordinator then
   the session's specialists; then the workspace default under its source;
   then "Other agents" by name. The current coordinator, a named answerer and
-  platform roles (Approver, Housekeeper, Skill Runner) are left out, and
-  the server refuses a platform role too. Past eight agents a filter
+  platform roles (Approver, Housekeeper, Skill Runner) are left out: by
+  their job on an older server, by built-in name on a current one, unless
+  the workspace made an agent of that name first. On a current server only
+  the handoff leaves them out; the other agent pickers offer them (RFC 0021,
+  DES-156). The server refuses a platform role too, and fails
+  closed: an agent whose revisions it cannot read is not handed the
+  session. Past eight agents a filter
   matches name or handle as a combobox; Escape there clears it and nothing
   else. A pick sends nothing.
 - A pick asks in place, "Hand to <name>?", with what changes and Hand Off
@@ -1607,17 +1612,33 @@ This replaces the composer routing picker and the workspace join controls.
   that follows and the list is long. Escape or Keep It drops the question
   and returns focus to Hand Off.
 - While it sends, Hand Off reads Handing Off… and stays focused but
-  `aria-disabled`, and a polite status says so. On success the status says
-  Handed to <name>., focus returns to Hand Off, and Hand Back offers the
-  agent the server says it was handed from. A failure the server may still
-  have applied is re-read before it is reported: if the session moved, it
-  counts as done; if not, an alert says who still coordinates, and Hand Off
-  tries again. A refusal (400, 403) is reported with the server's reason and
-  no retry; focus moves to Keep It. Loading shows Hand Off disabled; agents
-  that could not be read show a line and Retry.
-  See `who-answers.dom.test.tsx`, `menu.dom.test.tsx`, `crew.dom.test.tsx`
-  and `TestASessionIsNeverHandedToAPlatformRole`; the capture is the
-  `session-handoff` screen.
+  `aria-disabled`, and a polite status says only that. On success the
+  status says Handed to <name>., focus returns to Hand Off, and Hand Back
+  offers the agent the server says it was handed from, until the next
+  handoff: a Hand Back that went through is not offered to undo itself. A
+  success whose session another agent coordinates, because someone else's
+  handoff landed after it, says who coordinates now and offers no Hand
+  Back. A failure the server may still have applied is re-read before it is
+  reported: if the session moved to the agent asked for, it counts as done;
+  if not, an alert says who still coordinates, or, when someone else moved
+  it meanwhile, who coordinates now, and Hand Off tries again. A refusal
+  (400, 403) is reported with the server's reason and no retry; focus moves
+  to Keep It. Hand Back fails the same way: an alert it describes, with focus
+  kept on Hand Back to try again, or, refused, Hand Back goes and focus
+  moves to Hand Off.
+- While the agents load, Hand Off is `aria-disabled`, so it can hold focus.
+  Agents that could not be read show a line and Retry; focus goes from Retry
+  to Hand Off while they are read again, and back to Retry if they still
+  cannot be.
+  See `who-answers.dom.test.tsx` (with the room's own: no Hand Off in a
+  child session, a read-only archive, or for someone who may only read),
+  `menu.dom.test.tsx`, `crew.dom.test.tsx`,
+  `TestASessionIsNeverHandedToAPlatformRole` and
+  `TestPlatformRoleFailsClosedOnARevisionItCannotRead`. The
+  `session-handoff` screen checks the order, no platform role, 44px targets,
+  that a pick sends nothing, Escape and Keep It, a held send (aria-disabled,
+  focus kept), a failure with its alert, and a retry that goes through and is
+  handed back, then captures the question.
 - Existing audit entries and API settings still read. A saved automatic
   mode in a session owned by the coordinator uses the coordinator.
 

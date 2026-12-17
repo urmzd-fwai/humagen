@@ -3,9 +3,13 @@ import { afterEach, test } from "node:test";
 import { defaultCopy } from "@humagen/components";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
+import type { AgentSession } from "../../../packages/client/src/generated/types.ts";
 import { keepCrew } from "./agentJobs.ts";
-import type { ThreadPage } from "./api.ts";
-import { stubFetch } from "./dom.ts";
+import type { Revision, ThreadPage } from "./api.ts";
+import { stubEventSource, stubFetch } from "./dom.ts";
+import { tree } from "./projects.fixtures.ts";
+import { ThreadRoom } from "./Room.tsx";
+import { sessionPage } from "./sessionAdapter.ts";
 import {
   HandoffEvent,
   handoffOptions,
@@ -15,10 +19,13 @@ import {
 } from "./WhoAnswers.tsx";
 
 let net: ReturnType<typeof stubFetch> | undefined;
+let restoreEvents: (() => void) | undefined;
 afterEach(() => {
   cleanup();
   net?.restore();
   net = undefined;
+  restoreEvents?.();
+  restoreEvents = undefined;
   keepCrew({ jobs: {}, builtin: [] });
 });
 
@@ -140,6 +147,13 @@ const pick = (name: string) =>
 const handOff = () => document.querySelector<HTMLButtonElement>("[data-hand-to]");
 const keepIt = () => screen.getByRole("button", { name: defaultCopy.confirm.keep });
 const status = () => screen.getByRole("status").textContent ?? "";
+/** What the status says to assistive technology: its text, less what is hidden from it. */
+const said = () => {
+  const region = screen.getByRole("status").cloneNode(true) as HTMLElement;
+  for (const hidden of region.querySelectorAll("[aria-hidden=true]")) hidden.remove();
+  return region.textContent ?? "";
+};
+const backButton = () => document.querySelector<HTMLButtonElement>("[data-hand-back]");
 const posts = () => net?.seen.filter((r) => r.method === "POST") ?? [];
 
 test("Hand Off is an underlined text action that opens a menu, with no arrow and no count", () => {
@@ -353,9 +367,79 @@ test("Hand Back says it is sending and keeps focus while it waits", async () => 
   assert.equal(back.getAttribute("aria-label"), words.handingBackTo("Lead"));
   assert.ok(back.textContent?.startsWith(words.handingBack));
   assert.equal(document.activeElement, back);
+  // What went through before stays in sight, so nothing moves, but the status says only the request.
+  assert.ok(status().includes(words.handedTo("Helper")));
+  assert.equal(said(), words.handingBackTo("Lead"));
   answer.answer(session("lead", "helper"));
   await waitFor(() => assert.equal(pages.length, 2));
+  // A Hand Back is not offered to undo itself: the next way on is Hand Off.
+  assert.equal(said(), words.handedTo("Lead"));
+  assert.equal(backButton(), null);
+  assert.equal(document.activeElement, trigger());
 });
+
+test("a Hand Back that failed says so, keeps focus on Hand Back, and tries again from there", async () => {
+  current();
+  let calls = 0;
+  net = stubFetch({
+    "POST /api/v1/sessions/s_1/handoff": () =>
+      ++calls === 1
+        ? session("helper", "lead")
+        : calls === 2
+          ? refusal(500, "boom")
+          : session("lead", "helper"),
+    "GET /api/v1/sessions/s_1": () => session("helper", "lead"),
+  });
+  const { pages } = draw();
+  open();
+  pick("helper");
+  fireEvent.click(handOff() as HTMLElement);
+  await waitFor(() => assert.equal(pages.length, 1));
+  const back = backButton() as HTMLButtonElement;
+  back.focus();
+  fireEvent.click(back);
+  const alert = await screen.findByRole("alert");
+  assert.equal(alert.textContent, words.handOffFailed("Helper"));
+  assert.equal(document.activeElement, back, "focus stays on Hand Back, which is the retry");
+  assert.equal(back.hasAttribute("aria-disabled"), false);
+  assert.ok(back.getAttribute("aria-describedby")?.split(" ").includes(alert.id));
+  fireEvent.click(back);
+  await waitFor(() => assert.equal(pages.at(-1)?.coordinator?.agent, "lead"));
+  assert.deepEqual(posts()[2]?.body, { agent: "lead" });
+  assert.equal(screen.queryByRole("alert"), null);
+});
+
+for (const code of [400, 403]) {
+  test(`a Hand Back refused with a ${code} shows the server's words, takes Hand Back away and focuses Hand Off`, async () => {
+    current();
+    let calls = 0;
+    net = stubFetch({
+      "POST /api/v1/sessions/s_1/handoff": () =>
+        ++calls === 1
+          ? session("helper", "lead")
+          : refusal(code, "You may not change this session."),
+    });
+    const { pages } = draw();
+    open();
+    pick("helper");
+    fireEvent.click(handOff() as HTMLElement);
+    await waitFor(() => assert.equal(pages.length, 1));
+    const back = backButton() as HTMLButtonElement;
+    back.focus();
+    fireEvent.click(back);
+    assert.equal(
+      (await screen.findByRole("alert")).textContent,
+      "You may not change this session.",
+    );
+    assert.equal(backButton(), null, "trying again cannot help");
+    assert.equal(document.activeElement, trigger());
+    assert.equal(said(), words.handedTo("Helper"), "what went through still stands");
+    assert.equal(
+      net?.seen.some((r) => r.method === "GET"),
+      false,
+    );
+  });
+}
 
 test("a failure keeps the question, says who still coordinates once the session is read again, and retries", async () => {
   current();
@@ -380,6 +464,41 @@ test("a failure keeps the question, says who still coordinates once the session 
   fireEvent.click(send);
   await waitFor(() => assert.equal(pages.at(-1)?.coordinator?.agent, "helper"));
   assert.equal(posts().length, 2);
+});
+
+test("a failure after someone else handed the session on names who coordinates now, without 'still'", async () => {
+  current();
+  net = stubFetch({
+    "POST /api/v1/sessions/s_1/handoff": () => refusal(500, "boom"),
+    "GET /api/v1/sessions/s_1": () => session("screens-writer", "lead"),
+  });
+  const { pages } = draw();
+  open();
+  pick("helper");
+  fireEvent.click(handOff() as HTMLElement);
+  const alert = await screen.findByRole("alert");
+  assert.equal(alert.textContent, words.handOffFailedMoved("Screens Writer"));
+  assert.doesNotMatch(alert.textContent ?? "", /still/);
+  assert.equal(pages.at(-1)?.coordinator?.agent, "screens-writer");
+  assert.ok(handOff(), "Hand Off stays, to try again");
+});
+
+test("a handoff the server answers with another agent coordinating says who coordinates now", async () => {
+  current();
+  // Someone else's handoff landed after this one.
+  net = stubFetch({
+    "POST /api/v1/sessions/s_1/handoff": () => session("screens-writer", "helper"),
+  });
+  const { pages } = draw();
+  open();
+  pick("helper");
+  fireEvent.click(handOff() as HTMLElement);
+  await waitFor(() => assert.equal(pages.length, 1));
+  assert.equal(said(), words.coordinatesNow("Screens Writer"));
+  assert.doesNotMatch(status(), new RegExp(words.handedTo("Helper")));
+  assert.equal(backButton(), null, "no way back from a handoff this one did not make");
+  assert.equal(handOff(), null);
+  assert.equal(document.activeElement, trigger());
 });
 
 test("a failure answered after the handoff was made is a handoff that went through", async () => {
@@ -441,12 +560,36 @@ test("with no other agent it says so in place of Hand Off", () => {
 test("while the agents load Hand Off waits, and when they cannot be read it offers Retry", () => {
   current();
   const { view } = draw({ agents: null });
-  assert.equal(trigger().hasAttribute("disabled"), true);
+  assert.equal(trigger().getAttribute("aria-disabled"), "true");
+  fireEvent.click(trigger());
+  assert.equal(screen.queryByRole("listbox"), null, "it opens on nothing while it waits");
   let retried = 0;
   view.rerender(<Pane pages={[]} agents={null} failed onRetry={() => retried++} />);
   assert.ok(screen.getByText(words.handOffUnread).closest("[data-empty]"));
   fireEvent.click(screen.getByRole("button", { name: defaultCopy.retry }));
   assert.equal(retried, 1);
+});
+
+test("Retry keeps focus: on Hand Off while the agents are read again, and on Retry if they fail again", () => {
+  current();
+  const { view } = draw({ agents: null, failed: true, onRetry: () => {} });
+  const retry = () => screen.getByRole("button", { name: defaultCopy.retry });
+  retry().focus();
+  fireEvent.click(retry());
+  // The read starts again: Retry goes, and Hand Off, waiting, takes focus.
+  view.rerender(<Pane pages={[]} agents={null} onRetry={() => {}} />);
+  assert.equal(document.activeElement, trigger());
+  assert.equal(trigger().getAttribute("aria-disabled"), "true");
+  // They cannot be read again: Retry is back, with focus.
+  view.rerender(<Pane pages={[]} agents={null} failed onRetry={() => {}} />);
+  assert.equal(document.activeElement, retry());
+  fireEvent.click(retry());
+  view.rerender(<Pane pages={[]} agents={null} onRetry={() => {}} />);
+  assert.equal(document.activeElement, trigger());
+  // Read: Hand Off keeps focus, ready.
+  view.rerender(<Pane pages={[]} agents={agents} onRetry={() => {}} />);
+  assert.equal(document.activeElement, trigger());
+  assert.equal(trigger().hasAttribute("aria-disabled"), false);
 });
 
 test("a question about an agent that now coordinates goes away when the session changes elsewhere", () => {
@@ -462,6 +605,104 @@ test("a question about an agent that now coordinates goes away when the session 
   assert.equal(handOff(), null);
   assert.equal(document.activeElement, trigger());
 });
+
+/** The session as Ana, who started it, reads it in its room: a root, or a child of `parent`. */
+function roomSession({ parent = "", readOnly = false } = {}): AgentSession {
+  const at = "2026-12-01T00:00:00Z";
+  return {
+    ...session("lead"),
+    thread: {
+      id: "s_1",
+      project: "",
+      channel: "general",
+      visibility: "private",
+      participants: [{ kind: "person", name: "ana", owner: true, at }],
+      session: { agent: "lead", parent },
+      ...(readOnly ? { read_only: true } : {}),
+      version: 1,
+      created_by: "ana",
+      created_at: at,
+      updated_at: at,
+    },
+  } as unknown as AgentSession;
+}
+
+const revisions: Revision[] = agents.map(({ name, description }) => ({
+  rev: 1,
+  spec: {
+    name,
+    description: description ?? "",
+    provider: "offline",
+    model: "offline",
+    system_prompt: "Do it.",
+    access: { spawn: [] },
+  },
+  created_at: "2026-12-01T00:00:00Z",
+  created_by: "ana",
+  hash: name,
+}));
+
+/** The room with its Details open, once the project's agents were read. */
+async function room(read: AgentSession, canRun = true) {
+  current();
+  restoreEvents = stubEventSource();
+  net = stubFetch({
+    "GET /api/v1/sessions/s_1": () => read,
+    "GET /api/v1/projects/~/agents": () => ({
+      available: { all: true, names: agents.map((a) => a.name) },
+      homes: [],
+      default_resolved: null,
+    }),
+  });
+  render(
+    <ThreadRoom
+      id="s_1"
+      me="ana"
+      initial={sessionPage(read)}
+      agents={revisions}
+      projects={tree}
+      root={null}
+      workspaceName="Acme"
+      canRun={canRun}
+      view={{ panel: "details" }}
+      onView={() => {}}
+      onOpenChannel={() => {}}
+      onOpenThread={() => {}}
+      onChanged={() => {}}
+      tick={0}
+    />,
+  );
+  const section = await screen.findByRole("region", { name: coordination.title });
+  await waitFor(() => assert.ok(net?.seen.some((r) => r.path === "/api/v1/projects/~/agents")));
+  await new Promise((r) => setTimeout(r, 50));
+  return section;
+}
+
+test("the room offers Hand Off under Who coordinates to whoever started a root session", async () => {
+  const section = await room(roomSession());
+  assert.ok(
+    await within(section).findByRole("button", { name: words.handOffLabel }),
+    "the room draws Hand Off where a person may hand the session off",
+  );
+});
+
+for (const [what, read, canRun] of [
+  [
+    "in a child session, which keeps the agent it was opened for",
+    roomSession({ parent: "s_root" }),
+    true,
+  ],
+  ["in a child of a thread", roomSession({ parent: "th-1" }), true],
+  ["in a read-only archive", roomSession({ readOnly: true }), true],
+  ["to someone who may only read", roomSession(), false],
+] as const) {
+  test(`the room offers no Hand Off ${what}`, async () => {
+    const section = await room(read, canRun);
+    assert.equal(within(section).queryByRole("button", { name: words.handOffLabel }), null);
+    assert.equal(within(section).queryByText(words.handOffUnread), null);
+    assert.equal(section.querySelector("[data-hand-back], [data-handoff-question]"), null);
+  });
+}
 
 test("a handoff in the transcript is one quiet line naming who handed it and to whom", () => {
   render(<HandoffEvent id="m-3" who="Ada" from="lead" to="helper" />);

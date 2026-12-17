@@ -4667,8 +4667,13 @@ export const defaultCopy = {
     /** A failed handoff, once the session read again says who still coordinates. */
     handOffFailed: (agent: string) =>
       `The handoff did not go through, so ${agent} still coordinates. Try again.`,
+    /** A failed handoff, once the session read again says another agent took it meanwhile. */
+    handOffFailedMoved: (agent: string) =>
+      `The handoff did not go through, and ${agent} coordinates now. Try again.`,
     /** A failed handoff the session could not be read again after. */
     handOffUnconfirmed: "The console could not confirm the handoff. Try again.",
+    /** A handoff the server answered with another agent coordinating, handed on meanwhile. */
+    coordinatesNow: (agent: string) => `${agent} coordinates this session now.`,
     /** The transcript's line for a handoff. */
     handedOff: (who: string, from: string, to: string) =>
       `${who} handed this session from @${from} to @${to}`,
