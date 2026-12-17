@@ -2696,14 +2696,8 @@
   }
 
   /* ---------- Turn rail ---------- */
-  /* The wave swells toward the turn in view, where the browser animates a path's shape. */
-  .aui-wave-shape {
-    transition: d 320ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .aui-wave-stop {
-    transition:
-      stop-color 200ms ease-out,
-      stop-opacity 200ms ease-out;
+  .aui-turn-bar {
+    transition: fill 150ms ease-out, opacity 150ms ease-out;
   }
 
   /* ---------- Toasts ---------- */
@@ -2761,8 +2755,7 @@
     .aui-orb *::after {
       animation: none !important;
     }
-    .aui-wave-shape,
-    .aui-wave-stop,
+    .aui-turn-bar,
     .aui-toast-in {
       transition: none;
       animation: none;
@@ -2782,20 +2775,14 @@
   [data-slot] { scroll-behavior: auto; transition-duration: 0s; animation-duration: 0s; }
 }
 
-/*
- * The conversation's wave (TurnRail in @humagen/web): one tick per turn down
- * the thread's left edge. The turn in view is drawn in the brand's sweep. On
- * a phone the ticks and the rail stay inside the 16px gutter at the screen's
- * edge, so a tap on a message is always the message's.
- */
+/* The turn bars use the desktop transcript gutter. */
 .aui-wave-rail {
   width: 1.75rem;
   padding-inline: 0.25rem;
 }
 @media (max-width: 47.99rem) {
-  .aui-wave-rail {
-    width: 1rem;
-    padding-inline: 2px 0;
+  .aui-wave {
+    display: none;
   }
 }
 

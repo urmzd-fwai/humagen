@@ -23,7 +23,7 @@ const run = {
   status: "completed",
   text: "Review https://github.com/acme/api/pull/12",
   calls: 1,
-  usage: { own: {}, total: {}, context: { tokens: 44, window: 100, model: "test-model" } },
+  usage: { own: {}, total: {}, context: { tokens: 44, window: 100 } },
 } as Run;
 const sandbox = {
   run: "r1",
@@ -85,8 +85,6 @@ test("overview reads environment, latest context, delegated agents and changes w
   fireEvent.click(within(context).getByText("Context"));
   assert.equal(within(context).getAllByText("44%").length, 1);
   assert.ok(within(context).getByText("44 of 100 tokens"));
-  assert.ok(within(context).getByText("56 tokens remaining"));
-  assert.ok(within(context).getByText("test-model"));
   const environment = screen.getByRole("heading", { name: "Environment" }).closest("details")!;
   assert.equal(
     within(environment).queryByText(defaultCopy.conversation.overviewSections.sandbox),

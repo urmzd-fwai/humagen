@@ -1714,7 +1714,7 @@ which key DES-080 gives to Send now.
   row down to 23rem when the meter is the only control. The row keeps a
   gap between the notice and meter. A narrower pane puts the notice
   on a separate centered line. On phones, the notice is in the plus menu
-  and the context meter stays above the box.
+  and context usage is available in Details.
   [Desktop before and after in light and dark](../assets/composer-decisions/notice-context-alignment.webp).
 - With `branding.terms_url` set, the sentence is the link. No word is added
   for it.
@@ -2093,11 +2093,9 @@ On phones the empty composer starts on one line. Focusing the field gives
 the draft its own row until it is empty and blurred. The browser session
 check in `scripts/screens/sessions.ts` measures both states.
 The conversation scrolls behind a floating jump button and fade. Showing
-the button keeps the viewport and composer height stable. The lone phone
-meter labels its reading and clears the bottom edge. Details → Context shows
-the last call’s model, used and remaining tokens when reported. Covered by
-`composer-overlay.dom.test.tsx` and `conversation-overview.dom.test.tsx`.
-
+the button keeps the viewport and composer height stable. On phones, context usage is in Details and occupies no footer space.
+The breakdown includes remaining tokens for a known window. Covered by
+`composer-overlay.dom.test.tsx` and `session-context-panel.dom.test.tsx`.
 
 Owner request: the console should work well on a phone and behave like an
 installed app.
@@ -2296,19 +2294,14 @@ did not keep the latest message in view as the keyboard shrank it.
 
 Rules:
 
-- A conversation of two or more turns has a wave down its left edge: one
-  connected line that swings from side to side of a center line (owner
-  request, 2026-11-21, replacing a tick per turn), wider where a message or
-  an answer says more, swelling near the turn in view or under the pointer. The turn in view is full ink and its
-  tone runs into its neighbours'; a failed turn and one waiting on a person
-  keep their colours. It rests faint and brightens while the reader scrolls
-  or reaches for it.
+- On wide screens the left locator shows a stack of horizontal bars,
+  one per turn, wider for longer turns. The current turn is emphasized.
+  Below 48rem the locator is hidden and leaves the edge free for swipes.
 - A person's own message is one flat fill, with no edge and no bevel (owner
   request, 2026-11-21), so only its words catch the eye.
 - It is one vertical slider. Hover previews a turn: a person's own words, an
   answer's first line. Press, or on a touch screen press and drag, to scrub
-  through the conversation; arrows, Home and End step through it. On a phone
-  the ticks stay in the thread's gutter and the rail is 44px wide.
+  through the conversation; arrows, Home and End step through it.
 - Whenever the keyboard opens or closes, the page's pan is undone, and the
   height is checked again once focus settles. The list keeps the latest
   message in view as it shrinks. While the keyboard is up the chat bar sits

@@ -428,6 +428,7 @@ test("Context: the fill in a percent and a meter, opening to its breakdown", () 
   assert.equal(row.getAttribute("aria-expanded"), "true");
   const breakdown = screen.getByTestId("panel-context-breakdown");
   assert.match(breakdown.textContent ?? "", /89,688 of 128,000 tokens/);
+  assert.match(breakdown.textContent ?? "", /38,312 tokens remaining/);
   assert.match(breakdown.textContent ?? "", /gpt-4o/);
   assert.match(breakdown.textContent ?? "", /535,004/);
 });

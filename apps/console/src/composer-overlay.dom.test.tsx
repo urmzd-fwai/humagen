@@ -568,7 +568,6 @@ test("the usage popover is one grid of names and values, then each limit with wh
   try {
     render(<SessionUsageButton thread="s1" project="Launch" agents={["lead"]} version={1} />);
     const ring = await screen.findByRole("button", { name: /Context: 30% used/ });
-    assert.ok(within(ring).getByText("Context 30%"));
     assert.equal(ring.dataset.tone, "plain", "colorless while nothing is near");
     const pop = open();
     assert.match(pop.className, /z-\(--aui-z-popover\)/);

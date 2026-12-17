@@ -39,24 +39,18 @@ async function assertComposerFooterAlignment(page: Page): Promise<void> {
   const footer = page.locator('[data-layer="composer-footer"]');
   const notice = footer.locator('[data-layer="ai-notice"]');
   const meter = footer.locator('[data-layer="usage-meter"]');
+  if ((page.viewportSize()?.width ?? 0) < 768) {
+    assert.equal(await notice.isVisible(), false, "The notice stays in the phone menu");
+    assert.equal(await meter.isVisible(), false, "Context is in Details");
+    assert.equal(await footer.boundingBox(), null, "No blank context row");
+    return;
+  }
   await meter.waitFor();
   const [prompt, usage] = await Promise.all([
     page.locator('form[aria-label="Message"]').boundingBox(),
     meter.boundingBox(),
   ]);
   assert.ok(prompt && usage);
-  if ((page.viewportSize()?.width ?? 0) < 768) {
-    assert.equal(await notice.isVisible(), false, "The notice stays in the phone menu");
-    if (await footer.evaluate((el) => el.hasAttribute("data-meter-only"))) {
-      assert.ok(usage.y >= prompt.y + prompt.height - 1, "A lone meter sits below the draft");
-    } else {
-      assert.ok(
-        usage.y + usage.height <= prompt.y + 1,
-        "The phone context row stays above the prompt",
-      );
-    }
-    return;
-  }
   await notice.waitFor();
   const disclaimer = await notice.boundingBox();
   assert.ok(disclaimer && disclaimer.y >= prompt.y + prompt.height - 1);
@@ -361,14 +355,17 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
           const rect = field.getBoundingClientRect();
           const style = getComputedStyle(field);
           const text = rect.top + parseFloat(style.paddingTop) + parseFloat(style.lineHeight) / 2;
-          return [...(field.parentElement?.querySelectorAll("button") ?? [])].map((button) => {
-            const bounds = button.getBoundingClientRect();
-            return {
-              name: button.getAttribute("aria-label"),
-              offset: bounds.top + bounds.height / 2 - text,
-            };
-          });
+          return [...(field.parentElement?.querySelectorAll("button") ?? [])]
+            .filter((b) => b.offsetWidth)
+            .map((button) => {
+              const bounds = button.getBoundingClientRect();
+              return {
+                name: button.getAttribute("aria-label"),
+                offset: bounds.top + bounds.height / 2 - text,
+              };
+            });
         });
+        assert.ok(alignment.length >= 2, "Idle actions are visible");
         for (const control of alignment)
           assert.ok(
             Math.abs(control.offset) <= 1,

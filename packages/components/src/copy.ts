@@ -2298,7 +2298,6 @@ export const defaultCopy = {
       connected: "Connected",
       disconnected: "Not connected",
       noRepos: "No repositories yet",
-      remaining: (tokens: string) => `${tokens} tokens remaining`,
       noContext: "Context usage not reported yet",
       noAgents: "No agents yet",
       noChanges: "No changes yet",
@@ -6597,6 +6596,7 @@ export const defaultCopy = {
       calls: "Model calls",
       cost: "Cost",
     },
+    contextLeft: (tokens: string) => `${tokens} tokens remaining`,
     contextUsed: (used: string, window: string) => `${used} of ${window} tokens`,
     /** Memory: what this session keeps for every agent answering in it. */
     memory: "Memory",

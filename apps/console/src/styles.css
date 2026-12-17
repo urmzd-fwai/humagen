@@ -1067,7 +1067,9 @@ html[data-gallery], html[data-gallery] body, html[data-gallery] #root {
   .humagen-composer-container[data-composer-menu] > .humagen-composer-footer:not([data-has-context]) {
     display: none;
   }
-  /* Keep a lone usage meter out of the gap between Jump and Reply. */
+  /* Context lives in Details on phones. Remove the empty row and its gap. */
+  .humagen-composer-footer[data-meter-only],
+  .humagen-composer-footer [data-layer="usage-meter"] { display: none; }
   .humagen-composer-container > .humagen-composer-footer:not([data-meter-only]) { order: -1; }
 
   .humagen-composer-sheet {
@@ -1277,19 +1279,6 @@ body {
 @media (pointer: coarse) {
   [data-layer="composer-above"] > .aui-latest { width: 44px; height: 44px; }
 }
-@media (width < 48rem) {
-  .humagen-composer-footer[data-meter-only] {
-    padding-inline: .375rem;
-    padding-bottom: .5rem;
-  }
-  .humagen-composer-footer[data-meter-only] [data-layer="usage-meter"] {
-    width: auto;
-    gap: .5rem;
-    padding-inline: .25rem;
-  }
-  .humagen-composer-footer[data-meter-only] .humagen-usage-label { display: inline; }
-}
-
 .humagen-composer-bar { flex-wrap: wrap; }
 .humagen-composer-input { min-width: 0; }
 .humagen-composer-submit {
@@ -1314,8 +1303,7 @@ body {
   :root[data-keyboard] [data-layer=active-runs] > ul { max-height: 1.75rem; }
   :root[data-keyboard] .humagen-run-label { flex-direction: row; gap: .5rem; }
   :root[data-keyboard] .humagen-run-label > :first-child { max-width: 55%; }
-  :root[data-keyboard] [data-layer=ai-notice],
-  :root[data-keyboard] .humagen-composer-footer[data-meter-only] { display: none; }
+  :root[data-keyboard] [data-layer=ai-notice] { display: none; }
   :root[data-keyboard] .humagen-composer-row { --draft-lines: 3; }
   @media (pointer: coarse) {
     :root[data-keyboard] [data-layer=active-runs] > ul { max-height: 2.75rem; }
@@ -1325,8 +1313,7 @@ body {
     [data-layer=active-runs] > ul { max-height: 1.75rem; }
     .humagen-run-label { flex-direction: row; gap: .5rem; }
     .humagen-run-label > :first-child { max-width: 55%; }
-    [data-layer=ai-notice],
-    .humagen-composer-footer[data-meter-only] { display: none; }
+    [data-layer=ai-notice] { display: none; }
   }
   @media (height < 40rem) and (pointer: coarse) {
     [data-layer=active-runs] > ul { max-height: 2.75rem; }
