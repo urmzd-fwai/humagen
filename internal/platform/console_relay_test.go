@@ -31,6 +31,10 @@ func (r *relayRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
 	status := 200
 	var content string
 	switch req.URL.Path {
+	case "/api/auth.revoke":
+		content = `{"ok":true,"revoked":true}`
+	case "/applications/client/token":
+		status = http.StatusNoContent
 	case "/login/oauth/access_token":
 		content = `{"access_token":"personal","token_type":"bearer"}`
 	case "/user":
@@ -237,6 +241,37 @@ func TestConsoleRelay(t *testing.T) {
 				if relay.prepare(who, &bad) == nil {
 					t.Fatal("accepted non-console input")
 				}
+			}
+		})
+	}
+}
+
+func TestConsoleRelayRejectsWrongIdentity(t *testing.T) {
+	for _, name := range []string{SlackAccount, GitHubAccount} {
+		t.Run(name, func(t *testing.T) {
+			cfg := accountProvider(name)
+			cfg.ClientID = "client"
+			cfg.ClientSecret = "fixture"
+			m, err := connectionauth.New(state.NewMemory(), connectionauth.Config{HTTP: &http.Client{Transport: &relayRecorder{}}, Key: []byte(strings.Repeat("k", 32)), RedirectURL: "https://humagen.test/connections/callback", Providers: []connectionauth.Provider{cfg}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := connectionauth.PostingIdentity{User: "77", Linked: "first"}
+			if name == SlackAccount {
+				id.User = "U999"
+				id.Team = "T0TEAM"
+			}
+			start, err := m.BeginPosting(t.Context(), "acme", "ana", name, "browser", id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			u, err := url.Parse(start.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			handled, err := m.CompletePosting(t.Context(), "acme", "ana", name, u.Query().Get("state"), "code", "browser", func(current connectionauth.PostingIdentity) bool { return current == id })
+			if !handled || err == nil || m.PostingEnabled("acme", "ana", name, id) {
+				t.Fatal("wrong identity could post")
 			}
 		})
 	}
