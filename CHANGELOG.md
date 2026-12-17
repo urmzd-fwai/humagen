@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.308.0 -->
+## 0.308.0 (2026-12-17)
+
+### Features
+
+- **console**: mirror messages to the original Slack or GitHub thread (#949) ([5514776](https://github.com/urmzd/humagen/commit/551477677d6f70c6addc12f6b0674b8c5b43c386))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.307.0...v0.308.0)
+
+
 <!-- sr:release 0.307.0 -->
 ## 0.307.0 (2026-12-16)
 
