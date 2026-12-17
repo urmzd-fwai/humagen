@@ -27,12 +27,12 @@ export function sidebarStartsOpen(width: number): boolean {
 
 /**
  * Narrower than this, from 1024px, a session's pane folds the open sidebar to
- * its rail while it is open, without changing the saved choice: the default
- * sidebar (296px), the conversation's floor (36rem), the narrowest pane
- * (20rem) and the two 0.5rem gaps do not fit beside each other below it
- * (`--conversation-floor` in styles.css).
+ * its rail while it is open, without changing the saved choice. Below it the
+ * default sidebar (296px) leaves the conversation and the pane less room
+ * than the rail (3rem) leaves them at 1024px, so the pane would be narrower
+ * than there (`--session-pane` in styles.css).
  */
-export const SESSION_RAIL_BELOW = 1208;
+export const SESSION_RAIL_BELOW = 1272;
 
 /** Where this browser keeps the width the sidebar was dragged to. */
 export const SIDEBAR_WIDTH_KEY = "humagen.sidebar.width";

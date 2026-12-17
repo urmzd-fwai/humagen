@@ -733,8 +733,13 @@ test("beside a session's pane the conversation keeps room for a header that does
   );
   // The floor is the page's border box: its 1px border and the header's 24px padding each side.
   assert.ok(floor - 2 - 48 >= HEADER_FOLD_PX, `a ${floor}px page folds the header`);
-  // Below the rail's bound, the default sidebar, the floor, the narrowest pane and two gaps do not fit.
-  assert.equal(SESSION_RAIL_BELOW, SIDEBAR_WIDTH.initial + floor + narrowest + 16);
+  // Below the rail's bound the default sidebar leaves less room than the rail leaves at 1024,
+  // where the pane is wider than the narrowest: a wider window never narrows the pane.
+  const rail = rem("--session-sidebar");
+  const at1024 = 1024 - rail - 16 - floor;
+  assert.ok(at1024 > narrowest, `the pane at 1024 is ${at1024}px`);
+  assert.equal(SESSION_RAIL_BELOW, SIDEBAR_WIDTH.initial + floor + at1024 + 16);
+  assert.equal(SESSION_RAIL_BELOW, SIDEBAR_WIDTH.initial + 1024 - rail);
   // One width for every tab: nothing in a session's pane is sized by a wide or narrow tab.
   const session = [...css.matchAll(/([^{}]*data-session-pane[^{}]*)\{/g)].map((m) => m[1] ?? "");
   assert.ok(session.length > 3, "the session pane's rules were found");
