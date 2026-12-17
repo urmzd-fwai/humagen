@@ -640,7 +640,7 @@ function MessageView({
         tabIndex={-1}
         className={`group/message flex flex-col items-end gap-0.5 rounded-aui ${continued ? "-mt-2" : ""} ${focused ? "outline-2 outline-offset-4 outline-aui-accent" : ""}`}
       >
-        <p className="humagen-said max-w-[85%] whitespace-pre-wrap break-words rounded-aui-lg px-3.5 py-2 text-aui-sm text-aui-fg sm:max-w-[70%]">
+        <p className="humagen-said max-w-[85%] whitespace-pre-wrap break-words rounded-aui-lg px-3.5 py-2 text-base text-aui-fg sm:max-w-[70%]">
           <Mentioned text={said} />
         </p>
         {byHand}
@@ -685,7 +685,7 @@ function MessageView({
             </p>
           )
         )}
-        <p className="whitespace-pre-wrap text-aui-sm text-aui-fg">
+        <p className="whitespace-pre-wrap text-base text-aui-fg">
           <Mentioned
             text={said}
             skills={m.mentions.filter((t) => t.kind === "skill" && !t.refused).map((t) => t.name)}
@@ -737,7 +737,7 @@ function AnnouncementView({ a }: { a: ThreadAnnouncement }) {
         ) : (
           <>
             <p className="text-aui-sm font-medium text-aui-fg">{a.subject}</p>
-            <p className="whitespace-pre-wrap text-aui-sm text-aui-fg">{a.text}</p>
+            <p className="whitespace-pre-wrap text-base text-aui-fg">{a.text}</p>
           </>
         )}
       </div>
@@ -862,7 +862,7 @@ function AnswerView({
     >
       {/* A run from before threads carries what was asked; one that answers a message does not repeat it. */}
       {!run.message && (
-        <p className="humagen-said max-w-[80%] self-end whitespace-pre-wrap rounded-aui-lg px-3.5 py-2 text-aui-sm text-aui-fg">
+        <p className="humagen-said max-w-[80%] self-end whitespace-pre-wrap rounded-aui-lg px-3.5 py-2 text-base text-aui-fg">
           <Mentioned text={run.text} />
         </p>
       )}

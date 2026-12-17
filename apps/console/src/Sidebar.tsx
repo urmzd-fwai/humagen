@@ -818,7 +818,7 @@ function Label({
 }) {
   return (
     // Solid on a desktop, in the sidebar's own color, so rows pass under it without showing through.
-    <div className="humagen-sidebar-label sticky top-0 z-10 flex h-8 items-center justify-between gap-1 pr-2 pl-2">
+    <div className="flex h-8 items-center justify-between gap-1 pr-2 pl-2">
       {fold ? (
         <button
           type="button"
@@ -1489,7 +1489,7 @@ export function Sidebar({
               }
             : undefined
         }
-        className={`aui-chrome humagen-glass-bar humagen-sidebar flex h-full min-h-0 shrink-0 flex-col max-md:border-aui-border max-md:border-r [@media(max-height:36rem)]:overflow-y-auto ${
+        className={`aui-chrome humagen-glass-bar humagen-sidebar flex h-full min-h-0 shrink-0 flex-col max-md:border-aui-border max-md:border-r ${
           open
             ? "relative w-[min(var(--humagen-sidebar-w),33.333vw)] max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:w-[min(20rem,85vw)]"
             : "w-12 max-md:hidden"
@@ -1521,60 +1521,58 @@ export function Sidebar({
           </button>
         </div>
 
-        {/* New, Search and the places stay in view; the sessions below scroll under them. */}
-        <nav
-          aria-label="Sections"
-          data-sidebar-start
-          className={`flex shrink-0 flex-col gap-1 pb-2 ${open ? "px-2" : "items-center"}`}
-        >
-          {can("runs:write") && (
-            <Item
-              icon={<PLACE_ICONS.new />}
-              label={nav.newConversation}
-              href={href({ page: "new" })}
-              active={here("new")}
-              open={open}
-              onClick={() => go({ page: "new" })}
-            />
-          )}
-          {onSearch && (
-            <button
-              type="button"
-              onClick={onSearch}
-              aria-label={nav.search}
-              aria-keyshortcuts={ariaKeys(shortcut("search"))}
-              className={`flex h-9 pointer-coarse:h-11 items-center gap-2.5 [&>svg]:[stroke-width:1.75] rounded-aui text-aui-sm text-aui-muted transition-colors hover:bg-aui-hover/60 hover:text-aui-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-aui-fg/50 ${open ? "px-2.5" : "w-9 justify-center"}`}
-            >
-              <PLACE_ICONS.search size={18} />
-              {open && (
-                <>
-                  <span className="humagen-sidebar-reveal flex-1 text-left">{nav.search}</span>
-                  {/* The keys this device uses, always shown: ? lists the rest. */}
-                  <kbd aria-hidden className="humagen-sidebar-reveal text-aui-2xs">
-                    {keysOf(shortcut("search"))}
-                  </kbd>
-                </>
-              )}
-            </button>
-          )}
-          {entries.map((entry) => (
-            <Item
-              key={entry.id}
-              icon={entry.icon}
-              label={entry.label}
-              href={href(entry.to)}
-              open={open}
-              active={entry.active}
-              badge={entry.badge}
-              onClick={() => go(entry.to)}
-            />
-          ))}
-        </nav>
-        {/* On a short screen the whole sidebar scrolls as one, so the sessions keep their room. */}
         <div
           data-sidebar-scroll
-          className="aui-scroll flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain [@media(max-height:36rem)]:flex-none [@media(max-height:36rem)]:overflow-visible"
+          className="aui-scroll flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain"
         >
+          <nav
+            aria-label="Sections"
+            data-sidebar-start
+            className={`flex shrink-0 flex-col gap-1 pb-2 ${open ? "px-2" : "items-center"}`}
+          >
+            {can("runs:write") && (
+              <Item
+                icon={<PLACE_ICONS.new />}
+                label={nav.newConversation}
+                href={href({ page: "new" })}
+                active={here("new")}
+                open={open}
+                onClick={() => go({ page: "new" })}
+              />
+            )}
+            {onSearch && (
+              <button
+                type="button"
+                onClick={onSearch}
+                aria-label={nav.search}
+                aria-keyshortcuts={ariaKeys(shortcut("search"))}
+                className={`flex h-9 pointer-coarse:h-11 items-center gap-2.5 [&>svg]:[stroke-width:1.75] rounded-aui text-aui-sm text-aui-muted transition-colors hover:bg-aui-hover/60 hover:text-aui-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-aui-fg/50 ${open ? "px-2.5" : "w-9 justify-center"}`}
+              >
+                <PLACE_ICONS.search size={18} />
+                {open && (
+                  <>
+                    <span className="humagen-sidebar-reveal flex-1 text-left">{nav.search}</span>
+                    {/* The keys this device uses, always shown: ? lists the rest. */}
+                    <kbd aria-hidden className="humagen-sidebar-reveal text-aui-2xs">
+                      {keysOf(shortcut("search"))}
+                    </kbd>
+                  </>
+                )}
+              </button>
+            )}
+            {entries.map((entry) => (
+              <Item
+                key={entry.id}
+                icon={entry.icon}
+                label={entry.label}
+                href={href(entry.to)}
+                open={open}
+                active={entry.active}
+                badge={entry.badge}
+                onClick={() => go(entry.to)}
+              />
+            ))}
+          </nav>
           {open && view !== "archived" && participatedRows.length > 0 && (
             <section
               aria-label={defaultCopy.sidebar.participated}

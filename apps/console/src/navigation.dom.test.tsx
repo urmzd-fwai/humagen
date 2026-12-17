@@ -447,7 +447,7 @@ const me: Me = {
   permissions: ["runs:read", "runs:write", "projects:read", "schedules:read", "alerts:read"],
 };
 
-test("New, Search and the places stay above the scroll area, and Search shows this device's keys", () => {
+test("New, Search and the places scroll with sessions, and Search shows this device's keys", () => {
   net = stubFetch({
     "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }),
     "GET /api/v1/sessions?view=thread": () => ({ threads: [], next: null }),
@@ -475,7 +475,7 @@ test("New, Search and the places stay above the scroll area, and Search shows th
   assert.equal(search.querySelector("kbd")?.textContent, keysOf(shortcut("search")));
   assert.ok(!search.querySelector("kbd")?.className.includes("opacity-0"), "shown, not on hover");
   const scroll = document.querySelector("[data-sidebar-scroll]");
-  assert.ok(scroll && !places.contains(scroll));
+  assert.ok(scroll?.contains(places));
   // Each place by its one name.
   assert.deepEqual(
     within(places)

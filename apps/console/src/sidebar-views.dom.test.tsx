@@ -126,12 +126,12 @@ test("Recent lists sessions newest first with their source, time, and compact st
   assert.equal(start.closest("[data-sidebar-start]"), navigation);
   const sessions = screen.getByRole("link", { name: "Sessions" });
   const recents = screen.getByRole("region", { name: "Sessions" });
-  // New, Search and the places stay put above the scroll area; the sessions scroll under them.
+  // The destinations and sessions share one scroll area.
   for (const item of [start, sessions])
     assert.equal(item.closest("[data-sidebar-start]"), navigation);
   const scroll = recents.closest("[data-sidebar-scroll]");
   assert.ok(scroll, "the sessions are in the scroll area");
-  assert.ok(!navigation.contains(scroll), "and the places are not");
+  assert.ok(scroll.contains(navigation), "and so are the destinations");
   assert.ok(screen.getByRole("button", { name: "Filter conversations" }));
   assert.equal(
     screen.getByRole("region", { name: "Sessions" }).getAttribute("data-view"),
