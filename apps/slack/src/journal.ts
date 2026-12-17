@@ -120,13 +120,17 @@ export function journaled(slack: SlackApi, journal: Journal): SlackApi {
   };
   return {
     respond: (url, body) => slack.respond(url, body),
-    async call<T>(method: string, args: Record<string, unknown> = {}): Promise<T> {
+    async call<T>(
+      method: string,
+      args: Record<string, unknown> = {},
+      signal?: AbortSignal,
+    ): Promise<T> {
       if (method === "chat.stopStream" || method === "chat.appendStream") {
         const channel = String(args.channel);
         const ts = String(args.ts);
         const threadTs = journal.list().find((s) => s.channel === channel && s.ts === ts)?.threadTs;
         try {
-          const done = await slack.call<T>(method, args);
+          const done = await slack.call<T>(method, args, signal);
           if (method === "chat.stopStream") {
             journal.close(channel, ts);
             if ((args.session_status ?? "active") !== "processing") settled(channel, threadTs);
@@ -137,7 +141,7 @@ export function journaled(slack: SlackApi, journal: Journal): SlackApi {
           throw e;
         }
       }
-      const done = await slack.call<T>(method, args);
+      const done = await slack.call<T>(method, args, signal);
       if (method === "agents.sessions.setStatus") {
         const channel = String(args.channel_id);
         const threadTs = typeof args.thread_ts === "string" ? args.thread_ts : undefined;
