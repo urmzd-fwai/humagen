@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.310.3 -->
+## 0.310.3 (2026-12-17)
+
+### Bug Fixes
+
+- **console**: scroll navigation with sessions and enlarge reading text (#952) ([afd79a2](https://github.com/urmzd/humagen/commit/afd79a2f8bd39a5cf017721275e53f1520447ac7))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.310.2...v0.310.3)
+
+
 <!-- sr:release 0.310.2 -->
 ## 0.310.2 (2026-12-17)
 
