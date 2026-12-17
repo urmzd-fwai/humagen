@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -140,8 +141,9 @@ func (p *Platform) SetWhoAnswers(who auth.Principal, id, mode string) (threads.T
 // reading it sees it. The turns already taken keep the agent that took them.
 // It takes what changing the session's default takes (mayChangeThread), and
 // the agent must be one the caller reads, available where the session is
-// filed, readable by everyone who reads the session, and one the session's
-// surface may route to.
+// filed, readable by everyone who reads the session, one the session's
+// surface may route to, and no platform role (platformRole), which takes no
+// messages of its own.
 func (p *Platform) HandOff(ctx context.Context, who auth.Principal, id, agent string) (SessionView, error) {
 	th, err := p.SessionRecord(ctx, who, id)
 	if err != nil {
@@ -161,6 +163,12 @@ func (p *Platform) HandOff(ctx context.Context, who auth.Principal, id, agent st
 	}
 	if err := p.mayChangeSession(who, th); err != nil {
 		return SessionView{}, err
+	}
+	switch role, err := p.platformRole(ctx, who.Tenant, agent); {
+	case err != nil:
+		return SessionView{}, err
+	case role:
+		return SessionView{}, fmt.Errorf("%w: @%s is a platform role and takes no messages of its own", threads.ErrInvalid, agent)
 	}
 	by, name, via, _, err := p.author(who, nil)
 	if err != nil {
@@ -191,6 +199,29 @@ func (p *Platform) HandOff(ctx context.Context, who auth.Principal, id, agent st
 		return SessionView{}, err
 	}
 	return p.ReadSession(ctx, who, id, "", "", false)
+}
+
+// platformRoles are the platform's agents that do one job for it and take
+// no messages of their own: the approval agent, the housekeeper and
+// skill-runner. The platform's reviewers and writers are no roles: they
+// answer like any agent.
+var platformRoles = []string{BuiltinApprover, BuiltinHousekeeper, BuiltinSkillRunner}
+
+// platformRole reports whether agent is one of the platformRoles in tenant,
+// as the platform wrote it. A workspace's own agent that held one of those
+// names first (housekeeperTaken) is not one: it answers like any agent.
+func (p *Platform) platformRole(ctx context.Context, tenant, agent string) (bool, error) {
+	if !slices.Contains(platformRoles, agent) {
+		return false, nil
+	}
+	rev, err := p.Catalog().Get(ctx, tenant, agent, 0)
+	if errors.Is(err, wire.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return p.checkBuiltinOwner(ctx, tenant, rev) == nil, nil
 }
 
 type handedOffKey struct{}
