@@ -65,7 +65,7 @@ func cmpOr(a, b string) string {
 // rollups left a tenant, and returns an index opened on it again.
 func forget(t *testing.T, st state.Store, tenant string) *Index {
 	t.Helper()
-	for _, prefix := range []string{"r:", "v:", "g:", "k:", rollupMarkKey} {
+	for _, prefix := range []string{"r:", "v:", rollupRepairPrefix, "g:", "k:", rollupMarkKey} {
 		for {
 			recs, _, err := st.List(context.Background(), namespace, tenant, state.Query{Prefix: prefix, Limit: state.MaxList})
 			if err != nil {
@@ -481,5 +481,61 @@ func TestRollupsRepairAnOldWriterAfterCompletion(t *testing.T) {
 	keep(t, x)
 	if got, ok := x.window("acme", "", "", t0); !ok || got.Total != 1 {
 		t.Fatalf("repaired window = %+v, ready %v", got, ok)
+	}
+}
+
+// oldChangeRun writes the run record as a release without rollups did: it
+// changes no counted value or rollup record and does not know the repair key.
+func oldChangeRun(t *testing.T, x *Index, tenant, id string, change func(*Run)) {
+	t.Helper()
+	r, version, err := x.get(tenant, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change(r)
+	op, err := versioned(tenant, recKey(r.seq), stored(r), version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, cancel := ctx()
+	err = x.st.Write(c, namespace, op)
+	cancel()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A run backfilled while in flight remains repairable after an old replica
+// changes its usage and terminal status without moving the tenant head.
+func TestRollupsRepairChangesToABackfilledRun(t *testing.T) {
+	st := state.NewMemory()
+	x, _ := Open(st)
+	at(x, t0.Add(time.Hour))
+	record(t, x, "acme", "legacy", "lead", OriginAPI, 0, nil)
+	x = at(forget(t, st, "acme"), t0.Add(time.Hour))
+	keep(t, x)
+
+	oldChangeRun(t, x, "acme", "legacy", func(r *Run) {
+		r.Usage, r.final, r.UpdatedAt = usd(40), true, t0.Add(30*time.Minute)
+	})
+	keep(t, x)
+	if w := x.Recent("acme", "", "", t0); w.Total != 1 || w.Failed != 0 || w.Spent != 40 {
+		t.Fatalf("window after old usage update = %+v", w)
+	}
+	recs, _, err := st.List(context.Background(), namespace, "acme", state.Query{Prefix: rollupRepairPrefix, Limit: state.MaxList})
+	if err != nil || len(recs) != 1 {
+		t.Fatalf("repair trackers after usage update = %d, %v", len(recs), err)
+	}
+
+	oldChangeRun(t, x, "acme", "legacy", func(r *Run) {
+		r.Status, r.Usage, r.UpdatedAt = Failed, usd(90), t0.Add(45*time.Minute)
+	})
+	keep(t, x)
+	if w := x.Recent("acme", "", "", t0); w.Total != 1 || w.Failed != 1 || w.Spent != 90 {
+		t.Fatalf("window after old terminal update = %+v", w)
+	}
+	recs, _, err = st.List(context.Background(), namespace, "acme", state.Query{Prefix: rollupRepairPrefix, Limit: state.MaxList})
+	if err != nil || len(recs) != 0 {
+		t.Fatalf("repair trackers after terminal update = %d, %v", len(recs), err)
 	}
 }

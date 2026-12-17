@@ -2766,19 +2766,29 @@ func (p *Platform) threadPage(tenant string, q runs.ThreadQuery, seer *Seer, kee
 				continue
 			}
 			if len(page) == limit {
-				return page, encodeThreadCursor(page[len(page)-1]), nil
+				return page, threadPageCursor(page), nil
 			}
 			page = append(page, s)
 		}
 		if cut {
-			// The orders were read as far as one page may: the next page
-			// goes on from the last conversation looked at.
-			return page, encodeThreadCursor(ThreadSummary{ThreadSummary: runs.ThreadSummary{ID: conversations.last.id, UpdatedAt: conversations.last.at}}), nil
+			// A cursor names only a conversation this reader was shown. With
+			// none, exposing where the hidden scan stopped would disclose it.
+			return page, threadPageCursor(page), nil
 		}
 		if len(batch) < n {
 			return page, "", nil
 		}
 	}
+}
+
+// threadPageCursor continues after the last conversation a page discloses.
+// An empty page has no safe continuation because the activity orders may
+// have reached their scan bound only through filtered or hidden rows.
+func threadPageCursor(page []ThreadSummary) string {
+	if len(page) == 0 {
+		return ""
+	}
+	return encodeThreadCursor(page[len(page)-1])
 }
 
 // listedThread is one conversation as a list shows it, and its first run,

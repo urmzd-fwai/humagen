@@ -24,6 +24,7 @@ import {
   segments,
   skillsIn,
 } from "./commands.ts";
+import { keepDraft, keptDraft } from "./drafts.ts";
 import { LazyFrame, sparing, whenIdle } from "./lazy.tsx";
 import { VoiceLevel } from "./pages.ts";
 import {
@@ -107,29 +108,6 @@ const MIC =
   "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3";
 
 const tool = `${composerIconControl} text-aui-muted hover:text-aui-fg disabled:opacity-40`;
-
-const DRAFT_PREFIX = "humagen.draft.";
-
-/** The unsent words kept under `key` in this tab, or none. */
-function keptDraft(key: string | undefined): string {
-  if (!key) return "";
-  try {
-    return sessionStorage.getItem(DRAFT_PREFIX + key) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-/** Keeps the unsent words under `key` in this tab; empty words are forgotten. */
-function keepDraft(key: string | undefined, text: string) {
-  if (!key) return;
-  try {
-    if (text) sessionStorage.setItem(DRAFT_PREFIX + key, text);
-    else sessionStorage.removeItem(DRAFT_PREFIX + key);
-  } catch {
-    /* Storage may be full or refused: the draft still lives in the box. */
-  }
-}
 
 /**
  * What to put in the box: text that replaces the draft or goes ahead of it,

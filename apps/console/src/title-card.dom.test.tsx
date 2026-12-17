@@ -6,6 +6,7 @@ import { App } from "./App.tsx";
 import { BOOT_ID } from "./boot.ts";
 import { servedBranding } from "./branding.ts";
 import { stubFetch } from "./dom.ts";
+import { clearDrafts } from "./drafts.ts";
 import { Splash, TitleIntro } from "./pages.ts";
 
 /*
@@ -25,6 +26,8 @@ afterEach(() => {
   TitleIntro.preload = realIntroPreload;
   document.getElementById(BOOT_ID)?.remove();
   for (const m of document.head.querySelectorAll('meta[name^="humagen-logo"]')) m.remove();
+  clearDrafts();
+  sessionStorage.removeItem("humagen.connection.provider");
 });
 
 /** The first paint's overlay, as the build writes it into index.html. */
@@ -116,6 +119,17 @@ test("a signed-out visitor can choose Sign In and keep their destination", async
   await gone();
 });
 
+test("an authentication failure clears composer drafts but leaves other tab state", async () => {
+  sessionStorage.setItem("humagen.draft.legacy", "not for the next account");
+  sessionStorage.setItem("humagen.connection.provider", "github-account");
+  net = stubFetch({ "GET /api/v1/me": () => new Response("{}", { status: 401 }) });
+  render(<App />);
+
+  await screen.findByRole("link", { name: defaultCopy.splash.signIn });
+  assert.equal(sessionStorage.getItem("humagen.draft.legacy"), null);
+  assert.equal(sessionStorage.getItem("humagen.connection.provider"), "github-account");
+});
+
 test("sign-out shows its card without waiting on the intro and keeps focus if it loads late", async () => {
   window.history.replaceState(null, "", "/");
   let finish = () => {};
@@ -130,11 +144,13 @@ test("sign-out shows its card without waiting on the intro and keeps focus if it
   });
   render(<App />);
   const signOut = await screen.findByRole("button", { name: defaultCopy.splash.signOut });
+  sessionStorage.setItem("humagen.draft.scoped", "not after logout");
   assert.equal(screen.queryByText(/Signed in as|Nell/), null);
   fireEvent.click(signOut);
 
   const signIn = await screen.findByRole("link", { name: defaultCopy.splash.signIn });
   assert.ok(net.seen.some((request) => request.path === "/auth/logout"));
+  assert.equal(sessionStorage.getItem("humagen.draft.scoped"), null);
   assert.equal(document.querySelector("main .mark-intro"), null);
   signIn.focus();
 

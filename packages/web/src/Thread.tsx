@@ -176,13 +176,22 @@ export function Thread({
           </DirectDecisionControls.Provider>
         </div>
       </div>
-      {docked && <ComposerDock ref={dock}>{footer}</ComposerDock>}
-      <div
-        className="pointer-events-none absolute inset-x-0 top-0 z-(--aui-z-composer)"
-        style={{ bottom: docked ? "var(--aui-thread-dock-h, 0px)" : 0 }}
-      >
-        <LatestButton look={look} onJump={jump} scroller={scroller} fade={!docked} />
-      </div>
+      {docked ? (
+        <ComposerDock
+          ref={dock}
+          above={
+            look ? (
+              <LatestButton look={look} onJump={jump} scroller={scroller} fade={false} inFlow />
+            ) : undefined
+          }
+        >
+          {footer}
+        </ComposerDock>
+      ) : (
+        <div className="pointer-events-none absolute inset-0 z-(--aui-z-composer)">
+          <LatestButton look={look} onJump={jump} scroller={scroller} />
+        </div>
+      )}
     </div>
   );
 }
@@ -236,8 +245,8 @@ export function useComposerDock({
  * bar stays reachable. Its host is `relative` and measures it with
  * `useComposerDock`.
  */
-export const ComposerDock = forwardRef<HTMLDivElement, { children: ReactNode }>(
-  function ComposerDock({ children }, ref) {
+export const ComposerDock = forwardRef<HTMLDivElement, { children: ReactNode; above?: ReactNode }>(
+  function ComposerDock({ children, above }, ref) {
     return (
       <div
         ref={ref}
@@ -249,6 +258,14 @@ export const ComposerDock = forwardRef<HTMLDivElement, { children: ReactNode }>(
           className="absolute inset-x-0 bottom-full h-8 bg-gradient-to-t from-aui-bg to-transparent"
           data-layer="composer-fade"
         />
+        {above && (
+          <div
+            className="pointer-events-none flex h-12 items-center justify-center bg-aui-bg"
+            data-layer="composer-above"
+          >
+            {above}
+          </div>
+        )}
         <div className="pointer-events-auto bg-aui-bg">{children}</div>
       </div>
     );
