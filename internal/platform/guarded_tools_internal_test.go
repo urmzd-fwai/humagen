@@ -227,9 +227,28 @@ func TestToolSearchFindsOnlyTheTurnsOwnTools(t *testing.T) {
 		if !ok || r.IsError || resultText(r) == "" {
 			t.Fatalf("search %s answered %+v: want a result that is not an error", id, r)
 		}
-	}
-	if got := resultText(results["s3"]); !strings.Contains(got, `"name":"admin_tool_07"`) {
-		t.Errorf("the search for the agent's own tool answered %q", got)
+		if id != "s3" && resultText(r) == "No matching tools fit the current discovery window. Try a more specific query in your next step." {
+			continue
+		}
+		var got struct {
+			Tools []string `json:"tools"`
+		}
+		decoder := json.NewDecoder(strings.NewReader(resultText(r)))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&got); err != nil {
+			t.Fatalf("search %s: want names-only results, got %q: %v", id, resultText(r), err)
+		}
+		if len(got.Tools) > 3 {
+			t.Errorf("search %s exceeded its result limit: %v", id, got.Tools)
+		}
+		for _, name := range got.Tools {
+			if !slices.Contains(grants(own), name) {
+				t.Errorf("search %s found ungranted tool %q", id, name)
+			}
+		}
+		if id == "s3" && !slices.Contains(got.Tools, "admin_tool_07") {
+			t.Errorf("the search for the agent's own tool answered %v", got.Tools)
+		}
 	}
 	for i, c := range calls {
 		for _, d := range c.Tools {
