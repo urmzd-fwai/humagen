@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.311.4 -->
+## 0.311.4 (2026-12-17)
+
+### Bug Fixes
+
+- preserve guarded replay schema fidelity and versioned catalogs (#961) ([cc7f871](https://github.com/urmzd/humagen/commit/cc7f871fa512558286895fdc842d422197b3fa54))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.311.3...v0.311.4)
+
+
 <!-- sr:release 0.311.3 -->
 ## 0.311.3 (2026-12-17)
 
