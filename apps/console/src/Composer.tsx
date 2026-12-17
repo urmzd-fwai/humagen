@@ -24,7 +24,7 @@ import {
   segments,
   skillsIn,
 } from "./commands.ts";
-import { keepDraft, keptDraft } from "./drafts.ts";
+import { draft } from "./drafts.ts";
 import { LazyFrame, sparing, whenIdle } from "./lazy.tsx";
 import { VoiceLevel } from "./pages.ts";
 import {
@@ -180,17 +180,10 @@ export function Composer({
   stopAll?: { busy: boolean; pending: boolean; onStop: () => void };
   /** A quiet row under the box: who answers, the approval mode, usage. */
   footer?: ReactNode;
-  /**
-   * The message in the box is sent and waits to go: it stays on screen,
-   * read-only and dimmed, until it goes. Escape gives it back to edit.
-   */
+  /** A queued message stays read-only until sent. Escape restores editing. */
   held?: boolean;
   onCancelHeld?: () => void;
-  /**
-   * Voice notes, when the deployment transcribes them: the microphone
-   * records, and the words come back into the draft, marked, to read and
-   * send. Browser dictation needs separate permission.
-   */
+  /** Return the transcript to the draft for review before sending. */
   voice?: VoiceNotes;
   /** Opens live voice, given the microphone to fall back to. */
   onLiveVoice?: (fallback?: () => void) => void;
@@ -200,20 +193,12 @@ export function Composer({
   /** What the empty box says when nobody is mentioned. Left out, Home's words. */
   emptyText?: string;
   queue: QueueControls;
-  /**
-   * Where the conversation shows the messages that wait: an element at its
-   * end, or null until there is one. Given, they are drawn there, as the
-   * person's own messages, greyed, and the box holds only what is typed. Not
-   * given, they are a strip in the box.
-   */
+  /** Render queued messages here, or in the composer when absent. */
   queuePlace?: HTMLElement | null;
   autoFocus?: boolean;
   /** Called as the text changes, for anything that previews it. */
   onDraft?: (text: string) => void;
-  /**
-   * Keeps the unsent words under this key for as long as the tab is open, so
-   * leaving the conversation and coming back finds them again (a session's id).
-   */
+  /** Persist unsent text for this conversation in the current tab. */
   draftKey?: string;
   /** The person focuses, presses or writes (not autoFocus). */
   onEngage?: () => void;
@@ -268,7 +253,7 @@ export function Composer({
     }[];
   };
 }) {
-  const [value, setValue] = useState(() => keptDraft(draftKey));
+  const [value, setValue] = useState(() => draft(draftKey));
   const [files, setFiles] = useState<Attached[]>([]);
   const [quote, setQuote] = useState<Extract<ComposerSeed, { quote: unknown }>["quote"]>();
   const [chooseSession, setChooseSession] = useState<string>();
@@ -430,7 +415,7 @@ export function Composer({
 
   const change = (next: string) => {
     setValue(next);
-    keepDraft(draftKey, next);
+    draft(draftKey, next);
     onDraft?.(next);
     if (next) onEngage?.();
   };
@@ -444,7 +429,7 @@ export function Composer({
       return;
     }
     draftFor.current = draftKey;
-    const kept = keptDraft(draftKey);
+    const kept = draft(draftKey);
     setValue(kept);
     onDraft?.(kept);
   }, [draftKey]);

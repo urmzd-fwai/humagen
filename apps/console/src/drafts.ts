@@ -1,63 +1,46 @@
 import type { Principal } from "./api.ts";
 
-const DRAFT_PREFIX = "humagen.draft.";
-const DRAFT_OWNER = `${DRAFT_PREFIX}owner`;
-let activeOwner: string | undefined;
+const prefix = "humagen.draft.";
+let owner = "";
 
-/** Removes every composer draft and its owner from this tab. */
 export function clearDrafts() {
-  activeOwner = undefined;
+  owner = "";
   try {
-    const keys: string[] = [];
-    for (let i = 0; i < sessionStorage.length; i++) {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
       const key = sessionStorage.key(i);
-      if (key?.startsWith(DRAFT_PREFIX)) keys.push(key);
+      if (key?.startsWith(prefix)) sessionStorage.removeItem(key);
     }
-    for (const key of keys) sessionStorage.removeItem(key);
   } catch {
-    /* Storage may be refused. The cleared active owner still prevents reads. */
+    // No owner can read drafts after logout.
   }
 }
 
-/**
- * Makes this authenticated principal the only owner whose drafts this tab can
- * read. A different account, or an older unscoped draft, clears the old words.
- */
-export function setDraftOwner(principal: Pick<Principal, "tenant" | "kind" | "subject">) {
-  const owner = JSON.stringify([principal.tenant, principal.kind, principal.subject]);
+export function setDraftOwner({
+  tenant,
+  kind,
+  subject,
+}: Pick<Principal, "tenant" | "kind" | "subject">) {
+  const id = JSON.stringify([tenant, kind, subject]);
+  owner = "";
   try {
-    if (sessionStorage.getItem(DRAFT_OWNER) !== owner) clearDrafts();
-    sessionStorage.setItem(DRAFT_OWNER, owner);
+    const key = prefix + "owner";
+    if (sessionStorage.getItem(key) !== id) clearDrafts();
+    sessionStorage.setItem(key, id);
+    owner = id;
   } catch {
-    /* Storage may be full or refused: composers continue without persistence. */
+    // Keep drafts in memory when storage is unavailable.
   }
-  activeOwner = owner;
 }
 
-function storageKey(key: string | undefined): string | undefined {
-  if (!key || !activeOwner) return undefined;
-  return `${DRAFT_PREFIX}${encodeURIComponent(activeOwner)}.${encodeURIComponent(key)}`;
-}
-
-/** The authenticated principal's unsent words kept under `key`, or none. */
-export function keptDraft(key: string | undefined): string {
-  const stored = storageKey(key);
-  if (!stored) return "";
+export function draft(key?: string, text?: string) {
+  if (!owner || !key) return "";
+  const name = prefix + JSON.stringify([owner, key]);
   try {
-    return sessionStorage.getItem(stored) ?? "";
+    if (text === undefined) return sessionStorage.getItem(name) ?? "";
+    if (text) sessionStorage.setItem(name, text);
+    else sessionStorage.removeItem(name);
   } catch {
     return "";
   }
-}
-
-/** Keeps the authenticated principal's unsent words; empty words are forgotten. */
-export function keepDraft(key: string | undefined, text: string) {
-  const stored = storageKey(key);
-  if (!stored) return;
-  try {
-    if (text) sessionStorage.setItem(stored, text);
-    else sessionStorage.removeItem(stored);
-  } catch {
-    /* Storage may be full or refused: the draft still lives in the box. */
-  }
+  return text;
 }
