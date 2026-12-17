@@ -20,6 +20,7 @@ func (p *Platform) EvalSuiteView(suite evals.Suite) evals.Suite {
 		}
 		trace := *c.Trace
 		trace.Retrieval = nil
+		trace.ToolCatalog = nil
 		suite.Cases[i].Trace = &trace
 	}
 	return suite
@@ -152,7 +153,7 @@ func (p *Platform) MergeEvalSuiteReplay(who auth.Principal, suite evals.Suite, r
 		if c.Trace != nil && !p.Seer(who).RunID(c.Trace.Run) {
 			return suite, auth.ErrForbidden
 		}
-		if c.Trace != nil && c.Trace.Retrieval != nil {
+		if c.Trace != nil && (c.Trace.Retrieval != nil || c.Trace.ToolCatalog != nil) {
 			return suite, auth.ErrForbidden
 		}
 	}
@@ -172,7 +173,7 @@ func (p *Platform) MergeEvalSuiteReplay(who auth.Principal, suite evals.Suite, r
 			continue
 		}
 		before := slices.IndexFunc(old.Cases, func(x evals.Case) bool { return x.ID == c.ID })
-		if before < 0 || old.Cases[before].Trace == nil || old.Cases[before].Trace.Retrieval == nil {
+		if before < 0 || old.Cases[before].Trace == nil || (old.Cases[before].Trace.Retrieval == nil && old.Cases[before].Trace.ToolCatalog == nil) {
 			continue
 		}
 		previous := old.Cases[before]
@@ -180,8 +181,11 @@ func (p *Platform) MergeEvalSuiteReplay(who auth.Principal, suite evals.Suite, r
 			return suite, fmt.Errorf("%w: capture changed recorded input again", evals.ErrInvalid)
 		}
 		trace := *c.Trace
-		snapshot := previous.Trace.Retrieval.Seal()
-		trace.Retrieval = &snapshot
+		if previous.Trace.Retrieval != nil {
+			snapshot := previous.Trace.Retrieval.Seal()
+			trace.Retrieval = &snapshot
+		}
+		trace.ToolCatalog = previous.Trace.ToolCatalog.Clone()
 		suite.Cases[i].Trace = &trace
 	}
 	return suite, nil

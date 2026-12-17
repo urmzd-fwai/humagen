@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sync"
 
+	sdktypes "github.com/urmzd/humagen-sdk/agent/types"
 	"github.com/urmzd/humagen-sdk/orchestration/event"
 	"github.com/urmzd/humagen-sdk/orchestration/runtime"
 	"github.com/urmzd/humagen-sdk/orchestration/turn"
@@ -19,6 +21,11 @@ import (
 // Tool-bearing suites need an isolated replay Runtime supplied by the host;
 // they fail closed rather than execute production mutations during a test.
 func (p *Platform) evaluateCandidate(ctx context.Context, tenant string, spec wire.AgentSpec, prefix prompts.Snapshot) evals.Answerer {
+	// One immutable schema catalog per evaluated revision, not one discovery
+	// policy or replay executor. The SDK copies the catalog for each case.
+	var schemasOnce sync.Once
+	var definitions []sdktypes.ToolDef
+	var schemaErr error
 	return func(ctx context.Context, c evals.Case) (string, error) {
 		bounded, cancel := context.WithTimeout(ctx, caseTimeout)
 		defer cancel()
@@ -50,7 +57,11 @@ func (p *Platform) evaluateCandidate(ctx context.Context, tenant string, spec wi
 		}
 		def = resolved.Definition
 		engine := p.cfg.Runtime
-		if retriever != nil || (c.Trace != nil && c.Trace.IsFork()) {
+		if c.Trace != nil && c.Trace.ToolCatalog != nil &&
+			(p.cfg.ProtectedChat == nil || c.Trace.ToolCatalog.Policy != guardedReplayPolicyVersion) {
+			return "", fmt.Errorf("eval: unsupported retained replay tool policy %q", c.Trace.ToolCatalog.Policy)
+		}
+		if retriever != nil || (c.Trace != nil && (c.Trace.IsFork() || p.cfg.ProtectedChat != nil)) {
 			// Recorded context always takes the isolated native path, never a
 			// host runtime that could perform its own live retrieval.
 			engine = nil
@@ -65,8 +76,22 @@ func (p *Platform) evaluateCandidate(ctx context.Context, tenant string, spec wi
 			// measured the same way.
 			options := slices.Concat(p.nativeOptions(), p.cfg.AgentOptions, p.toolPolicyOptions())
 			if c.Trace != nil {
+				if p.cfg.ProtectedChat != nil && c.Trace.ToolCatalog == nil {
+					schemasOnce.Do(func() {
+						definitions, schemaErr = p.replayToolDefinitions(resolved)
+					})
+					if schemaErr != nil {
+						return "", schemaErr
+					}
+				}
+				// A retained case must never inherit another case's fallback
+				// catalog, even in a suite mixing old and new recordings.
+				var catalog []sdktypes.ToolDef
+				if c.Trace.ToolCatalog == nil {
+					catalog = definitions
+				}
 				var replayErr error
-				engine, replayErr = c.Trace.Runtime(append(options, native.WithRetriever(retriever))...)
+				engine, replayErr = c.Trace.RuntimeWithDefinitions(catalog, append(options, native.WithRetriever(retriever))...)
 				if replayErr != nil {
 					return "", replayErr
 				}
