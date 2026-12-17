@@ -789,10 +789,10 @@ export function Composer({
       setListening(false);
       setNotice(
         event.error === "not-allowed" || event.error === "service-not-allowed"
-          ? "Dictation is not allowed. Check microphone permissions for this page."
+          ? defaultCopy.voice.dictationBlocked
           : event.error === "no-speech"
-            ? "No speech was detected. Try again."
-            : "The speech service is unavailable. You can keep typing your message.",
+            ? defaultCopy.voice.noSpeech
+            : defaultCopy.voice.speechUnavailable,
       );
     };
     speech.current = r;
@@ -1202,7 +1202,7 @@ export function Composer({
             // Who a mention asks, else the caller's own words: never the default agent's token.
             placeholder={
               mentioned.length > 0
-                ? `Message ${mentioned.map((name) => `@${name}`).join(", ")}`
+                ? defaultCopy.threads.messageTo(mentioned)
                 : emptyText ||
                   (queue.running
                     ? defaultCopy.threads.queueReply

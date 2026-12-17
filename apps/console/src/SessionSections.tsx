@@ -632,7 +632,7 @@ export function ContextSection({
           )}
           {!!report?.agents.length && (
             <div>
-              <p className="font-medium">Each agent’s own calls</p>
+              <p className="font-medium">{words.contextByAgent}</p>
               {report.agents.map((a) => (
                 <details key={a.agent} className="group/agent">
                   {/* The console's chevron, not the browser's triangle (DES-096). */}
@@ -962,9 +962,7 @@ export function MemorySection({ thread }: { thread: string | undefined }) {
   const proposed = notes.filter((n) => n.status === "pending").length;
   return (
     <Section label={words.memory} testId="memory">
-      <li className="px-2.5 pb-1 text-aui-xs text-aui-muted">
-        Agents answering here receive kept notes. Proposals need approval.
-      </li>
+      <li className="px-2.5 pb-1 text-aui-xs text-aui-muted">{words.memoryHint}</li>
       {memory === undefined ? (
         <li className="px-2.5">
           <SkeletonRows count={2} />

@@ -845,10 +845,15 @@ Admission and spend are counted in the shared store on Postgres (see [Storage](#
   Updates and People's Waiting tab (DES-155).
 - Crew hygiene, backend (RFC 0019, slice 4). The approval agent, the skill
   runner and the housekeeper are platform roles (`platform_roles.go`):
-  `GET /api/v1/agents` marks each agent's `jobs` (`coordinator`, `approval`,
-  `housekeeper`, `skill_runner`, `specialist`, `custom`), and a schedule, a
-  session handoff, an agent call, a client's default agent, a GitHub rule
-  and a repository's agent refuse one with 400 and a plain reason. The
+  `GET /api/v1/agents` marks each agent's `jobs`: `coordinator`, then
+  `specialist` for a platform-written built-in or store agent, else `custom`
+  (`AgentJobs` in `platform_roles.go`; RFC 0021 superseded the `approval`,
+  `housekeeper` and `skill_runner` jobs, which older servers still send).
+  Only a session's handoff refuses a platform role, with 400 and a plain
+  reason, and fails closed when it cannot read the agent's revision
+  (`platformRole` in `who_answers.go`); a schedule, an agent call, a client's
+  default agent, a GitHub rule and a repository's agent follow their access
+  rules (DES-156). The
   housekeeper ships in `humagen/system` beside the approval agent, on
   `claude-haiku-5-5`, then `gpt-5-mini`, then `gemini-flash-latest`, at low
   effort, with no tools and assigned to nothing; the entry agent's package

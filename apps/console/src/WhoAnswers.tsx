@@ -136,12 +136,7 @@ export interface HandoffState {
    * else's handoff landed in its place.
    */
   done?: { to: string; back?: string; elsewhere?: boolean };
-  /**
-   * Where focus goes once an answer is drawn, for whichever Details tab shows
-   * it: the request may have been sent from a tab since left and opened again.
-   * `at` orders it after that tab opened, so a tab opened after the answer
-   * does not take focus for a request it never showed.
-   */
+  /** Where focus goes once an answer is drawn, in whichever tab shows it; `at` orders it after that tab opened. */
   focus?: { to: "trigger" | "keep"; at: number };
 }
 
@@ -255,9 +250,7 @@ export function SessionHandoff({
       rereading.current = agents === null ? "reading" : undefined;
       if (menu && document.activeElement !== menu) menu.focus();
     }
-    // An answer's focus, set by whichever tab sent it, is taken once: by this
-    // tab if it was open when the answer came and focus was in the handoff,
-    // or went with what the answer removed.
+    // An answer's focus is taken once: by a tab open when it came, with focus in the handoff or lost with it.
     const answered = state.focus;
     if (answered) setState((was) => (was.focus === answered ? { ...was, focus: undefined } : was));
     const at = document.activeElement;

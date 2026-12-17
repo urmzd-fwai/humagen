@@ -4048,6 +4048,14 @@ export const defaultCopy = {
     `Followed ${files.join(", ")} from ${repository}@${ref}`,
   conversationLink: "↗︎",
   /** What a run used, shown on request to the one person who asked. */
+  /** The console's pickers (`Menu`, `Picker`): the trigger with nothing chosen, the filter, and no match. */
+  picker: {
+    choose: "Choose",
+    filter: "Filter",
+    find: "Find",
+    findIn: (label: string) => `Find: ${label}`,
+    nothingMatches: "Nothing matches.",
+  },
   runDetails: {
     title: "Run details",
     agent: "Agent",
@@ -5309,6 +5317,10 @@ export const defaultCopy = {
     /** The microphone button's tooltip: what pressing it does to the draft. */
     recordHint: "Record a voice note for this draft",
     dictateHint: "Dictate into this draft",
+    /** Why dictation stopped: the browser refused the microphone, heard nothing, or its speech service failed. */
+    dictationBlocked: "Dictation is not allowed. Check microphone permissions for this page.",
+    noSpeech: "No speech was detected. Try again.",
+    speechUnavailable: "The speech service is unavailable. You can keep typing your message.",
   },
   /** The Steps card under an answer: the calls a run made, in order, and each one's state. */
   runSteps: {
@@ -6736,6 +6748,10 @@ export const defaultCopy = {
     memoryFailed: "Memory could not be read.",
     memorySaveFailed: "That change was not kept. Try again.",
     memoryCount: (n: number) => `${n} kept`,
+    /** Under Memory's title: who reads the notes, and that a proposal waits. */
+    memoryHint: "Agents answering here receive kept notes. Proposals need approval.",
+    /** Over the usage each agent reported for itself. */
+    contextByAgent: "Each agent’s own calls",
     /** Connectors. */
     connectors: "Connectors",
     connected: (n: number) => `${n} connected`,
@@ -7509,6 +7525,8 @@ export const defaultCopy = {
     message: "Reply",
     /** The same prompt while an agent works: what is sent waits for the current answer. */
     queueReply: "Queue a reply",
+    /** The prompt once a draft mentions agents: whom it asks. */
+    messageTo: (names: string[]) => `Message ${names.map((name) => `@${name}`).join(", ")}`,
     /** The control at the top of a private conversation that shares it in a project's channel. */
     share: "Share",
     shareTitle: "Share this conversation",

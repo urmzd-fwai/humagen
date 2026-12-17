@@ -155,6 +155,7 @@ import {
   Presence,
   Problem,
   primary,
+  textAction,
 } from "./ui.tsx";
 import { useLiveVoice } from "./useLiveVoice.ts";
 import { useVoiceNotes } from "./useVoiceNotes.ts";
@@ -475,7 +476,7 @@ function RoomComposer({
                   {" · "}
                   <button
                     type="button"
-                    className="underline"
+                    className={textAction}
                     onClick={() => {
                       setFailures((old) => old.filter((x) => x !== f));
                       void track(f.room, f.mid, f.copy, undefined, true);
