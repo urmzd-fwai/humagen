@@ -384,9 +384,9 @@ export async function assertSources(page: Page): Promise<void> {
       throw new Error(`${id} should show its ${source} mark`);
   }
   const consoleMark = row(SOURCE_ROWS.console).locator('[data-source="console"]');
-  const consoleLabel = consoleMark.getByText("Web / Console", { exact: true });
+  const consoleLabel = consoleMark.getByText("Console", { exact: true });
   if (!(await consoleLabel.isVisible()) || (await consoleMark.locator("svg").count()) !== 1)
-    throw new Error("the console source must show the Web / Console label and its glyph");
+    throw new Error("the console source must show the Console label and its glyph");
 
   const states = [
     [

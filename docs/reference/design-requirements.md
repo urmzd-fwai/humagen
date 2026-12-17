@@ -263,7 +263,9 @@ connection control is implied.
 - New, Search, section links and sessions scroll together at every height.
   Reaching either boundary leaves the main content in place.
 - Keep the sidebar header and account controls visible while its lists scroll,
-  including in the phone drawer.
+  including in the phone drawer. On phones, navigation gaps are removed and
+  section spacing is reduced without reducing touch targets. The last row
+  must scroll fully into view above the account controls.
 - Evidence: `App.tsx`, `Sidebar.tsx`, and `styles.css` constrain the shell and
   contain sidebar overscroll. `scripts/screens/sidebar-scroll.ts`, run through
   the `sidebar-scroll` screen fixture, checks real wheel input, long lists,
@@ -2465,7 +2467,7 @@ Rules:
 - A row has two lines: its **title** (cut with an ellipsis), then how long
   ago it moved ("5m ago", "Just now"), **where it started**, and its badge
   when it has a status. Sources have a glyph and a label: Slack, Slack DM,
-  GitHub, Schedule, Assignment or Web / Console. The tooltip says it in full ("From a Slack DM") and a
+  GitHub, Schedule, Assignment or Console. The tooltip says it in full ("From a Slack DM") and a
   screen reader hears it after the title. Spacing, not a dot, separates them
   (DES-002). The thread summary's `source` names a Slack thread or direct
   message, a pull request or a schedule; a run's origin is the fallback,
