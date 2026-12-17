@@ -38,6 +38,7 @@ import { useBrowserNotifications, useBrowserZone } from "./browserReach.ts";
 import { Chat } from "./Chat.tsx";
 import { CONNECT_PERMISSION } from "./connections.ts";
 import { signInAddress } from "./consentReturn.ts";
+import { clearDrafts, setDraftOwner } from "./drafts.ts";
 import { forgetEarly } from "./early.ts";
 import { coordinatorSuggestions } from "./HomePage.tsx";
 import type { Source as About } from "./mail.ts";
@@ -195,6 +196,7 @@ export function App({
         // cannot be read, the page's own failure shows instead.
         const card = noRole(me) ? Splash.preload().catch(() => {}) : Promise.resolve();
         return Promise.all([read, card]).then(([branding]) => {
+          setDraftOwner(me.principal);
           setSession({
             state: "ready",
             me: { ...me, permissions: me.permissions ?? [] },
@@ -205,6 +207,7 @@ export function App({
       .catch((e) => {
         if (e instanceof ApiError && e.status === 401) {
           // Let a signed-out visitor choose when to go to the identity provider.
+          clearDrafts();
           setSession({ state: "signed-out", problem });
           return;
         }
@@ -248,6 +251,7 @@ export function App({
     void api.logout().then(signedOut, signedOut);
   };
   const signedOut = () => {
+    clearDrafts();
     configureAgentHues(undefined);
     setSession({ state: "signed-out", markless: Boolean(branding.logo) && !servedBranding().logo });
   };

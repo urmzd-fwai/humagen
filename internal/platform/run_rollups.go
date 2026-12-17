@@ -6,7 +6,8 @@ import (
 )
 
 // The run index's rollups are kept a bounded step at a time: a step reads
-// one page of runs or of old rollup records and makes one write.
+// one page of runs, compatibility repairs, or old rollup records and writes
+// when that page changes stored state.
 const (
 	// rollupSteps is how many steps one pass takes, across tenants.
 	rollupSteps = 20
@@ -17,7 +18,8 @@ const (
 )
 
 // keepRunRollups counts, in the run index's rollups, the runs each tenant
-// had before them, and drops rollups past their horizon (runs.KeepRollups).
+// had before them, repairs changes from older releases, and drops rollups
+// past their horizon (runs.KeepRollups).
 // It runs on the leader. Until a tenant's runs are all counted, its alert
 // windows, an agent's latest run and a schedule's runs are read run by run,
 // as before.

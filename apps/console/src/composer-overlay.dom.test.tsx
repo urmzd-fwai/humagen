@@ -11,10 +11,14 @@ import type { BackgroundTask } from "./api.ts";
 import { Composer } from "./Composer.tsx";
 import { ComposerFooter } from "./ComposerFooter.tsx";
 import { stubFetch } from "./dom.ts";
+import { clearDrafts, setDraftOwner } from "./drafts.ts";
 import { limitsFor, meterReading, SessionUsageButton } from "./SessionUsage.tsx";
 import { stoppedCall, useItemStops, useSessionStop } from "./stops.tsx";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearDrafts();
+});
 
 const dock = defaultCopy.dock;
 const at = "2026-11-20T09:00:00Z";
@@ -142,6 +146,10 @@ test("the docked log reserves jump space only while reading history", () => {
   fireEvent.scroll(log);
   assert.equal(jump()?.dataset.look, "plain");
   assert.ok(!log.contains(jump()));
+  const band = jump()?.parentElement;
+  assert.equal(band?.dataset.layer, "composer-above");
+  assert.match(band?.className ?? "", /(^|\s)h-12(\s|$)/);
+  assert.doesNotMatch(jump()?.className ?? "", /(^|\s)absolute(\s|$)/);
   assert.equal(log.dataset.jump, jump()?.dataset.look);
   rerender(view(true));
   assert.equal(jump()?.dataset.look, "working");
@@ -149,6 +157,7 @@ test("the docked log reserves jump space only while reading history", () => {
   log.scrollTop = 700;
   fireEvent.scroll(log);
   assert.equal(jump(), null);
+  assert.equal(container.querySelector('[data-layer="composer-above"]'), null);
   assert.equal(log.dataset.jump, undefined);
 });
 
@@ -223,10 +232,11 @@ test("the placeholder names the queue, Enter queues and Cmd+Enter sends now", ()
 });
 
 test("an unsent draft comes back when its conversation opens again, and sending forgets it", () => {
-  sessionStorage.clear();
+  setDraftOwner({ tenant: "acme", kind: "user", subject: "ada" });
   const seen: Seen = { sent: [], now: [], stops: 0 };
   const first = render(<Bar busy={false} seen={seen} draftKey="s1" />);
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "half a thought" } });
+  assert.equal(sessionStorage.getItem("humagen.draft.s1"), null, "the key includes its owner");
   first.unmount();
   const other = render(<Bar busy={false} seen={seen} draftKey="s2" />);
   assert.equal(
@@ -240,7 +250,30 @@ test("an unsent draft comes back when its conversation opens again, and sending 
   assert.equal(box.value, "half a thought");
   fireEvent.keyDown(box, { key: "Enter" });
   assert.deepEqual(seen.now, ["half a thought"]);
-  assert.equal(sessionStorage.getItem("humagen.draft.s1"), null);
+  assert.ok(
+    [...Array(sessionStorage.length).keys()]
+      .map((i) => sessionStorage.key(i))
+      .every((key) => !key?.includes("s1")),
+    "sending removes the scoped draft",
+  );
+});
+
+test("a draft cannot cross an account change in the same tab", () => {
+  const seen: Seen = { sent: [], now: [], stops: 0 };
+  setDraftOwner({ tenant: "acme", kind: "user", subject: "ada" });
+  const first = render(<Bar busy={false} seen={seen} draftKey="shared" />);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Ada's private thought" } });
+  first.unmount();
+
+  setDraftOwner({ tenant: "acme", kind: "user", subject: "grace" });
+  render(<Bar busy={false} seen={seen} draftKey="shared" />);
+  assert.equal((screen.getByRole("textbox") as HTMLTextAreaElement).value, "");
+  assert.ok(
+    [...Array(sessionStorage.length).keys()]
+      .map((i) => sessionStorage.getItem(sessionStorage.key(i) ?? ""))
+      .every((value) => value !== "Ada's private thought"),
+    "the prior account's stored words are removed",
+  );
 });
 
 test("the box is one row: + then the words, then the microphone and Send, both always there", () => {

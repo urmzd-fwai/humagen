@@ -1180,24 +1180,34 @@ func (p *Platform) sessionsByActivity(who auth.Principal, q SessionQuery, limit 
 		}
 	}
 	if cut && !more && len(ahead) == 0 && len(rest) == 0 {
-		// Read as far as one page may: the next page goes on from the last
-		// conversation looked at.
+		// A cursor names only a session this reader was shown. With none,
+		// exposing where the hidden scan stopped would disclose it.
 		out, err := p.pageOut(who, seer, page, summarized)
 		if err != nil {
 			return nil, "", err
 		}
-		return out, sessionListCursor(0, conversations.last.at, conversations.last.id), nil
+		return out, sessionPageCursor(page), nil
 	}
 	out, err := p.pageOut(who, seer, page, summarized)
 	if err != nil {
 		return nil, "", err
 	}
 	cursor := ""
-	if more && len(page) > 0 {
-		last := page[len(page)-1]
-		cursor = sessionListCursor(last.rank, last.at, last.head.ID)
+	if more {
+		cursor = sessionPageCursor(page)
 	}
 	return out, cursor, nil
+}
+
+// sessionPageCursor continues after the last session a page discloses. An
+// empty page has no safe continuation because the activity orders may have
+// reached their scan bound only through filtered or hidden rows.
+func sessionPageCursor(page []sessionRow) string {
+	if len(page) == 0 {
+		return ""
+	}
+	last := page[len(page)-1]
+	return sessionListCursor(last.rank, last.at, last.head.ID)
 }
 
 // firstBatch is how many conversations a page reads of the activity order
@@ -1436,9 +1446,8 @@ func (p *Platform) SessionsPage(ctx context.Context, who auth.Principal, q Sessi
 		return nil, "", err
 	}
 	next := ""
-	if more && len(picked) > 0 {
-		last := picked[len(picked)-1]
-		next = sessionListCursor(last.rank, last.at, last.head.ID)
+	if more {
+		next = sessionPageCursor(picked)
 	}
 	if out, err = disclosedSessions(seer, out); err != nil {
 		return nil, "", err

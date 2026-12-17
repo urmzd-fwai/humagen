@@ -120,6 +120,7 @@ func (x *Index) Forget(tenant, thread string) (int, error) {
 			t.del(turnKey(thread, r.seq))
 			t.del(activeKey(r.seq))
 			t.del(completionKey(r.seq))
+			t.del(rollupRepairKey(r.seq))
 			gone = append(gone, r.ID)
 		}
 		// Remove contributions from the same buckets used by alert windows.

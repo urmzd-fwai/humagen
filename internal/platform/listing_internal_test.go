@@ -237,6 +237,34 @@ func walk[T any](t *testing.T, read func(after string) ([]T, string, error)) []s
 	return nil
 }
 
+// A listing stopped by its scan bound continues only from a row it returned.
+// Filtered and unauthorized placements are not safe cursor material because
+// cursors encode their conversation identity and activity time.
+func TestScanLimitCursorsNameOnlyReturnedRows(t *testing.T) {
+	at := time.Date(2026, 12, 17, 6, 18, 38, 0, time.UTC)
+	threadPage := []ThreadSummary{{ThreadSummary: runs.ThreadSummary{ID: "visible-thread", UpdatedAt: at}}}
+	threadAt, threadID, err := decodeThreadCursor(threadPageCursor(threadPage))
+	if err != nil || threadID != "visible-thread" || threadAt != at.UnixNano() {
+		t.Fatalf("thread cursor = %q at %d, %v", threadID, threadAt, err)
+	}
+	if cursor := threadPageCursor(nil); cursor != "" {
+		t.Fatalf("empty thread page disclosed cursor %q", cursor)
+	}
+
+	sessionPage := []sessionRow{{
+		head: threads.Summary{Thread: threads.Thread{ID: "visible-session"}},
+		at:   at,
+		rank: 2,
+	}}
+	rank, sessionAt, sessionID, err := decodeSessionListCursor(sessionPageCursor(sessionPage))
+	if err != nil || sessionID != "visible-session" || sessionAt != at.UnixNano() || rank != 2 {
+		t.Fatalf("session cursor = rank %d, %q at %d, %v", rank, sessionID, sessionAt, err)
+	}
+	if cursor := sessionPageCursor(nil); cursor != "" {
+		t.Fatalf("empty session page disclosed cursor %q", cursor)
+	}
+}
+
 // A listing paged by activity, or read from the membership index, is the
 // listing that read every record: the same rows on the same pages, with the
 // same cursors, for each reader, filter and page size, on every backend.

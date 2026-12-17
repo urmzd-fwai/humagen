@@ -113,9 +113,12 @@ export function LatestButton({
   onJump,
   scroller,
   fade = true,
+  inFlow = false,
 }: {
   /** Fade the list's bottom edge under the button. Off where a composer's own fade is there. */
   fade?: boolean;
+  /** Keep the button in a measured parent instead of overlaying the list. */
+  inFlow?: boolean;
   look: LatestLook | null;
   onJump: () => void;
   scroller: RefObject<HTMLElement | null>;
@@ -142,7 +145,7 @@ export function LatestButton({
             scroller.current?.focus({ preventScroll: true });
           onJump();
         }}
-        className={`aui-pop-in aui-latest pointer-events-auto absolute ${fade ? "bottom-3" : "bottom-2"} left-1/2 z-(--aui-z-sticky) inline-flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-aui-border bg-aui-bg text-aui-fg shadow-md transition-colors hover:bg-aui-surface focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-aui-accent`}
+        className={`aui-pop-in aui-latest pointer-events-auto ${inFlow ? "" : `absolute ${fade ? "bottom-3" : "bottom-2"} left-1/2 -translate-x-1/2`} z-(--aui-z-sticky) inline-flex size-8 items-center justify-center rounded-full border border-aui-border bg-aui-bg text-aui-fg shadow-md transition-colors hover:bg-aui-surface focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-aui-accent`}
       >
         {look === "working" ? (
           <span aria-hidden="true" className="aui-latest-dots">

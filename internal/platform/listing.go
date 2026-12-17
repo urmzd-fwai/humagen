@@ -67,8 +67,6 @@ type byActivity struct {
 	seen   map[string]bool
 	// read is how many entries of the two orders were read; most bounds it.
 	read, most int
-	// last is the last place met, where a list cut short by most goes on.
-	last placed
 	// page is how many entries one read of an order asks for: as many as
 	// the largest batch taken so far.
 	page int
@@ -129,7 +127,6 @@ func (a *byActivity) take(n int) (out []placed, cut bool, err error) {
 		}
 		best.buf = best.buf[1:]
 		a.read++
-		a.last = head
 		if a.seen[head.id] {
 			continue
 		}

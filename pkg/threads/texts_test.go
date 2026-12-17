@@ -203,6 +203,32 @@ func TestTextSearchFindsWhatTheWordIndexFound(t *testing.T) {
 	})
 }
 
+func TestWordSearchReadsPastALoweredThreadLimit(t *testing.T) {
+	st := state.NewMemory()
+	s, err := threads.Open(noTexts{st})
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := state.MaxList + 1
+	s.Limit(func(string) threads.Limits {
+		return threads.Limits{Threads: limit, ProjectThreads: limit}
+	})
+	oldest, _, err := s.Start("acme", shared("Launch", "general"), msg("ada", "legacy only"), t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range state.MaxList {
+		if _, _, err := s.Start("acme", shared("Launch", "general"), msg("ada", "ordinary"), t0.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	limit = 1
+	hits, err := s.Search("acme", "legacy only", time.Time{}, 10, nil)
+	if err != nil || len(hits) != 1 || hits[0].Thread != oldest.ID {
+		t.Fatalf("search past a lowered limit = %+v, %v", hits, err)
+	}
+}
+
 func TestATenantStartedWithTextsNeedsNoBuild(t *testing.T) {
 	st := state.NewMemory()
 	s, err := threads.Open(st)

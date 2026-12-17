@@ -43,6 +43,7 @@ import (
 //	k:<schedule>:<seq>   a run a schedule raised
 //	r:<level>:<period>:<scope>:<stripe> what the runs of a scope that started in a period count (rollup.go)
 //	v:<day>:<seq>        what a run counts in the rollups
+//	v!repair:<seq>       a nonterminal run an older release may still change
 //	rollups              how far the rollups count the runs from before them
 //
 // A thread, a root, a project, an agent, a schedule and a scope are hashed:

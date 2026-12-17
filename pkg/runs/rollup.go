@@ -66,6 +66,8 @@ const (
 
 const rollupMarkKey = "rollups"
 
+const rollupRepairPrefix = "v!repair:"
+
 // counts is what some runs count in a scope.
 type counts struct {
 	Runs   int64 `json:"n,omitempty"`
@@ -157,6 +159,8 @@ func countedKey(r *Run) string {
 	day, _ := dayLevel.at(secondOf(r.CreatedAt))
 	return "v:" + state.Seq(day) + ":" + state.Seq(r.seq)
 }
+
+func rollupRepairKey(seq int64) string { return rollupRepairPrefix + state.Seq(seq) }
 
 // The runs of one agent, and of one schedule, by number, so a read of them
 // reads none of anyone else's.
@@ -317,7 +321,15 @@ func (t *txn) countRollups() error {
 	var runs []*Run
 	fresh := map[*Run]bool{}
 	for _, h := range t.order {
-		if !h.changed || !h.created && countsOf(h.run) == countsOf(&h.before) {
+		if !h.changed {
+			continue
+		}
+		if h.run.Status.Terminal() {
+			t.del(rollupRepairKey(h.run.seq))
+		} else {
+			t.put(rollupRepairKey(h.run.seq), "", always)
+		}
+		if !h.created && countsOf(h.run) == countsOf(&h.before) {
 			continue
 		}
 		runs = append(runs, h.run)
@@ -342,6 +354,9 @@ type rollupMark struct {
 	// Oldest is the earliest start the backfill counts: a run that started
 	// before it is only listed under its agent and its schedule.
 	Oldest time.Time `json:"oldest,omitzero"`
+	// Repair is the last compatibility-repair key read in the current
+	// bounded pass. It is empty between passes.
+	Repair string `json:"repair,omitempty"`
 	// Done says every run the tenant had before rollups is counted, so its
 	// rollups are read.
 	Done bool `json:"done,omitempty"`
@@ -412,10 +427,11 @@ func (x *Index) window(tenant, agent, project string, since time.Time) (Window, 
 
 // KeepRollups does at most steps steps of the rollups' housekeeping, tenant
 // by tenant: it counts the runs a tenant had before rollups, a page of runs
-// a step, and drops rollups past their horizon, a page of records a step.
-// It reports whether a backfill has steps left. Every step is one write
-// conditional on what it read, so two processes keeping the rollups at the
-// same time count each run once; the platform runs it on its leader.
+// a step, repairs a bounded page of nonterminal runs an old release may have
+// changed, and drops rollups past their horizon, a page of records a step.
+// It reports whether housekeeping has steps left. Writes are conditional on
+// what they read, so two processes keeping the rollups at the same time count
+// each run once; the platform runs it on its leader.
 func (x *Index) KeepRollups(steps int) (more bool, err error) {
 	err = x.tenants.Each(func(tenant string) error {
 		if steps <= 0 {
@@ -425,6 +441,11 @@ func (x *Index) KeepRollups(steps int) (more bool, err error) {
 		left, err := x.backfill(tenant, &steps)
 		if err != nil {
 			return fmt.Errorf("runs: backfill %s: %w", tenant, err)
+		}
+		more = more || left
+		left, err = x.repairRollups(tenant, &steps)
+		if err != nil {
+			return fmt.Errorf("runs: repair rollups %s: %w", tenant, err)
 		}
 		more = more || left
 		if err := x.prune(tenant, &steps); err != nil {
@@ -519,6 +540,9 @@ func (x *Index) backfillPage(tenant string) (bool, error) {
 			}
 			if !r.CreatedAt.Before(m.Oldest) {
 				count = append(count, r)
+				if !r.Status.Terminal() {
+					ops = append(ops, state.Put(tenant, rollupRepairKey(r.seq), []byte(`""`)))
+				}
 			}
 			older = older && r.CreatedAt.Before(m.Oldest.Add(-scanSlack))
 		}
@@ -562,6 +586,92 @@ func (x *Index) backfillPage(tenant string) (bool, error) {
 		x.rolled.Store(tenant, true)
 	}
 	return done, nil
+}
+
+// repairRollups rereads runs that may still be changed by a release without
+// rollups. A tracker remains while a run is nonterminal, so an old writer's
+// usage or terminal update is reconciled even though it does not move the
+// tenant head. Each step reads one bounded page; a cursor lets every tracked
+// run make progress without keeping a busy loop between complete passes.
+func (x *Index) repairRollups(tenant string, steps *int) (bool, error) {
+	for *steps > 0 {
+		more, read, err := x.repairRollupPage(tenant)
+		if err != nil {
+			return false, err
+		}
+		if !read {
+			return false, nil
+		}
+		*steps--
+		if !more {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func (x *Index) repairRollupPage(tenant string) (more, read bool, err error) {
+	cutoff := x.clock().Add(-RollupHorizon)
+	err = state.Retry(func() error {
+		more, read = false, false
+		var m rollupMark
+		version, err := x.lookup(tenant, rollupMarkKey, &m)
+		if err != nil || version == 0 || !m.Done {
+			return err
+		}
+		recs, next, err := x.page(tenant, state.Query{Prefix: rollupRepairPrefix, After: m.Repair, Limit: rollupPage})
+		if err != nil {
+			return err
+		}
+		if len(recs) == 0 && m.Repair == "" {
+			return nil
+		}
+		read, more = true, next != ""
+		seqs := make([]int64, len(recs))
+		for i, rec := range recs {
+			seqs[i] = seqOf(rec.Key)
+		}
+		runs, err := x.all(tenant, seqs)
+		if err != nil {
+			return err
+		}
+		bySeq := make(map[int64]*Run, len(runs))
+		for _, r := range runs {
+			bySeq[r.seq] = r
+		}
+		var count []*Run
+		var ops []state.Op
+		for i, rec := range recs {
+			r := bySeq[seqs[i]]
+			if r == nil || r.Status.Terminal() || r.CreatedAt.Before(cutoff) {
+				ops = append(ops, state.Delete(tenant, rec.Key))
+			}
+			if r != nil && !r.CreatedAt.Before(cutoff) {
+				count = append(count, r)
+			}
+		}
+		counted, err := x.recount(tenant, count, nil, false)
+		if err != nil {
+			return err
+		}
+		ops = append(ops, counted...)
+		if m.Repair != next {
+			m.Repair = next
+			mark, err := versioned(tenant, rollupMarkKey, m, version)
+			if err != nil {
+				return err
+			}
+			ops = append(ops, mark)
+		}
+		if len(ops) == 0 {
+			return nil
+		}
+		c, cancel := ctx()
+		err = x.st.Write(c, namespace, ops...)
+		cancel()
+		return err
+	})
+	return more, read, err
 }
 
 // write puts one record at the version read.
