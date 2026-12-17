@@ -637,7 +637,7 @@ func TestConsoleRelayEchoOnFreshGitHubConnector(t *testing.T) {
 		default:
 		}
 	}
-	manual := strings.Replace(issueComment, "2201234567", "2201234568", -1)
+	manual := strings.ReplaceAll(issueComment, "2201234567", "2201234568")
 	w := httptest.NewRecorder()
 	c.ServeHTTP(w, deliver(t, "issue_comment", "manual-comment", manual))
 	if w.Code != http.StatusOK {
