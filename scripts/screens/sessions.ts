@@ -1308,26 +1308,61 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
     {
       name: "session-handoff",
       path: `/messages/${ids.handedOff.id}`,
+      // DES-093: Hand Off under the coordinator opens a menu with the previous
+      // coordinator first and no platform role; a pick asks before it sends,
+      // and Escape in the question keeps things as they are, in a phone's sheet too.
       act: async (page) => {
         await readySession(page);
         await page.locator('[data-handoff="screens-reader"]').waitFor();
         await page.getByRole("button", { name: /^Details(?:,|$)/ }).click();
-        const summary = page.locator("summary").filter({ hasText: defaultCopy.whoAnswers.handOff });
-        await summary.waitFor();
-        if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
-          assert.ok(((await summary.boundingBox())?.height ?? 0) >= 44, "handoff touch target");
+        const words = defaultCopy.whoAnswers;
+        let sent = 0;
+        page.on("request", (request) => {
+          if (request.method() === "POST" && request.url().endsWith("/handoff")) sent++;
+        });
+        const touch = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+        const tall = async (control: ReturnType<Page["locator"]>, what: string) => {
+          if (touch) assert.ok(((await control.boundingBox())?.height ?? 0) >= 44, what);
+        };
+        const trigger = page.getByRole("button", { name: words.handOffLabel, exact: true });
+        await trigger.waitFor();
+        await tall(trigger, "Hand Off touch target");
+        await trigger.press("Enter");
+        const options = page.getByRole("listbox", { name: words.handOffLabel }).getByRole("option");
+        await options.first().waitFor();
+        const spoken = await options.evaluateAll((rows) =>
+          rows.map((row) => row.getAttribute("aria-label") ?? ""),
+        );
+        assert.match(spoken[0] ?? "", /^Screens Writer, @screens-writer, /, "previous first");
+        for (const handle of ["screens-reader", "approver", "housekeeper", "skill-runner"]) {
+          assert.ok(
+            !spoken.some((row) => row.includes(`@${handle},`) || row.endsWith(`@${handle}`)),
+            handle,
+          );
         }
-        await summary.press("Enter");
-        await page
-          .locator("details")
-          .filter({ has: summary })
-          .locator("input[type=radio]")
-          .first()
-          .press("Space");
-        await page
-          .getByRole("button", { name: /^Hand to @/ })
-          .first()
-          .waitFor();
+        await tall(options.first(), "handoff option touch target");
+        await page.keyboard.press("Enter");
+        const ask = page.getByRole("group", { name: words.handOffAsk("Screens Writer") });
+        await ask.waitFor();
+        const sheets = () => page.locator("dialog[open]").count();
+        const open = await sheets();
+        await page.keyboard.press("Escape");
+        await ask.waitFor({ state: "detached" });
+        assert.equal(await sheets(), open, "Escape in the question leaves the pane open");
+        assert.ok(await trigger.evaluate((node) => node === document.activeElement));
+        await trigger.press("Enter");
+        await options.first().waitFor();
+        await page.keyboard.press("Enter");
+        await ask.waitFor();
+        assert.equal(sent, 0, "a pick sends nothing");
+        await tall(
+          ask.getByRole("button", { name: words.handOffTo("Screens Writer") }),
+          "Hand Off",
+        );
+        await tall(
+          ask.getByRole("button", { name: defaultCopy.confirm.keep, exact: true }),
+          "Keep It",
+        );
       },
     },
     {

@@ -32,7 +32,7 @@ afterEach(() => {
   cleanup();
   net?.restore();
   net = undefined;
-  keepCrew({ jobs: {} });
+  keepCrew({ jobs: {}, builtin: [] });
   keepCrew({ fallback: "" });
 });
 
@@ -65,6 +65,15 @@ const crew: [Revision, AgentJob][] = [
 const agents = crew.map(([r]) => r);
 const jobs = Object.fromEntries(crew.map(([r, job]) => [r.spec.name, job]));
 const roles = ["approver", "housekeeper", "skill-runner"];
+/**
+ * The same crew as a current server lists it: the platform roles are
+ * `specialist`, as its reviewers are, and its `builtin` names them.
+ */
+const currentJobs: Record<string, AgentJob> = {
+  ...jobs,
+  ...Object.fromEntries(roles.map((role) => [role, "specialist" as const])),
+};
+const builtin = [...roles, "humagen-writer", "humagen"];
 
 const untested = (name: string): AgentEvaluationHealth => ({
   agent: name,
@@ -239,7 +248,7 @@ test("a GitHub rule, a session's handoff and a client's default never offer a pl
   keepCrew({ jobs: {} });
   keepCrew({ fallback: "field-notes" });
   net = stubFetch({
-    "GET /api/v1/agents": () => ({ agents, jobs }),
+    "GET /api/v1/agents": () => ({ agents, jobs: currentJobs, builtin }),
     "GET /api/v1/projects": () => ({ projects: [] }),
   });
   const client = {
@@ -272,16 +281,17 @@ test("a GitHub rule, a session's handoff and a client's default never offer a pl
   render(
     <SessionHandoff
       thread="s_1"
-      agent="humagen"
+      coordinator="humagen"
       agents={agents.map((a) => ({ name: a.spec.name }))}
       onHandedOff={() => {}}
     />,
   );
-  // The agents a person may pick to hand to, before the one Hand to button confirms.
-  const handTo = [...document.querySelectorAll("details label:has(input[type=radio])")].map((b) =>
-    b.textContent?.replace(/^.*@/, ""),
-  );
-  assert.deepEqual(handTo, ["humagen-writer", "field-notes"]);
+  // The agents a person may pick to hand to, by the name people see, before Hand Off asks.
+  fireEvent.click(screen.getByRole("button", { name: defaultCopy.whoAnswers.handOffLabel }));
+  const handTo = within(screen.getByRole("listbox"))
+    .getAllByRole("option")
+    .map((o) => o.getAttribute("aria-label")?.match(/@([\w-]+)/)?.[1]);
+  assert.deepEqual(handTo, ["field-notes", "humagen-writer"]);
   cleanup();
 
   render(<InstalledClientSetup client={{ ...client, default_agent: "" }} onChanged={() => {}} />);

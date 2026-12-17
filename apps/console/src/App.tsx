@@ -560,7 +560,7 @@ function Console({
         setAgentRead("ready");
         setBuiltin(r.builtin ?? []);
         setBuilderProtected(r.protected);
-        keepCrew({ jobs: r.jobs ?? {}, actsOn: r.acts_on ?? {} });
+        keepCrew({ jobs: r.jobs ?? {}, builtin: r.builtin ?? [], actsOn: r.acts_on ?? {} });
         setHomes(r.homes ?? {});
         setEnabledIn(r.enabled_in ?? {});
       })

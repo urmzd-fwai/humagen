@@ -1,116 +1,431 @@
 import { defaultCopy } from "@humagen/components";
-import { useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { AgentSession } from "../../../packages/client/src/generated/types.ts";
-import { ApiError, call, type ThreadPage } from "./api.ts";
+import { ApiError, call, coworking, type ThreadPage } from "./api.ts";
+import { agentShown } from "./branding.ts";
+import { coordinatorFrom } from "./SessionPanel.tsx";
 import { sessionPage } from "./sessionAdapter.ts";
-import { AgentMark } from "./ui.tsx";
+import { AgentMark, button, Empty, Menu, type Option, primary, textAction } from "./ui.tsx";
 import { isPlatformRole } from "./workers.ts";
 
-/** Hands this session to a particular agent, without changing the workspace default. */
+const words = defaultCopy.whoAnswers;
+
+/** Who may take a session from its coordinator, and why each of the session's own comes first. */
+export interface HandoffCandidates {
+  /** The agents that may answer in the session's project, with what each does. */
+  agents: { name: string; description?: string }[];
+  /** The agent that coordinates the session now, which is never offered. */
+  coordinator: string;
+  /** The session's own agent, as the server names it, which is never offered either. */
+  answering?: string;
+  /** The agent the session was last handed from. */
+  previous?: string;
+  /** The agents with specialist threads in the session, in their order. */
+  specialists?: string[];
+  /** The project's or the workspace's default agent, and where it is set ("project:~"). */
+  defaultAgent?: string;
+  defaultFrom?: string;
+}
+
+/**
+ * The menu of agents a session may be handed to. In this session first: the
+ * agent it was handed from, then its specialists; then the default; then the
+ * other agents by the name people see. A platform role, which takes no
+ * messages, is never one. Each row is the agent's mark and name; its second
+ * line is why it is first, else what it does, else its handle, and the
+ * filter and assistive technology know it by its handle too. The groups are
+ * headed only when there are two or more.
+ */
+export function handoffOptions({
+  agents,
+  coordinator,
+  answering,
+  previous,
+  specialists = [],
+  defaultAgent,
+  defaultFrom,
+}: HandoffCandidates): Option[] {
+  const eligible = new Map(
+    agents
+      .filter((a) => a.name !== coordinator && a.name !== answering && !isPlatformRole(a.name))
+      .map((a) => [a.name, a]),
+  );
+  const taken = new Set<string>();
+  const take = (name: string | undefined) => {
+    if (!name || taken.has(name) || !eligible.has(name)) return false;
+    taken.add(name);
+    return true;
+  };
+  const rows: { name: string; group: string; reason?: string }[] = [];
+  if (take(previous) && previous)
+    rows.push({ name: previous, group: words.inSession, reason: words.previousCoordinator });
+  for (const name of specialists)
+    if (take(name)) rows.push({ name, group: words.inSession, reason: words.specialist });
+  const defaultGroup =
+    (defaultFrom && coordinatorFrom(defaultFrom)) || defaultCopy.workbench.coordination.default;
+  if (take(defaultAgent) && defaultAgent) rows.push({ name: defaultAgent, group: defaultGroup });
+  const others = [...eligible.keys()]
+    .filter((name) => !taken.has(name))
+    .sort((a, b) => agentShown(a).localeCompare(agentShown(b), undefined, { sensitivity: "base" }));
+  for (const name of others) rows.push({ name, group: words.otherAgents });
+  const headed = new Set(rows.map((r) => r.group)).size > 1;
+  return rows.map(({ name, group, reason }) => {
+    const label = agentShown(name);
+    const handle = `@${name}`;
+    const hint = reason ?? eligible.get(name)?.description ?? handle;
+    return {
+      value: name,
+      label,
+      hint,
+      mark: <AgentMark name={name} size={16} />,
+      keywords: handle,
+      spoken: hint === handle ? `${label}, ${handle}` : `${label}, ${handle}, ${hint}`,
+      ...(headed ? { group } : {}),
+    };
+  });
+}
+
+/** Whether trying again could help: a lost connection, a conflict or the server's own failure. */
+const retryable = (error: unknown) =>
+  !(error instanceof ApiError) || error.status >= 500 || [408, 409, 429].includes(error.status);
+
+/** Who coordinates a session as its page says. */
+const coordinatorOf = (page: ThreadPage) => page.coordinator?.agent ?? page.answers.agent;
+
+/** The agent the session was handed from, to `to`, as the server recorded it. */
+const handedFrom = (page: ThreadPage, to: string) =>
+  page.turns.findLast((t) => t.message?.handoff?.to === to)?.message?.handoff?.from;
+
+/** A still label that keeps the width of the wider of what it says, so it never jumps while it waits. */
+function Steady({ now, other }: { now: string; other: string }) {
+  return (
+    <span className="grid">
+      <span className="col-start-1 row-start-1">{now}</span>
+      <span aria-hidden className="invisible col-start-1 row-start-1">
+        {other}
+      </span>
+    </span>
+  );
+}
+
+const waiting = "aria-disabled:cursor-default aria-disabled:opacity-50";
+
+/**
+ * Hands a session to another agent from now on, without changing the
+ * workspace default (DES-093). Hand Off opens the console's `Menu` of the
+ * agents it may go to; picking one only asks "Hand to <name>?", and the
+ * question's Hand Off sends it. `Menu`, not a `Popover`: below 1024px the
+ * Details pane is a modal dialog, which makes anything a popover portals to
+ * the page's body inert, while a menu's panel stays inside the pane.
+ *
+ * The question is a deliberate exception to `Confirm`'s rule that an action
+ * that can be undone acts at once: a handoff can be handed back, yet a tap on
+ * a long list is easy to make by mistake, and the question says what changes.
+ * Nothing looks done before the server answers. While it is sent the
+ * controls are aria-disabled, so focus stays on them; a failure says so and
+ * keeps the question to try again, unless the server refused it. Once it went
+ * through, a status says so and Hand Back offers the way back.
+ */
 export function SessionHandoff({
   thread,
-  agent,
   agents,
+  coordinator,
+  answering,
+  previous,
+  specialists,
+  defaultAgent,
+  defaultFrom,
+  failed = false,
+  onRetry,
   onHandedOff,
-}: {
+}: Omit<HandoffCandidates, "agents"> & {
   thread: string;
-  agent: string;
-  agents: { name: string }[] | null;
+  /** The agents that may answer in the session's project, null while they load. */
+  agents: { name: string; description?: string }[] | null;
+  /** The agents could not be read, so the menu would be wrong or empty. */
+  failed?: boolean;
+  onRetry?: () => void;
   onHandedOff: (page: ThreadPage) => void;
 }) {
-  const words = defaultCopy.whoAnswers;
-  const [selected, setSelected] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
-  const disclosure = useRef<HTMLDetailsElement>(null);
-  // A platform role takes no work, so a session is never handed to one.
-  const others = (agents ?? []).filter(
-    (candidate) => candidate.name !== agent && !isPlatformRole(candidate.name),
+  // The agent picked, which the question asks about; nothing is sent until its Hand Off.
+  const [asking, setAsking] = useState<string>();
+  // Which request is on its way: the question's Hand Off or Hand Back.
+  const [busy, setBusy] = useState<"off" | "back">();
+  const [problem, setProblem] = useState<{ text: string; retry: boolean }>();
+  const [backProblem, setBackProblem] = useState<{ text: string; retry: boolean }>();
+  // The last handoff the server confirmed, and the agent it came from, which Hand Back returns to.
+  const [done, setDone] = useState<{ to: string; back?: string }>();
+  const box = useRef<HTMLDivElement>(null);
+  const handOffButton = useRef<HTMLButtonElement>(null);
+  const keepButton = useRef<HTMLButtonElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+  // Where focus goes once the next render is drawn.
+  const focusNext = useRef<"trigger" | "handOff" | "keep" | null>(null);
+  // Only the newest request may answer, and none once the pane is gone.
+  const asked = useRef(0);
+  // Whether a Space came down on the question's Hand Off: one that came down on the menu picked.
+  const spaceDown = useRef(false);
+  const ids = useId();
+  const question = `${ids}-question`;
+  const consequence = `${ids}-what`;
+  const alert = `${ids}-problem`;
+
+  const options = agents
+    ? handoffOptions({
+        agents,
+        coordinator,
+        answering,
+        previous,
+        specialists,
+        defaultAgent,
+        defaultFrom,
+      })
+    : [];
+  const offered = new Set(options.map((o) => o.value));
+  const back =
+    done && done.to === coordinator && done.back && offered.has(done.back) ? done.back : undefined;
+
+  useEffect(
+    () => () => {
+      asked.current++;
+    },
+    [],
   );
-  const target = others.find((candidate) => candidate.name === selected);
-  const handOff = (to: string) => {
-    setProblem("");
-    setBusy(true);
+
+  // Changed from elsewhere: a question about the agent that now coordinates,
+  // or one no longer offered, goes away, and focus in it goes to Hand Off.
+  useEffect(() => {
+    if (!asking || busy || (asking !== coordinator && offered.has(asking))) return;
+    if (box.current?.querySelector("[data-handoff-question]")?.contains(document.activeElement))
+      focusNext.current = "trigger";
+    setAsking(undefined);
+    setProblem(undefined);
+  });
+
+  useLayoutEffect(() => {
+    const want = focusNext.current;
+    if (!want) return;
+    focusNext.current = null;
+    const trigger =
+      box.current?.querySelector<HTMLButtonElement>("button[aria-haspopup=listbox]") ??
+      backButton.current;
+    ({ trigger, handOff: handOffButton.current, keep: keepButton.current })[want]?.focus();
+  });
+
+  /** The page the server gave back has the session with `to`, or not. */
+  const landed = (page: ThreadPage, to: string) => {
+    setBusy(undefined);
+    setAsking(undefined);
+    setProblem(undefined);
+    setBackProblem(undefined);
+    setDone(coordinatorOf(page) === to ? { to, back: handedFrom(page, to) } : undefined);
+    focusNext.current = "trigger";
+  };
+
+  const fail = (kind: "off" | "back", text: string, retry: boolean) => {
+    setBusy(undefined);
+    if (kind === "off") {
+      setProblem({ text, retry });
+      // Retrying cannot help a refusal: the way on is Keep It.
+      if (!retry) focusNext.current = "keep";
+      return;
+    }
+    setBackProblem({ text, retry });
+    if (!retry) {
+      setDone((d) => d && { to: d.to });
+      focusNext.current = "trigger";
+    }
+  };
+
+  const send = (to: string, kind: "off" | "back") => {
+    if (busy) return;
+    const n = ++asked.current;
+    setBusy(kind);
+    setProblem(undefined);
+    setBackProblem(undefined);
     call<AgentSession>("POST", `/api/v1/sessions/${encodeURIComponent(thread)}/handoff`, {
       agent: to,
     })
       .then((result) => {
-        setSelected("");
-        onHandedOff(sessionPage(result));
-        if (disclosure.current) {
-          disclosure.current.open = false;
-          disclosure.current.querySelector("summary")?.focus();
-        }
+        if (n !== asked.current) return;
+        const page = sessionPage(result);
+        onHandedOff(page);
+        landed(page, to);
       })
-      .catch((error) =>
-        setProblem(
-          error instanceof ApiError && error.status < 500 ? error.message : words.handOffFailed,
-        ),
-      )
-      .finally(() => setBusy(false));
+      .catch(async (error: unknown) => {
+        if (n !== asked.current) return;
+        if (!retryable(error)) {
+          fail(kind, error instanceof Error ? error.message : words.handOffUnconfirmed, false);
+          return;
+        }
+        // The answer may have been lost after the handoff was made: the
+        // session read again says who coordinates before anything is said.
+        try {
+          const page = await coworking.thread(thread);
+          if (n !== asked.current) return;
+          onHandedOff(page);
+          const now = coordinatorOf(page);
+          if (now === to) landed(page, to);
+          else fail(kind, words.handOffFailed(agentShown(now)), true);
+        } catch {
+          if (n === asked.current) fail(kind, words.handOffUnconfirmed, true);
+        }
+      });
   };
+
+  const keep = () => {
+    if (busy) return;
+    setAsking(undefined);
+    setProblem(undefined);
+    focusNext.current = "trigger";
+  };
+
+  const name = asking ? agentShown(asking) : "";
+  const backName = back ? agentShown(back) : "";
+  const said =
+    busy === "off"
+      ? words.handingOffTo(name)
+      : busy === "back"
+        ? words.handingBackTo(backName)
+        : "";
+
   return (
-    <details ref={disclosure} className="min-w-0 text-aui-sm">
-      <summary className="cursor-pointer rounded-aui py-2 pointer-coarse:min-h-11 pointer-coarse:py-3 text-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent">
-        <span>{words.handOff}</span>
-        {agents && (
-          <span className="ml-2 text-aui-muted text-aui-xs">{words.available(others.length)}</span>
-        )}
-      </summary>
-      <div className="min-w-0" aria-busy={busy}>
-        {agents === null ? (
-          <p role="status" className="text-aui-xs text-aui-muted">
-            {defaultCopy.chat.agentsLoading}
-          </p>
-        ) : others.length === 0 ? (
-          <p className="text-aui-xs text-aui-muted">{words.handOffNone}</p>
-        ) : (
-          <>
-            <fieldset
-              aria-label={words.handOff}
-              className="flex min-w-0 max-h-36 flex-wrap gap-1 overflow-y-auto p-1"
-              disabled={busy}
-            >
-              {others.map(({ name }) => (
-                <label
-                  key={name}
-                  className="inline-flex cursor-pointer min-h-9 max-w-full items-center gap-1.5 rounded-aui border border-aui-border px-2 hover:bg-aui-hover has-checked:border-aui-fg focus-within:outline-2 focus-within:outline-aui-accent pointer-coarse:min-h-11"
-                >
-                  <input
-                    type="radio"
-                    name={`handoff-${thread}`}
-                    value={name}
-                    checked={target?.name === name}
-                    onChange={() => {
-                      setSelected(name);
-                      setProblem("");
-                    }}
-                  />
-                  <AgentMark name={name} size={16} />
-                  <span className="break-all">@{name}</span>
-                </label>
-              ))}
-            </fieldset>
-            {target && (
-              <button
-                type="button"
-                data-hand-to={target.name}
-                disabled={busy}
-                className="mt-1 min-h-9 max-w-full break-all rounded-aui bg-aui-fg px-3 text-aui-bg focus-visible:outline-2 focus-visible:outline-aui-accent pointer-coarse:min-h-11"
-                onClick={() => handOff(target.name)}
-              >
-                {words.handOffTo(target.name)}
-              </button>
-            )}
-          </>
+    <div ref={box} className="mt-1 mb-2 flex min-w-0 flex-col items-start gap-1">
+      {/* One polite status, always there: what is being sent, then what went through. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+        <p role="status" className="text-aui-xs text-aui-muted">
+          {done && done.to === coordinator && <span>{words.handedTo(agentShown(done.to))}</span>}
+          {said && <span className="sr-only">{said}</span>}
+        </p>
+        {back && (
+          <button
+            ref={backButton}
+            type="button"
+            data-hand-back={back}
+            aria-label={
+              busy === "back" ? words.handingBackTo(backName) : words.handBackTo(backName)
+            }
+            aria-disabled={busy ? true : undefined}
+            aria-describedby={backProblem ? `${alert}-back` : undefined}
+            onClick={() => {
+              if (!busy) send(back, "back");
+            }}
+            className={`${textAction} ${waiting}`}
+          >
+            <Steady
+              now={busy === "back" ? words.handingBack : words.handBack}
+              other={busy === "back" ? words.handBack : words.handingBack}
+            />
+          </button>
         )}
       </div>
-      {problem && (
-        <p role="alert" className="text-aui-xs text-aui-bad">
-          {problem}
+      {backProblem && (
+        <p id={`${alert}-back`} role="alert" className="text-aui-xs text-aui-bad">
+          {backProblem.text}
         </p>
       )}
-    </details>
+      {asking ? (
+        // biome-ignore lint/a11y/noNoninteractiveElementInteractions: Escape anywhere in the question keeps things as they are
+        <div
+          role="group"
+          aria-labelledby={question}
+          data-handoff-question={asking}
+          className="mt-2 flex w-full min-w-0 flex-col gap-2"
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            // Not the pane's: on a phone the pane is a sheet that Escape would close.
+            e.preventDefault();
+            e.stopPropagation();
+            keep();
+          }}
+        >
+          <p id={question} className="flex min-w-0 items-center gap-2 text-aui-sm text-aui-fg">
+            <AgentMark name={asking} size={18} />
+            <span className="min-w-0 [overflow-wrap:anywhere]">{words.handOffAsk(name)}</span>
+          </p>
+          <p id={consequence} className="text-aui-xs text-aui-muted">
+            {words.handOffWhat}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {(!problem || problem.retry) && (
+              <button
+                ref={handOffButton}
+                type="button"
+                data-hand-to={asking}
+                aria-label={busy === "off" ? words.handingOffTo(name) : words.handOffTo(name)}
+                aria-describedby={`${question} ${consequence}${problem ? ` ${alert}` : ""}`}
+                aria-disabled={busy ? true : undefined}
+                onKeyDown={(e) => {
+                  // A held Enter that picked in the menu repeats here: it does not send.
+                  if (e.key === "Enter" && e.repeat) e.preventDefault();
+                  if (e.key === " ") spaceDown.current = true;
+                }}
+                onKeyUp={(e) => {
+                  // A Space that picked in the menu comes up here: it does not send.
+                  if (e.key === " " && !spaceDown.current) e.preventDefault();
+                  if (e.key === " ") spaceDown.current = false;
+                }}
+                onClick={() => {
+                  if (!busy) send(asking, "off");
+                }}
+                className={`${primary} ${waiting} aria-disabled:hover:bg-primary`}
+              >
+                <Steady
+                  now={busy === "off" ? words.handingOff : words.handOff}
+                  other={busy === "off" ? words.handOff : words.handingOff}
+                />
+              </button>
+            )}
+            <button
+              ref={keepButton}
+              type="button"
+              aria-disabled={busy ? true : undefined}
+              onClick={keep}
+              className={`${button} ${waiting}`}
+            >
+              {defaultCopy.confirm.keep}
+            </button>
+          </div>
+          {problem && (
+            <p id={alert} role="alert" className="text-aui-xs text-aui-bad">
+              {problem.text}
+            </p>
+          )}
+        </div>
+      ) : failed ? (
+        <Empty
+          inline
+          title={words.handOffUnread}
+          action={
+            onRetry && (
+              <button type="button" className={textAction} onClick={onRetry}>
+                {defaultCopy.retry}
+              </button>
+            )
+          }
+        />
+      ) : agents && options.length === 0 ? (
+        <Empty inline title={words.handOffNone} />
+      ) : (
+        <Menu
+          pane
+          label={words.handOffLabel}
+          value=""
+          options={options}
+          shows={words.handOff}
+          filterLabel={words.handOffFilter}
+          disabled={agents === null}
+          onChange={(to) => {
+            setAsking(to);
+            setProblem(undefined);
+            setDone(undefined);
+            setBackProblem(undefined);
+            spaceDown.current = false;
+            focusNext.current = "handOff";
+          }}
+        />
+      )}
+    </div>
   );
 }
 
