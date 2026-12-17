@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.311.3 -->
+## 0.311.3 (2026-12-17)
+
+### Bug Fixes
+
+- **console**: expand mobile composer on focus and clear the phone transcript (#956) ([e39fa6d](https://github.com/urmzd/humagen/commit/e39fa6dd8d065f4278dbbf28b58d159c490c133f))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.311.2...v0.311.3)
+
+
 <!-- sr:release 0.311.2 -->
 ## 0.311.2 (2026-12-17)
 
