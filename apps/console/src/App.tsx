@@ -121,7 +121,12 @@ import { DrawerButton, PhoneBarActions, Sidebar, useEdgeSwipe } from "./Sidebar.
 import { setupLeft } from "./settingsLinks.tsx";
 import { type ShellList, shellLists } from "./shellLists.ts";
 import { globalShortcut } from "./shortcuts.ts";
-import { DRAWER_BELOW, SIDEBAR_KEY, sidebarStartsOpen } from "./sidebarState.ts";
+import {
+  DRAWER_BELOW,
+  SESSION_RAIL_BELOW,
+  SIDEBAR_KEY,
+  sidebarStartsOpen,
+} from "./sidebarState.ts";
 import { syncThemeColor } from "./standalone.ts";
 import { preloadSignOutIntro, SignedOut, TitleCard } from "./TitleCard.tsx";
 import { arrive, FIRST_HOLD_MS, settled } from "./transition.ts";
@@ -507,7 +512,7 @@ function Console({
     });
   const narrow = useMedia(`(max-width: ${DRAWER_BELOW - 1}px)`);
   // Borrow space for the pane without changing the saved sidebar preference.
-  const smallDock = useMedia("(min-width: 1024px) and (max-width: 1103px)");
+  const smallDock = useMedia(`(min-width: 1024px) and (max-width: ${SESSION_RAIL_BELOW - 1}px)`);
   const sessionPane =
     route.page === "conversation" && (route.panel === "details" || route.panel === "workspace");
   const temporaryRail = sessionPane && smallDock;
@@ -515,6 +520,8 @@ function Console({
   useEffect(() => {
     if (!temporaryRail) setRailOpen(false);
   }, [temporaryRail]);
+  // Whether the sidebar is drawn open, which the pane's width is taken from (styles.css).
+  const sidebarOpen = temporaryRail ? railOpen : open;
   const [phoneBar, setPhoneBar] = useState<HTMLDivElement | null>(null);
   const [hubActions, setHubActions] = useState<HTMLDivElement | null>(null);
   const hub = workspaceHub(route);
@@ -972,13 +979,14 @@ function Console({
     <Shared profiles={profileOf} marks={marksHere}>
       <div
         data-session-pane={sessionPane || undefined}
+        data-sidebar={sidebarOpen ? "open" : "rail"}
         className="humagen-shell flex h-full min-h-0 overflow-hidden text-aui-fg"
       >
         <Sidebar
           sessionMode
           changes={sessionNews}
           sessionAlerts={attention.alerts}
-          open={temporaryRail ? railOpen : open}
+          open={sidebarOpen}
           drawer={drawer}
           onToggle={temporaryRail ? () => setRailOpen((was) => !was) : toggle}
           route={route}

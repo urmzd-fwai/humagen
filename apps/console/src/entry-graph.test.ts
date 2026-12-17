@@ -164,8 +164,12 @@ function chain(seen: Map<string, string>, file: string): string {
  * filter, labelled groups, keyboard ring and pane placement (ui.tsx), the
  * platform roles current servers send (workers.ts), and the default's origin
  * and a failed read of a project's agents (completion.ts).
+ * Raised by 4 kB for steady session panes: one pane width for every tab, from
+ * the room the sidebar leaves, and the chevrons at a tab strip's cut edge
+ * (styles.css), and the rail's bound (sidebarState.ts). The chevrons
+ * themselves (StripEdges.tsx) are read with the panes.
  */
-const HOME_SOURCE_BUDGET = 933_000;
+const HOME_SOURCE_BUDGET = 937_000;
 
 // main.tsx reads the console, the update prompt and the API once the branding is in.
 const main = join(src, "main.tsx");

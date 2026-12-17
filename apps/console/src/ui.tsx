@@ -37,7 +37,7 @@ import {
 import type { Run } from "./adapter.ts";
 import { skillRefs } from "./commands.ts";
 import { dollars } from "./format.ts";
-import { moreOf, nudgeInto, revealAt } from "./layout.ts";
+import { EDGE_PX, FADE_PX, moreOf, nudgeInto, revealAt } from "./layout.ts";
 import { href } from "./route.ts";
 
 // Single-line sizing must not override a multiline editor's rows or minimum on touch.
@@ -1214,7 +1214,9 @@ function fit(strip: HTMLElement) {
       strip.style.setProperty("--choice-width", `${r.width}px`);
       strip.dataset.indicator = "";
     }
-    const at = revealAt({ start, end: start + r.width }, viewOf(strip));
+    // A framed strip's ends hold a chevron as well as the fade (StripEdges.tsx).
+    const pad = strip.parentElement?.classList.contains("humagen-strip-frame") ? EDGE_PX : FADE_PX;
+    const at = revealAt({ start, end: start + r.width }, viewOf(strip), pad);
     if (at !== strip.scrollLeft) strip.scrollLeft = at;
   } else delete strip.dataset.indicator;
   mark(strip);

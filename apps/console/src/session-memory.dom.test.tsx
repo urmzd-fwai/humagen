@@ -99,3 +99,30 @@ test("an empty memory says so, and one that cannot be read offers to try again",
     restore();
   }
 });
+
+test("proposals waiting on a decision are listed first, before the kept notes they would hide", async () => {
+  const kept = [1, 2, 3, 4].map((i) => note({ id: `m_${i}`, text: `Kept note ${i}.` }));
+  const { restore } = stubFetch({
+    [`GET ${path}`]: () => ({
+      notes: [
+        ...kept,
+        note({ id: "m_p", text: "Ship on Friday.", status: "pending", source: "consolidated" }),
+      ],
+      can_write: true,
+    }),
+  });
+  try {
+    render(<MemorySection thread="s_1" />);
+    await screen.findByText("Ship on Friday.");
+    const shown = screen.getAllByTestId("memory-note");
+    // Three are shown before Show More: the proposal first, then the kept notes in their order.
+    assert.deepEqual(
+      shown.map((n) => n.getAttribute("data-status")),
+      ["pending", "approved", "approved"],
+    );
+    assert.match(shown[1]?.textContent ?? "", /Kept note 1\./);
+    assert.ok(screen.getByRole("button", { name: words.memoryApprove }));
+  } finally {
+    restore();
+  }
+});

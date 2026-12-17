@@ -132,6 +132,13 @@ test("the Files drawer has one fixed row of sections, no tab per thing opened, a
     ),
   );
   assert.equal(screen.getByRole("tab", { selected: true }).textContent, pane.kind.files);
+  // The strip is the one the pane's width fits (styles.css drops each mark, which is
+  // decoration), framed with the chevrons that mark an edge with tabs past it.
+  const strip = screen.getByRole("tablist", { name: pane.tabs });
+  assert.match(strip.className, /humagen-workspace-strip/);
+  for (const tab of first)
+    assert.equal(tab.querySelector("svg")?.closest("[aria-hidden]") != null, true);
+  assert.equal(strip.parentElement?.querySelectorAll(":scope > [data-strip-edge]").length, 2);
   // There is no + and no close on a section: the drawer is closed once, by its own button.
   assert.equal(screen.queryByRole("button", { name: pane.open }), null);
   assert.equal(screen.queryByRole("button", { name: pane.close(pane.kind.files) }), null);

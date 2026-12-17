@@ -367,6 +367,39 @@ body {
   -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--humagen-strip-fade), #000 calc(100% - var(--humagen-strip-fade)), transparent);
   mask-image: linear-gradient(to right, transparent, #000 var(--humagen-strip-fade), #000 calc(100% - var(--humagen-strip-fade)), transparent);
 }
+/*
+ * A framed strip (StripEdges.tsx) also draws a chevron at each end with more
+ * past it, as a fade over empty space says nothing. Its tabs fade over 1.5rem
+ * and are gone under the 2rem chevron (EDGE_PX in layout.ts).
+ */
+.humagen-strip-frame > .humagen-strip[data-more="end"] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 3.5rem), transparent calc(100% - 2rem));
+  mask-image: linear-gradient(to right, #000 calc(100% - 3.5rem), transparent calc(100% - 2rem));
+}
+.humagen-strip-frame > .humagen-strip[data-more="start"] {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 3.5rem), transparent calc(100% - 2rem));
+  mask-image: linear-gradient(to left, #000 calc(100% - 3.5rem), transparent calc(100% - 2rem));
+}
+.humagen-strip-frame > .humagen-strip[data-more="both"] {
+  -webkit-mask-image: linear-gradient(to right, transparent 2rem, #000 3.5rem, #000 calc(100% - 3.5rem), transparent calc(100% - 2rem));
+  mask-image: linear-gradient(to right, transparent 2rem, #000 3.5rem, #000 calc(100% - 3.5rem), transparent calc(100% - 2rem));
+}
+.humagen-strip-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--aui-muted);
+  cursor: pointer;
+}
+.humagen-strip-edge:hover { color: var(--aui-fg); }
+.humagen-strip-frame:has(> .humagen-strip:is([data-more="start"], [data-more="both"])) > [data-strip-edge="start"],
+.humagen-strip-frame:has(> .humagen-strip:is([data-more="end"], [data-more="both"])) > [data-strip-edge="end"] {
+  display: flex;
+}
 
 /*
  * A stroke is the edge of a surface. Left alone it is the neutral rule. Given
@@ -787,14 +820,40 @@ details[open] > :not(summary) {
   .humagen-shell:has([data-session-switcher="wide"]) .humagen-inspector:not([data-expanded]) .humagen-bench-strip {
     display: none;
   }
+  /*
+   * A session's pane has one width for every tab and the Workspace, so a tab
+   * change moves nothing: two fifths of the room the sidebar leaves, from
+   * 20rem to 44rem, leaving the conversation its floor. The floor keeps the
+   * header 520px wide inside its padding (HEADER_FOLD_PX, SessionViews.tsx),
+   * so it does not fold. Short of room the sidebar gives way first: to its
+   * rail below SESSION_RAIL_BELOW (App.tsx), else down to 15rem.
+   */
   .humagen-shell[data-session-pane] {
-    --conversation-floor: calc(30rem + 0.5rem + 2px);
+    --conversation-floor: 36rem;
+    --session-pane-min: 20rem;
+    --session-sidebar: min(
+      var(--humagen-sidebar-w),
+      33.333vw,
+      max(15rem, 100% - var(--conversation-floor) - var(--session-pane-min) - 1rem)
+    );
+    --session-room: calc(100% - var(--session-sidebar) - 1rem);
+    --session-pane: clamp(
+      var(--session-pane-min),
+      min(var(--session-room) * 0.4, var(--session-room) - var(--conversation-floor)),
+      44rem
+    );
   }
+  .humagen-shell[data-session-pane][data-sidebar="rail"] { --session-sidebar: 3rem; }
   .humagen-shell[data-session-pane] > .humagen-sidebar {
-    max-width: calc(100% - var(--conversation-floor) - 19rem);
+    max-width: max(15rem, 100% - var(--conversation-floor) - var(--session-pane-min) - 1rem);
   }
-  .humagen-shell[data-session-pane] > .humagen-content { min-width: var(--conversation-floor); }
+  .humagen-shell[data-session-pane] > .humagen-content {
+    min-width: min(var(--conversation-floor), var(--session-room) - var(--session-pane-min));
+  }
   .humagen-shell[data-session-pane] > .humagen-inspector-dock { flex-shrink: 1; }
+  .humagen-shell[data-session-pane] > .humagen-inspector-dock:has(> .humagen-inspector[open]:not([data-expanded])) {
+    width: calc(var(--session-pane) + 0.5rem);
+  }
   .humagen-shell[data-session-pane] > .humagen-inspector-dock > .humagen-inspector {
     width: 100%;
     max-width: none;
@@ -810,6 +869,14 @@ details[open] > :not(summary) {
   @container session-pane (width < 23rem) {
     .humagen-bench-strip [role="tab"] { padding-inline: 0.5rem; font-size: 0.875rem; }
     .humagen-bench-strip [role="tab"] > [aria-hidden] { display: none; }
+  }
+  /* The Workspace's five sections fit the pane: their marks go first, then some of their padding. */
+  @container session-pane (width < 33rem) {
+    .humagen-workspace-strip [role="tab"] > [aria-hidden] { display: none; }
+  }
+  @container session-pane (width < 27rem) {
+    .humagen-workspace-strip { gap: 0; }
+    .humagen-workspace-strip [role="tab"] { padding-inline: 0.5rem; }
   }
   @container session-pane (width < 42rem) {
     [data-workspace-split-toggle], [data-slot="workspace-split"] > :nth-child(2) { display: none; }
@@ -1269,22 +1336,14 @@ body {
     [data-layer="composer-placeholder-notice"] { display: none; }
   }
 }
-/* Details can narrow the conversation. */
+/* Size the conversation's gutters against its own width, including when a
+   pane narrows it. */
 [data-docked] { container: conversation / inline-size; }
 @container conversation (width >= 48rem) {
   /* The message column already has 1rem of padding on each side. Keep
      these gutters stable so scrolling never rewraps the transcript. */
   [data-docked] > [role="log"] { padding-inline: 2rem; }
   [data-docked] > [data-layer="composer-dock"] > [data-layer="composer-fade"] { height: 0.5rem; }
-  [data-docked] > div > [data-layer="thread-jump"] {
-    left: auto;
-    /* Stay beside the column (max-w-4xl, 56rem) even on a very wide monitor. */
-    right: max(
-      calc(var(--aui-thread-gutter, 0px) + 0.5rem),
-      calc((100% + var(--aui-thread-gutter, 0px) - 56rem) / 2 - 1.5rem)
-    );
-    translate: none;
-  }
 }
 /* Keyboard focus must clear the floating dock. */
 [data-docked] > [role="log"] {
