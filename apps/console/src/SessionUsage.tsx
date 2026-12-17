@@ -377,6 +377,11 @@ export function SessionUsageButton({
         onClick={() => (open ? close() : setOpen(true))}
         className={`${composerIconControl} min-w-11 px-1.5 text-aui-muted`}
       >
+        <span aria-hidden className="humagen-usage-label hidden text-aui-xs tabular-nums">
+          {shown
+            ? `${shown.what === words.context ? words.context : words.open} ${pct(shown.fraction)}%`
+            : words.open}
+        </span>
         <span
           aria-hidden
           className="humagen-meter-track block w-9 overflow-hidden ring-1 ring-aui-border [--humagen-meter-h:4px]"

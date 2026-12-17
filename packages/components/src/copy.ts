@@ -2298,6 +2298,7 @@ export const defaultCopy = {
       connected: "Connected",
       disconnected: "Not connected",
       noRepos: "No repositories yet",
+      remaining: (tokens: string) => `${tokens} tokens remaining`,
       noContext: "Context usage not reported yet",
       noAgents: "No agents yet",
       noChanges: "No changes yet",

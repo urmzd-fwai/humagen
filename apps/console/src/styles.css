@@ -1225,11 +1225,7 @@ body {
 /* Composer controls adapt to their own column, including beside Details. */
 .humagen-composer-container,
 .humagen-composer-placeholder { container: composer / inline-size; }
-/*
- * The row under the bar: where the session runs on the left, who answers on
- * the right, and the AI notice in the middle. A composer too narrow for the
- * three on one line puts the notice on a line of its own under them.
- */
+/* Wide footers can fit the notice between the controls. */
 .humagen-composer-footer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1257,8 +1253,7 @@ body {
     [data-layer="composer-placeholder-notice"] { display: none; }
   }
 }
-/* Size the jump control's space against the conversation, including when
-   Details narrows it. Keep the scrollbar and keyboard focus ring clear. */
+/* Details can narrow the conversation. */
 [data-docked] { container: conversation / inline-size; }
 @container conversation (width >= 48rem) {
   /* The message column already has 1rem of padding on each side. Keep
@@ -1275,13 +1270,24 @@ body {
     translate: none;
   }
 }
-@container conversation (width < 48rem) {
-  /* Trade the floating dock's end padding for a shorter viewport.
-     The button has 0.5rem of clearance above and below it. */
-  [data-docked] > [data-jump] {
-    margin-bottom: calc(var(--aui-thread-dock-h, 0px) + 3rem);
+/* Keyboard focus must clear the floating dock. */
+[data-docked] > [role="log"] {
+  scroll-padding-bottom: calc(var(--aui-thread-dock-h, 8rem) + 3.5rem);
+}
+@media (pointer: coarse) {
+  [data-layer="composer-above"] > .aui-latest { width: 44px; height: 44px; }
+}
+@media (width < 48rem) {
+  .humagen-composer-footer[data-meter-only] {
+    padding-inline: .375rem;
+    padding-bottom: .5rem;
   }
-  [data-docked] > [data-jump] > .aui-thread-turns { padding-bottom: 0; }
+  .humagen-composer-footer[data-meter-only] [data-layer="usage-meter"] {
+    width: auto;
+    gap: .5rem;
+    padding-inline: .25rem;
+  }
+  .humagen-composer-footer[data-meter-only] .humagen-usage-label { display: inline; }
 }
 
 .humagen-composer-bar { flex-wrap: wrap; }
@@ -1291,11 +1297,8 @@ body {
   color: var(--aui-bg);
 }
 .humagen-composer-submit:hover:not(:disabled) { opacity: 0.85; }
-/* On narrow conversations, keep the whole draft above a stable action row.
-   The field scrolls after six lines. Home and project composers keep their
-   own layout. */
+/* Cap long drafts when a conversation loses height to the keyboard. */
 @container conversation (max-width: 32rem) {
-  /* Leave the transcript readable when the viewport loses height. */
   @media (height < 40rem) {
     .humagen-composer-row { --draft-lines: 4; }
   }
@@ -1304,21 +1307,6 @@ body {
   }
   .humagen-run-label { flex-direction: column; align-items: stretch; gap: 0; }
   .humagen-run-label > :first-child { max-width: 100%; }
-  .humagen-composer-row {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    row-gap: 0;
-  }
-  .humagen-composer-row > .humagen-composer-input {
-    order: -1;
-    flex: 0 0 100%;
-    /* Keep the inset outside the scrollable lines so a long draft
-       does not show half of the preceding line against the border. */
-    margin-block: 0.375rem 0.25rem;
-    padding: 0.125rem 0.5rem;
-    max-height: calc(var(--draft-lines, 6) * 1lh + 0.25rem);
-  }
-  .humagen-composer-row > .humagen-composer-plus { margin-inline-end: auto; }
 }
 /* Phone keyboard open: Safari sets data-keyboard, Chrome shortens the page. */
 @container conversation (max-width: 32rem) {
@@ -1355,12 +1343,34 @@ body {
     [data-retrying] .humagen-run-label > :nth-child(2) { display: none; }
   }
 }
-/* Narrowest phones: the words get their own line (DES-096). */
-@container composer (max-width: 21rem) {
-  .humagen-composer-row { flex-wrap: wrap; }
-  .humagen-composer-row > .humagen-composer-input { order: -1; flex-basis: 100%; }
-  .humagen-composer-row > [data-approval-mode] { margin-inline-start: auto; }
+/* Keep a draft expanded after blur. */
+@container composer (max-width: 32rem) {
+  .humagen-composer { padding: .5rem; }
+  .humagen-composer-row:has(> textarea:is(:focus, :not(:placeholder-shown))) {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .humagen-composer-row > textarea:is(:focus, :not(:placeholder-shown)) {
+    order: -1;
+    flex: 0 0 100%;
+    margin-block: .25rem;
+    padding: .125rem .75rem;
+    max-height: calc(var(--draft-lines, 6) * 1lh + .25rem);
+  }
   .humagen-composer-row > .humagen-composer-plus { margin-inline-end: auto; }
+  .humagen-composer:has(textarea:placeholder-shown:not(:focus)) {
+    border-radius: 2rem;
+    padding: .25rem;
+  }
+  textarea:placeholder-shown:not(:focus) ~ [data-layer=mic] ~ [data-layer=send]:disabled {
+    display: none;
+  }
+  .humagen-composer-row > textarea:placeholder-shown:not(:focus) {
+    max-height: 2.75rem;
+    overflow: hidden;
+    text-align: center;
+  }
 }
 @container composer (max-width: 36rem) {
   .humagen-composer { border-radius: 1rem; }

@@ -10,7 +10,7 @@ import { openPane, paneTabs } from "./pane.ts";
 import { type ConversationView, href } from "./route.ts";
 import { UsageMeter } from "./UsageMeter.tsx";
 import { AgentMark, Problem, SkeletonRows } from "./ui.tsx";
-import { contextFill, contextWords } from "./usage.ts";
+import { contextFill, contextWords, count } from "./usage.ts";
 import { type ConversationSandboxes, workspaceFiles } from "./workspace-files.ts";
 
 const w = defaultCopy.conversation.overviewSections;
@@ -189,7 +189,8 @@ export function ConversationOverview({
       </div>
     );
   if (!data) return <SkeletonRows count={4} />;
-  const fill = contextFill(runs.at(-1)?.usage);
+  const usage = runs.at(-1)?.usage;
+  const fill = usage?.context?.tokens == null ? undefined : contextFill(usage);
   const repos = data.repos;
   const agents = new Map(
     data.runs.map(
@@ -290,7 +291,13 @@ export function ConversationOverview({
           ) : undefined
         }
       >
-        <p className={empty}>{fill ? contextWords(runs.at(-1)?.usage, false) : w.noContext}</p>
+        <div className={empty}>
+          {usage?.context?.model && (
+            <p className="break-words font-medium text-aui-fg">{usage.context.model}</p>
+          )}
+          <p>{usage?.context?.tokens != null ? contextWords(usage, false) : w.noContext}</p>
+          {fill && <p>{w.remaining(count(Math.max(0, fill.limit - fill.used)))}</p>}
+        </div>
       </Section>
       <Section title={w.agents} summary={agents.size || undefined}>
         {agents.size ? (

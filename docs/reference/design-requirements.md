@@ -2089,6 +2089,16 @@ navigation:
 
 ### DES-040: A phone, and an installed app
 
+On phones the empty composer starts on one line. Focusing the field gives
+the draft its own row until it is empty and blurred. The browser session
+check in `scripts/screens/sessions.ts` measures both states.
+The conversation scrolls behind a floating jump button and fade. Showing
+the button keeps the viewport and composer height stable. The lone phone
+meter labels its reading and clears the bottom edge. Details → Context shows
+the last call’s model, used and remaining tokens when reported. Covered by
+`composer-overlay.dom.test.tsx` and `conversation-overview.dom.test.tsx`.
+
+
 Owner request: the console should work well on a phone and behave like an
 installed app.
 

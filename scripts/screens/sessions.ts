@@ -1115,7 +1115,7 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
       path: session,
       act: async (page) => {
         await readySession(page);
-        const controls = page.locator(".humagen-composer-row > button");
+        const controls = page.locator(".humagen-composer-row > button:visible");
         await assertComposerFooterAlignment(page);
         const measure = (buttons: Element[]) => ({
           target: matchMedia("(pointer: coarse)").matches ? 44 : 32,
@@ -1126,22 +1126,31 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
           }),
         });
         const geometry = await controls.evaluateAll(measure);
-        const layout = await composer(page).evaluate((field) => {
-          const row = field.closest(".humagen-composer-row");
-          const pane = row?.closest("[data-docked]");
-          if (!row || !pane) throw new Error("Expected a docked session composer");
-          const box = field.getBoundingClientRect();
-          return {
-            narrow:
-              pane.clientWidth <=
-              32 * parseFloat(getComputedStyle(document.documentElement).fontSize),
-            spare: row.clientWidth - box.width,
-            offsets: [...row.querySelectorAll("button")].map(
-              (b) => b.getBoundingClientRect().top - box.bottom,
-            ),
-          };
-        });
-        if (layout.narrow) {
+        const measureRow = () =>
+          composer(page).evaluate((field) => {
+            const row = field.closest(".humagen-composer-row");
+            const pane = row?.closest("[data-docked]");
+            if (!row || !pane) throw new Error("Expected a docked session composer");
+            const box = field.getBoundingClientRect();
+            return {
+              narrow:
+                pane.clientWidth <=
+                32 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+              spare: row.clientWidth - box.width,
+              offsets: [...row.querySelectorAll("button")]
+                .filter((b) => b.offsetWidth)
+                .map((b) => b.getBoundingClientRect().top - box.bottom),
+            };
+          });
+        const idle = await measureRow();
+        if (idle.narrow) {
+          assert.ok(
+            idle.offsets.every((y) => y < 0),
+            "Idle controls sit beside the field",
+          );
+          await composer(page).focus();
+          const layout = await measureRow();
+          assert.ok(await page.locator(".humagen-composer-submit").isVisible());
           assert.ok(layout.spare <= 1, "The draft takes the full row");
           assert.ok(
             layout.offsets.every((y) => y >= 0),
@@ -1151,6 +1160,8 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
             Math.max(...layout.offsets) - Math.min(...layout.offsets) <= 1,
             "Controls share a row",
           );
+          await composer(page).blur();
+          assert.deepEqual(await measureRow(), idle, "An empty composer collapses on blur");
         }
         for (const selector of ["[data-plus-button]", ".humagen-composer-submit"]) {
           const radius = await page
@@ -1158,7 +1169,7 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
             .evaluate((el) => getComputedStyle(el).borderRadius);
           assert.equal(radius, "50%", "The + and Send controls are circular");
         }
-        assert.ok(geometry.buttons.length >= 3, "Compose and usage controls are visible");
+        assert.ok(geometry.buttons.length >= 2, "Attachment and reply controls are visible");
         for (const { width, height, icon } of geometry.buttons) {
           assert.equal(width, geometry.target, "Composer controls share a target width");
           assert.equal(height, geometry.target, "Composer controls share a target height");

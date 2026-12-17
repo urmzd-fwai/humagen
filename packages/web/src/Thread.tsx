@@ -255,12 +255,12 @@ export const ComposerDock = forwardRef<HTMLDivElement, { children: ReactNode; ab
       >
         <div
           aria-hidden
-          className="absolute inset-x-0 bottom-full h-8 bg-gradient-to-t from-aui-bg to-transparent"
+          className="absolute inset-x-0 bottom-full h-16 bg-linear-to-t from-aui-bg to-transparent"
           data-layer="composer-fade"
         />
         {above && (
           <div
-            className="pointer-events-none flex h-12 items-center justify-center bg-aui-bg"
+            className="pointer-events-none absolute inset-x-0 bottom-full flex h-14 items-center justify-center"
             data-layer="composer-above"
           >
             {above}
