@@ -45,7 +45,7 @@ the Slack app allows the additional user permission before rollout.
 GitHub uses the app's user authorization and needs comment permission.
 
 Humagen encrypts the posting credential separately from tool connections.
-A failed permission check leaves the message in Humagen. Use **Retry delivery**
+A failed permission check leaves the message in Humagen. Use **Retry Delivery**
 after fixing access. The retry sends only the saved text and starts no run.
 If delivery is uncertain, check the original thread. A restart can interrupt
 an in-flight post. Humagen does not automatically replay it.

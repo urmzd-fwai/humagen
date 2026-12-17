@@ -86,7 +86,7 @@ test("credential health starts unverified and reports only the returned check", 
   });
   render(<ConnectionHealth client="slack-one" canCheck />);
   assert.ok(screen.getByText(/Access has not been checked/));
-  fireEvent.click(screen.getByRole("button", { name: "Test access" }));
+  fireEvent.click(screen.getByRole("button", { name: "Test Access" }));
   await screen.findByText(/Access not verified.*Credentials were refused/);
   assert.equal(screen.queryByText(/^Access verified/), null);
 });
