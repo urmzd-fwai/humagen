@@ -106,13 +106,17 @@ export function ConnectedAccounts({
                     <>
                       <button
                         type="button"
-                        className="font-medium text-aui-fg underline underline-offset-2"
+                        className="block min-h-11 max-w-full text-left font-medium text-aui-fg underline underline-offset-2 [overflow-wrap:anywhere] sm:inline-block sm:min-h-8"
                         disabled={busy}
                         onClick={() => onConnect(p, true)}
                       >
                         Allow posting as {login}
                       </button>
-                      {" · "}Send will also post your text in the original {p.name} thread.
+                      <span aria-hidden className="hidden sm:inline">
+                        {" "}
+                        ·{" "}
+                      </span>
+                      Send will also post your text in the original {p.name} thread.
                     </>
                   )}
                 </div>
