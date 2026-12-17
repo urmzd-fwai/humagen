@@ -138,6 +138,12 @@ type guardedTools struct {
 	held []string
 }
 
+// ParkedOffersReplayOnly keeps the recorded approval batch available for
+// replay without accumulating stale definitions in subsequent live requests.
+func (g *guardedTools) ParkedOffersReplayOnly() bool {
+	return g.deferred.ParkedOffersReplayOnly()
+}
+
 // Select implements the SDK's agent.ToolPolicy. A turn whose tool
 // definitions fit within deferToolsAt sends them all, as an unguarded turn
 // does, and never tool_search.
