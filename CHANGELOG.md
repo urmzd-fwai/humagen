@@ -1,5 +1,16 @@
 # Changelog
 
+<!-- sr:release 0.310.2 -->
+## 0.310.2 (2026-12-17)
+
+### Bug Fixes
+
+- **site**: scroll the header with the page and improve reading sizes (#951) ([7b63652](https://github.com/urmzd/humagen/commit/7b63652640ce7d72910ce126f4976c364d06af41))
+- **site**: clarify workspace choices and simplify footer navigation (#947) ([69232a4](https://github.com/urmzd/humagen/commit/69232a4d9cbf829629e0adb2b8817ccfffcc89a3))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.310.1...v0.310.2)
+
+
 <!-- sr:release 0.310.0 -->
 ## 0.310.0 (2026-12-17)
 
