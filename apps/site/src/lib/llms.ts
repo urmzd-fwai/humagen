@@ -35,13 +35,9 @@ export function llmsTxt(): string {
   out.push(`- [Documentation](${docs.href}): guides, architecture and reference`);
   out.push(`- [${help.label}](${help.href}): questions and bug reports`, "");
 
-  out.push(`## ${journey.heading}`, "", demo.title, demo.body, demo.setup, "");
+  out.push(`## ${journey.heading}`, "", demo.title, demo.setup, "");
   for (const chapter of journey.chapters) {
-    out.push(`### ${chapter.title}`, chapter.body, "", chapter.outcome, chapter.caption, "");
-    out.push(
-      chapter.links.map((l) => `[${l.label}](${new URL(l.href, site.url).href})`).join(" · "),
-      "",
-    );
+    out.push(`### ${chapter.title}`, chapter.body, "");
   }
 
   out.push(

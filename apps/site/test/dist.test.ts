@@ -117,36 +117,35 @@ test("the terms page shows the whole of its text, its links and the day it chang
   }
 });
 
-test("the demo and terms link to each section on their own page", () => {
+test("the terms index and both enlargeable demo steps have destinations", () => {
   const home = readFileSync(join(dist, "index.html"), "utf8");
   const legal = readFileSync(join(dist, "terms/index.html"), "utf8");
-  for (const [page, sections] of [
-    [home, journey.chapters],
-    [legal, terms.sections],
-  ] as const) {
-    for (const { id } of sections) {
-      assert.ok(page.includes(`href="#${id}"`), id);
-      assert.ok(page.includes(`id="${id}"`), id);
-    }
+  for (const { id } of terms.sections) {
+    assert.ok(legal.includes(`href="#${id}"`), id);
+    assert.ok(legal.includes(`id="${id}"`), id);
+  }
+  for (const { id } of journey.chapters) {
+    assert.ok(home.includes(`id="${id}-description"`), id);
   }
   assert.equal(home.match(/class="tour-zoom"/g)?.length, journey.chapters.length);
-  assert.ok(home.includes('<dialog class="tour-viewer"'));
+  assert.ok(home.includes('<dialog class="tour-viewer screenshot-viewer"'));
 });
 
-test("the hero opens the recorded demo and leaves documentation in the header", () => {
+test("the intro, headline and builder appear together with a direct video fallback", () => {
   const home = readFileSync(join(dist, "index.html"), "utf8");
   const intro = home.match(/<section id="overview"[\s\S]*?<\/section>/)?.[0] ?? "";
-  assert.doesNotMatch(intro, /mark-intro|intro-seen/);
-  assert.match(intro, /Your work. Your agents. Your rules./);
-  assert.match(home, /custom adapter/);
-  assert.match(home, /Play demo · 0:32/);
-  assert.match(intro, /href="#request">Explore the demo/);
-  assert.equal(intro.match(/<a /g)?.length, 1);
-  assert.match(home, /<header[\s\S]*?>Docs<\/a>/);
-  assert.match(home, /<video [^>]*controls/);
-  assert.doesNotMatch(home, /transcript|Read the conversation|@essayist Write/i);
-  assert.match(home, /href="#result">See the checklist/);
-  assert.match(home, /id="result"/);
+  assert.match(intro, /class="landing-mark"[^>]*><div class="mark-intro"/);
+  assert.ok(intro.includes(site.tagline));
+  assert.match(intro, /Explore the demo\s*<span>0:32/);
+  assert.equal(intro.match(/href="\/demo\/shift-lead.mp4"/g)?.length, 2);
+  assert.match(intro, /<img src="\/demo\/shift-lead.png"/);
+  assert.match(home, /<header[\s\S]*?href="#steps">How it works<[\s\S]*?>Docs<\/a>/);
+  assert.match(home, /id="steps"/);
+  assert.match(
+    home,
+    /<dialog class="tour-viewer demo-player"[\s\S]*?<video controls[\s\S]*?custom adapter/,
+  );
+  assert.doesNotMatch(home, /transcript|@essayist Write|tour-steps/i);
   for (const ext of ["mp4", "png", "gif"]) {
     const path = `demo/shift-lead.${ext}`;
     assert.ok(home.includes(`"/${path}"`));

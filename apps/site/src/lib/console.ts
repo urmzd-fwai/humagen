@@ -20,6 +20,7 @@ import { cn } from "@humagen/renderweb/lib/utils";
 import { buttonVariants } from "@humagen/renderweb/ui/button";
 import { agentInitials } from "@humagen/web/AgentOrb";
 import { HumagenMark } from "@humagen/web/HumagenMark";
+import { MarkIntro } from "@humagen/web/MarkIntro";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -47,6 +48,10 @@ export function icon(name: IconName, size = 16, className = ""): string {
 
 export function mark(size = 23): string {
   return renderToStaticMarkup(createElement(HumagenMark, { size }));
+}
+
+export function markIntro(): string {
+  return renderToStaticMarkup(createElement(MarkIntro));
 }
 
 export { agentInitials };
