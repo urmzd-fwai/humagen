@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.309.0 -->
+## 0.309.0 (2026-12-17)
+
+### Features
+
+- **schedules**: run a person's own Personal-project schedule as them (#948) ([a541672](https://github.com/urmzd/humagen/commit/a541672779a98579b528f7c506f31e2011de6ec5))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.308.0...v0.309.0)
+
+
 <!-- sr:release 0.308.0 -->
 ## 0.308.0 (2026-12-17)
 
