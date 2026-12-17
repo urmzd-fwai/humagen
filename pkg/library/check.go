@@ -3,6 +3,7 @@ package library
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -123,7 +124,9 @@ func (d Definition) texts() []checked {
 
 // Check is the content check of a definition against a project's terms, at
 // most MaxFindings findings: personal data first, then terms, each in the
-// order read. A term is reported once a file, at its first line there.
+// order read. Each distinct term is reported once, at its first location.
+// A term-only check that cannot report every distinct term fails closed;
+// a proposal must never approve on the strength of a truncated term list.
 func Check(ctx context.Context, d Definition, terms []Term) ([]Finding, error) {
 	terms = CleanTerms(terms)
 	detector := privacy.DefaultDetector()
@@ -147,7 +150,7 @@ func Check(ctx context.Context, d Definition, terms []Term) ([]Finding, error) {
 		folded := strings.ToLower(c.text)
 		for _, t := range terms {
 			if at := wordAt(folded, Fold(t.Word)); at >= 0 {
-				if key := FindingTerm + "\x00" + Fold(t.Word) + "\x00" + c.file; !seen[key] {
+				if key := FindingTerm + "\x00" + Fold(t.Word); !seen[key] {
 					seen[key] = true
 					found = append(found, Finding{Kind: FindingTerm, Label: t.Label, Word: t.Word, File: c.file, Line: lineAt(folded, at)})
 				}
@@ -156,6 +159,11 @@ func Check(ctx context.Context, d Definition, terms []Term) ([]Finding, error) {
 	}
 	out := append(personal, found...)
 	if len(out) > MaxFindings {
+		if len(personal) == 0 {
+			return nil, fmt.Errorf("%w: the skill names more than %d distinct project terms; edit it before proposing", ErrConflict, MaxFindings)
+		}
+		// Personal findings already refuse any proposal, independently of
+		// term allowances, so truncating their report cannot permit sharing.
 		out = out[:MaxFindings]
 	}
 	if out == nil {

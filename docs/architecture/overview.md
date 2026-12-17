@@ -934,7 +934,9 @@ Admission and spend are counted in the shared store on Postgres (see [Storage](#
   secrets, with the detector memory notes pass, which refuses the proposal,
   and for the project's words (name, title, customer, channels but
   `general` and template channels, members, linked repositories), which
-  wait for a reviewer to allow each. A proposal in the skill library keeps
+  wait for a reviewer to allow each. The check reports a distinct term at
+  its first location, and refuses a term-only check with more than 50
+  distinct findings instead of allowing partial review. A proposal in the skill library keeps
   the evidence (test, uses, ratings of the last 50 runs, sessions) and the
   findings; a project holds 3 open, a workspace 50, a skill one, and a
   decided one is kept 90 days. `GET /api/v1/library/proposals` and

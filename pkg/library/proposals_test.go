@@ -354,3 +354,39 @@ func TestTheCheckFindsPersonalDataAndWholeProjectWords(t *testing.T) {
 		t.Fatalf("package findings = %+v", got)
 	}
 }
+
+func TestRepeatedTermsCannotHideALaterFinding(t *testing.T) {
+	d := Definition{Skill: projects.Skill{Name: "brief", Description: "A summary"}}
+	for i := range MaxFindings + 10 {
+		d.Files = append(d.Files, File{Path: fmt.Sprintf("references/%03d.md", i), Data: []byte("Field")})
+	}
+	d.Files = append(d.Files, File{Path: "references/last.md", Data: []byte("Globex")})
+	findings, err := Check(t.Context(), d, []Term{{Word: "Field", Label: TermProject}, {Word: "Globex", Label: TermCustomer}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 2 || findings[0].Word != "Field" || findings[1].Word != "Globex" || findings[1].File != "references/last.md" {
+		t.Fatalf("findings = %+v", findings)
+	}
+	if findings[0].Blocks([]string{"field"}) || !findings[1].Blocks([]string{"field"}) {
+		t.Fatal("allowing the repeated term must not allow the later term")
+	}
+}
+
+func TestTooManyDistinctTermsFailClosed(t *testing.T) {
+	d := Definition{Skill: projects.Skill{Name: "brief", Description: "A summary"}}
+	terms := []Term{}
+	for i := range MaxFindings + 1 {
+		word := fmt.Sprintf("project-word-%03d", i)
+		terms = append(terms, Term{Word: word, Label: TermRepository})
+		d.Instructions += word + "\n"
+	}
+	if got, err := Check(t.Context(), d, terms[:MaxFindings]); len(got) != MaxFindings || err != nil {
+		t.Fatalf("at the cap got %d findings, %v", len(got), err)
+	}
+	// The last word was not a term in the exact-cap case above.
+	// Adding that term now must refuse incomplete review.
+	if _, err := Check(t.Context(), d, terms); !errors.Is(err, ErrConflict) {
+		t.Fatalf("truncated authorization should fail closed: %v", err)
+	}
+}

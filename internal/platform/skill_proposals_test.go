@@ -2,6 +2,7 @@ package platform_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -197,6 +198,47 @@ func TestAProjectTermBlocksUntilAllowed(t *testing.T) {
 	})
 	if allowed < 0 {
 		t.Fatalf("the allowance was not audited: %+v", rows)
+	}
+}
+
+func TestARepeatedTermCannotHideTheCustomersNameInAProposal(t *testing.T) {
+	p := start(t, call.Limits{})
+	shareField(t, p, "Globex")
+	d := library.Definition{Skill: projects.Skill{Name: "launch-plan"}, Tools: []string{}, Files: []library.File{
+		{Path: "SKILL.md", Data: []byte("---\nname: launch-plan\ndescription: Plan a product launch\n---\nList the launch steps.")},
+	}}
+	for i := range library.MaxFindings + 10 {
+		d.Files = append(d.Files, library.File{Path: fmt.Sprintf("references/%03d.md", i), Data: []byte("Field")})
+	}
+	d.Files = append(d.Files, library.File{Path: "references/last.md", Data: []byte("Globex")})
+	r, err := p.DraftSkill(shareAda, library.Scope{Kind: "project", Project: "Field"}, d, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	test, err := p.TestSkill(t.Context(), shareAda, r.ID, r.Version, "lead", "Field", "Plan the launch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	await(t, p, test.ID, runs.Completed)
+	if r, err = p.PublishSkill(shareAda, r.ID, r.Version); err != nil {
+		t.Fatal(err)
+	}
+	proposal, err := p.ProposeSkill(t.Context(), shareAda, r.ID, r.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(proposal.Findings, func(f library.Finding) bool { return f.Word == "Globex" && f.File == "references/last.md" }) {
+		t.Fatalf("missing last term: %+v", proposal.Findings)
+	}
+	if _, err := p.ApproveProposal(t.Context(), shareRoot, proposal.ID, []string{"Field"}); !errors.Is(err, library.ErrConflict) || !strings.Contains(err.Error(), "Globex") {
+		t.Fatalf("approval with only the repeated term: %v", err)
+	}
+	if history, err := p.SkillLibrary.History(tenant, library.Scope{Kind: "workspace"}, d.Name); err != nil || len(history) != 0 {
+		t.Fatalf("refused approval created a workspace draft: %+v, %v", history, err)
+	}
+	approved, err := p.ApproveProposal(t.Context(), shareRoot, proposal.ID, []string{"Field", "Globex"})
+	if err != nil || approved.Draft == nil {
+		t.Fatalf("explicitly reviewed terms did not approve: %+v, %v", approved, err)
 	}
 }
 
