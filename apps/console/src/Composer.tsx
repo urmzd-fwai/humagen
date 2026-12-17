@@ -1275,7 +1275,7 @@ export function Composer({
             aria-activedescendant={
               tags && open && current >= 0 ? `composer-tag-${current}` : undefined
             }
-            className={`humagen-composer-input relative overflow-y-auto max-h-[200px] min-h-9 pointer-coarse:min-h-11 min-w-0 flex-1 resize-none self-center bg-transparent px-1 py-1.5 text-aui-base leading-6 text-aui-fg outline-none placeholder:text-aui-muted pointer-coarse:py-2.5${held ? " opacity-60" : ""}`}
+            className={`humagen-composer-input relative overflow-y-auto max-h-[200px] min-h-9 pointer-coarse:min-h-11 min-w-0 flex-1 resize-none self-center bg-transparent px-1 py-1.5 text-base leading-6 text-aui-fg outline-none placeholder:text-aui-muted pointer-coarse:py-2.5${held ? " opacity-60" : ""}`}
           />
           {inputEnd}
           {onLiveVoice && (

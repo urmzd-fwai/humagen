@@ -3,8 +3,8 @@ import type { Page } from "playwright-core";
 
 /**
  * Stress the real shell with long content, then wheel each column separately.
- * The sessions scroll between the places (New, Search and the destinations),
- * which stay in view under the header, and the account row.
+ * New, Search and the destinations scroll with the sessions between the
+ * header and the account row.
  */
 export async function sidebarScroll(page: Page): Promise<void> {
   const phone = (page.viewportSize()?.width ?? 0) < 768;
@@ -64,7 +64,7 @@ export async function sidebarScroll(page: Page): Promise<void> {
     0,
     "sidebar scroll leaves content still",
   );
-  assert.equal(await startTop(), initialTop, "the places stay in view while the sessions scroll");
+  assert.ok((await startTop()) < initialTop, "the destinations scroll with the sessions");
   assert.deepEqual(await geometry(), initial, "header and account stay fixed");
   await list.evaluate((element) => {
     element.scrollTop = element.scrollHeight;

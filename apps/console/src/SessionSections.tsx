@@ -1169,7 +1169,7 @@ export function SessionSections({
   const facts = usePulls(pulls);
   return (
     <>
-      <div className="@container">
+      <div className="@container humagen-details">
         <div className="grid min-w-0 gap-4 @min-[42rem]:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-3">
             <div className="flex flex-col border-b border-aui-border pb-1">

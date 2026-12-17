@@ -589,18 +589,26 @@ details[open] > :not(summary) {
 .humagen-sidebar-reveal {
   animation: humagen-fade var(--humagen-dur) var(--humagen-ease-out) 60ms backwards;
 }
-/* A section's sticky label. The drawer on a phone is glass over the dimmed page, so there the label is glass too. */
-.humagen-sidebar-label {
-  background: var(--humagen-plane);
+/* Keep the larger reading scale local to navigation, Details and conversation prose. */
+:where(.humagen-sidebar, .humagen-details) :where(.text-aui-sm) {
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
 }
+:where(.humagen-sidebar, .humagen-details) :where(.text-aui-xs) {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.humagen-sidebar .text-aui-base {
+  font-size: 1rem;
+}
+[role="log"] {
+  --aui-prose-size: 1rem;
+  --aui-prose-leading: 1.5;
+}
+
 @media (max-width: 47.99rem) {
   .humagen-sidebar-scrim {
     animation: humagen-fade var(--aui-dur-overlay) var(--aui-ease-overlay) backwards;
-  }
-  .humagen-sidebar-label {
-    background: var(--aui-chrome-bg);
-    -webkit-backdrop-filter: blur(var(--aui-chrome-blur)) saturate(var(--aui-chrome-saturate));
-    backdrop-filter: blur(var(--aui-chrome-blur)) saturate(var(--aui-chrome-saturate));
   }
   .humagen-sidebar {
     animation: humagen-drawer-left var(--aui-dur-overlay) var(--aui-ease-overlay) backwards;
