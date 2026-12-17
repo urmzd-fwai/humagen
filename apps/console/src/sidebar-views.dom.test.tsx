@@ -162,7 +162,7 @@ test("Recent lists sessions newest first with their source, time, and compact st
   assert.match(answered.querySelector("[data-standing]")?.className ?? "", /font-semibold/);
   assert.equal(answered.querySelector("[data-state]"), null);
   const quiet = list.getByRole("link", { name: /^Quiet/ });
-  assert.match(quiet.querySelector("[data-row-age]")?.textContent ?? "", /ago\s*Web \/ Console$/);
+  assert.match(quiet.querySelector("[data-row-age]")?.textContent ?? "", /ago\s*Console$/);
   assert.equal(quiet.querySelector("[data-state]"), null);
   assert.equal(quiet.querySelector("[data-dot]"), null);
   // Recent needs no count beside its name.
@@ -201,7 +201,7 @@ test("a row's second line says how long ago it moved and where it started, in wo
     [/^Review PR 482/, "github", "GitHub", "From GitHub"],
     [/^Weekly digest/, "scheduled", "Schedule", "From a schedule"],
     [/^Standing goal/, "assignment", "Assignment", "From an assignment"],
-    [/^Launch plan/, "console", "Web / Console", "Started in the web console"],
+    [/^Launch plan/, "console", "Console", "Started in the console"],
   ];
   for (const [name, source, short, words] of expected) {
     const row = await list.findByRole("link", { name });

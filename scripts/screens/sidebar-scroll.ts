@@ -83,6 +83,16 @@ export async function sidebarScroll(page: Page): Promise<void> {
     "sidebar boundary does not scroll content",
   );
   assert.equal(await page.evaluate(() => window.scrollY), 0, "document stays still");
+  // At the scroll boundary the final row must be wholly above the account
+  // controls, not just partly visible behind the bottom edge of the list.
+  const lastRow = list.getByText("Older conversation 80", { exact: true });
+  const [lastBox, listBox] = await Promise.all([lastRow.boundingBox(), list.boundingBox()]);
+  assert.ok(lastBox && listBox, "the last row and scroll pane are drawn");
+  assert.ok(lastBox.y >= listBox.y, "the last row's top is visible");
+  assert.ok(
+    lastBox.y + lastBox.height <= listBox.y + listBox.height + 0.5,
+    "the last row clears the account controls",
+  );
   const listTop = await list.evaluate((element) => element.scrollTop);
   if (phone) await page.getByRole("button", { name: "Close sidebar", exact: true }).click();
   await content.hover();

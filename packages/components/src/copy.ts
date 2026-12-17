@@ -4502,7 +4502,7 @@ export const defaultCopy = {
     },
     /** Where a session started, said by its row's leading mark and to a screen reader. */
     sources: {
-      console: "Started in the web console",
+      console: "Started in the console",
       slack: "From a Slack thread",
       slack_dm: "From a Slack DM",
       github: "From GitHub",
@@ -4511,7 +4511,7 @@ export const defaultCopy = {
     },
     /** Where a session started, short, on the row's second line beside its time. */
     sourceShort: {
-      console: "Web / Console",
+      console: "Console",
       slack: "Slack",
       slack_dm: "Slack DM",
       github: "GitHub",

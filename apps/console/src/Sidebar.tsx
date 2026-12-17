@@ -1528,7 +1528,7 @@ export function Sidebar({
           <nav
             aria-label="Sections"
             data-sidebar-start
-            className={`flex shrink-0 flex-col gap-1 pb-2 ${open ? "px-2" : "items-center"}`}
+            className={`flex shrink-0 flex-col gap-1 pb-2 max-md:gap-0 ${open ? "px-2" : "items-center"}`}
           >
             {can("runs:write") && (
               <Item
@@ -1576,7 +1576,7 @@ export function Sidebar({
           {open && view !== "archived" && participatedRows.length > 0 && (
             <section
               aria-label={defaultCopy.sidebar.participated}
-              className="humagen-sidebar-reveal flex shrink-0 flex-col pt-4 first:pt-1"
+              className="humagen-sidebar-reveal flex shrink-0 flex-col pt-4 first:pt-1 max-md:pt-2"
             >
               <Label fold={participatedFold} count={participatedRows.length}>
                 {defaultCopy.sidebar.participated}
@@ -1590,7 +1590,7 @@ export function Sidebar({
           {open && (pinnedRows.length > 0 || readableProjectPins.length > 0) && (
             <section
               aria-label="Pinned"
-              className="humagen-sidebar-reveal flex shrink-0 flex-col pt-4 first:pt-1"
+              className="humagen-sidebar-reveal flex shrink-0 flex-col pt-4 first:pt-1 max-md:pt-2"
             >
               <Label fold={pinnedFold} count={pinnedRows.length + readableProjectPins.length}>
                 {defaultCopy.sidebar.pinned}
@@ -1640,7 +1640,7 @@ export function Sidebar({
             <section
               aria-label="Sessions"
               data-view={view}
-              className="humagen-sidebar-reveal flex shrink-0 flex-col pt-4 first:pt-1"
+              className="humagen-sidebar-reveal flex shrink-0 flex-col pt-4 first:pt-1 max-md:pt-2"
             >
               {/* The label stays in reach while the list scrolls under it. */}
               <Label
