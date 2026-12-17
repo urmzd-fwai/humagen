@@ -370,6 +370,7 @@ export function SessionHandoff({
         </p>
       )}
       {asking ? (
+        // biome-ignore lint/a11y/useSemanticElements: a fieldset would restyle the question; the group names it
         // biome-ignore lint/a11y/noNoninteractiveElementInteractions: Escape anywhere in the question keeps things as they are
         <div
           role="group"
