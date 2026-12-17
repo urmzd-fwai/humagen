@@ -950,12 +950,14 @@ export function MemorySection({ thread }: { thread: string | undefined }) {
     if (!note) return;
     if (await change(() => sessionMemory.keep(thread, { text: note }))) setText("");
   };
-  // Proposals wait on a decision, so they come first, where Show More cannot
-  // hide them; each group keeps the order the server gave.
+  // Proposals wait on a decision, so they come first and every one is shown:
+  // Show More folds only kept notes, past the first three rows. Each group
+  // keeps the order the server gave.
   const notes = [...(memory?.notes ?? [])].sort(
     (a, b) => Number(b.status === "pending") - Number(a.status === "pending"),
   );
   const kept = notes.filter((n) => n.status === "approved").length;
+  const proposed = notes.filter((n) => n.status === "pending").length;
   return (
     <Section label={words.memory} testId="memory">
       <li className="px-2.5 pb-1 text-aui-xs text-aui-muted">
@@ -979,7 +981,7 @@ export function MemorySection({ thread }: { thread: string | undefined }) {
               {words.memoryEmpty}
             </li>
           )}
-          <ShowMoreList items={notes} shown={3}>
+          <ShowMoreList items={notes} shown={Math.max(3, proposed)}>
             {(n) => (
               <li
                 key={n.id}
