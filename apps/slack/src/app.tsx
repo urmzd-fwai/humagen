@@ -1023,7 +1023,7 @@ export class App {
   }
 
   private async onEvent(event: SlackEvent): Promise<void> {
-    if (!event) return;
+    if (!event || event.metadata?.event_type === "humagen_console_reply") return;
     if (event.type === "reaction_added") return this.onReaction(event);
     if (event.type === "app_home_opened") {
       if (event.tab === "home" && event.user) await this.publishHome(event.user);
@@ -4180,6 +4180,7 @@ function teamOf(type: string, p: Record<string, unknown>): string | undefined {
 }
 
 interface SlackEvent {
+  metadata?: { event_type?: string };
   reaction?: string;
   event_ts?: string;
   item?: { type?: string; channel?: string; ts?: string };

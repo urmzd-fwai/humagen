@@ -1457,6 +1457,7 @@ paths:
       x-permission: "runs:read"
       x-readonly: true
       parameters:
+        - {name: delivery, in: query, description: Check my background delivery by message ID., schema: {type: string}}
         - {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
         - {"name": "since", "in": "query", "required": false, "description": "Opaque cursor for changed messages, ordered by update time. While more is true, request the returned cursor to continue. Cannot be combined with before or around.", "schema": {"type": "string"}}
         - {"name": "before", "in": "query", "required": false, "description": "The `next` cursor of the previous page.", "schema": {"type": "string"}}
@@ -18608,7 +18609,7 @@ components:
         refused: {type: array, items: {$ref: "#/components/schemas/ThreadMention"}}
         rule: {type: string}
         reason: {type: string}
-        origin_delivery: {type: string, enum: [sent, blocked, unconfirmed]}
+        origin_delivery: {type: string, enum: [pending, sent, blocked, unconfirmed, connect]}
         public_reply: {type: string, description: "A tool-free reply for the public Slack thread. No session or run was created."}
         repeated: {type: boolean, description: The message was already posted; nothing started again.}
     ThreadSurface:
@@ -25298,6 +25299,7 @@ components:
       additionalProperties: false
       required: [destination, text, key]
       properties:
+        retry: {type: string, description: Retry a known unsent message by ID without starting a turn.}
         destination: {$ref: "#/components/schemas/ThreadSurface"}
         text: {type: string, minLength: 1, maxLength: 8000}
         key: {type: string, minLength: 1, maxLength: 128}
@@ -25497,6 +25499,7 @@ components:
         - "cursor"
         - "thread"
       properties:
+        delivery: {type: string, enum: [pending, sent, blocked, unconfirmed, connect]}
         posted:
           $ref: "#/components/schemas/SessionPosted"
           description: What the message just posted did, on POST /api/v1/sessions with a surface and on POST /api/v1/sessions/{id}/messages.
@@ -25969,6 +25972,7 @@ components:
       - connected
       - scope
       properties:
+        posting: {type: boolean, description: Separate personal posting consent is active.}
         credentials:
           type: array
           items:
@@ -26072,6 +26076,7 @@ components:
       type: object
       additionalProperties: false
       properties:
+        posting: {type: boolean, description: Authorize posting for an already linked account.}
         label:
           type: string
           pattern: "^[a-z][a-z0-9-]{0,31}$"

@@ -424,7 +424,9 @@ type Config struct {
 
 // Platform is the assembled system.
 type Platform struct {
-	slackRelays sync.Map
+	relayReceipts *state.Table[relayReceipt]
+	relayWork     sync.WaitGroup
+	relaySlots    chan struct{}
 	// liveOpen counts each workspace's live voice conversations open in
 	// this process (voice_live.go).
 	liveOpen liveCount

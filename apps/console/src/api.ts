@@ -2740,7 +2740,7 @@ export type ThreadRule =
 
 /** What posting a message did. */
 export interface ThreadPosted {
-  originDelivery?: "sent" | "unconfirmed" | "blocked";
+  originDelivery?: AgentSession["delivery"];
   thread: Thread;
   message: ThreadMessage;
   runs: Run[];

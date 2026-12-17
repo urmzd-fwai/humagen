@@ -250,6 +250,19 @@ func (c *Connector) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxOpenedBody+1))
 	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), r.Body))
 	if err == nil && len(body) <= maxOpenedBody {
+		if bytes.Contains(body, []byte("humagen_console_reply")) && c.cfg.Verifier != nil && c.cfg.Verifier.Verify(r.Header, body) == nil {
+			var env struct {
+				Event struct {
+					Metadata struct {
+						Type string `json:"event_type"`
+					}
+				}
+			}
+			if json.Unmarshal(body, &env) == nil && env.Event.Metadata.Type == "humagen_console_reply" {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+		}
 		who, ok, unread := c.asks(r, body)
 		if unread != nil {
 			// A verified delivery whose sender cannot be read is

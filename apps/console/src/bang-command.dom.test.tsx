@@ -326,7 +326,7 @@ test("a command's block folds long output, says when output was cut, and says ho
 });
 
 for (const kind of ["github", "slack"]) {
-  test(`normal Send shows the ${kind} destination and mirrors only the typed text`, async () => {
+  test(`normal Send keeps a quiet composer for the ${kind} destination and mirrors only the typed text`, async () => {
     const surface = {
       client: "app",
       channel: kind === "github" ? "sample/project" : "C0123",
@@ -349,11 +349,7 @@ for (const kind of ["github", "slack"]) {
       },
     );
     fireEvent.change(box(), { target: { value: "cover the shift" } });
-    const notice = await screen.findByTestId("relay-notice");
-    assert.match(
-      notice.textContent ?? "",
-      kind === "github" ? /sample\/project PR #42/ : /Slack · C0123/,
-    );
+    assert.equal(screen.queryByTestId("relay-notice"), null);
     assert.equal(posts().length, 0);
     fireEvent.change(box(), { target: { value: "!pwd" } });
     assert.equal(screen.queryByTestId("relay-notice"), null);
@@ -367,6 +363,6 @@ for (const kind of ["github", "slack"]) {
     assert.deepEqual(body.relay.destination, surface);
     assert.equal(body.relay.text, "cover the shift");
     assert.ok(body.relay.key);
-    await screen.findByText("Humagen posted for you in");
+    assert.equal(screen.queryByTestId("relay-notice"), null);
   });
 }

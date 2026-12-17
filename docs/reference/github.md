@@ -248,8 +248,8 @@ personal memory proposal, since anyone may have written on the pull request.
 
 **Agents it calls.** An agent the mention's run calls belongs to the same
 session and acts on GitHub as the mention's run does. An agent run started from the console
-stays private. When the composer shows GitHub, [Send](connections.md#sending-from-a-linked-conversation)
-also asks the app to post the person's text as a comment on the issue or
+stays private. With personal posting enabled, [Send](connections.md#sending-from-a-linked-conversation)
+also posts the person's text under their GitHub identity as a comment on the issue or
 pull request. The comment goes in the main conversation.
 
 **Two clients on one repository.** The client that answered first holds the

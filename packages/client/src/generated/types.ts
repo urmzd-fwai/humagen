@@ -3087,7 +3087,7 @@ export interface SessionPosted {
   refused: ThreadMention[];
   rule: string;
   reason?: string;
-  origin_delivery?: "sent" | "blocked" | "unconfirmed";
+  origin_delivery?: "pending" | "sent" | "blocked" | "unconfirmed" | "connect";
   /** A tool-free reply for the public Slack thread. No session or run was created. */
   public_reply?: string;
   /** The message was already posted; nothing started again. */
@@ -7541,6 +7541,8 @@ export interface SideThreadInput {
 
 /** Mirror only the typed text to the root destination shown by the console. */
 export interface ConsoleRelay {
+  /** Retry a known unsent message by ID without starting a turn. */
+  retry?: string;
   destination: ThreadSurface;
   text: string;
   key: string;
@@ -7630,6 +7632,7 @@ export interface SessionLink {
 }
 
 export interface AgentSession {
+  delivery?: "pending" | "sent" | "blocked" | "unconfirmed" | "connect";
   posted?: SessionPosted;
   /** More changed messages remain after cursor; continue with since until false. */
   more?: boolean;
@@ -7839,6 +7842,8 @@ export interface ConnectionDetail {
 }
 
 export interface ConnectionPreset {
+  /** Separate personal posting consent is active. */
+  posting?: boolean;
   credentials?: PersonalOAuthCredential[];
   id: string;
   name: string;
@@ -7890,6 +7895,8 @@ export interface PersonalOAuthCredential {
 }
 
 export interface ConnectionAuthorizationInput {
+  /** Authorize posting for an already linked account. */
+  posting?: boolean;
   /** Optional local nickname for a personal MCP credential. */
   label?: string;
   endpoint?: string;

@@ -326,7 +326,38 @@ function RoomComposer({
   ) => Promise<ThreadPosted>;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
-  const [shared, setShared] = useState<string>();
+  type Copy = { destination: NonNullable<Thread["surface"]>; text: string; key: string };
+  type Failure = { room: string; mid: string; copy: Copy; status: string };
+  const [failures, setFailures] = useState<Failure[]>([]);
+  const track = async (room: string, mid: string, copy: Copy, initial?: string, retry = false) => {
+    const path = "/api/v1/sessions/" + encodeURIComponent(room);
+    let status = initial;
+    try {
+      if (retry)
+        status = (
+          await call<{ delivery?: string }>("POST", path + "/messages", {
+            text: copy.text,
+            relay: { ...copy, retry: mid },
+          })
+        ).delivery;
+      for (let i = 0; status === "pending" && i < 8; i++) {
+        await new Promise((resolve) => setTimeout(resolve, Math.min(400 * 2 ** i, 4000)));
+        status = (
+          await call<{ delivery?: string }>(
+            "GET",
+            path + "?summary=true&delivery=" + encodeURIComponent(mid),
+          )
+        ).delivery;
+      }
+    } catch {
+      status = "unconfirmed";
+    }
+    setFailures((previous) => {
+      const next = previous.filter((f) => f.room !== room || f.mid !== mid);
+      if (status !== "sent") next.push({ room, mid, copy, status: status ?? "unconfirmed" });
+      return next;
+    });
+  };
   const [waiting, setWaiting] = useState<string[]>([]);
   const waitingNow = useRef<string[]>([]);
   // What is typed so far, for the room it leaves what the person did by hand.
@@ -344,7 +375,7 @@ function RoomComposer({
   const queue = useQueue({
     onStart: (m) => {
       setProblem(null);
-      setShared(undefined);
+
       // A "!" message runs its command and starts no run. Where none may
       // run, it is not sent to the agent: it waits in the box, saying why.
       const command = commands !== undefined && bangCommand(m.text) !== null;
@@ -367,14 +398,8 @@ function RoomComposer({
           : post(m.text)
       )
         .then((p) => {
-          if (mirror && p.originDelivery === "sent") setShared(thread);
-          const delivery =
-            !mirror || p.originDelivery === "sent"
-              ? ""
-              : p.originDelivery === "blocked"
-                ? "Saved here only. Humagen cannot post to this destination."
-                : "Saved here. Check the original thread before sending again. Delivery was not confirmed.";
-          setProblem([delivery, postedLine(p)].filter(Boolean).join(" ") || null);
+          if (mirror && thread) void track(thread, p.message.id, mirror, p.originDelivery);
+          setProblem(postedLine(p) || null);
           const ids = p.runs.filter((run) => isWorking(run.status)).map((run) => run.id);
           waitingNow.current = ids;
           setWaiting(ids);
@@ -422,24 +447,40 @@ function RoomComposer({
     <div className="flex flex-col gap-2">
       <Problem message={problem ?? session.problem} />
       {thread && <HumanActivityList conversation={thread} draft={draft} />}
-      {relay && !(commands !== undefined && bangCommand(draft) !== null) && (
-        <p
-          className="px-2 text-aui-sm text-aui-muted [overflow-wrap:anywhere]"
-          data-testid="relay-notice"
-        >
-          <span role="status">
-            {shared === thread && !draft ? "Humagen posted for you in" : "Humagen posts for you in"}
-          </span>{" "}
-          <a
-            href={relay.url}
-            target="_blank"
-            rel="noreferrer"
-            className="font-medium text-aui-fg underline underline-offset-2"
-          >
-            {relay.label}
-          </a>
-        </p>
-      )}
+      {relay &&
+        failures
+          .filter((f) => f.room === thread)
+          .map((f) => (
+            <p
+              key={f.mid}
+              role="status"
+              className="px-2 text-aui-sm text-aui-muted [overflow-wrap:anywhere]"
+            >
+              {f.status === "connect"
+                ? "Saved here. Allow posting in Connected accounts to share in "
+                : f.status === "blocked"
+                  ? "Saved here only. Check access to "
+                  : "Delivery uncertain. Check "}
+              <a className="underline" href={relay.url} target="_blank" rel="noreferrer">
+                {relay.label}
+              </a>
+              {(f.status === "blocked" || f.status === "connect") && (
+                <>
+                  {" · "}
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => {
+                      setFailures((old) => old.filter((x) => x !== f));
+                      void track(f.room, f.mid, f.copy, undefined, true);
+                    }}
+                  >
+                    Retry delivery
+                  </button>
+                </>
+              )}
+            </p>
+          ))}
       <Composer
         hasMessages={hasMessages}
         placeholder={placeholder}
@@ -506,7 +547,7 @@ function MessageView({
   focused,
   mine = false,
   continued = false,
-  fromWeb = false,
+  origin,
   refs,
   actions,
 }: {
@@ -514,8 +555,7 @@ function MessageView({
   focused: boolean;
   /** Its references, as chips under it: the root message's origin. */
   refs?: ReactNode;
-  /** Posted from the console in a session that started in Slack or GitHub, so the record says it did not come from there. */
-  fromWeb?: boolean;
+  origin?: "slack" | "github";
   /** Posted by the reader. */
   mine?: boolean;
   /** Follows a message from the same person. */
@@ -579,8 +619,7 @@ function MessageView({
   ) : null;
   const notes = (
     <>
-      {m.surface_id && <span>{words.fromSlack}</span>}
-      {fromWeb && <span>{defaultCopy.trace.postedFromWeb}</span>}
+      {origin && <span>{origin === "slack" ? words.fromSlack : "From GitHub"}</span>}
       {m.answers && <span>{words.answered}</span>}
       {followup && <span data-followup={m.followup?.outcome}>{followup}</span>}
       {unanswered && <span data-unanswered="">{unanswered}</span>}
@@ -1846,7 +1885,13 @@ export function ThreadRoom({
                             mine={t.message.by === me || (!!handle && t.message.by === handle)}
                             continued={turns[i - 1]?.message?.by === t.message.by}
                             focused={focus === t.message.id}
-                            fromWeb={place?.kind !== "console" && t.message.via === "console"}
+                            origin={
+                              t.message.via !== "console" &&
+                              t.message.via === th.surface?.client &&
+                              (place?.kind === "github" || place?.kind === "slack")
+                                ? place.kind
+                                : undefined
+                            }
                             actions={
                               <MessageReactions
                                 id={t.message.id}

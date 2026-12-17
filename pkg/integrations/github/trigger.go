@@ -86,7 +86,7 @@ type personText struct {
 // there continues it, whatever it mentions. Everything else, review requests
 // and automations among them, is the transport's as before.
 func (c *Connector) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if len(c.cfg.Triggers) == 0 || r.Method != http.MethodPost || r.Body == nil {
+	if (len(c.cfg.Triggers) == 0 && c.cfg.AppID == 0) || r.Method != http.MethodPost || r.Body == nil {
 		c.Connector.ServeHTTP(w, r)
 		return
 	}
@@ -98,6 +98,21 @@ func (c *Connector) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := r.Header.Get(transport.HeaderEvent)
+	if kind == "issue_comment" && c.cfg.AppID > 0 {
+		var delivery struct {
+			Comment struct {
+				App struct{ ID int64 } `json:"performed_via_github_app"`
+			}
+		}
+		if json.Unmarshal(body, &delivery) == nil && delivery.Comment.App.ID == c.cfg.AppID {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+	}
+	if len(c.cfg.Triggers) == 0 {
+		c.Connector.ServeHTTP(w, r)
+		return
+	}
 	if c.reviewFromTrigger(kind, body) {
 		c.Connector.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), askedKey{}, asked{review: true})))
 		return

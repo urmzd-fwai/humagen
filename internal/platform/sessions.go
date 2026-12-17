@@ -139,6 +139,7 @@ type SessionSummary struct {
 	rank int
 }
 type SessionView struct {
+	Delivery string `json:"delivery,omitempty"`
 	SessionSummary
 	Usage *event.RunUsage `json:"usage,omitempty"`
 	// Voice is what voice mode has used in the session, when it was used.
@@ -444,6 +445,27 @@ func (p *Platform) PostSession(ctx context.Context, who auth.Principal, id strin
 			return SessionView{}, err
 		}
 	}
+	if r := option.Relay; r != nil && r.Retry != "" {
+		view, err := p.ReadSession(ctx, who, id, "", "", true)
+		if err != nil {
+			return SessionView{}, err
+		}
+		m, err := p.Threads.Message(who.Tenant, id, r.Retry)
+		if err != nil || m.By != who.Subject || m.SurfaceID != in.messageKey || m.Via != threads.ViaConsole {
+			return SessionView{}, ErrForbidden
+		}
+		receipt, err := p.relayReceipts.Lookup(who.Tenant, relayKey(who, id, m.ID))
+		if err != nil {
+			return SessionView{}, ErrForbidden
+		}
+		copyRelay := *r
+		copyRelay.Retry = ""
+		if receipt.Value.Digest != relayDigest(copyRelay) {
+			return SessionView{}, ErrForbidden
+		}
+		view.Delivery = p.queueRelay(who, id, *r, Posted{Message: m})
+		return view, nil
+	}
 	posted, err := p.postSession(ctx, who, id, in, option)
 	if err != nil {
 		return SessionView{}, err
@@ -455,7 +477,7 @@ func (p *Platform) PostSession(ctx context.Context, who auth.Principal, id strin
 	if posted.Message.ID != "" {
 		sp := sessionPosted(posted)
 		if option.Relay != nil {
-			sp.OriginDelivery = p.relayConsole(ctx, who, id, *option.Relay, posted)
+			sp.OriginDelivery = p.queueRelay(who, id, *option.Relay, posted)
 		}
 		view.Posted = &sp
 	}

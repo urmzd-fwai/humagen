@@ -32,7 +32,10 @@ export function sessionPage(session: AgentSession): ThreadPage {
 /** Posting returns the newest human message and only the answers to that message. */
 export function sessionPosted(session: AgentSession): ThreadPosted {
   const page = sessionPage(session);
-  const index = page.turns.findLastIndex((turn) => turn.kind === "message");
+  const mid = session.posted?.message?.id;
+  const index = page.turns.findLastIndex(
+    (turn) => turn.kind === "message" && (!mid || turn.message?.id === mid),
+  );
   const message = page.turns[index]?.message;
   if (!message) throw new Error("The session response is missing the posted message.");
   return {

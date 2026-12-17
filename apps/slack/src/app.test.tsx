@@ -302,6 +302,10 @@ test("an event from another team is ignored", async () => {
 
 test("a bot's message, the app's own and an edit never start a run", async () => {
   const w = world();
+  await deliver(
+    w,
+    mention("copied", "1700000005.000100", { metadata: { event_type: "humagen_console_reply" } }),
+  );
   await deliver(w, mention("loop", TS, { bot_id: "B01ABCDEF" }));
   await deliver(w, direct("loop", "1700000001.000100", { bot_id: "B01ABCDEF", user: undefined }));
   await deliver(w, direct("loop", "1700000002.000100", { user: BOT }));

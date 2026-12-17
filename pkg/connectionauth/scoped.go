@@ -119,7 +119,7 @@ func (m *Manager) beginRegistered(ctx context.Context, tenant, actor, owner, pro
 	if err = m.limitPending(tenant, owner, provider); err != nil {
 		return Authorization{}, err
 	}
-	return m.begin(ctx, tenant, actor, owner, provider, p, binding, label)
+	return m.begin(ctx, tenant, actor, owner, provider, p, binding, label, nil)
 }
 
 // Connections lists only the selected owner's encrypted records in one tenant.
@@ -131,7 +131,7 @@ func (m *Manager) Connections(tenant, owner string) ([]Connection, error) {
 	if !identity(tenant, owner) && (owner != WorkspaceOwner || !identity(tenant, "workspace")) {
 		return nil, ErrInvalid
 	}
-	records, _, err := m.records.List(tenant, state.Query{Prefix: ownerPrefix("account", owner), Limit: MaxAccounts})
+	records, _, err := m.records.List(tenant, state.Query{Prefix: ownerPrefix("account", owner), Limit: MaxAccounts + 2})
 	if err != nil {
 		return nil, err
 	}
@@ -139,6 +139,10 @@ func (m *Manager) Connections(tenant, owner string) ([]Connection, error) {
 		var held account
 		if err = m.open(tenant, record.Key, record.Value, &held); err != nil {
 			return nil, err
+		}
+		// Posting grants are private to the console and never offered as tool connections.
+		if held.Transaction.Posting != nil && held.Transaction.Owner == owner && record.Key == postingKey(owner, held.Transaction.Provider) {
+			continue
 		}
 		if held.Transaction.Owner != owner || record.Key != recordKey("account", owner, held.Transaction.Provider) {
 			return nil, ErrReconnect
