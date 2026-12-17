@@ -1,5 +1,20 @@
 # Changelog
 
+<!-- sr:release 0.310.1 -->
+## 0.310.1 (2026-12-17)
+
+### Bug Fixes
+
+- **site**: restore the inline intro and focus the homepage on the agent builder (#946) ([a8ff5d8](https://github.com/urmzd/humagen/commit/a8ff5d8e95224a4afc652a441df8c6950ae5a9fd))
+- **site**: contain the animated intro and show the agent builder up front ([60bf716](https://github.com/urmzd/humagen/commit/60bf7166df36db679164da3aecd22f3f891c1d15))
+
+### Misc
+
+- **site**: separate header imports from setup ([fc4e640](https://github.com/urmzd/humagen/commit/fc4e640968d6fee5d3e30fd5b5d982951a17715f))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.310.0...v0.310.1)
+
+
 <!-- sr:release 0.310.0 -->
 ## 0.310.0 (2026-12-17)
 
