@@ -243,8 +243,10 @@ func (p *Platform) endNow(ctx context.Context, run runs.Run) {
 // A run that ends is told to the watchers of its thread, a session's stream
 // among them, which read it again. The ledger can end a run with nothing
 // published: one whose every try failed is failed there after its last
-// failure, which the runtime reports as one more try (settleFromLedger). A
-// watcher that heard only that try would show the run working for ever.
+// failure, which the runtime reports as one more try (settleFromLedger).
+// Without this notice, a watcher that heard only that try learns the run
+// ended only when something else writes to the thread, such as the answer's
+// delivery or an alert, and that write may be late or may not come at all.
 func (p *Platform) over(change func() (runs.Run, bool)) (runs.Run, bool) {
 	run, ended := func() (runs.Run, bool) {
 		p.admission.Lock()

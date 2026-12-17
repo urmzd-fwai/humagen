@@ -4941,8 +4941,11 @@ export const defaultCopy = {
     showDetails: "Show Details",
     hideDetails: "Hide Details",
     tryLine: (attempt: number) => `Try ${attempt}`,
-    /** What a try a later one replaced had said, under its error. */
+    /** What a try a later one replaced had said, under its error. Its quote's name for assistive technology. */
     trySaid: "What it said",
+    /** Opens a failed try's words where they run past their first lines, and closes them again. */
+    trySaidMore: "Show More",
+    trySaidLess: "Show Less",
     /** The steps a replaced try took, each with how it ended. */
     trySteps: (steps: string) => `Steps: ${steps}`,
     tryStepState: {

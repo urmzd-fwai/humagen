@@ -289,6 +289,13 @@ export function adapter(
 ): (e: RunEvent) => TurnEvent[] {
   const href = opts.href ?? ((path: string) => path);
   let streamed = false;
+  // A try after a failed one that has said and called nothing yet. One that
+  // ends so replayed work an earlier try had finished: the runtime takes a
+  // try up past the work it recorded, without publishing it again.
+  let replaying = false;
+  // Whether the last failed try that said or did anything had words of its
+  // own, so a replay of it is not told its answer a second time.
+  let triedSaid = false;
   // When the run was accepted, so its end can say how long it worked.
   let acceptedAt: number | undefined;
   const tools = new Map<string, string>();
@@ -358,6 +365,8 @@ export function adapter(
     switch (e.type) {
       case "run.accepted.v1":
         streamed = false;
+        replaying = false;
+        triedSaid = false;
         tools.clear();
         toolStarted.clear();
         started.clear();
@@ -468,6 +477,7 @@ export function adapter(
         // The first words of an answer are the moment it starts composing.
         const first = !streamed;
         streamed = true;
+        replaying = false;
         return first
           ? [
               { type: "activity", activity: "composing" },
@@ -477,6 +487,7 @@ export function adapter(
       }
       case "run.delta.thinking.v1": {
         const text = e.data?.text ?? "";
+        if (text) replaying = false;
         return text ? [{ type: "reasoning.delta", text }] : [];
       }
       case "run.delta.tool.call.v1": {
@@ -486,6 +497,7 @@ export function adapter(
         // between as it is written: what is done once per call is done on the first.
         const first = !tools.has(t.id);
         tools.set(t.id, t.name ?? "tool");
+        replaying = false;
         if (t.phase === "executing" && Number.isFinite(Date.parse(e.time))) toolStarted.set(t.id, Date.parse(e.time));
         // While the model writes the call, the event says how much it has
         // written; once the call runs, its arguments are whole.
@@ -626,8 +638,13 @@ export function adapter(
       }
       case "run.completed.v1": {
         const out: TurnEvent[] = unwritten();
+        // A try that replayed a failed one's finished work brings back what
+        // that try said and did: its steps are the answer's, and its words,
+        // when it had any, are the answer already.
+        if (replaying) out.push({ type: "try.replayed" });
         const text = e.data?.text;
-        if (!streamed && text) out.push({ type: "text.delta", text });
+        if (!streamed && text && !(replaying && triedSaid)) out.push({ type: "text.delta", text });
+        replaying = false;
         // The agent ran out of steps and answered with its tools withheld:
         // the answer stands, and the reader is told it may be incomplete.
         if (e.data?.forced) out.push({ type: "notice", notice: stepLimitNotice() });
@@ -642,7 +659,11 @@ export function adapter(
         // see it stream.
         const out: TurnEvent[] = [];
         const text = e.data?.text;
-        if (!streamed && text) out.push({ type: "text.delta", text });
+        // Stopped before a try after a failed one said anything, the answer
+        // is the failed try's (the reducer's turn.stopped): its words are
+        // not added to it again.
+        if (!streamed && text && !(replaying && triedSaid)) out.push({ type: "text.delta", text });
+        replaying = false;
         // A question nobody answered is settled with the run.
         for (const question of asked.values()) {
           const settled = interruptOf(question, { action: "stopped", by: "system", at: e.time, note: "The run was stopped" });
@@ -670,6 +691,10 @@ export function adapter(
           // the failed try's. Nothing it was writing is still being written,
           // and a file it was publishing was not published.
           const closed = [...unwritten(), ...publishing.splice(0).map((id) => unpublishedFile(id))];
+          // A try that said and did nothing (it replayed the one before and
+          // failed again) leaves what the last one said as it was.
+          if (streamed || tools.size > 0) triedSaid = streamed;
+          replaying = true;
           streamed = false;
           tools.clear();
           toolStarted.clear();
@@ -678,10 +703,13 @@ export function adapter(
           calling.clear();
           return [...closed, ...tried];
         }
+        // What it was writing and publishing is closed before the try is said,
+        // as above: a step closed after it would be a step of no try, and the
+        // turn would end with that step as its answer and its words hidden.
         return [
-          ...tried,
           ...unwritten(),
           ...publishing.splice(0).map((id) => unpublishedFile(id)),
+          ...tried,
           {
             type: "turn.failed",
             failure: failureOf(l.error, e.run ?? ""),

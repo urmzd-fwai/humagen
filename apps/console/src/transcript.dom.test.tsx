@@ -10,6 +10,7 @@ import {
   ConnectLinkContext,
   type RetryCall,
   RetryCallContext,
+  triesText,
   turnRetryLabel,
 } from "@humagen/web";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -228,6 +229,85 @@ test("a try a later one replaced keeps its words and steps behind Show Details, 
     tries.querySelector("[data-try-steps]")?.textContent,
     defaultCopy.turnCallout.trySteps(`File write ${state.error}, File read ${state.unfinished}`),
   );
+  // Copy, Copy Details and a report carry the words and the steps too.
+  assert.equal(
+    triesText(turn.tries ?? [], defaultCopy),
+    [
+      `${defaultCopy.turnCallout.tryLine(1)}`,
+      "too many consecutive failed tool turns: 2 turns",
+      `> ${said}`,
+      ">",
+      "> The draft is there.",
+      defaultCopy.turnCallout.trySteps(`File write ${state.error}, File read ${state.unfinished}`),
+    ].join("\n"),
+  );
+});
+
+test("a failed try's words that run past their first lines open in full with Show More", () => {
+  // The clamp hides lines only where the quote is drawn taller than it shows.
+  const proto = window.HTMLElement.prototype;
+  const own = (name: string) => Object.getOwnPropertyDescriptor(proto, name);
+  const was = { scrollHeight: own("scrollHeight"), clientHeight: own("clientHeight") };
+  const tall = (el: HTMLElement) => el.hasAttribute("data-try-said");
+  Object.defineProperty(proto, "scrollHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return tall(this) ? 120 : 0;
+    },
+  });
+  Object.defineProperty(proto, "clientHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return tall(this) ? 45 : 0;
+    },
+  });
+  try {
+    const long = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of what the try said.`).join(
+      "\n",
+    );
+    const turn: Turn = {
+      ...emptyTurn("r-long", { name: "helper" }),
+      status: "working",
+      triesAllowed: 5,
+      tries: [{ attempt: 1, error: "boom", text: long }],
+    };
+    show(<AgentMessage turn={turn} disclaimer={false} />);
+    fireEvent.click(screen.getByRole("button", { name: defaultCopy.turnCallout.showDetails }));
+    const quote = within(screen.getByTestId("tries")).getByLabelText(
+      defaultCopy.turnCallout.trySaid,
+    );
+    // Every word is there, its first lines on view.
+    assert.match(quote.textContent ?? "", /Line 1 of[\s\S]*Line 12 of/);
+    assert.ok(quote.className.includes("line-clamp-3"));
+    const more = screen.getByRole("button", { name: defaultCopy.turnCallout.trySaidMore });
+    assert.equal(more.getAttribute("aria-expanded"), "false");
+    assert.equal(more.getAttribute("aria-controls"), quote.id);
+    fireEvent.click(more);
+    assert.ok(!quote.className.includes("line-clamp"));
+    const less = screen.getByRole("button", { name: defaultCopy.turnCallout.trySaidLess });
+    assert.equal(less.getAttribute("aria-expanded"), "true");
+    fireEvent.click(less);
+    assert.ok(quote.className.includes("line-clamp-3"));
+  } finally {
+    for (const [name, d] of Object.entries(was)) {
+      if (d) Object.defineProperty(proto, name, d);
+      else delete (proto as unknown as Record<string, unknown>)[name];
+    }
+  }
+  // Words that fit their first lines offer nothing to open.
+  cleanup();
+  show(
+    <AgentMessage
+      turn={{
+        ...emptyTurn("r-short", { name: "helper" }),
+        status: "working",
+        tries: [{ attempt: 1, error: "boom", text: "Short." }],
+      }}
+      disclaimer={false}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: defaultCopy.turnCallout.showDetails }));
+  assert.equal(screen.queryByRole("button", { name: defaultCopy.turnCallout.trySaidMore }), null);
 });
 
 test("a failure a later call recovered reads as retried, quietly, with its reason kept", () => {

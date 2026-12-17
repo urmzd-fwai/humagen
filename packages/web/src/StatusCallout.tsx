@@ -8,7 +8,15 @@ import {
   RefreshIcon,
 } from "@humagen/renderweb";
 import { cn } from "@humagen/renderweb/lib/utils";
-import { createContext, type ReactNode, useContext, useId, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
 /**
  * What a callout in a conversation is about: a failure (red), work that went
@@ -124,12 +132,81 @@ function clock(at?: string): string {
 /**
  * Every try as text, for Copy and for a report. Tries are counted by their
  * place, as the turn's "N tries" counts them: the runtime's attempt number
- * also counts a park and its resume.
+ * also counts a park and its resume. A try a later one replaced carries its
+ * words, quoted, and its steps, as Show Details shows them.
  */
 export function triesText(tries: Try[], copy: Copy): string {
   return tries
-    .map((t, i) => `${copy.turnCallout.tryLine(i + 1)}${t.at ? ` (${t.at})` : ""}\n${t.error}`)
+    .map((t, i) => {
+      const lines = [`${copy.turnCallout.tryLine(i + 1)}${t.at ? ` (${t.at})` : ""}`, t.error];
+      const said = t.text?.trim();
+      if (said)
+        lines.push(
+          said
+            .split("\n")
+            .map((line) => (line.trim() ? `> ${line.trimEnd()}` : ">"))
+            .join("\n"),
+        );
+      if (t.tasks?.length) lines.push(tryStepsLine(t.tasks, copy));
+      return lines.join("\n");
+    })
     .join("\n\n");
+}
+
+/** The look of a quiet text control in the tries: Show Details, Show More. */
+const quietToggle =
+  "min-h-6 w-fit rounded-aui-sm text-aui-muted text-aui-xs underline-offset-2 hover:text-aui-fg hover:underline focus-visible:outline-2 focus-visible:outline-aui-accent pointer-coarse:min-h-11";
+
+/**
+ * What a replaced try said, quoted under its error. Its first lines show,
+ * and Show More opens the rest where it runs past them, so a try's words
+ * can always be read whole.
+ */
+function TrySaid({ text, copy }: { text: string; copy: Copy }) {
+  const words = copy.turnCallout;
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  const quote = useRef<HTMLQuoteElement>(null);
+  const id = useId();
+  // Whether the clamp hides anything is measured, at every width it is drawn at.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new words are measured again, though the effect reads them from the page.
+  useEffect(() => {
+    const el = quote.current;
+    if (!el || open) return;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const sized = new ResizeObserver(measure);
+    sized.observe(el);
+    return () => sized.disconnect();
+  }, [text, open]);
+  return (
+    <>
+      <blockquote
+        ref={quote}
+        id={id}
+        aria-label={words.trySaid}
+        data-try-said=""
+        className={cn(
+          "m-0 mt-0.5 whitespace-pre-line border-aui-border border-l-2 pl-2 text-aui-2xs text-aui-muted [overflow-wrap:anywhere]",
+          !open && "line-clamp-3",
+        )}
+      >
+        {text.trim().replace(/\n\s*\n/g, "\n")}
+      </blockquote>
+      {(cut || open) && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen(!open)}
+          className={cn(quietToggle, "pl-2.5")}
+        >
+          {open ? words.trySaidLess : words.trySaidMore}
+        </button>
+      )}
+    </>
+  );
 }
 
 /** The steps a replaced try took, each with how it ended, in one line. */
@@ -176,7 +253,7 @@ export function TriesDetails({
       aria-expanded={open}
       aria-controls={id}
       onClick={() => setOpen(!open)}
-      className="min-h-6 w-fit rounded-aui-sm text-aui-muted text-aui-xs underline-offset-2 hover:text-aui-fg hover:underline focus-visible:outline-2 focus-visible:outline-aui-accent pointer-coarse:min-h-11"
+      className={quietToggle}
     >
       {quiet ? words.details : open ? words.hideDetails : words.showDetails}
     </button>
@@ -215,15 +292,7 @@ export function TriesDetails({
                 <code className="whitespace-pre-wrap font-aui-mono text-aui-2xs text-aui-fg/85 [overflow-wrap:anywhere]">
                   {t.error}
                 </code>
-                {t.text?.trim() && (
-                  <blockquote
-                    aria-label={words.trySaid}
-                    data-try-said=""
-                    className="m-0 mt-0.5 line-clamp-2 border-aui-border border-l-2 pl-2 text-aui-2xs text-aui-muted [overflow-wrap:anywhere]"
-                  >
-                    {t.text.replace(/\s+/g, " ").trim()}
-                  </blockquote>
-                )}
+                {t.text?.trim() && <TrySaid text={t.text} copy={copy} />}
                 {t.tasks && t.tasks.length > 0 && (
                   <span
                     data-try-steps=""

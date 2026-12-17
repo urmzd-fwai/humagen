@@ -215,12 +215,113 @@ test("a try that fails closes what it was writing and publishing, and starts the
   // The next try's first words are the start of its answer again.
   assert.deepEqual(to(ev("run.resumed.v1", { attempt: 2 }, 5)).map((e) => e.type), ["try.started", "activity"]);
   assert.deepEqual(to(ev("run.delta.text.v1", { text: "Half" }, 6)).map((e) => e.type), ["activity", "text.delta"]);
-  // Its completion repeats the whole answer of a try that streamed nothing.
-  const quiet = adapter();
-  quiet(ev("run.delta.text.v1", { text: "Half" }, 1));
-  quiet(ev("run.failed.v1", { attempt: 1, error: "timeout" }, 2));
-  const done = quiet(ev("run.completed.v1", { text: "Whole" }, 3));
-  assert.deepEqual(done.filter((e) => e.type === "text.delta"), [{ type: "text.delta", text: "Whole" }]);
+  // A try that says something of its own is told its completion as it
+  // streamed it: the completion does not repeat it.
+  const again = adapter();
+  again(ev("run.delta.text.v1", { text: "Half" }, 1));
+  again(ev("run.failed.v1", { attempt: 1, error: "timeout" }, 2));
+  again(ev("run.delta.text.v1", { text: "Whole" }, 3));
+  assert.deepEqual(again(ev("run.completed.v1", { text: "Whole" }, 4)).map((e) => e.type), ["turn.completed"]);
+});
+
+test("a try that replays a failed one's finished work brings back what that try said and did", () => {
+  // The agent finished and the try failed after it (committing its outcome):
+  // the next try replays the agent without publishing anything again.
+  const f = follow({ id: "r1", agent: "lead" }, { writing: true });
+  f.apply(ev("run.accepted.v1", {}, 0));
+  f.apply(ev("run.started.v1", { attempt: 1 }, 1));
+  f.apply(ev("run.delta.text.v1", { text: "Opened the pull request." }, 2));
+  f.apply(ev("run.delta.tool.call.v1", { id: "c1", name: "github_create_pull_request", phase: "executing" }, 3));
+  f.apply(ev("run.delta.tool.done.v1", { id: "c1", name: "github_create_pull_request", result: "https://github.com/acme/app/pull/7" }, 4));
+  f.apply(ev("run.failed.v1", { attempt: 1, error: "state: commit outcome: connection reset" }, 5));
+  let turn = f.apply(ev("run.resumed.v1", { attempt: 2 }, 6));
+  assert.equal(turn.text, "");
+  turn = f.apply(ev("run.completed.v1", { text: "Opened the pull request." }, 7));
+  assert.equal(turn.status, "done");
+  // Its words once, and its step where it was taken.
+  assert.equal(turn.text, "Opened the pull request.");
+  assert.deepEqual(turn.tasks.map((t) => [t.id, t.status]), [["c1", "complete"]]);
+  // The failed try keeps its error, and nothing it said is said twice.
+  assert.deepEqual(turn.tries, [{ attempt: 1, at: "2026-10-09T00:00:00Z", error: "state: commit outcome: connection reset" }]);
+});
+
+test("a replay after a try that replayed and failed again brings back the try that did the work", () => {
+  const f = follow({ id: "r1", agent: "lead" });
+  f.apply(ev("run.accepted.v1", {}, 0));
+  f.apply(ev("run.started.v1", { attempt: 1 }, 1));
+  f.apply(ev("run.delta.text.v1", { text: "Done." }, 2));
+  f.apply(ev("run.delta.tool.call.v1", { id: "c1", name: "file_write", phase: "executing" }, 3));
+  f.apply(ev("run.delta.tool.done.v1", { id: "c1", name: "file_write", result: "ok" }, 4));
+  f.apply(ev("run.failed.v1", { attempt: 1, error: "reset" }, 5));
+  f.apply(ev("run.resumed.v1", { attempt: 2 }, 6));
+  f.apply(ev("run.failed.v1", { attempt: 2, error: "reset again" }, 7));
+  f.apply(ev("run.resumed.v1", { attempt: 3 }, 8));
+  const turn = f.apply(ev("run.completed.v1", { text: "Done." }, 9));
+  assert.equal(turn.text, "Done.");
+  assert.deepEqual(turn.tasks.map((t) => [t.id, t.status]), [["c1", "complete"]]);
+  assert.deepEqual(turn.tries?.map((t) => [t.attempt, t.text, t.tasks]), [
+    [1, undefined, undefined],
+    [2, undefined, undefined],
+  ]);
+});
+
+test("a replayed try whose failed one said no words is told the completion's words", () => {
+  const to = adapter();
+  to(ev("run.delta.tool.call.v1", { id: "c1", name: "file_write", phase: "executing" }, 1));
+  to(ev("run.delta.tool.done.v1", { id: "c1", name: "file_write", result: "ok" }, 2));
+  to(ev("run.failed.v1", { attempt: 1, error: "reset" }, 3));
+  to(ev("run.resumed.v1", { attempt: 2 }, 4));
+  const done = to(ev("run.completed.v1", { text: "Wrote it." }, 5));
+  assert.deepEqual(done.map((e) => e.type), ["try.replayed", "text.delta", "turn.completed"]);
+  // A try that says anything of its own is not a replay.
+  const fresh = adapter();
+  fresh(ev("run.delta.text.v1", { text: "Half" }, 1));
+  fresh(ev("run.failed.v1", { attempt: 1, error: "timeout" }, 2));
+  fresh(ev("run.delta.thinking.v1", { text: "Again." }, 3));
+  assert.deepEqual(fresh(ev("run.completed.v1", { text: "Whole" }, 4)).map((e) => e.type), ["text.delta", "turn.completed"]);
+});
+
+test("a terminal failure while a step is being written keeps the try's words and steps as the answer", () => {
+  // The console follows a run with what each call has written so far.
+  const f = follow({ id: "r1", agent: "lead" }, { writing: true });
+  f.apply(ev("run.accepted.v1", {}, 0));
+  f.apply(ev("run.started.v1", { attempt: 1 }, 1));
+  f.apply(ev("run.delta.text.v1", { text: "Drafting the plan." }, 2));
+  f.apply(ev("run.delta.tool.call.v1", { id: "w1", name: "file_write", phase: "requested" }, 3));
+  f.apply(ev("run.delta.tool.call.v1", { id: "w1", name: "file_write", phase: "requested", arguments_bytes: 4096 }, 4));
+  const turn = f.apply(ev("run.failed.v1", { attempt: 1, terminal: true, error: "output limit" }, 5));
+  assert.equal(turn.status, "failed");
+  assert.equal(turn.text, "Drafting the plan.");
+  assert.deepEqual(turn.tasks.map((t) => [t.id, t.writtenBytes]), [["w1", undefined]]);
+  assert.deepEqual(turn.tries, [{ attempt: 1, at: "2026-10-09T00:00:00Z", error: "output limit" }]);
+  // On a later try, after one that failed and was tried again, the same.
+  const g = follow({ id: "r1", agent: "lead" }, { writing: true });
+  g.apply(ev("run.accepted.v1", {}, 0));
+  g.apply(ev("run.started.v1", { attempt: 1 }, 1));
+  g.apply(ev("run.delta.text.v1", { text: "One." }, 2));
+  g.apply(ev("run.failed.v1", { attempt: 1, error: "boom" }, 3));
+  g.apply(ev("run.resumed.v1", { attempt: 2 }, 4));
+  g.apply(ev("run.delta.text.v1", { text: "Two." }, 5));
+  g.apply(ev("run.delta.tool.call.v1", { id: "w1", name: "file_write", phase: "requested", arguments_bytes: 10 }, 6));
+  const later = g.apply(ev("run.failed.v1", { attempt: 2, terminal: true, error: "output limit" }, 7));
+  assert.equal(later.text, "Two.");
+  assert.deepEqual(later.tasks.map((t) => t.id), ["w1"]);
+  assert.deepEqual(later.tries?.map((t) => [t.attempt, t.text]), [
+    [1, "One."],
+    [2, undefined],
+  ]);
+});
+
+test("a run stopped before the try after a failed one said anything keeps the failed try's words once", () => {
+  const f = follow({ id: "r1", agent: "lead" });
+  f.apply(ev("run.accepted.v1", {}, 0));
+  f.apply(ev("run.started.v1", { attempt: 1 }, 1));
+  f.apply(ev("run.delta.text.v1", { text: "Partial words." }, 2));
+  f.apply(ev("run.failed.v1", { attempt: 1, error: "boom" }, 3));
+  const turn = f.apply(ev("run.stopped.v1", { text: "Partial words." }, 4));
+  assert.equal(turn.status, "stopped");
+  assert.equal(turn.text, "Partial words.");
+  assert.deepEqual(turn.tries, [{ attempt: 1, at: "2026-10-09T00:00:00Z", error: "boom" }]);
 });
 
 test("a tool call keeps its name when the done event omits it", () => {

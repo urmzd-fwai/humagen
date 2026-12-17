@@ -740,7 +740,10 @@ Admission and spend are counted in the shared store on Postgres (see [Storage](#
   tries. While it is tried again the callout counts the try under way from
   the failed ones, never past the budget, and each try writes the answer
   afresh: a failed try's words and steps stay with it behind Show Details
-  (`try.started` and `try.failed` in `packages/core`). A run whose last try
+  (`try.started` and `try.failed` in `packages/core`), a try that replays a
+  failed one's finished work brings that try's words and steps back
+  (`try.replayed`), and the session overview counts every try's steps
+  (`allTasks`). A run whose last try
   failed is ended from the ledger with nothing published, so the platform
   tells its thread's watchers whenever the run index ends a run, and a
   session's stream reads it again (`over` in `internal/platform/hooks.go`).

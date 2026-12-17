@@ -53,6 +53,13 @@ export type TurnEvent =
    * answer is back where the try began, for the next try to write.
    */
   | { type: "try.failed"; try: Try }
+  /**
+   * The try under way did again what an earlier try had done without saying
+   * any of it again: the runtime replays work it had recorded, and a try that
+   * failed after that work had finished is taken up without it being redone.
+   * That try's words and steps are the answer's again.
+   */
+  | { type: "try.replayed" }
   | { type: "turn.stopped" }
   | { type: "stop.updated"; stop: Turn["stop"] }
   | { type: "activity"; activity: NonNullable<Turn["activity"]> }
@@ -191,6 +198,8 @@ export function reduce(turn: Turn, event: TurnEvent): Turn {
       return { ...lastTryShown(turn), status: "failed", failure: event.failure };
     case "try.started":
       return { ...turn, tryMark: markOf(turn) };
+    case "try.replayed":
+      return lastTryShown(turn);
     case "try.failed": {
       // A try is said once, however often its event is read.
       const known = turn.tries?.find((t) => t.attempt === event.try.attempt);
@@ -253,23 +262,40 @@ function takeBack(turn: Turn): { kept: Partial<Turn>; text: string; tasks: Turn[
 }
 
 /**
- * A turn that ends with nothing said since its last try failed shows that
- * try: the answer is what the run had said when it ended, and the try keeps
- * its error.
+ * A turn that ends, or whose try replays an earlier one, with nothing said
+ * since the try under way began shows the last try that said or did
+ * anything: the answer is what the run had said, and that try keeps its
+ * error. Tries after it said nothing, so none of them is passed over.
  */
 function lastTryShown(turn: Turn): Turn {
   const tries = turn.tries ?? [];
-  const last = tries[tries.length - 1];
+  let i = tries.length - 1;
+  while (i >= 0 && !tries[i]?.text?.trim() && !tries[i]?.tasks?.length) i--;
+  const said = tries[i];
+  if (!said) return turn;
   const m = turn.tryMark ?? NOTHING;
-  if (!last || (!last.text && !last.tasks?.length)) return turn;
   if (turn.text.length > m.text || turn.tasks.length > m.tasks) return turn;
-  const { text, tasks, ...bare } = last;
+  const { text, tasks, ...bare } = said;
   return {
     ...turn,
     text: turn.text + (text ?? ""),
     tasks: [...turn.tasks, ...(tasks ?? [])],
-    tries: [...tries.slice(0, -1), bare],
+    tries: [...tries.slice(0, i), bare, ...tries.slice(i + 1)],
   };
+}
+
+/**
+ * Every step the turn took, its failed tries' included, for what a turn did
+ * rather than what its answer shows: files changed, pull requests opened,
+ * agents called. A step a later try took again under the same call id is
+ * counted once, as it last stood, where it first appeared.
+ */
+export function allTasks(turn: Pick<Turn, "tasks" | "tries">): Task[] {
+  const tried = turn.tries?.flatMap((t) => t.tasks ?? []) ?? [];
+  if (tried.length === 0) return turn.tasks;
+  const byId = new Map<string, Task>();
+  for (const task of [...tried, ...turn.tasks]) byId.set(task.id, task);
+  return [...byId.values()];
 }
 
 export function replay(events: TurnEvent[], seed: Turn = emptyTurn("", { name: "" })): Turn {

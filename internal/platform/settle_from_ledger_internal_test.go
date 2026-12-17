@@ -134,7 +134,8 @@ func TestARunWithNoRecordedUsageIsEndedFromTheLedgerAtOnce(t *testing.T) {
 // A run whose every try failed is failed in the ledger after its last
 // failure, which the runtime reports as one more try and nothing after it.
 // The reconciler ends it, and says so to its thread's watchers, a session's
-// stream among them: without that they would show the run working for ever.
+// stream among them: without that, they would show the run working until a
+// later write to the thread, which may be late or may not come.
 func TestARunTheLedgerFailedIsToldToItsThreadsWatchers(t *testing.T) {
 	p, l := ledgerEnded(t, "r1", nil)
 	l.ended["r1"] = drun.Run{ID: "r1", Status: drun.StatusFailed, Error: "durable: max attempts exhausted: too many consecutive failed tool turns", CompletedAt: time.Now()}

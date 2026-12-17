@@ -4177,6 +4177,8 @@ var copyKeyList = []string{
 	"turnCallout.retryingNow",
 	"turnCallout.showDetails",
 	"turnCallout.trySaid",
+	"turnCallout.trySaidLess",
+	"turnCallout.trySaidMore",
 	"turnCallout.tryStepState.complete",
 	"turnCallout.tryStepState.denied",
 	"turnCallout.tryStepState.error",
