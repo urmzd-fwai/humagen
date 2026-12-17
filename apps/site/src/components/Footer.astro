@@ -3,12 +3,12 @@ import { pages, site } from "../content/site";
 import { mark } from "../lib/console";
 ---
 <footer class="border-t border-aui-border">
-  <div class="site-frame flex flex-wrap items-center justify-between gap-4 px-5 py-5 text-aui-sm md:px-10">
+  <div class="site-frame flex flex-wrap items-center justify-between gap-4 px-5 py-5 text-base md:px-10">
     <div class="flex items-center gap-2 text-aui-fg">
       <Fragment set:html={mark(18)} />
       <span class="humagen-display font-semibold">{site.name}</span>
     </div>
-    <nav aria-label="Footer" class="flex gap-6 text-aui-muted">
+    <nav aria-label="Footer" class="flex gap-4 text-aui-fg sm:gap-6">
       <a class="inline-flex min-h-11 items-center hover:underline" href={site.repo}>GitHub</a>
       <a class="inline-flex min-h-11 items-center hover:underline" href={pages.terms.path}>Terms</a>
     </nav>

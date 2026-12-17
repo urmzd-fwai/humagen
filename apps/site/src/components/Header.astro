@@ -4,10 +4,10 @@ import { docs, site } from "../content/site";
 const home = Astro.url.pathname === "/";
 
 const link =
-  "inline-flex min-h-11 items-center rounded-aui px-2 text-aui-sm text-aui-muted transition-colors duration-[var(--aui-dur-press)] hover:bg-aui-hover hover:text-aui-fg";
+  "inline-flex min-h-11 items-center rounded-aui px-2 text-base text-aui-fg transition-colors duration-[var(--aui-dur-press)] hover:bg-aui-hover hover:text-aui-fg";
 ---
-<header class="site-header glass-bar sticky top-0 z-10">
-  <div class="site-frame flex h-14 items-center justify-between gap-4 px-5 md:px-10">
+<header class="site-header glass-bar">
+  <div class="site-frame flex min-h-14 flex-wrap items-center justify-between gap-x-2 px-3 sm:px-5 md:px-10">
     <a
       href="/"
       class="site-brand humagen-display flex min-w-0 items-center gap-2 rounded-aui text-xl font-semibold text-aui-fg"
