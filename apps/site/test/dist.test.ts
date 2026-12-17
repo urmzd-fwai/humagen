@@ -141,6 +141,9 @@ test("the intro, headline and builder appear together with a direct video fallba
   assert.match(intro, /<img src="\/demo\/shift-lead.png"/);
   assert.match(home, /<header[\s\S]*?href="#steps">How it works<[\s\S]*?>Docs<\/a>/);
   assert.match(home, /id="steps"/);
+  const header = home.match(/<header[\s\S]*?<\/header>/)?.[0] ?? "";
+  assert.doesNotMatch(header, /\b(?:sticky|fixed)\b/);
+  assert.match(header, /text-base/);
   assert.match(
     home,
     /<dialog class="tour-viewer demo-player"[\s\S]*?<video controls[\s\S]*?custom adapter/,
