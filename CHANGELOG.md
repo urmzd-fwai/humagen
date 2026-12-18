@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.311.5 -->
+## 0.311.5 (2026-12-18)
+
+### Bug Fixes
+
+- expand mobile navigation, make cards selectable and support linked Slack DM approvals (#962) ([67ee0f5](https://github.com/urmzd/humagen/commit/67ee0f57f2693e32c328e06102df76dbf280ee49))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.311.4...v0.311.5)
+
+
 <!-- sr:release 0.311.4 -->
 ## 0.311.4 (2026-12-17)
 
