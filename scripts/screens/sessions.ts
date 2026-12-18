@@ -468,6 +468,19 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
         const opener = page.getByRole("button", { name: /^Open sidebar/ });
         if (await opener.isVisible()) await opener.click();
         const sections = page.getByRole("navigation", { name: "Sections", exact: true });
+        if (
+          (await page.getByTestId("drawer-button").count()) &&
+          (page.viewportSize()?.width ?? 0) < 768
+        ) {
+          const drawer = page.getByRole("complementary", { name: "Navigation" });
+          await drawer.waitFor();
+          assert.equal((await drawer.boundingBox())?.width, page.viewportSize()?.width);
+          await sections.getByRole("link", { name: "Agents", exact: true }).click();
+          await drawer.waitFor({ state: "hidden" });
+          await page.waitForURL("**/agents");
+          await page.getByTestId("drawer-button").click();
+          await drawer.waitFor();
+        }
         // Settings opens from the account row, not from Sections.
         for (const name of [
           "New",
@@ -754,6 +767,49 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
       act: async (page) => {
         await page.getByRole("heading", { name: "Agents", exact: true }).waitFor();
         await page.getByRole("button", { name: "New Agent", exact: true }).waitFor();
+      },
+    },
+    {
+      name: "agent-instructions",
+      path: "/agents",
+      act: async (page) => {
+        const card = page.locator('[data-linked-card]:has(a[href="/agents/approver"])');
+        const description = card.locator("p").first();
+        await description.waitFor();
+        await description.evaluate((el: HTMLElement) => {
+          const selection = window.getSelection();
+          selection?.selectAllChildren(el);
+          el.click();
+          selection?.removeAllRanges();
+        });
+        assert.equal(new URL(page.url()).pathname, "/agents");
+        await description.click();
+        await page.waitForURL(/\/agents\/approver(?:\/prompt)?$/);
+        await page.goto(new URL("/agents/approver/general", page.url()).href);
+        const picker = page.getByRole("button", { name: "Section Profile" });
+        const compact = await page.evaluate(() => matchMedia("(max-width: 1023px)").matches);
+        if (compact) await picker.click();
+        await page.getByRole("link", { name: "Instructions", exact: true }).click();
+        if (compact) {
+          await page.getByRole("dialog", { name: "Agent settings" }).waitFor({ state: "hidden" });
+          await page.getByRole("button", { name: "Section Instructions" }).waitFor();
+        }
+        const prompt = page.locator("#agent-prompt");
+        await prompt.waitFor();
+        const readable = await prompt.evaluate((el: HTMLTextAreaElement) => {
+          el.select();
+          const selected = el.selectionEnd === el.value.length && el.value.length > 0;
+          el.setSelectionRange(0, 0);
+          el.blur();
+          return (
+            selected &&
+            !el.disabled &&
+            el.readOnly &&
+            el.clientHeight >= 200 &&
+            el.clientWidth >= Math.min(window.innerWidth - 60, 300)
+          );
+        });
+        assert.ok(readable, "built-in instructions are readable and selectable");
       },
     },
     {
@@ -1056,10 +1112,14 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
         const filter = changes.getByRole("button", { name: copy.filter, exact: true });
         const viewport = page.viewportSize();
         assert.ok(viewport);
-        // The filters fold in a phone's window (under 768), and in a column too narrow for
-        // two fields side by side (under 26rem): the one a 768 window leaves beside the
-        // sidebar and the settings list. Beside the default sidebar a 1024 window does not.
-        if (viewport.width >= 1024) {
+        // Settings switches to a picker on tablets. Measure the space left for
+        // the full-width section, as the filter-row container query does.
+        const columnRem = await changes.evaluate(
+          (section) =>
+            section.getBoundingClientRect().width /
+            parseFloat(getComputedStyle(document.documentElement).fontSize),
+        );
+        if (viewport.width >= 768 && columnRem >= 26) {
           await fields.waitFor();
           await apply.waitFor();
           await changes.getByRole("button", { name: copy.refresh, exact: true }).waitFor();
@@ -1076,7 +1136,7 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
           );
           assert.equal(
             columns.split(" ").length,
-            viewport.width >= 1280 ? 4 : 2,
+            columnRem >= 42 ? 4 : 2,
             "The filter row keeps its columns",
           );
           return;

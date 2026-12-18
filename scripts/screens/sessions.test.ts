@@ -38,8 +38,7 @@ function recorder({ pickerVisible = true, fileContent = "" } = {}) {
         selector.includes('[data-slot="file-browser"]>button:')
           ? selector.endsWith(`button:${defaultCopy.workspaceFiles.files}`) && pickerVisible
           : true,
-      // A drawer has no tabs.
-      count: async () => 0,
+      count: async () => (selector === "testid:drawer-button" ? 1 : 0),
       evaluate: async () => true,
       boundingBox: async () => ({ x: 0, width: 390 }),
       inputValue: async () => {
@@ -56,17 +55,19 @@ function recorder({ pickerVisible = true, fileContent = "" } = {}) {
   const page = {
     getByRole: (name: string, options?: { name?: string | RegExp }) => locate(role(name, options)),
     getByText: (text: string) => locate(`text:${text}`),
+    getByTestId: (id: string) => locate(`testid:${id}`),
+    waitForURL: async (selector: string) => calls.push({ action: "navigate", selector }),
     locator: locate,
     viewportSize: () => ({ width: 390, height: 844 }),
   } as unknown as Page;
   return { page, calls };
 }
 
-test("the canonical session suite keeps 49 unique states at all five widths", () => {
+test("the canonical session suite keeps 50 unique states at all five widths", () => {
   const screens = sessionScreens(ids);
-  assert.equal(screens.length, 49);
+  assert.equal(screens.length, 50);
   assert.equal(new Set(screens.map((screen) => screen.name)).size, screens.length);
-  assert.equal(screens.length * viewports().length, 245);
+  assert.equal(screens.length * viewports().length, 250);
   for (const [name, path] of Object.entries({
     new: "/",
     "home-next-actions": "/",
@@ -77,6 +78,7 @@ test("the canonical session suite keeps 49 unique states at all five widths", ()
     "notifications-muted": "/settings/notifications",
     "project-action-items": "/projects/Launch",
     agents: "/agents",
+    "agent-instructions": "/agents",
     connections: "/settings/apps",
     "settings-accounts-google-sign-in-failed": "/settings/plugins",
     artifacts: "/files?tab=deliverables",
@@ -147,7 +149,16 @@ test("navigation checks every current destination as a real link", async () => {
     .find((screen) => screen.name === "navigation")
     ?.act?.(page);
   assert.deepEqual(
-    calls.filter((call) => call.action === "wait").map((call) => call.selector),
+    calls.filter((call) => call.action === "navigate" || call.selector === "testid:drawer-button"),
+    [
+      { action: "navigate", selector: "**/agents" },
+      { action: "click", selector: "testid:drawer-button" },
+    ],
+  );
+  assert.deepEqual(
+    calls
+      .filter((call) => call.action === "wait" && call.selector.startsWith("navigation:Sections>"))
+      .map((call) => call.selector),
     [
       "New",
       "Sessions",

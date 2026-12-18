@@ -3141,6 +3141,16 @@ row reveals its menu when selected or previewed; keyboard focus keeps it usable.
 Appearance owns theme changes; the account menu links there. Normal navigation
 counts use neutral color, while Urgent alerts retain their priority mark.
 
+On phones the main navigation fills the screen and closes on navigation.
+On phones and tablets below 1024 CSS pixels, the Section button in Agents
+and Settings opens a full-height list with the current page marked. Choosing
+a destination closes it. Escape dismisses it, and Back returns to the previous
+section. Built-in instructions and descriptions are read-only and selectable.
+A tap on a card's body opens its title link unless the reader selected text
+or used a control inside the card. Covered by `patterns.dom.test.tsx`,
+`agent-settings.dom.test.tsx`, `navigation.dom.test.tsx`, `agents.dom.test.tsx`
+and the `agent-instructions` screen.
+
 Session and alert cards retain native destination links, including opening in a
 new tab, with explicit touch targets. Sidebar filter choices return focus to
 their disclosure. Connection details return focus to the provider opener and
@@ -3605,7 +3615,7 @@ and `session-center.dom.test.tsx` for the reader check and selection order.
   Open from the button over 160 ms on desktop. Respect reduced motion.
 - The + menu opens one Approvals pane on desktop and phone. The
   compact AI notice and its configured terms link live at the bottom of the sheet.
-- New web sessions start in **Auto** unless the person prefers **Manual** in Profile.
+- New web sessions and new linked personal Slack DM sessions start in **Auto** unless the person prefers **Manual** in Profile.
   The composer choice applies to that session from its first message. Auto delegates eligible
   requests to the approval agent. The tool or agent determines who can
   approve each call. The composer cannot change the reviewers.

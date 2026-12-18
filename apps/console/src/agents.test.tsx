@@ -112,9 +112,9 @@ test("a built-in agent opens read only, and says why", () => {
   const html = render(true);
   assert.ok(html.includes(BUILTIN_LOCKED), "the explanation is on the page");
   assert.doesNotMatch(html, /Save as Revision/);
-  // Every field of the prompt is disabled, and its description on Profile too.
-  assert.match(html, /id="agent-prompt"[^>]*disabled=""|disabled=""[^>]*id="agent-prompt"/);
-  assert.match(render(true, true, "general"), /<textarea[^>]*disabled=""[^>]*>Writes a document\./);
+  // Built-in text stays selectable without allowing changes.
+  assert.match(html, /id="agent-prompt"[^>]*readOnly=""|readOnly=""[^>]*id="agent-prompt"/);
+  assert.match(render(true, true, "general"), /<textarea[^>]*readOnly=""[^>]*>Writes a document\./);
 });
 
 test("the same agent, not built in, is editable by a writer", () => {
@@ -123,7 +123,7 @@ test("the same agent, not built in, is editable by a writer", () => {
   assert.doesNotMatch(html, /agent-locked/);
   assert.doesNotMatch(
     render(false, true, "general"),
-    /<textarea[^>]*disabled=""[^>]*>Writes a document\./,
+    /<textarea[^>]*readOnly=""[^>]*>Writes a document\./,
   );
   assert.match(render(false, true, "general"), /<textarea[^>]*>Writes a document\./);
 });

@@ -83,9 +83,11 @@ test("every section is in exactly one group, and each keeps its own address", ()
   assert.equal(starters.getAttribute("href"), "/agents/barbara/starters");
   fireEvent.click(starters);
   // On a phone the sections are one picker.
-  const picker = screen.getByRole("combobox", { name: "Section" }) as HTMLSelectElement;
-  assert.equal(picker.value, "general");
-  fireEvent.change(picker, { target: { value: "prompt" } });
+  const picker = screen.getByRole("button", { name: "Section Profile" });
+  fireEvent.click(picker);
+  assert.equal(picker.getAttribute("aria-expanded"), "true");
+  fireEvent.click(screen.getByRole("link", { name: "Instructions" }));
+  assert.equal(picker.getAttribute("aria-expanded"), "false");
   assert.deepEqual(picked, ["starters", "prompt"]);
 });
 

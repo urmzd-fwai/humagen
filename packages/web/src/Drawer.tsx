@@ -35,6 +35,7 @@ export function Drawer({
   title,
   description,
   wide = false,
+  fullWidth = false,
   returnFocus,
   onClose,
   children,
@@ -45,6 +46,8 @@ export function Drawer({
   description?: string;
   /** For a picker that lists things side by side. */
   wide?: boolean;
+  /** A navigation menu that temporarily replaces the entire page. */
+  fullWidth?: boolean;
   /**
    * Where focus goes on close, such as the button that opened the drawer
    * from a menu that has since closed, or a function that finds it then.
@@ -71,7 +74,7 @@ export function Drawer({
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
       <SheetPanel
         {...(description ? {} : { "aria-describedby": undefined })}
-        className={wide ? "sm:max-w-xl" : undefined}
+        className={fullWidth ? "sm:max-w-none" : wide ? "sm:max-w-xl" : undefined}
         onOpenAutoFocus={(event) => {
           // Focus starts in the body, on a field that asked for it or else the
           // first control, not on Close; a drawer with none focuses itself.

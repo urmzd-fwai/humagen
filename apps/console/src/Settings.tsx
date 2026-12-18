@@ -142,7 +142,7 @@ export function Settings({
   const canGovern = me.permissions.includes("projects:govern");
 
   return (
-    <div className="humagen-fade flex min-h-0 flex-1 flex-col md:flex-row">
+    <div className="humagen-fade flex min-h-0 flex-1 flex-col lg:flex-row">
       <SettingsNav
         me={me}
         section={section}
@@ -153,7 +153,7 @@ export function Settings({
         onNavigate={onNavigate}
       />
       <div className="aui-scroll min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-5 pt-8 pb-12 max-md:pt-4 md:px-10">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-5 pt-8 pb-12 max-lg:pt-4 lg:px-10">
           <Problem message={problem} />
           {section === "notifications" && (
             <PersonalPreferences section="notifications" onSaved={onPrefs} />
@@ -517,7 +517,7 @@ export function SettingsNav({
     ? items.find((item) => item.label === active)?.id
     : items.find((item) => item.route.page === "settings" && item.route.section === section)?.id;
   return (
-    <div className="aui-scroll shrink-0 overflow-y-auto px-5 pt-4 md:w-52 md:border-aui-border md:border-r md:p-3">
+    <div className="aui-scroll shrink-0 overflow-y-auto px-5 pt-4 lg:w-52 lg:border-aui-border lg:border-r lg:p-3">
       <SectionNav
         label="Settings sections"
         picker={defaultCopy.navigation.section}
@@ -548,7 +548,7 @@ export function SettingsFrame({
   children: ReactNode;
 }) {
   return (
-    <div className="humagen-fade flex min-h-0 flex-1 flex-col md:flex-row">
+    <div className="humagen-fade flex min-h-0 flex-1 flex-col lg:flex-row">
       <SettingsNav me={me} active={active} onSection={onSection} onNavigate={onNavigate} />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
     </div>

@@ -138,7 +138,10 @@ test("a built-in agent: the spec cannot be changed or saved, nor its access; its
   assert.ok(screen.getByTestId("agent-locked"));
   assert.ok(!screen.queryByRole("button", { name: /Save as Revision/ }));
   const prompt = screen.getByLabelText("System prompt") as HTMLTextAreaElement;
-  assert.ok(prompt.disabled);
+  assert.ok(prompt.readOnly);
+  assert.equal(prompt.disabled, false);
+  prompt.select();
+  assert.equal(prompt.selectionEnd, prompt.value.length);
 
   tab("Access");
   assert.equal(

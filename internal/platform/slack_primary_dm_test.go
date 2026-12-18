@@ -131,11 +131,51 @@ func TestPrimarySlackDMUsesOnlyTheLinkedPersonalProject(t *testing.T) {
 	if err != nil || th.Visibility != threads.Private || th.Project != run.Project || th.CreatedBy != owner {
 		t.Fatalf("DM thread = %+v, %v", th, err)
 	}
+	if !th.Approval.Auto() || th.Approval.By != owner {
+		t.Fatalf("new personal DM did not start in Auto for its owner: %+v", th.Approval)
+	}
+	operator := who
+	operator.Scopes = []auth.Permission{auth.RunsWrite}
+	scoped, err := p.SlackDMAction(operator, run.ID, th.ID, as)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor, err := p.Acting(operator, *scoped)
+	if err != nil || actor.Subject != owner {
+		t.Fatalf("DM click: %+v %v", actor, err)
+	}
+	if _, err = p.SetApprovalMode(actor, th.ID, threads.ApprovalAsk); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.SlackDMAction(operator, run.ID, "another", as); !errors.Is(err, ErrForbidden) {
+		t.Fatal("click accepted on another thread")
+	}
+	if _, err := p.SlackDMAction(operator, run.ID, th.ID, &ActAs{Client: c.ID, User: "UOTHER"}); !errors.Is(err, ErrForbidden) {
+		t.Fatal("click accepted for another user")
+	}
 	if again, err := send(channel, first, "", ChannelDM); err != nil || again.Root != view.Root || !again.Posted.Repeated {
 		t.Fatalf("repeated DM = %+v, %v", again, err)
 	}
 	if follow, err := send(channel, "1700000000.000200", first, ChannelDM); err != nil || follow.Root != view.Root || follow.ID == view.ID || follow.Posted.Repeated {
 		t.Fatalf("DM follow-up = %+v, %v", follow, err)
+	}
+	if current, err := p.Threads.Get(tenant, th.ID); err != nil || current.Approval.Auto() {
+		t.Fatal("follow-up reset Manual")
+	}
+	pref, err := p.Prefs.Get(tenant, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pref.Personal.ManualApprovals = true
+	if _, err = p.Prefs.SetPersonal(tenant, owner, pref.Personal); err != nil {
+		t.Fatal(err)
+	}
+	next, err := send(channel, "1700000000.000400", "", ChannelDM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current, err := p.Threads.Get(tenant, next.Root); err != nil || current.Approval.Auto() {
+		t.Fatal("ignored Manual preference")
 	}
 	req := runtime.Request{Tenant: tenant, RunID: run.ID, Origin: runs.OriginAPI, Meta: wire.Meta(run.Tag())}
 	if err := p.checkTurnPerson(ctx, req, run.Tag()); err != nil {
@@ -159,6 +199,9 @@ func TestPrimarySlackDMUsesOnlyTheLinkedPersonalProject(t *testing.T) {
 	}
 	if _, _, err := p.StartSurfaceSession(ctx, who, public); !errors.Is(err, ErrForbidden) {
 		t.Fatal("unlinked user could ask in a channel")
+	}
+	if _, err := p.SlackDMAction(operator, run.ID, th.ID, as); !errors.Is(err, ErrForbidden) {
+		t.Fatal("unlinked user could act")
 	}
 	if p.MayDeliverSlackDM(who, run) {
 		t.Fatal("the Slack app can still stream a run after unlinking")

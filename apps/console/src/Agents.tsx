@@ -340,6 +340,7 @@ export function Agents({
                     operational ? <HealthCell name={name} health={health[name]} /> : undefined
                   }
                   description={a.spec.description || words.noDescription}
+                  descriptionLines={2}
                   facts={tags.length > 0 ? tags : undefined}
                   figures={
                     <Figures

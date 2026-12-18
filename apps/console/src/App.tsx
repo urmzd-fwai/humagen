@@ -490,7 +490,7 @@ function Console({
   // On a phone the sidebar is a drawer: going somewhere from it puts it away.
   const navigate = (next: Route) => {
     go(next);
-    if (window.innerWidth < 768) setOpen(false);
+    if (window.innerWidth < DRAWER_BELOW) setOpen(false);
   };
 
   // A phone's drawer is not a setting: only a wide window remembers the choice.
@@ -520,6 +520,17 @@ function Console({
   const hub = workspaceHub(route);
   const tabs = hub ? hubTabs(hub, route, can) : [];
   const drawer = open && narrow;
+  // Back, Forward and shortcuts can change pages while the phone menu is open.
+  useEffect(() => {
+    if (!drawer) return;
+    const close = () => setOpen(false);
+    window.addEventListener("popstate", close);
+    window.addEventListener("humagen:before-navigate", close);
+    return () => {
+      window.removeEventListener("popstate", close);
+      window.removeEventListener("humagen:before-navigate", close);
+    };
+  }, [drawer]);
 
   // While no model provider answers, nothing can: someone who may set one up
   // lands on Set up, as `ready` on GET /api/v1/me says. Once per load; a person
@@ -987,7 +998,7 @@ function Console({
           live={live}
           onSearch={() => {
             setSearchOpen(true);
-            if (window.innerWidth < 768) setOpen(false);
+            if (window.innerWidth < DRAWER_BELOW) setOpen(false);
           }}
           notificationCount={canNotify ? notificationDelivery.rows.length : undefined}
           onSignOut={onSignOut}
@@ -1918,9 +1929,7 @@ function Console({
                         key={route.name ?? "new"}
                         revision={editing}
                         tab={route.tab}
-                        onTab={(tab) =>
-                          go({ page: "agent", name: route.name, tab }, { replace: true })
-                        }
+                        onTab={(tab) => go({ page: "agent", name: route.name, tab })}
                         agents={agents}
                         sources={sources}
                         suites={suites}

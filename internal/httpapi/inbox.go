@@ -326,6 +326,20 @@ func (b answerBody) valid(w http.ResponseWriter, note string) bool {
 	return false
 }
 
+// answerActor keeps the ordinary run visibility gate and admits only a
+// verified owner click for runs the embedded app can deliver but cannot read.
+func (s *Server) answerActor(who auth.Principal, id string, as *platform.ActAs) (*platform.ActAs, bool) {
+	run, err := s.P.Runs.Get(who.Tenant, id)
+	if err != nil {
+		return nil, false
+	}
+	if s.P.Seer(who).Run(run) {
+		return as, true
+	}
+	scoped, err := s.P.SlackDMAction(who, id, run.Thread, as)
+	return scoped, err == nil
+}
+
 // answerQuestion answers the question a run is parked on, as the inbox's
 // resolve does for its message. It is how a surface showing the run answers
 // it in place.
@@ -341,8 +355,13 @@ func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request, who auth
 	if !body.valid(w, body.Note) {
 		return
 	}
+	as, allowed := s.answerActor(who, r.PathValue("id"), body.ActAs)
+	if !allowed {
+		notFound(w)
+		return
+	}
 	m, err := s.P.AnswerQuestion(r.Context(), who, r.PathValue("id"), r.PathValue("question"), platform.QuestionAnswer{
-		Action: body.Action, Arguments: body.Arguments, Choice: body.Choice, Text: body.Text, Note: body.Note, ActAs: body.ActAs,
+		Action: body.Action, Arguments: body.Arguments, Choice: body.Choice, Text: body.Text, Note: body.Note, ActAs: as,
 	})
 	s.inboxAnswer(w, m, err)
 }
@@ -359,8 +378,13 @@ func (s *Server) answerQuestions(w http.ResponseWriter, r *http.Request, who aut
 	if !decode(w, r, &body) {
 		return
 	}
+	as, allowed := s.answerActor(who, r.PathValue("id"), body.ActAs)
+	if !allowed {
+		notFound(w)
+		return
+	}
 	got, err := s.P.AnswerQuestions(r.Context(), who, r.PathValue("id"), body.Questions, platform.QuestionAnswer{
-		Action: body.Action, ActAs: body.ActAs,
+		Action: body.Action, ActAs: as,
 	})
 	if err != nil {
 		s.problem(w, err)
