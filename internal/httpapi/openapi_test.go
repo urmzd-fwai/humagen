@@ -1224,6 +1224,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 		},
 	})
 	c := &contract{t: t, f: f, spec: loadSpec(t), seen: map[string]bool{}}
+	checkPrimarySlackDM(t, c.spec, c.seen)
 	exerciseVault(c)
 	exerciseSavedFiles(c)
 	exerciseA2AContract(t, c)

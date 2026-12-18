@@ -1112,10 +1112,14 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
         const filter = changes.getByRole("button", { name: copy.filter, exact: true });
         const viewport = page.viewportSize();
         assert.ok(viewport);
-        // The filters fold in a phone's window (under 768), and in a column too narrow for
-        // two fields side by side (under 26rem): the one a 768 window leaves beside the
-        // sidebar and the settings list. Beside the default sidebar a 1024 window does not.
-        if (viewport.width >= 1024) {
+        // Settings switches to a picker on tablets. Measure the space left for
+        // the full-width section, as the filter-row container query does.
+        const columnRem = await changes.evaluate(
+          (section) =>
+            section.getBoundingClientRect().width /
+            parseFloat(getComputedStyle(document.documentElement).fontSize),
+        );
+        if (viewport.width >= 768 && columnRem >= 26) {
           await fields.waitFor();
           await apply.waitFor();
           await changes.getByRole("button", { name: copy.refresh, exact: true }).waitFor();
@@ -1132,7 +1136,7 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
           );
           assert.equal(
             columns.split(" ").length,
-            viewport.width >= 1280 ? 4 : 2,
+            columnRem >= 42 ? 4 : 2,
             "The filter row keeps its columns",
           );
           return;

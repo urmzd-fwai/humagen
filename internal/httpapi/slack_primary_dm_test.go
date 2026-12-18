@@ -16,6 +16,12 @@ import (
 )
 
 func TestPrimarySlackDMRunCanBeDeliveredWithoutExposingTheSession(t *testing.T) {
+	checkPrimarySlackDM(t, loadSpec(t), make(map[string]bool))
+}
+
+// Use the real linked DM fixture to exercise the bodyless approval response.
+// The general contract fixture can only produce the visible session response.
+func checkPrimarySlackDM(t *testing.T, specDoc *apiSpec, seen map[string]bool) {
 	const tenant, team, user = "acme", "T0TEAM", "U0ANA"
 	const channel, thread = "D0ANA", "1700000000.001100"
 	ctx := t.Context()
@@ -74,8 +80,9 @@ func TestPrimarySlackDMRunCanBeDeliveredWithoutExposingTheSession(t *testing.T) 
 	for _, body := range []string{click("ask", "", user), click("ask", run, "UOTHER"), click("ask", "unrelated", user)} {
 		want(t, f, machine, "PUT", modePath, body, http.StatusNotFound)
 	}
+	dm := &contract{t: t, f: f, spec: specDoc, seen: seen}
 	for _, mode := range []string{"ask", "auto"} {
-		want(t, f, machine, "PUT", modePath, click(mode, run, user), http.StatusNoContent)
+		dm.call(machine, "PUT", "/api/v1/sessions/{id}/approval", modePath, click(mode, run, user), http.StatusNoContent)
 		th, err := p.Threads.Get(tenant, root)
 		if err != nil || th.Approval.ModeOf() != mode || (mode == "auto" && th.Approval.By != owner) {
 			t.Fatalf("expected %s for owner, got %+v: %v", mode, th.Approval, err)
