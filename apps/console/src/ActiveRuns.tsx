@@ -4,6 +4,7 @@ import { ChevronRightIcon, ItemStopControl } from "@humagen/renderweb";
 import { stopWords, turnRetryLabel } from "@humagen/web";
 import { useCallback, useEffect, useState } from "react";
 import { type Run, turnOf } from "./adapter.ts";
+import { type Answered, useRunAnswers, withAnswered } from "./answered.ts";
 import type { ThreadAsk } from "./api.ts";
 import { agentShown } from "./branding.ts";
 import { useRunStops } from "./RunStop.tsx";
@@ -35,8 +36,13 @@ const priority: Record<Status, number> = {
 const live = (run: Run) =>
   run.status === "running" || run.status === "accepted" || run.status === "parked";
 
-function rootRow(run: Run, asks?: ThreadAsk[], retryLabel?: string): ActiveRun {
-  const interrupts = turnOf(run).interrupts;
+function rootRow(
+  run: Run,
+  answered: Answered | undefined,
+  asks?: ThreadAsk[],
+  retryLabel?: string,
+): ActiveRun {
+  const interrupts = withAnswered(turnOf(run), answered?.recorded ?? []).interrupts;
   const approval = interrupts.find(
     (i) =>
       i.type === "approval" &&
@@ -208,6 +214,7 @@ export function ActiveRuns({
   retryLabels?: ReadonlyMap<string, string>;
   canStop?: boolean;
 }) {
+  const answers = useRunAnswers();
   const stops = useRunStops();
   const active = runs.filter(live);
   const key = active.map((run) => `${run.id}:${run.status}`).join("|");
@@ -240,7 +247,10 @@ export function ActiveRuns({
   }, [key]);
 
   const rows = new Map(
-    active.map((run) => [run.id, rootRow(run, asks?.get(run.id), retryLabels?.get(run.id))]),
+    active.map((run) => [
+      run.id,
+      rootRow(run, answers.get(run.id), asks?.get(run.id), retryLabels?.get(run.id)),
+    ]),
   );
   for (const run of active)
     for (const call of calls.get(run.id) ?? []) if (!rows.has(call.id)) rows.set(call.id, call);

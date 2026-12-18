@@ -1,4 +1,4 @@
-import { type AnswerRequest, answerPath } from "@humagen/adapter/question";
+import { type AnswerRequest, answerPath, recordedApproval } from "@humagen/adapter/question";
 import type {
   AgentHome,
   AgentJob,
@@ -1605,7 +1605,13 @@ export const api = {
   stopSession: (id: string) =>
     call<void>("POST", `/api/v1/sessions/${encodeURIComponent(id)}/stop`, { children: true }),
   /** Answer the question a run is waiting on. Returns the question's inbox message, settled. */
-  answer: (r: AnswerRequest) => call<unknown>("POST", answerPath(r), r.body),
+  answer: async (r: AnswerRequest) => {
+    const { noteAnswered } = await import("./answered.ts");
+    const message = await call<unknown>("POST", answerPath(r), r.body);
+    const approval = recordedApproval(message, r.question);
+    if (approval) noteAnswered(r.run, [approval]);
+    return message;
+  },
   /** A message alone, without its children: who its root's place was asked in front of. */
   messageNode: (id: string) =>
     call<MessageNode>("GET", `/api/v1/messages/${encodeURIComponent(id)}?depth=0`),

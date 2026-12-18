@@ -763,8 +763,7 @@ export function Chat({
       );
       return;
     }
-    // A question the run waits on is answered in place. The run's own events
-    // settle the card once the answer is recorded, whoever's it was.
+    // The inbox response or a streamed decision settles the card.
     if (answers(a)) {
       const answer = answerOfAction(a);
       if (!answer) return;

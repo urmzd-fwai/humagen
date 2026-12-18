@@ -4,7 +4,7 @@ import {
   batchPath,
   batchReport,
   interruptOf,
-  settledFromOutcome,
+  recordedApproval,
   type WireBatchAnswer,
   type WireQuestion,
 } from "@humagen/adapter/question";
@@ -21,13 +21,7 @@ function recorded(got: readonly WireBatchAnswer[]): Interrupt[] {
   const out: Interrupt[] = [];
   for (const a of got) {
     if (a.status !== "answered" && a.status !== "settled") continue;
-    const parts = (
-      a.message as { parts?: { question?: WireQuestion; outcome?: Record<string, unknown> }[] }
-    )?.parts;
-    const part = parts?.find((p) => p.question?.id === a.question);
-    const settled = part?.outcome && settledFromOutcome(part.outcome);
-    if (!part?.question || !settled) continue;
-    const shown = interruptOf(part.question, settled);
+    const shown = recordedApproval(a.message, a.question);
     if (shown) out.push(shown);
   }
   return out;

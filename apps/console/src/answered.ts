@@ -2,7 +2,7 @@ import { type Interrupt, reduce, type Turn } from "@humagen/core";
 import { useSyncExternalStore } from "react";
 
 /**
- * What a batch recorded for a run's calls, and what the person is told of
+ * What the inbox recorded for a run's calls, and what the person is told of
  * it when every call ended as they asked. A run parked on several calls tells
  * its stream of every answer only when the last one is in, so until then each
  * card is drawn from here: it shows who answered, as a single answer's card
@@ -14,14 +14,15 @@ export interface Answered {
   note?: string;
 }
 
-const answered = new Map<string, Answered>();
+let answered = new Map<string, Answered>();
 const listeners = new Set<() => void>();
 const none: Answered = { recorded: [] };
 
-/** Keep what a batch recorded for a run's calls, and the note to show, if any. */
+/** Keep what the inbox recorded for a run's calls, and the note to show, if any. */
 export function noteAnswered(run: string, interrupts: readonly Interrupt[], note?: string): void {
   const ids = new Set(interrupts.map((i) => i.id));
   const before = answered.get(run) ?? none;
+  answered = new Map(answered);
   answered.set(run, {
     recorded: [...before.recorded.filter((i) => !ids.has(i.id)), ...interrupts],
     ...(note ? { note } : {}),
@@ -29,7 +30,7 @@ export function noteAnswered(run: string, interrupts: readonly Interrupt[], note
   for (const l of listeners) l();
 }
 
-/** What a batch recorded for a run, read once. */
+/** What the inbox recorded for a run, read once. */
 export const answeredIn = (run: string): Answered => answered.get(run) ?? none;
 
 const subscribe = (l: () => void) => {
@@ -37,13 +38,19 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
-/** What a batch recorded for a run, kept up to date. */
+/** Active runs read the same decisions as the cards they link to. */
+export function useRunAnswers(): ReadonlyMap<string, Answered> {
+  return useSyncExternalStore(subscribe, () => answered);
+}
+
+/** What the inbox recorded for a run, kept up to date. */
 export function useAnswered(run: string | undefined): Answered {
   return useSyncExternalStore(subscribe, () => (run ? answeredIn(run) : none));
 }
 
-/** A turn with the calls a batch recorded drawn as recorded, where its stream still shows them waiting. */
+/** A turn with the calls the inbox recorded drawn as recorded, where its stream still shows them waiting. */
 export function withAnswered(turn: Turn, recorded: readonly Interrupt[]): Turn {
+  if (turn.status === "done" || turn.status === "failed" || turn.status === "stopped") return turn;
   let out = turn;
   for (const r of recorded) {
     const shown = out.interrupts.find((i) => i.id === r.id);

@@ -123,3 +123,15 @@ test("a batch whose calls all ended approved is a quiet note on the run, not a p
     ["q-a", "q-b"],
   );
 });
+
+test("a late inbox response cannot reopen a finished turn", () => {
+  const waiting = reduce(emptyTurn("late", { name: "writer" }), {
+    type: "interrupt.raised",
+    interrupt: pending("q-a"),
+  });
+  const done = reduce(waiting, { type: "turn.completed" });
+  assert.equal(
+    withAnswered(done, [{ ...pending("q-a"), decision: { kind: "approved", by: "Ana", at: "t" } }]),
+    done,
+  );
+});

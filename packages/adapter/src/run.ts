@@ -5,7 +5,6 @@ import type {
   Failure,
   FailureCause,
   FailureKind,
-  Interrupt,
   Notice,
   Task,
   Try,
@@ -257,6 +256,11 @@ export function delegateOf(tool?: string): string | undefined {
   return DELEGATE.exec(tool ?? "")?.[1];
 }
 
+function parkedQuestions(run: Run): WireQuestion[] {
+  if (run.status !== "parked") return [];
+  return run.questions?.length ? run.questions : run.question ? [run.question] : [];
+}
+
 /**
  * Returns a function that turns one run's envelopes into TurnEvents. It is
  * stateful because two facts span events: whether text already streamed (the
@@ -264,6 +268,8 @@ export function delegateOf(tool?: string): string | undefined {
  */
 export function adapter(
   opts: {
+    /** A snapshot may already be waiting when the stream starts. */
+    initial?: Run;
     /** An agent's colour, 0 to 360, so a call to it reads as that agent. */
     hue?: (agent: string) => number;
     /**
@@ -306,7 +312,10 @@ export function adapter(
   const shown = new Map<string, Partial<Task>>();
   // Questions this run asked that have no answer yet, and the tool call an
   // approval holds.
-  const asked = new Map<string, { question: WireQuestion; interrupt: Interrupt }>();
+  const asked = new Map<string, WireQuestion>();
+  if (opts.initial) {
+    for (const q of parkedQuestions(opts.initial)) asked.set(q.id, q);
+  }
 
   const toolStarted = new Map<string, number>();
   const task = (id: string, name: string | undefined, rest: Partial<Task>): Task => {
@@ -393,12 +402,12 @@ export function adapter(
           if (!a?.question_id || !open) continue;
           asked.delete(a.question_id);
           const settled = settledOf(a);
-          const resolved = interruptOf(open.question, settled);
+          const resolved = interruptOf(open, settled);
           if (resolved) out.push({ type: "interrupt.resolved", interrupt: resolved });
-          const call = open.question.tool?.call_id;
-          if (call && open.question.kind === "approval") {
+          const call = open.tool?.call_id;
+          if (call && open.kind === "approval") {
             const denied = settled.action !== "approve";
-            out.push({ type: "task.upserted", task: task(call, open.question.tool?.name, { status: denied ? "denied" : "in_progress" }) });
+            out.push({ type: "task.upserted", task: task(call, open.tool?.name, { status: denied ? "denied" : "in_progress" }) });
           }
         }
         out.push({ type: "activity", activity: "thinking" });
@@ -416,7 +425,7 @@ export function adapter(
         for (const q of questions) {
           const interrupt = q?.id ? interruptOf(q, undefined) : null;
           if (!interrupt) continue;
-          asked.set(q.id, { question: q, interrupt });
+          asked.set(q.id, q);
           out.push({ type: "interrupt.raised", interrupt });
           // The call an approval holds reads "waiting", not "running". It is not
           // tied to the approval (`interruptId`): humagen then gives the web inline
@@ -632,7 +641,7 @@ export function adapter(
         const text = e.data?.text;
         if (!streamed && text) out.push({ type: "text.delta", text });
         // A question nobody answered is settled with the run.
-        for (const { question } of asked.values()) {
+        for (const question of asked.values()) {
           const settled = interruptOf(question, { action: "stopped", by: "system", at: e.time, note: "The run was stopped" });
           if (settled) out.push({ type: "interrupt.resolved", interrupt: settled });
         }
@@ -748,10 +757,7 @@ export function turnOf(run: Run): Turn {
     // The record says what a parked run waits on, for a reader who missed
     // the event that raised it.
     interrupts: (() => {
-      if (run.status !== "parked") return [];
-      // A run parked by a batch of tool calls waits on several questions.
-      const waits = run.questions?.length ? run.questions : run.question ? [run.question] : [];
-      return waits.flatMap((q) => {
+      return parkedQuestions(run).flatMap((q) => {
         const i = interruptOf(q, undefined);
         return i ? [i] : [];
       });
