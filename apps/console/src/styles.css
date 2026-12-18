@@ -1090,7 +1090,7 @@ html[data-gallery], html[data-gallery] body, html[data-gallery] #root {
   .humagen-sidebar {
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
-    padding-left: env(safe-area-inset-left);
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
     height: calc(var(--humagen-app-height) - var(--humagen-keyboard, 0px));
     overscroll-behavior: contain;
   }
@@ -1134,6 +1134,20 @@ html[data-gallery], html[data-gallery] body, html[data-gallery] #root {
 select:not([multiple], [size]) {
   appearance: none;
   -webkit-appearance: none;
+}
+
+textarea.humagen-field {
+  height: auto;
+  overflow-wrap: anywhere;
+}
+textarea#agent-prompt {
+  min-height: clamp(14rem, 45dvh, 28rem);
+  padding: .75rem;
+}
+textarea#agent-prompt:read-only {
+  field-sizing: content;
+  max-height: 65dvh;
+  user-select: text;
 }
 
 /*

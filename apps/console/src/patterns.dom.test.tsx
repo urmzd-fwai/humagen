@@ -30,6 +30,9 @@ test("a card is one link with its mark, one status, a description, facts and a â
   assert.equal(within(card).queryByRole("button", { name: /^Open/ }), null);
   fireEvent.click(link);
   assert.equal(opened, 1);
+  fireEvent.click(within(card).getByText("Active"));
+  fireEvent.click(within(card).getByText("Posts the day's sessions to #eng"));
+  assert.equal(opened, 3);
   assert.ok(within(card).getByTestId("mark"));
   assert.ok(within(card).getByText("Active"));
   assert.ok(within(card).getByText("Posts the day's sessions to #eng"));
@@ -43,6 +46,7 @@ test("a card is one link with its mark, one status, a description, facts and a â
     assert.doesNotMatch(row.className, /\bborder\b/);
   fireEvent.click(within(menu).getByRole("menuitem", { name: "Delete" }));
   assert.deepEqual(chosen, ["delete"]);
+  assert.equal(opened, 3);
 });
 
 test("a card leaves out a status it was not given", () => {

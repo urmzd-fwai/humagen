@@ -121,3 +121,20 @@ func (p *Platform) linkedSlackDMRun(run runs.Run) bool {
 	return err == nil && th.Surface != nil && th.Surface.Client == run.Client &&
 		directMessage(th.Surface.Channel) && privateSlackDMThread(th, run.Project, pinned.Person)
 }
+
+// SlackDMAction binds one interactive reply to the original run and link.
+// Never let a caller supply the private grant or reuse a general people map.
+func (p *Platform) SlackDMAction(who auth.Principal, runID, thread string, as *ActAs) (*ActAs, error) {
+	if as == nil || runID == "" || !who.Can(auth.RunsWrite) {
+		return nil, ErrForbidden
+	}
+	run, err := p.Runs.Get(who.Tenant, runID)
+	if err != nil || run.Client != as.Client || run.Thread != thread || !p.MayDeliverSlackDM(who, run) {
+		return nil, ErrForbidden
+	}
+	pinned, ok, err := runctx.Of(wire.Meta(run.Tag()))
+	if err != nil || !ok || pinned.SlackDM == nil || pinned.SlackDM.User != as.User {
+		return nil, ErrForbidden
+	}
+	return &ActAs{Client: as.Client, User: as.User, slackDM: pinned.SlackDM}, nil
+}

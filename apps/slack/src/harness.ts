@@ -704,16 +704,16 @@ export class FakeHumagen implements Humagen {
   }
 
   /** Every approval mode set, in order, and for whom. */
-  readonly modes: { thread: string; mode: "ask" | "auto"; as: ActAs }[] = [];
+  readonly modes: { thread: string; mode: "ask" | "auto"; run: string; as: ActAs }[] = [];
   /** What the platform says to the next mode set, as a refusal would: a status and its words. */
   refuseMode: { status: number; message: string } | null = null;
   /** As the platform does: only for a person the client maps, as them. */
-  async setApprovalMode(thread: string, mode: "ask" | "auto", as: ActAs) {
+  async setApprovalMode(thread: string, mode: "ask" | "auto", as: ActAs, run: string) {
     const client = this.clients.get(as.client);
     if (!client || !this.personFor(as.client, as.user))
       throw new HumagenError(403, "that person is not mapped to anyone in this workspace");
     if (this.refuseMode) throw new HumagenError(this.refuseMode.status, this.refuseMode.message);
-    this.modes.push({ thread, mode, as });
+    this.modes.push({ thread, mode, as, run });
     return {
       id: thread,
       ...(mode === "auto" ? { approval: { mode, by: this.personFor(as.client, as.user) } } : {}),

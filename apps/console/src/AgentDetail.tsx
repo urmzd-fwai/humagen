@@ -560,7 +560,7 @@ export function AgentDetail({
             aria-label="Description"
             className={`${field} min-h-14`}
             value={spec.description ?? ""}
-            disabled={!editable}
+            readOnly={!editable}
             maxLength={400}
             onChange={(e) => set({ description: e.target.value })}
           />
@@ -684,7 +684,7 @@ export function AgentDetail({
           onOpenThread={onOpenThread}
         />
       ) : (
-        <div className="grid min-w-0 gap-6 md:grid-cols-[12rem_minmax(0,1fr)]">
+        <div className="grid min-w-0 gap-6 lg:grid-cols-[12rem_minmax(0,1fr)]">
           <AgentSettingsNav
             name={name}
             tab={tab as SettingsTab}
@@ -803,7 +803,7 @@ export function AgentDetail({
                 )}
                 {!revision && <div className={boxedRows}>{pickedHow}</div>}
                 <div className="flex flex-col gap-1">
-                  <div className="flex items-baseline justify-between">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                     <label
                       htmlFor="agent-prompt"
                       className="text-aui-xs font-medium text-aui-muted"
@@ -819,9 +819,9 @@ export function AgentDetail({
                   </div>
                   <textarea
                     id="agent-prompt"
-                    className={`${field} humagen-glass min-h-[22rem] resize-y font-aui-mono text-aui-sm leading-relaxed`}
+                    className={`${field} humagen-glass resize-y font-aui-mono text-aui-sm leading-relaxed`}
                     value={spec.system_prompt}
-                    disabled={!editable}
+                    readOnly={!editable}
                     spellCheck={false}
                     placeholder="Who the agent is, what it is for, how it should answer, and what it must never do."
                     onChange={(e) => set({ system_prompt: e.target.value })}

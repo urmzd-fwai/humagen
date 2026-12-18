@@ -8543,6 +8543,7 @@ export interface SetWhoAnswersBody {
 
 export interface SetApprovalModeBody {
   mode: "ask" | "auto" | "decide";
+  run?: string;
   act_as?: ActAs;
 }
 

@@ -343,6 +343,7 @@ export interface Humagen {
     thread: string,
     mode: "ask" | "auto",
     actAs: ActAs,
+    run: string,
     options?: CallOptions,
   ): Promise<unknown>;
   /** One inbox message as the platform sends it, or null when it does not exist for this caller. */
@@ -786,8 +787,12 @@ export function httpHumagen(cfg: {
         thread: view.thread,
       };
     },
-    setApprovalMode: (thread, mode, actAs) =>
-      http<unknown>("PUT", `/api/v1/sessions/${enc(thread)}/approval`, { mode, act_as: actAs }),
+    setApprovalMode: (thread, mode, actAs, run) =>
+      http<unknown>("PUT", `/api/v1/sessions/${enc(thread)}/approval`, {
+        mode,
+        act_as: actAs,
+        run,
+      }),
     threadSurface: (id) =>
       orNull(
         http<{ thread: { surface?: { client: string; channel: string; ts: string } } }>(

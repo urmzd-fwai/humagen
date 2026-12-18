@@ -39,7 +39,8 @@ import { dollars } from "./format.ts";
 import { moreOf, nudgeInto, revealAt } from "./layout.ts";
 import { href } from "./route.ts";
 
-export const field = inputClass;
+// Single-line sizing must not override a multiline editor's rows or minimum on touch.
+export const field = `${inputClass} humagen-field`;
 export const filterHeight = "h-9";
 
 // A button's label stays on one line: the button is one line tall.

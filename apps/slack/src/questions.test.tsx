@@ -437,7 +437,7 @@ test("Auto is offered for the thread from a waiting call's menu, set as the pers
     click(blocks, defaultCopy.approvals.letAgentDecide, { ts, threadTs: TS, user: OTHER_USER }),
   );
   assert.deepEqual(w.humagen.modes, [
-    { thread, mode: "auto", as: { client: CLIENT, user: OTHER_USER } },
+    { thread, run, mode: "auto", as: { client: CLIENT, user: OTHER_USER } },
   ]);
   assert.equal(w.humagen.answered.length, 0, "the waiting call is not decided by it");
   const note = w.slack.of("chat.postMessage").at(-1);
@@ -459,6 +459,7 @@ test("Auto is offered for the thread from a waiting call's menu, set as the pers
   );
   assert.deepEqual(w.humagen.modes.at(-1), {
     thread,
+    run,
     mode: "ask",
     as: { client: CLIENT, user: USER },
   });

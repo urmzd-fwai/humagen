@@ -379,11 +379,7 @@ test("a person who may see none of the workspace's sees You alone, with no Works
     [nav.you],
   );
   assert.equal(within(list).queryByText(nav.workspace), null);
-  const picker = screen.getByRole("combobox", { name: nav.section });
-  assert.deepEqual(
-    [...picker.querySelectorAll("optgroup")].map((g) => g.getAttribute("label")),
-    [nav.you],
-  );
+  assert.ok(screen.getByRole("button", { name: /Section Profile/ }));
 });
 
 test("on a phone Settings' list is one labelled picker, grouped as the list is, above every section", () => {
@@ -401,19 +397,22 @@ test("on a phone Settings' list is one labelled picker, grouped as the list is, 
   );
   // The list hides on a phone and the picker shows there, as an agent's settings do.
   const list = screen.getByRole("navigation", { name: "Settings sections" });
-  assert.ok(list.className.includes("max-md:hidden"));
-  const picker = screen.getByRole("combobox", { name: nav.section }) as HTMLSelectElement;
-  const box = screen.getByText(nav.section, { selector: "label" }).parentElement;
-  assert.ok(box?.className.split(" ").includes("md:hidden"));
-  assert.ok(box?.contains(picker));
-  assert.deepEqual(
-    [...picker.querySelectorAll("optgroup")].map((g) => g.getAttribute("label")),
-    [nav.you, nav.workspace, nav.modelsAndTools, nav.rulesAndLimits, nav.records],
-  );
-  // A linked page on screen is the picker's value.
-  assert.equal(picker.selectedOptions[0]?.textContent, nav.usage);
-  fireEvent.change(picker, { target: { value: "limits" } });
-  fireEvent.change(picker, { target: { value: "audit" } });
+  assert.ok(list.className.includes("max-lg:hidden"));
+  const picker = screen.getByRole("button", { name: /Section Usage/ });
+  assert.equal(picker.getAttribute("aria-expanded"), "false");
+  for (const id of ["limits", "audit"]) {
+    fireEvent.click(picker);
+    const dialog = screen.getByRole("dialog", { name: "Settings sections" });
+    assert.equal(picker.getAttribute("aria-expanded"), "true");
+    assert.deepEqual(
+      [...dialog.querySelectorAll("nav h2")].map((h) => h.textContent),
+      [nav.you, nav.workspace, nav.modelsAndTools, nav.rulesAndLimits, nav.records],
+    );
+    const link = dialog.querySelector(`[data-section="${id}"]`);
+    assert.ok(link);
+    fireEvent.click(link);
+    assert.equal(picker.getAttribute("aria-expanded"), "false");
+  }
   assert.deepEqual(went, ["limits", { page: "audit" }]);
   // No way back to a list: the picker is on every section.
   assert.equal(screen.queryByRole("navigation", { name: "Breadcrumb" }), null);

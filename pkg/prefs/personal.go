@@ -33,7 +33,7 @@ type Personal struct {
 	// tools (a tool server's, a person's own, source search) teach the
 	// person's memory, with Remember on. Off by default.
 	RememberFromTools bool `json:"remember_from_tools,omitempty"`
-	// ManualApprovals starts new console sessions in Manual instead of Auto.
+	// ManualApprovals starts new console sessions and linked personal Slack DMs in Manual instead of Auto.
 	ManualApprovals bool `json:"manual_approvals,omitempty"`
 	// SuggestSkills offers published skills that match a message that
 	// names none, for the person to pick, and tells an agent that may load

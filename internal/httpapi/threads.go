@@ -34,7 +34,7 @@ func (s *Server) threadRoutes(mux *routes) {
 	mux.HandleFunc("GET /api/v1/sessions/{id}/placement", s.authed(auth.ProjectsRead, s.seenThread(s.previewPlacement)))
 	mux.HandleFunc("POST /api/v1/sessions/{id}/publication", s.authed(auth.RunsWrite, s.seenThread(s.publishSummary)))
 	mux.HandleFunc("POST /api/v1/sessions/{id}/share", s.authed(auth.RunsWrite, s.seenThread(s.shareThread)))
-	mux.HandleFunc("PUT /api/v1/sessions/{id}/approval", s.authed(auth.RunsWrite, s.seenThread(s.putApprovalMode)))
+	mux.HandleFunc("PUT /api/v1/sessions/{id}/approval", s.authed(auth.RunsWrite, s.putApprovalMode))
 	mux.HandleFunc("PUT /api/v1/sessions/{id}/who-answers", s.authed(auth.RunsWrite, s.seenThread(s.putWhoAnswers)))
 	mux.HandleFunc("GET /api/v1/sessions/{id}/reactions", s.authed(auth.RunsRead, s.seenThread(s.getMessageReactions)))
 	mux.HandleFunc("PUT /api/v1/sessions/{id}/reactions", s.authed(auth.RunsWrite, s.reactToTurn))
@@ -275,11 +275,22 @@ func (s *Server) updateThread(w http.ResponseWriter, r *http.Request, who auth.P
 // approves as them.
 func (s *Server) putApprovalMode(w http.ResponseWriter, r *http.Request, who auth.Principal) {
 	var in struct {
+		Run   string          `json:"run,omitempty"`
 		Mode  string          `json:"mode"`
 		ActAs *platform.ActAs `json:"act_as"`
 	}
 	if !decode(w, r, &in) {
 		return
+	}
+	id := r.PathValue("id")
+	th, err := s.P.ThreadRecord(who.Tenant, id)
+	relay := err == nil && !s.P.Seer(who).Conversation(id, th.Project)
+	if relay {
+		in.ActAs, err = s.P.SlackDMAction(who, in.Run, id, in.ActAs)
+		if err != nil {
+			notFound(w)
+			return
+		}
 	}
 	if in.ActAs != nil {
 		person, err := s.P.Acting(who, *in.ActAs)
@@ -289,7 +300,12 @@ func (s *Server) putApprovalMode(w http.ResponseWriter, r *http.Request, who aut
 		}
 		who = person
 	}
-	got, err := s.P.SetApprovalMode(who, r.PathValue("id"), in.Mode)
+	got, err := s.P.SetApprovalMode(who, id, in.Mode)
+	if relay && err == nil {
+		// The app can relay the click, never read the private conversation.
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if err != nil {
 		s.problem(w, err)
 		return

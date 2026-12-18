@@ -6719,8 +6719,13 @@ paths:
                   description: "`ask` or `auto`. `decide` is a deprecated spelling of `auto`."
                   type: string
                   enum: [ask, auto, decide]
+                run:
+                  type: string
+                  description: Originating run required for a linked Slack DM owner click.
                 act_as: {$ref: "#/components/schemas/ActAs"}
       responses:
+        "204":
+          description: Linked DM change recorded without returning the private session to Slack.
         "200":
           description: The conversation.
           content:

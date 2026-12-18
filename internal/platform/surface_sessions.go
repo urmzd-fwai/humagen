@@ -214,6 +214,20 @@ func (p *Platform) StartSurfaceSession(ctx context.Context, who auth.Principal, 
 			return SessionView{}, false, err
 		}
 	}
+	// Only a newly linked owner's private DM gets the same starting choice
+	// as the console. Retries and follow-ups preserve a manual switch.
+	if started && personal.Name != "" && in.ActAs != nil && in.ActAs.slackDM != nil && !post.PostOnly {
+		pref, err := p.Prefs.Get(who.Tenant, person.Subject)
+		if err != nil {
+			return SessionView{}, false, err
+		}
+		if !pref.Personal.ManualApprovals {
+			th, err = p.SetApprovalMode(person, th.ID, threads.ApprovalAuto)
+			if err != nil {
+				return SessionView{}, false, err
+			}
+		}
+	}
 	out, err = p.surfacePost(ctx, who, th, post)
 	if err == nil && started {
 		p.nameSessionAtStart(ctx, who.Tenant, th, startText)

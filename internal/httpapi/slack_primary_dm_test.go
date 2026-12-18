@@ -67,6 +67,20 @@ func TestPrimarySlackDMRunCanBeDeliveredWithoutExposingTheSession(t *testing.T) 
 		t.Fatalf("Slack DM did not start one run: %+v", view)
 	}
 	run := obj(started[0])["id"].(string)
+	modePath := "/api/v1/sessions/" + root + "/approval"
+	click := func(mode, id, user string) string {
+		return fmt.Sprintf(`{"mode":%q,"run":%q,"act_as":{"client":%q,"user":%q}}`, mode, id, client.ID, user)
+	}
+	for _, body := range []string{click("ask", "", user), click("ask", run, "UOTHER"), click("ask", "unrelated", user)} {
+		want(t, f, machine, "PUT", modePath, body, http.StatusNotFound)
+	}
+	for _, mode := range []string{"ask", "auto"} {
+		want(t, f, machine, "PUT", modePath, click(mode, run, user), http.StatusNoContent)
+		th, err := p.Threads.Get(tenant, root)
+		if err != nil || th.Approval.ModeOf() != mode || (mode == "auto" && th.Approval.By != owner) {
+			t.Fatalf("expected %s for owner, got %+v: %v", mode, th.Approval, err)
+		}
+	}
 	delivery := func(channel, ts string) string {
 		return fmt.Sprintf("/api/clients/%s/delivery?run=%s&channel=%s&ts=%s", client.ID, run, channel, ts)
 	}
@@ -94,6 +108,7 @@ func TestPrimarySlackDMRunCanBeDeliveredWithoutExposingTheSession(t *testing.T) 
 	if err := f.p.Accounts.Unlink(tenant, accounts.Slack, owner); err != nil {
 		t.Fatal(err)
 	}
+	want(t, f, machine, "PUT", modePath, click("ask", run, user), http.StatusNotFound)
 	if gate.seen(run) {
 		t.Fatal("existing stream can still see the DM run after unlinking")
 	}

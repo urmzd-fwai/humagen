@@ -677,6 +677,14 @@ Admission and spend are counted in the shared store on Postgres (see [Storage](#
 
 ## Status
 
+- The mobile Section menu in Agents and Settings closes on navigation.
+  New linked personal Slack DMs use the owner's Manual preference and otherwise
+  start in Auto. A mode change or answer from the embedded app requires the
+  original run, DM, client and active owner link. The app receives no private
+  session body from changing modes. Questions after private account reads still
+  require a person. Covered by `TestPrimarySlackDMUsesOnlyTheLinkedPersonalProject`
+  and `TestPrimarySlackDMRunCanBeDeliveredWithoutExposingTheSession`.
+
 - [Agent coordination](agent-calls.md#coordinating-work-in-a-run-tree) gives callers and helpers
   a bounded mailbox, related run IDs, direct child waits and cancellation.
   Follow-ups carry prior input and results through the normal agent call.

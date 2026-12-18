@@ -1,5 +1,6 @@
-import { NativeSelect } from "@humagen/renderweb/ui/native-select";
-import { type MouseEvent, type ReactNode, useId } from "react";
+import { ChevronDownIcon } from "@humagen/renderweb";
+import { Drawer } from "@humagen/web";
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { settingHint, settingName } from "./SettingsFormRow.tsx";
 import { boxedRow, boxedRows, dropPointerFocus, Section } from "./ui.tsx";
 
@@ -43,79 +44,92 @@ export function SectionNav({
   onPick: (section: NavSection) => void;
   className?: string;
 }) {
-  const id = useId();
-  const all = groups.flatMap((g) => g.sections);
-  const listed = all.some((s) => s.id === current);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const selected = groups.flatMap((g) => g.sections).find((s) => s.id === current);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    const wide = window.matchMedia("(min-width: 64rem)");
+    window.addEventListener("popstate", close);
+    wide.addEventListener("change", close);
+    return () => {
+      window.removeEventListener("popstate", close);
+      wide.removeEventListener("change", close);
+    };
+  }, [open]);
   // A plain click opens the section in place; a modified one is left to the browser.
   const follow = (section: NavSection) => (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     dropPointerFocus(e);
+    setOpen(false);
     onPick(section);
   };
+  const links = (
+    <nav
+      aria-label={label}
+      className={`flex flex-col gap-4 ${open ? "" : `max-lg:hidden ${className}`}`}
+    >
+      {groups.map((g) => (
+        <div key={g.id} className="flex flex-col gap-0.5">
+          {!g.bare && (
+            <h2 className="px-2.5 pb-1 text-aui-2xs font-medium uppercase tracking-wide text-aui-muted">
+              {g.title}
+            </h2>
+          )}
+          {g.sections.map((s) => (
+            <a
+              key={s.id}
+              href={s.href}
+              aria-current={current === s.id ? "page" : undefined}
+              data-section={s.id}
+              onClick={follow(s)}
+              className={`flex min-h-8 pointer-coarse:min-h-11 items-center justify-between gap-2 rounded-aui px-2.5 text-aui-sm transition-colors focus-visible:outline-2 focus-visible:outline-aui-accent ${
+                current === s.id
+                  ? "bg-aui-hover font-medium text-aui-fg"
+                  : "text-aui-muted hover:bg-aui-hover hover:text-aui-fg"
+              }`}
+            >
+              <span className="flex min-w-0 items-center gap-2.5">
+                {s.glyph}
+                <span className="truncate">{s.label}</span>
+              </span>
+              {!!s.count && (
+                <span className="rounded-full bg-aui-hover px-1.5 text-aui-2xs tabular-nums text-aui-muted">
+                  {s.count}
+                </span>
+              )}
+            </a>
+          ))}
+        </div>
+      ))}
+    </nav>
+  );
   return (
     <>
-      <div className="flex flex-col gap-1 md:hidden">
-        <label htmlFor={id} className="text-aui-xs font-medium text-aui-muted">
-          {picker}
-        </label>
-        <NativeSelect
-          id={id}
-          value={listed ? current : ""}
-          onChange={(e) => {
-            const next = all.find((s) => s.id === e.target.value);
-            if (next) onPick(next);
-          }}
-        >
-          {/* A section on screen that the list does not offer names none, rather than the first. */}
-          {!listed && <option value="" disabled hidden />}
-          {groups.map((g) => (
-            <optgroup key={g.id} label={g.title}>
-              {g.sections.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                  {s.count ? ` (${s.count})` : ""}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </NativeSelect>
-      </div>
-      <nav aria-label={label} className={`flex flex-col gap-4 max-md:hidden ${className}`}>
-        {groups.map((g) => (
-          <div key={g.id} className="flex flex-col gap-0.5">
-            {!g.bare && (
-              <h2 className="px-2.5 pb-1 text-aui-2xs font-medium uppercase tracking-wide text-aui-muted">
-                {g.title}
-              </h2>
-            )}
-            {g.sections.map((s) => (
-              <a
-                key={s.id}
-                href={s.href}
-                aria-current={current === s.id ? "page" : undefined}
-                data-section={s.id}
-                onClick={follow(s)}
-                className={`flex min-h-8 pointer-coarse:min-h-11 items-center justify-between gap-2 rounded-aui px-2.5 text-aui-sm transition-colors focus-visible:outline-2 focus-visible:outline-aui-accent ${
-                  current === s.id
-                    ? "bg-aui-hover font-medium text-aui-fg"
-                    : "text-aui-muted hover:bg-aui-hover hover:text-aui-fg"
-                }`}
-              >
-                <span className="flex min-w-0 items-center gap-2.5">
-                  {s.glyph}
-                  <span className="truncate">{s.label}</span>
-                </span>
-                {!!s.count && (
-                  <span className="rounded-full bg-aui-hover px-1.5 text-aui-2xs tabular-nums text-aui-muted">
-                    {s.count}
-                  </span>
-                )}
-              </a>
-            ))}
-          </div>
-        ))}
-      </nav>
+      <button
+        type="button"
+        ref={trigger}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        className="flex min-h-11 w-full items-center gap-3 rounded-aui border border-aui-border px-3 py-2 text-left text-aui-sm hover:bg-aui-hover focus-visible:outline-2 focus-visible:outline-aui-accent lg:hidden"
+      >
+        <span className="text-aui-muted">{picker}</span>
+        <span className="ml-auto truncate font-medium">{selected?.label}</span>
+        <ChevronDownIcon size={16} />
+      </button>
+      {!open && links}
+      <Drawer
+        fullWidth
+        open={open}
+        title={label}
+        returnFocus={trigger}
+        onClose={() => setOpen(false)}
+      >
+        {links}
+      </Drawer>
     </>
   );
 }

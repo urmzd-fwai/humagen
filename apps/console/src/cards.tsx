@@ -147,19 +147,22 @@ export function follow(event: MouseEvent<HTMLAnchorElement>, onOpen?: () => void
   }
 }
 
-/**
- * The one card for every entity: sessions, schedules, agents, store packages,
- * projects, corpora and sources, Apps and MCPs. The whole card is its link
- * (a real `<a>` or button, with one focus ring); there is no Open button.
- *
- * Slots, top to bottom: an optional `media` picture of the thing, edge to
- * edge; a leading `mark` and the `title`, with one `status`
- * (a Pill or a dot, never empty) or the `time` at the top right and the ⋯
- * `menu`; a one-line `description`; a `facts` row of Reference chips and
- * Pills; then anything else and the `actions` footer, which sits at the
- * bottom so cards in a row line up. Controls inside a card stay clickable
- * above the card's link.
- */
+// Keep text selectable and the title the only keyboard stop for opening a card.
+function openCard(e: MouseEvent<HTMLElement>) {
+  const card = e.currentTarget;
+  const target = e.target;
+  if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+  if (
+    !(target instanceof Element) ||
+    !card.contains(target) ||
+    target.closest('a,button,input,select,textarea,label,summary,[role="button"],[contenteditable]')
+  )
+    return;
+  const selection = window.getSelection();
+  if (selection && !selection.isCollapsed && card.contains(selection.anchorNode)) return;
+  card.querySelector<HTMLElement>(".linked-card-title")?.click();
+}
+
 export function ItemCard({
   title,
   media,
@@ -179,28 +182,19 @@ export function ItemCard({
   children,
 }: {
   title: ReactNode;
-  /** A picture of the thing, across the top of the card. It is part of the card's link. */
   media?: ReactNode;
-  /** This card's item is the one open beside the list. */
+  /** The item open beside the list. */
   current?: boolean;
-  /** A provider's mark or an icon, before the title. */
   mark?: ReactNode;
-  /** One state at the top right, as a Pill or a dot. Leave it out rather than pass an empty one. */
   status?: ReactNode;
-  /** One line on what it is. */
   description?: ReactNode;
-  /** Two lines for a description that says what the thing does, as an example's does. */
   descriptionLines?: 1 | 2;
   facts?: ReactNode;
-  /**
-   * Numbers about the thing, read at a glance (an agent's last day). They are
-   * part of the card's link; a link inside them stays clickable above it.
-   */
+  /** Bottom-aligned numbers with their own optional links. */
   figures?: ReactNode;
   time?: ReactNode;
-  /** Its ⋯ menu, the shared More menu. */
   menu?: PageAction[];
-  /** The ⋯ button's name, such as "More for GitHub", so each card's reads apart. */
+  /** Distinguish each card's menu, e.g. "More for GitHub". */
   menuLabel?: string;
   actions?: ReactNode;
   onOpen?: () => void;
@@ -211,19 +205,20 @@ export function ItemCard({
   // first line centered in that height. The space under it is a clear border, not
   // padding: a clamped third line would show through padding.
   const titleClass =
-    "line-clamp-2 min-h-6 min-w-0 flex-1 text-left font-medium text-aui-sm text-aui-fg leading-6 outline-none after:absolute after:inset-0 after:rounded-aui-lg linked-card-title pointer-coarse:border-transparent pointer-coarse:border-b-[10px] pointer-coarse:pt-2.5";
+    "line-clamp-2 min-h-6 min-w-0 flex-[1_1_7rem] text-left font-medium text-aui-sm text-aui-fg leading-6 outline-none [overflow-wrap:anywhere] linked-card-title pointer-coarse:border-transparent pointer-coarse:border-b-[10px] pointer-coarse:pt-2.5";
   const linked = !!href || !!onOpen;
   // That first line is then a 44px band, and every slot beside the title centers in it.
   const band = linked ? "pointer-coarse:flex pointer-coarse:h-11 pointer-coarse:items-center" : "";
   return (
     <article
       // The hover fill is important: humagen-glass sets its panel outside Tailwind's layers, which would win.
-      className={`humagen-glass relative isolate flex h-full min-w-0 flex-col gap-3 rounded-aui-lg p-4 ${linked ? "hover:!bg-aui-hover" : ""} ${current ? "outline-2 outline-aui-accent -outline-offset-1" : ""}`}
+      className={`humagen-glass relative isolate flex h-full min-w-0 flex-col gap-3 rounded-aui-lg p-4 ${linked ? "cursor-pointer hover:!bg-aui-hover" : ""} ${current ? "outline-2 outline-aui-accent -outline-offset-1" : ""}`}
       data-current={current ? "true" : undefined}
       data-linked-card={linked || undefined}
+      onClick={linked ? openCard : undefined}
     >
       {media && <div className="-mx-4 -mt-4 overflow-hidden rounded-t-aui-lg">{media}</div>}
-      <header className="flex min-w-0 items-start gap-3">
+      <header className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
         {mark && (
           <span
             className={`flex size-6 shrink-0 items-center justify-center ${linked ? "pointer-coarse:h-11" : ""}`}
@@ -272,7 +267,7 @@ export function ItemCard({
       </header>
       {description && (
         <p
-          className={`${descriptionLines === 2 ? "line-clamp-2" : "line-clamp-1"} min-w-0 text-aui-muted text-aui-xs`}
+          className={`${descriptionLines === 2 ? "line-clamp-2" : "line-clamp-1"} min-w-0 [overflow-wrap:anywhere] text-aui-muted text-aui-xs max-sm:text-aui-sm`}
         >
           {description}
         </p>

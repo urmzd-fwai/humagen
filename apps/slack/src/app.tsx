@@ -2904,7 +2904,7 @@ export class App {
    */
   private async onApprovalMode(p: ActionPayload, ui: UiAction): Promise<void> {
     const mode = ui.payload.target === "ask" ? "ask" : "auto";
-    const who = await this.mapped(p.user.id);
+    const who = await this.mapped(p.user.id, p.user.team_id);
     if (!who) {
       this.log(`approvals were not changed for ${p.user.id}: this client maps them to nobody`);
       return this.whisper(p, defaultCopy.noPermission);
@@ -2912,7 +2912,7 @@ export class App {
     const run = await this.humagen.getRun(ui.payload.turnId).catch(() => null);
     if (!run?.thread) return this.whisper(p, this.words.modeFailed);
     try {
-      await this.humagen.setApprovalMode(run.thread, mode, who.as);
+      await this.humagen.setApprovalMode(run.thread, mode, who.as, run.id);
     } catch (e) {
       this.log(`approvals for ${run.thread} were not changed: ${(e as Error).message}`);
       // As the console does: a refusal in Humagen's own words, anything else a retry.
