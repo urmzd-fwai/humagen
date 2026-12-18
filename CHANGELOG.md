@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.311.6 -->
+## 0.311.6 (2026-12-18)
+
+### Bug Fixes
+
+- **console**: settle approval cards from inbox receipts and resumed sessions (#963) ([bc65cdf](https://github.com/urmzd/humagen/commit/bc65cdf9c64f0671ed2845749da59ec352d181b8))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.311.5...v0.311.6)
+
+
 <!-- sr:release 0.311.5 -->
 ## 0.311.5 (2026-12-18)
 
