@@ -4273,3 +4273,57 @@ test("an answer's journal is read when the answer comes on view, and not again w
     restore();
   }
 });
+
+for (const source of ["local", "remote", "retry"]) {
+  test(`a parked approval clears on a ${source} decision without refreshing the room`, async () => {
+    const live = liveEventSource();
+    const question = {
+      id: `q-${source}`,
+      kind: "approval" as const,
+      prompt: "Allow helper to use web_fetch?",
+      tool: { name: "web_fetch", arguments: { url: "https://example.org" } },
+    };
+    const run = { ...page.turns[1]!.run!, status: "parked" as const, answer: "", question };
+    const initial: ThreadPage = { ...page, turns: [page.turns[0]!, { kind: "run", run }] };
+    let attempts = 0;
+    try {
+      room(
+        {
+          [`POST /api/v1/runs/r1/questions/${question.id}/answer`]: () => {
+            attempts++;
+            if (source === "retry" && attempts === 1) return new Response("{}", { status: 403 });
+            return {
+              parts: [{ question, outcome: { action: "approve", by: "ana", by_name: "Ana", at } }],
+            };
+          },
+        },
+        initial,
+      );
+      const approve = await screen.findByRole("button", { name: /^Approve(?::|$)/ });
+      if (source !== "remote") {
+        fireEvent.click(approve);
+        if (source === "retry") {
+          await screen.findByText(defaultCopy.noPermission);
+          fireEvent.click(screen.getByRole("button", { name: /^Approve(?::|$)/ }));
+        }
+      } else {
+        act(() =>
+          live.send({
+            run: run.id,
+            agent: run.agent,
+            type: "run.resumed.v1",
+            data: { answer: { question_id: question.id, decision: "deny", by: "bo", at } },
+          }),
+        );
+      }
+      await waitFor(() => assert.ok(!screen.queryByRole("button", { name: /^Approve(?::|$)/ })));
+      assert.ok(!screen.queryByRole("button", { name: /^Decline(?::|$)/ }));
+      if (source !== "remote") {
+        assert.equal(attempts, source === "retry" ? 2 : 1);
+        assert.ok(!screen.queryByRole("button", { name: /Helper .* Needs approval/ }));
+      }
+    } finally {
+      live.restore();
+    }
+  });
+}

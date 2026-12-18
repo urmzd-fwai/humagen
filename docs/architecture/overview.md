@@ -677,6 +677,13 @@ Admission and spend are counted in the shared store on Postgres (see [Storage](#
 
 ## Status
 
+- The console applies the inbox receipt for a single approval to the
+  conversation and active runs as soon as the server returns it. A stream
+  opened or reset on a parked run starts with its pending questions so a
+  decision from another surface can settle the card. The stream takes
+  precedence over a late receipt. Covered by `room.dom.test.tsx`,
+  `batch-answers.dom.test.tsx` and the adapter's `question.test.ts`.
+
 - The mobile Section menu in Agents and Settings closes on navigation.
   New linked personal Slack DMs use the owner's Manual preference and otherwise
   start in Auto. A mode change or answer from the embedded app requires the

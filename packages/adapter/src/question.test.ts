@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { ActionId, type UiAction } from "@humagen/core";
 import { follow } from "./fold.ts";
 import { fromServer, toRequest } from "./mail.ts";
-import { answerOfAction, interruptOf } from "./question.ts";
+import { answerOfAction, interruptOf, recordedApproval } from "./question.ts";
 import { type Run, type RunEvent, turnOf } from "./run.ts";
 
 let seq = 0;
@@ -327,4 +327,14 @@ test("a budget hold reads as one grant-or-stop card on the run and in the inbox"
     granted: "500 tokens",
   });
   assert.equal(interruptOf({ ...budgetHold, hold: { id: "h", topic: "other" } }), null, "a hold of another topic is no card");
+});
+
+test("only the requested approval's recorded outcome settles its card", () => {
+  const question = questions.approval;
+  const message = { parts: [{ question, outcome: { action: "deny", by: "p1", by_name: "Pat", at } }] };
+  const receipt = recordedApproval(message, question.id);
+  assert.deepEqual(receipt?.type === "approval" && receipt.decision, { kind: "denied", by: "Pat", at });
+  assert.equal(recordedApproval(message, "other"), null);
+  assert.equal(recordedApproval({ parts: [{ question }] }, question.id), null);
+  assert.equal(recordedApproval({ parts: [{ question, outcome: { action: "unknown" } }] }, question.id), null);
 });

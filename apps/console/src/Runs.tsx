@@ -7,10 +7,13 @@ import { rebuildTurn, rebuiltTurn } from "./runTurns.ts";
 import { followSession } from "./sessionStream.ts";
 import { hueOf, isEnded } from "./ui.tsx";
 
-type Action = { type: "seed"; turn: Turn } | { type: "open" } | { type: "event"; event: RunEvent };
+type Action =
+  | { type: "seed"; turn: Turn; initial?: Run }
+  | { type: "open" }
+  | { type: "event"; event: RunEvent };
 
 /** An adapter that colors a call to another agent as that agent. */
-const make = () => adapter({ hue: hueOf, writing: true });
+const make = (initial?: Run) => adapter({ hue: hueOf, writing: true, initial });
 
 /** A finished run's turn, rebuilt from the events the journal still holds. Undefined when it holds none. */
 export function replay(run: Run, events: RunEvent[]): Turn | undefined {
@@ -51,7 +54,7 @@ export function useRunTurn(run: Run | undefined, seen = true): Turn | undefined 
     (s: { turn?: Turn; to: ReturnType<typeof adapter>; fresh: boolean }, a: Action) => {
       switch (a.type) {
         case "seed":
-          return { turn: a.turn, to: make(), fresh: false };
+          return { turn: a.turn, to: make(a.initial), fresh: false };
         case "open":
           return { ...s, to: make(), fresh: true };
         case "event": {
@@ -84,7 +87,7 @@ export function useRunTurn(run: Run | undefined, seen = true): Turn | undefined 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reseed only when the selected run changes or comes on view, not on every poll of its record
   useEffect(() => {
     if (!run || !id || !agent) return;
-    dispatch({ type: "seed", turn: turnOf(run) });
+    dispatch({ type: "seed", turn: turnOf(run), initial: run });
     // A run that has ended is read from the journal, which still has its reasoning
     // and tool calls after the stream has let them go, in a session as anywhere
     // else: without them a reloaded answer loses its steps and runs what it said
@@ -112,7 +115,8 @@ export function useRunTurn(run: Run | undefined, seen = true): Turn | undefined 
         reset: (session) => {
           const authoritative =
             session.messages.find((message) => message.run?.id === id)?.run ?? latest.current;
-          if (authoritative) dispatch({ type: "seed", turn: turnOf(authoritative) });
+          if (authoritative)
+            dispatch({ type: "seed", turn: turnOf(authoritative), initial: authoritative });
         },
       });
     return subscribe(

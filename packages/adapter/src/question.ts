@@ -395,7 +395,15 @@ export interface WireBatchAnswer {
   message?: unknown;
 }
 
-/** The question a batch's message holds, and what it records. */
+/** A decision confirmed by the inbox, scoped to the requested question. */
+export function recordedApproval(message: unknown, question: string): Interrupt | null {
+  const { q, settled } = partOf(message, question);
+  if (!q || !settled || !["approve", "deny", "expired", "closed", "stopped"].includes(settled.action)) return null;
+  const shown = interruptOf(q, settled);
+  return shown?.type === "approval" ? shown : null;
+}
+
+/** The question a message holds, and what it records. */
 function partOf(message: unknown, question: string): { q?: WireQuestion; settled?: Settled } {
   const parts = (message as { parts?: unknown } | undefined)?.parts;
   if (!Array.isArray(parts)) return {};
