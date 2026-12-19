@@ -656,9 +656,9 @@ function CountBadge({ n }: { n: number }) {
   );
 }
 
-/** Rings clear of the letters, which stay put. */
+/** Rings clear of the letters, which stay put, and 3px clear of a neighbour 8px away. */
 const textRing =
-  "px-1 -mx-1 outline-offset-1 focus-visible:outline-2 focus-visible:outline-aui-accent";
+  "px-0.5 -mx-0.5 outline-offset-1 focus-visible:outline-2 focus-visible:outline-aui-accent";
 
 /**
  * A control drawn as text: a section's way to see the rest ("See All"), a link

@@ -257,11 +257,13 @@ test("a control drawn as text rings clear of its letters, and its letters stay w
     // ...given back as margin, so the words do not move.
     assert.ok(list.includes(`-mx-${pad.slice(3)}`), `${name} gives its padding back as margin`);
     // And the ring outside the box, so it clears the underline under a 24px line.
-    assert.ok(
-      list.some((c) => /^(?:focus-visible:)?outline-offset-[1-9]/.test(c)),
-      `${name}'s ring stands outside its box`,
-    );
+    const offset = list.find((c) => /^(?:focus-visible:)?outline-offset-[1-9]/.test(c));
+    assert.ok(offset, `${name}'s ring stands outside its box`);
     assert.ok(list.includes("focus-visible:outline-2"), `${name} draws a ring`);
+    // Padding, offset and the ring's own 2px, from the letters out: at most
+    // 5px, so a neighbour a row's gap-2 (8px) away stays 3px clear of it.
+    const reach = Number(pad.slice(3)) * 4 + Number(offset.split("-").at(-1)) + 2;
+    assert.ok(reach <= 5, `${name}'s ring reaches ${reach}px past its letters`);
   }
   // A place that adds its own side padding or margin to one would move its
   // words, or take back the room the ring stands in.
