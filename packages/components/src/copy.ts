@@ -7344,6 +7344,8 @@ export const defaultCopy = {
     inSlack: "Also in Slack",
     /** A message posted in Slack, beside when it was posted. */
     fromSlack: "From Slack",
+    /** A message an agent sent from another session, beside when it was posted. Opens that session for a reader who may read it. */
+    fromSession: (agent: string) => `Sent by ${agent} from another session`,
     /** Beside a message posted while an agent worked: what it did to that work. */
     followup: {
       queued: "Queued until the current answer finishes",

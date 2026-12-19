@@ -692,6 +692,19 @@ Admission and spend are counted in the shared store on Postgres (see [Storage](#
   require a person. Covered by `TestPrimarySlackDMUsesOnlyTheLinkedPersonalProject`
   and `TestPrimarySlackDMRunCanBeDeliveredWithoutExposingTheSession`.
 
+- [Messages between sessions](agent-calls.md#messages-between-sessions): an agent
+  sends a message to another session, in its project or another, with
+  `message_session`. It is posted there for the person the run acts for, records
+  the sending session, agent and run (`from_session`), and starts that
+  session's agent, which is told how to answer back. A send to another project,
+  or out of a conversation that read the person's own accounts, waits for that
+  person. An exchange carries at most four messages before a person posts
+  again, and one run sends at most eight. The entry agent has the tool; other
+  agents get it by naming it. Covered by
+  `TestSessionsTalkThroughTheirAgentsUntilTheExchangeLimit`,
+  `TestAMessageToAnotherProjectWaitsForThePerson` and
+  `TestAMessageFromAnotherSessionSaysWhereItCameFrom`.
+
 - [Agent coordination](agent-calls.md#coordinating-work-in-a-run-tree) gives callers and helpers
   a bounded mailbox, related run IDs, direct child waits and cancellation.
   Follow-ups carry prior input and results through the normal agent call.
