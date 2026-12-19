@@ -44,7 +44,13 @@ export function clipTarget(target: string, max = MAX_TARGET): string {
   return `${one.slice(0, max - 1)}…`;
 }
 
-const live = (t: Task) => t.status === "in_progress" || t.status === "pending";
+/**
+ * A call that has not finished: it runs while its try goes on, and once that
+ * try or its turn has ended it was left unfinished, with no result.
+ */
+export const callOpen = (t: Pick<Task, "status">) =>
+  t.status === "in_progress" || t.status === "pending";
+const live = callOpen;
 
 /** A tool name as words, with a lower-case start, for "Used github comment". */
 function toolWords(t: Pick<Task, "tool" | "title">): string {

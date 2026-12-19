@@ -387,11 +387,13 @@ function AgentCall({
   const turn = useContext(TurnMetaContext);
   const nameOf = useContext(AgentNameContext);
   const sub = task.subagent as NonNullable<Task["subagent"]>;
-  const stop = stops && turn ? stops.of({ kind: "subagent", turn, task }) : null;
-  const stopped = Boolean(stop?.stopped);
-  // A call a failed try left unfinished is not running, and has no result.
+  const found = stops && turn ? stops.of({ kind: "subagent", turn, task }) : null;
+  const stopped = Boolean(found?.stopped);
+  // A call a try or turn that has ended left unfinished is not running, has
+  // no result, and has no Stop.
   const ended = useContext(TryEndedContext);
   const unfinished = ended && (task.status === "in_progress" || task.status === "pending");
+  const stop = unfinished && !stopped ? null : found;
   const live = task.status === "in_progress" && !stopped && !unfinished;
   const [open, setOpen] = useState(false);
   const retryCalls = useContext(RetryCallContext);
@@ -791,6 +793,9 @@ export function AgentMessage({
   const extraActions = useContext(ActionsExtraContext);
   const final = turn.status === "done";
   const settledTurn = final || turn.status === "failed" || turn.status === "stopped";
+  // A turn whose run has ended (done, failed or stopped) has ended its last
+  // try too, and inside one that has ended, so has this.
+  const ended = useContext(TryEndedContext) || settledTurn;
   const pending = directDecisions
     ? turn.interrupts.filter((i) =>
         i.type === "approval" ? i.decision.kind === "pending" : i.answer.kind === "pending",
@@ -1022,7 +1027,7 @@ export function AgentMessage({
                     <div className="aui-stack">
                       {/* Tries that failed before one worked: one quiet line, first. */}
                       {calloutState === "retried" && <TurnCallout turn={turn} copy={copy} />}
-                      <HeldTry place={held?.place} copy={copy}>
+                      <HeldTry place={held?.place} ended={ended} copy={copy}>
                         {/* What happened, in the order it happened, before the last words. */}
                         {before.nodes}
                         {before.handed && lastWords && <Speaker agent={turn.agent} />}
@@ -1096,7 +1101,7 @@ export function AgentMessage({
                       ) : null}
                       {later.nodes.length > 0 && (
                         // Calls after the held try's last words: theirs too, named once above.
-                        <HeldTry place={held?.place} copy={copy} named={false}>
+                        <HeldTry place={held?.place} ended={ended} copy={copy} named={false}>
                           {later.nodes}
                         </HeldTry>
                       )}
@@ -1144,21 +1149,26 @@ export function AgentMessage({
  * colour, which reads at full contrast, rather than a fade over controls that
  * still open. That try has ended: a step it left unfinished is not running,
  * and nothing in it has a Stop. Without a place, its children are drawn as
- * they are.
+ * they are, as the last try's of a turn whose run has `ended`: a step or a
+ * call that try left unfinished is not running either (TryEndedContext).
  */
 function HeldTry({
   place,
+  ended,
   copy,
   named = true,
   children,
 }: {
   place?: number;
+  /** The turn's run has ended, or what holds this turn has. */
+  ended: boolean;
   copy: Copy;
   /** The first part of a held try is named; a later part is drawn the same, unnamed. */
   named?: boolean;
   children: ReactNode;
 }) {
-  if (place === undefined) return <>{children}</>;
+  if (place === undefined)
+    return <TryEndedContext.Provider value={ended}>{children}</TryEndedContext.Provider>;
   const Part = named ? "section" : "div";
   return (
     <Part

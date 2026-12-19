@@ -9,7 +9,7 @@ import {
 } from "@humagen/core";
 import { Context, Terminal } from "@humagen/primitives";
 import { type Copy, defaultCopy } from "./copy";
-import { clipTarget, editCounts, type LineKind, lineKind } from "./timeline";
+import { callOpen, clipTarget, editCounts, type LineKind, lineKind } from "./timeline";
 
 /**
  * A finished turn's work in one line, counted by kind in the order each kind
@@ -25,29 +25,37 @@ export function workSummary(
   turnEdits?: Map<string, FileEdit>,
   /** Failed calls a later call recovered (`recoveredCalls`): counted as retried, not failed. */
   recovered: ReadonlySet<string> = recoveredCalls(tasks),
+  /** The turn has ended: a call it left unfinished is counted as having no result. */
+  ended = false,
 ): string {
   const w = copy.conversation.toolLine;
   const own = tasks.filter((t) => !t.subagent);
-  const all = turnEdits ?? fileEdits(tasks);
+  const all = new Map(turnEdits ?? fileEdits(tasks));
+  // A write left unfinished may not have been made, so it is not a file written.
+  const left = ended ? own.filter(callOpen) : [];
+  for (const t of left) all.delete(t.id);
+  // Nothing was done, so nothing is named as done; the count is the whole line.
+  if (own.length > 0 && left.length === own.length) return w.allUnfinished(own.length);
   const order: string[] = [];
-  type Tally = { n: number; failed: number; retried: number; first: Task };
+  type Tally = { n: number; failed: number; retried: number; unfinished: number; first: Task };
   const count = new Map<string, Tally>();
   for (const t of own) {
     const k = all.has(t.id) ? "file" : lineKind(t);
     let was = count.get(k);
     if (!was) {
       order.push(k);
-      was = { n: 0, failed: 0, retried: 0, first: t };
+      was = { n: 0, failed: 0, retried: 0, unfinished: 0, first: t };
       count.set(k, was);
     }
     was.n += 1;
     if (recovered.has(t.id)) was.retried += 1;
     else if (callFailed(t)) was.failed += 1;
+    else if (ended && callOpen(t)) was.unfinished += 1;
   }
   const written = own.flatMap((t) => (all.has(t.id) ? [all.get(t.id) as FileEdit] : []));
   const paths = new Set(written.map((e) => e.path));
   const phrases = order.map((k) => {
-    const { n, failed, retried, first } = count.get(k) as Tally;
+    const { n, failed, retried, unfinished, first } = count.get(k) as Tally;
     const notes: string[] = [];
     let phrase: string;
     if (k === "file") {
@@ -71,6 +79,7 @@ export function workSummary(
     }
     if (failed > 0) notes.push(w.failed(failed));
     if (retried > 0) notes.push(w.retried(retried));
+    if (unfinished > 0) notes.push(w.unfinishedCount(unfinished));
     return notes.length ? `${phrase} (${notes.join(", ")})` : phrase;
   });
   return phrases.map((p, i) => (i === 0 ? p : p.charAt(0).toLowerCase() + p.slice(1))).join(", ");

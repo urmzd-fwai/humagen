@@ -48,6 +48,27 @@ describe("a finished turn's work in Slack", () => {
     const turn: Turn = { ...workTurn, tasks: workTurn.tasks.slice(2, 3) };
     expect(contexts(blocks(turn))[0]).toBe("Read refund.ts");
   });
+
+  it("says a call the turn left unfinished has no result, and counts no file for a write it left so", () => {
+    const write: Task = {
+      id: "write",
+      title: "File write",
+      tool: "file_write",
+      status: "in_progress",
+      input: JSON.stringify({ path: "plan.md", content: "a\nb\nc\nd\n" }),
+    };
+    const list: Task = { id: "list", title: "File list", tool: "file_list", status: "in_progress" };
+    for (const status of ["failed", "stopped"] as const) {
+      const lone = contexts(blocks({ ...workTurn, status, failure: undefined, tasks: [write] }));
+      expect(lone[0]).toBe("Changed plan.md | 1 with no result");
+      expect(lone.some((l) => /Running|file changed|\+4/.test(l))).toBe(false);
+      const both = contexts(
+        blocks({ ...workTurn, status, failure: undefined, tasks: [write, list] }),
+      );
+      expect(both[0]).toBe("2 steps with no result");
+      expect(both.some((l) => /file changed/.test(l))).toBe(false);
+    }
+  });
 });
 
 describe("a command that failed", () => {

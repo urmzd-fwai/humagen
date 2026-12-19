@@ -66,7 +66,7 @@ import { createContext, type ReactNode, useContext } from "react";
 import { AgentChangeCards } from "./agent-change";
 import { type Copy, defaultCopy } from "./copy";
 import { AnswerText, reviewCountLine, SubmittedReviewCard, submittedPoint } from "./review";
-import { toolsLine } from "./timeline";
+import { callOpen, toolsLine } from "./timeline";
 import { ChangedFiles, turnSettled } from "./turn-changes";
 import { FailedCommands, workSummary } from "./work";
 
@@ -1242,13 +1242,16 @@ export function toolsLineText(
   copy: Copy = defaultCopy,
   turnEdits?: ReturnType<typeof fileEdits>,
   recovered?: ReadonlySet<string>,
+  /** The calls are a turn's that has ended: one it left unfinished is not running, and only counted. */
+  ended = false,
 ): string {
-  const line = toolsLine(tasks, copy, turnEdits, recovered);
+  const line = toolsLine(tasks, copy, turnEdits, recovered, ended);
   const w = copy.conversation.toolLine;
   return [
     line.counts && line.file && !line.running ? `${line.text} ${line.counts}` : line.text,
     line.failed > 0 ? w.failed(line.failed) : "",
     line.retried > 0 ? w.retried(line.retried) : "",
+    (line.unfinished ?? 0) > 0 ? w.unfinishedCount(line.unfinished ?? 0) : "",
     line.waiting ? w.waiting : "",
   ]
     .filter(Boolean)
@@ -1265,21 +1268,23 @@ export function toolsLineText(
  */
 export function ToolLines({ turn, copy = defaultCopy }: { turn: Turn } & WithCopy) {
   const { segments, rest } = timeline(turn);
+  const ended = turnSettled(turn.status);
   const edits = fileEdits(turn.tasks);
+  // A write a turn that has ended left unfinished may not have been made.
+  if (ended) for (const t of turn.tasks) if (callOpen(t)) edits.delete(t.id);
   const recovered = recoveredCalls(turn.tasks);
   const all = [...segments, ...rest].filter(
     (s): s is Extract<Segment, { kind: "tools" | "call" }> =>
       s.kind === "tools" || s.kind === "call",
   );
   if (all.length === 0) return null;
-  const ended = turn.status === "done" || turn.status === "failed" || turn.status === "stopped";
   const own = turn.tasks.filter((t) => !t.subagent);
   // A turn that made one call says what it was pointed at; more are counted.
   const summary =
     ended && own.length > 0
       ? own.length === 1
-        ? toolsLineText(own, copy, edits, recovered)
-        : workSummary(turn.tasks, copy, edits, recovered)
+        ? toolsLineText(own, copy, edits, recovered, true)
+        : workSummary(turn.tasks, copy, edits, recovered, true)
       : undefined;
   const runs = ended ? all.filter((s) => s.kind === "call") : all;
   const shown = runs.length > MAX_TOOL_LINES ? runs.slice(0, MAX_TOOL_LINES - 1) : runs;

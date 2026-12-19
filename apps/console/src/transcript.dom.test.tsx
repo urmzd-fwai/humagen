@@ -383,6 +383,118 @@ test("a held try's steps it left unfinished are drawn still, say they have no re
   still();
 });
 
+test("a turn that ended with calls under way draws them still, with no result, no Stop and no file changed", () => {
+  const started = new Date(Date.now() - 5000).toISOString();
+  // The run's last try failed for good, or the run was stopped, while a
+  // write, a file list and a call to another agent were under way: the
+  // adapter leaves them as they stood. A write that finished before is kept.
+  const tasks: Turn["tasks"] = [
+    {
+      id: "notes",
+      title: "File write",
+      tool: "write_file",
+      status: "complete",
+      input: JSON.stringify({ path: "notes.md", content: "a\n" }),
+      at: 22,
+    },
+    {
+      id: "write",
+      title: "File write",
+      tool: "write_file",
+      status: "in_progress",
+      input: JSON.stringify({ path: "plan.md", content: "one\ntwo\nthree\nfour\n" }),
+      startedAt: started,
+      at: 22,
+    },
+    {
+      id: "list",
+      title: "File list",
+      tool: "list_files",
+      status: "in_progress",
+      startedAt: started,
+      at: 22,
+    },
+    {
+      id: "ask",
+      title: "Check the budget",
+      status: "in_progress",
+      startedAt: started,
+      subagent: { name: "scout", runId: "r-child" },
+      at: 22,
+    },
+  ];
+  // A host that gives every step and call in flight a Stop.
+  const stops = {
+    of: ({ task }: { task?: { status: string } }) =>
+      task?.status === "in_progress" ? { what: "helper", onStop: () => {} } : null,
+    words: {
+      stop: "Stop",
+      stopping: "Stopping",
+      stopped: "Stopped",
+      stopLabel: (what: string) => `Stop ${what}`,
+      stoppingLabel: (what: string) => `Stopping ${what}`,
+      stoppedLabel: (what: string) => `Stopped ${what}`,
+    },
+  };
+  for (const status of ["failed", "stopped", "done"] as const) {
+    const turn: Turn = {
+      ...emptyTurn(`r-ended-${status}`, { name: "helper" }),
+      status,
+      text: "Drafting the plan now.",
+      tasks,
+      ...(status === "failed" ? { failure: failureOf("sandbox: no runtime", "r-ended") } : {}),
+    };
+    show(<AgentMessage turn={turn} disclaimer={false} itemStops={stops} />);
+    const answer = document.querySelector<HTMLElement>("article") as HTMLElement;
+    // Nothing in it moves, counts its time or says it runs.
+    const still = () => {
+      assert.deepEqual(
+        [...answer.querySelectorAll('[data-testid="working-mark"], [data-testid="elapsed"]')],
+        [],
+        status,
+      );
+      assert.deepEqual(
+        [...answer.querySelectorAll(".aui-shimmer, .aui-verb-in, [class*='animate-']")],
+        [],
+        status,
+      );
+      assert.doesNotMatch(answer.textContent ?? "", /Running|Working/, status);
+      assert.deepEqual(
+        [...answer.querySelectorAll("button")].filter((b) =>
+          /^Stop/.test(b.getAttribute("aria-label") ?? ""),
+        ),
+        [],
+        status,
+      );
+    };
+    still();
+    // The call says it has no result, as the Steps card says of the step.
+    const ask = answer.querySelector<HTMLElement>('[data-aui="agent-call"]') as HTMLElement;
+    assert.ok(within(ask).getByText(line.noResult), status);
+    // The line counts the calls left unfinished beside what it names as done.
+    const group = within(answer).getByTestId("step-group");
+    assert.equal(
+      within(group).getByTestId("unfinished-count").textContent,
+      `|${line.unfinishedCount(2)}`,
+      status,
+    );
+    // Open, each is an ordinary row that says it has no result.
+    fireEvent.click(group.querySelector("button[aria-expanded]") as HTMLElement);
+    const rows = within(group).getAllByTestId("tool-row");
+    for (const name of ["File list", "plan.md"]) {
+      const row = rows.find((r) => r.textContent?.includes(name));
+      assert.ok(row && within(row).getByText(line.unfinished), `${status}: ${name}`);
+    }
+    still();
+    // The write that never finished is no file changed; the one that did is.
+    const changes = within(answer).getByTestId("turn-changes");
+    assert.match(changes.textContent ?? "", /notes\.md/, status);
+    assert.doesNotMatch(changes.textContent ?? "", /plan\.md/, status);
+    assert.match(changes.textContent ?? "", /1 file changed/, status);
+    cleanup();
+  }
+});
+
 test("a failed try's words that run past their first lines open in full with Show More", () => {
   // The clamp hides lines only where the quote is drawn taller than it shows.
   const proto = window.HTMLElement.prototype;

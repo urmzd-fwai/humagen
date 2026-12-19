@@ -204,9 +204,11 @@ function Counts({ edit }: { edit: Pick<FileEdit, "added" | "removed" | "change">
 const live = (t: Task) => t.status === "in_progress" || t.status === "pending";
 
 /**
- * The steps drawn are a try's that has ended (`heldTry` in core): one it left
- * unfinished did not finish and is not running, so it neither moves nor
- * counts its time, and says it has no result.
+ * The steps drawn are a try's that has ended: one held between tries
+ * (`heldTry` in core), or the last of a turn whose run has ended (done,
+ * failed or stopped). A step it left unfinished did not finish and is not
+ * running, so it neither moves nor counts its time, has no Stop, says it has
+ * no result, and a write it left so is not counted as a file changed.
  */
 export const TryEndedContext = createContext(false);
 
@@ -608,7 +610,11 @@ export function StepGroup({
   const links = useContext(FileLinkContext);
   const stops = useContext(ItemStopsContext);
   const ended = useContext(TryEndedContext);
-  const stop = useMemo(() => groupStop(stops, turn, tasks), [stops, turn, tasks]);
+  // What an ended try left unfinished is not running, so nothing of it stops.
+  const stop = useMemo(
+    () => groupStop(stops, turn, ended ? tasks.filter((t) => !live(t)) : tasks),
+    [stops, turn, tasks, ended],
+  );
   const waiting = tasks.some((t) => t.status === "waiting");
   const [open, setOpen] = useState<boolean | null>(null);
   // Opened from the failed count: the first failed step is scrolled to.
