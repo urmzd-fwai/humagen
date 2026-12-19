@@ -1412,7 +1412,10 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
         release();
         const alert = ask.getByRole("alert");
         await alert.waitFor();
-        assert.equal(await alert.textContent(), words.handOffFailed("Screens Reader"));
+        assert.equal(
+          await alert.textContent(),
+          words.handOffFailed.split("{agent}").join("Screens Reader"),
+        );
         assert.ok(
           await waiting.evaluate(
             (node) => node === document.activeElement && !node.hasAttribute("aria-disabled"),
