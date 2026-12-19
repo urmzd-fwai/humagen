@@ -10,7 +10,8 @@ import { sessionPage } from "./sessionAdapter.ts";
 
 // A person's Retry starts a run that asks a failed one again. Its tries are
 // counted after the failed run's, the same while it runs as once it is read
-// again, and the turn and its Active runs row say the same try.
+// again, and the turn and its Active runs row say the same try. What a
+// failed try did stays the answer's: a browser it opened is still reachable.
 
 const words = defaultCopy.turnCallout;
 const SID = "s_retry";
@@ -322,4 +323,46 @@ test("until the failed run's journal is read, a retry names no try rather than a
   assert.ok(!document.body.textContent?.includes("attempt"));
   read({ events: first, complete: true });
   await waitFor(() => assert.equal(turnLabel("r-pend-2"), words.retrying(7, 10)));
+});
+
+test("a browser a failed try opened stays reachable from the answer the next try gave", async () => {
+  const run = "r-browse-1";
+  const time = (s: number) => `2026-12-04T09:02:0${s}Z`;
+  const step = (seq: number, type: string, data?: Record<string, unknown>) =>
+    ({ run, agent: "lead", type, seq, time: time(seq), data }) as unknown as RunEvent;
+  const navigate = { id: "call-1", name: "browser__browser_navigate" };
+  const journal = [
+    step(1, "run.accepted.v1"),
+    step(2, "run.started.v1", { attempt: 1 }),
+    step(3, "run.delta.tool.call.v1", {
+      ...navigate,
+      phase: "executing",
+      arguments: { url: "https://example.com" },
+    }),
+    step(4, "run.delta.tool.done.v1", {
+      ...navigate,
+      result: "- Page URL: https://example.com/\n- Page Title: Example Domain",
+    }),
+    // The try fails with a click under way: it never finished.
+    step(5, "run.delta.tool.call.v1", {
+      id: "call-2",
+      name: "browser__browser_click",
+      phase: "executing",
+      arguments: { element: "More information" },
+    }),
+    step(6, "run.failed.v1", { attempt: 1, error: "sandbox: no runtime" }),
+    step(7, "run.resumed.v1", { attempt: 2 }),
+    step(8, "run.delta.text.v1", { text: "The page is Example Domain." }),
+    step(9, "run.completed.v1"),
+  ];
+  const events = sessionEvents();
+  restoreEvents = events.restore;
+  open(() => session([record(run, "completed")]), { [run]: journal });
+  await waitFor(() => assert.match(answerOf(run), /The page is Example Domain\./));
+  const card = within(await waitFor(() => screen.getByTestId("browser-card")));
+  const browser = defaultCopy.workbenchBrowser.card;
+  assert.ok(card.getByText("Example Domain"), "where the failed try left the browser");
+  // Both steps are the session's browser work; the unfinished click is not running.
+  assert.ok(card.getByText(`${browser.steps(2)} · ${browser.on("browser")}`));
+  assert.equal(card.queryByText(new RegExp(browser.working)), null);
 });

@@ -3467,7 +3467,12 @@ are separate changes. The contract for them is
 **Browser tab.** Built (`WorkbenchBrowser.tsx`, `WorkbenchBrowserCard.tsx`,
 `browserSteps.ts`, `browserShots.ts`). An answer that used browser tools has
 one card under it: where the browser was left, how many steps, and the tool
-provider it runs on; it opens the tab on the answer's last step. The tab lists
+provider it runs on; it opens the tab on the answer's last step. The card
+counts every try's steps, a failed try's included, once each, as the tab and
+the overview do: the browser is the session's and the next try takes it up
+where a failed one left it, so a browser a failed try opened stays reachable
+from the answer the next try gave. A step a failed try left unfinished does
+not read as running. The tab lists
 the agent's steps from its tool calls, each with the page it left the browser
 on, and steps back through them at `?benchRef=<step>`. A person who may post
 acts on the same browser by hand through `POST /api/v1/sessions/{id}/browser`
@@ -3480,8 +3485,10 @@ shows no picture of an earlier step and the card shows one only after the
 console has been given one. No live video. The empty state is a title and one
 action.
 
-Evidence: `workbench-browser.dom.test.tsx` (20 tests: steps, addresses,
-actions and what each records, refusals, the empty state, the card);
+Evidence: `workbench-browser.dom.test.tsx` (23 tests: steps, addresses,
+actions and what each records, refusals, the empty state, the card, a failed
+try's steps on the card); `retry-chain.dom.test.tsx` ("a browser a failed try
+opened stays reachable from the answer the next try gave");
 `TestAPersonActsOnTheSessionsBrowserByHand`,
 `TestABrowserActionIsRefusedBeforeItReachesTheBrowser` and the contract test
 in `internal/httpapi`. Seen in Chrome against a local server, a stand-in model

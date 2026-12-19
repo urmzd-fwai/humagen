@@ -490,6 +490,43 @@ test("the card's picture is the latest screenshot this console was given, and an
   assert.equal(screen.queryByTestId("browser-card"), null);
 });
 
+test("the card counts a failed try's browser steps, once each, and one it left unfinished does not run", () => {
+  const navigate = tasks[1] as Task;
+  render(
+    <BrowserCard
+      thread={thread}
+      tasks={[
+        {
+          ...navigate,
+          id: "t4",
+          input: '{"url":"https://example.org"}',
+          output: page("https://example.org/", "Example Org"),
+        },
+      ]}
+      tries={[
+        {
+          attempt: 1,
+          error: "sandbox: no runtime",
+          tasks: [
+            navigate,
+            {
+              id: "t5",
+              title: "Browser click",
+              status: "in_progress",
+              tool: "browser__browser_click",
+            },
+          ],
+        },
+        // The next try took the same step again under the same id: it is counted once.
+        { attempt: 2, error: "sandbox: no runtime", tasks: [navigate] },
+      ]}
+    />,
+  );
+  const card = within(screen.getByTestId("browser-card"));
+  assert.ok(card.getByText("Example Org"), "where the last step left the browser");
+  assert.ok(card.getByText(`${tabWords.card.steps(3)} · ${tabWords.card.on("browser")}`));
+});
+
 const call = (
   id: string,
   name: string,

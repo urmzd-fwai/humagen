@@ -920,7 +920,7 @@ function AnswerView({
       </AgentTint>
       {card.dialog}
       <AnswerRefs run={run} />
-      <BrowserCard thread={run.thread} tasks={drawn.tasks} />
+      <BrowserCard thread={run.thread} tasks={shown.tasks} tries={shown.tries} />
       {answered.note && (
         <p role="status" className="text-aui-xs text-aui-muted">
           {answered.note}
