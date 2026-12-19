@@ -2546,7 +2546,7 @@ export interface ThreadMessage {
   handoff?: { from: string; to: string };
   who_answers?: { from: string; to: string };
   unanswered?: string;
-  /** Sent by an agent from another session (`message_session`), for the person in `by`: that session's ID, never its project or title. */
+  /** Sent by another session's agent (`message_session`): only that session's ID. */
   from_session?: { session: string; agent: string; run: string; hops: number };
   at: string;
 }
