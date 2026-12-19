@@ -2,7 +2,7 @@ import { approvalTitle, defaultCopy } from "@humagen/components";
 import { allTools, foldAll, type ResponseState, type ResponseTool, type Turn } from "@humagen/core";
 import { ChevronRightIcon, ItemStopControl } from "@humagen/renderweb";
 import { stopWords, turnRetryLabel } from "@humagen/web";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { type Run, turnOf } from "./adapter.ts";
 import { type Answered, useRunAnswers, withAnswered } from "./answered.ts";
 import type { ThreadAsk } from "./api.ts";
@@ -186,11 +186,13 @@ export type ReportRetry = ReturnType<typeof useActiveRunRetries>["reportRetry"];
 
 /** Publish only a changed retry label, not every streamed transcript delta.
  * The transcript is already following the run; the dock need not follow it again.
+ * It is published before the page is painted, so the turn and its Active runs
+ * row never show two different tries.
  */
 export function useReportRetry(turn: Turn, report: ReportRetry) {
   const label = turnRetryLabel(turn, defaultCopy);
   const id = turn.id;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!label) return;
     report(id, label);
     return () => report(id, undefined);

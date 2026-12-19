@@ -109,6 +109,8 @@ export function useRunTurn(run: Run | undefined, seen = true): Turn | undefined 
     }
     if (run.thread?.startsWith("s_"))
       return followSession(run.thread, {
+        // What the session's stream brought of this run before its answer was drawn comes first.
+        backlog: id,
         run: (event) => {
           if (event.run === id) dispatch({ type: "event", event });
         },

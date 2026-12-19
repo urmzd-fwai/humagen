@@ -26,6 +26,7 @@ await loadTests([
   "/src/system-events.dom.test.tsx",
   "/src/composer-overlay.dom.test.tsx",
   "/src/active-runs.dom.test.tsx",
+  "/src/retry-chain.dom.test.tsx",
   "/src/supervision.dom.test.tsx",
   "/src/tool-result-graph.dom.test.tsx",
   "/src/pane-menu.dom.test.tsx",
