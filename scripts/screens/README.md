@@ -11,7 +11,8 @@ publishes one offline), the Audit page over generated records (changes and break
 reads, answered in the browser, since nothing seeds a read), coordinator recommendations
 on Home, scoped skill discovery on Home, approval for one reply, the composer with attachments, retained uploads in a reloaded
 session, composer and session menus, feedback, all four Details sections, a session's Memory in Details (`session-details-memory`), the session's pane walked from Details through each view the header opens, checking from 1024px that neither the pane nor the conversation moves and the header keeps its view buttons (`session-pane-tabs`), an
-actual parked approval, a review v2 answer, and an answer given at the agent's
+actual parked approval, a review v2 answer, a session's handoff asking about its previous
+coordinator (`session-handoff`) and one whose send failed (`session-handoff-failed`), and an answer given at the agent's
 step limit (`session-step-limit`) a run that failed there (`session-step-limit-failed`), and Usage with that
 run as its own series (`usage-step-limit`). `sidebar-sources` dresses the
 sidebar, in the browser only, with sessions from Slack, GitHub, a schedule and the

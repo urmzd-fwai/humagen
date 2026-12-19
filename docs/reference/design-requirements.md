@@ -1654,7 +1654,11 @@ This replaces the composer routing picker and the workspace join controls.
   `session-handoff` screen checks the order, no platform role, 44px targets,
   that a pick sends nothing, Escape and Keep It, a held send (aria-disabled,
   focus kept), a failure with its alert, and a retry that goes through and is
-  handed back, then captures the question.
+  handed back, then captures the question. `session-handoff-failed` captures
+  the failure at rest: the question, its alert and Hand Off focused as the
+  retry. The sending state is checked there and not captured: it lasts only
+  while a request is held, and the canonical suite captures no held request
+  (a screen has no step to release one before the next).
 - Existing audit entries and API settings still read. A saved automatic
   mode in a session owned by the coordinator uses the coordinator.
 
