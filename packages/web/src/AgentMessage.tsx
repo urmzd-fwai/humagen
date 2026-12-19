@@ -14,6 +14,7 @@ import {
   type ConnectionNeed,
   formatTokens,
   formatUsd,
+  heldTry,
   type Interrupt,
   readLegacyReview,
   type Task,
@@ -798,9 +799,13 @@ export function AgentMessage({
   const problemByDecision =
     !settledTurn && decisionProblem && hiddenIds.has(decisionProblem.question);
   const keepTask = (t: Task) => !hiddenIds.has(t.questionId ?? t.interruptId ?? "");
+  // Between tries, until the try under way speaks, the answer is still the
+  // last failed try's: drawn where it was, quiet, and named as that try's.
+  const held = heldTry(turn);
+  const content = held?.turn ?? turn;
   const inlineTurn = hidden.length
-    ? { ...turn, interrupts: turn.interrupts.filter((i) => !hiddenIds.has(i.id)) }
-    : turn;
+    ? { ...content, interrupts: content.interrupts.filter((i) => !hiddenIds.has(i.id)) }
+    : content;
   const inherited = useContext(ItemActionsContext);
   const inheritedStops = useContext(ItemStopsContext);
   const stops = itemStops ?? inheritedStops;
@@ -831,10 +836,10 @@ export function AgentMessage({
   const sessionKinds = useContext(GitHubRefKindsContext);
   const refKinds = useMemo(() => {
     const kinds = new Map(sessionKinds);
-    for (const [label, kind] of githubRefKinds(turn.text))
+    for (const [label, kind] of githubRefKinds(content.text))
       if (kind === "pull" || !kinds.has(label)) kinds.set(label, kind);
     return kinds;
-  }, [sessionKinds, turn.text]);
+  }, [sessionKinds, content.text]);
   const inlineCall = useContext(InlineCallContext);
   const callThread = useContext(CallThreadContext);
   const doing = useTurnActivity(turn);
@@ -846,8 +851,8 @@ export function AgentMessage({
   // Thinking, steps, calls and words in the order they came; the last words
   // after every step are the answer, drawn with the rest of the turn.
   const { blocks, tail, rest } = useMemo(
-    () => interleave(turn.text, turn.tasks, turn.thoughts),
-    [turn.text, turn.tasks, turn.thoughts],
+    () => interleave(content.text, content.tasks, content.thoughts),
+    [content.text, content.tasks, content.thoughts],
   );
   const lastThought = turn.thoughts?.[turn.thoughts.length - 1];
   const thinkingNow =
@@ -1005,22 +1010,24 @@ export function AgentMessage({
                     <div className="aui-stack">
                       {/* Tries that failed before one worked: one quiet line, first. */}
                       {calloutState === "retried" && <TurnCallout turn={turn} copy={copy} />}
-                      {/* What happened, in the order it happened, before the last words. */}
-                      {before.nodes}
-                      {before.handed && lastWords && <Speaker agent={turn.agent} />}
-                      <TurnView
-                        turn={{
-                          ...inlineTurn,
-                          text: tail,
-                          // The failure and the step limit are this message's own callouts.
-                          failure: undefined,
-                          notices: inlineTurn.notices.filter((n) => n.id !== STEP_LIMIT),
-                        }}
-                        agentName={who}
-                        copy={copy}
-                        capabilities={{ ...capabilities, followUp }}
-                        hideTasks
-                      />
+                      <HeldTry place={held?.place} copy={copy}>
+                        {/* What happened, in the order it happened, before the last words. */}
+                        {before.nodes}
+                        {before.handed && lastWords && <Speaker agent={turn.agent} />}
+                        <TurnView
+                          turn={{
+                            ...inlineTurn,
+                            text: tail,
+                            // The failure and the step limit are this message's own callouts.
+                            failure: undefined,
+                            notices: inlineTurn.notices.filter((n) => n.id !== STEP_LIMIT),
+                          }}
+                          agentName={who}
+                          copy={copy}
+                          capabilities={{ ...capabilities, followUp }}
+                          hideTasks
+                        />
+                      </HeldTry>
                       {(calloutState === "failed" || calloutState === "retrying") && (
                         <TurnCallout turn={turn} copy={copy} />
                       )}
@@ -1075,7 +1082,12 @@ export function AgentMessage({
                       {settledTurn && turn.needsConnection?.length ? (
                         <ConnectCards needs={turn.needsConnection} copy={copy} />
                       ) : null}
-                      {later.nodes}
+                      {later.nodes.length > 0 && (
+                        // Calls after the held try's last words: theirs too, named once above.
+                        <HeldTry place={held?.place} copy={copy} named={false}>
+                          {later.nodes}
+                        </HeldTry>
+                      )}
                       {turn.status === "stopped" && turn.stop && (
                         <StopBanner
                           turnId={turn.id}
@@ -1111,6 +1123,36 @@ export function AgentMessage({
         )}
       </div>
     </Frame>
+  );
+}
+
+/**
+ * A failed try's words and steps, held where they were until the try under
+ * way speaks: quiet, still, and named as that try's. Without a place, its
+ * children are drawn as they are.
+ */
+function HeldTry({
+  place,
+  copy,
+  named = true,
+  children,
+}: {
+  place?: number;
+  copy: Copy;
+  /** The first part of a held try is named; a later part is drawn the same, unnamed. */
+  named?: boolean;
+  children: ReactNode;
+}) {
+  if (place === undefined) return <>{children}</>;
+  const Part = named ? "section" : "div";
+  return (
+    <Part
+      data-try-held=""
+      aria-label={named ? copy.turnCallout.heldTryLabel(place) : undefined}
+      className="aui-stack min-w-0 opacity-60"
+    >
+      {children}
+    </Part>
   );
 }
 

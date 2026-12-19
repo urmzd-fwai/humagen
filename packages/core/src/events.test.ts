@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ActionId, decodeAction, encodeAction, FEEDBACK_CLEAR, type UiAction } from "./actions";
-import { allTasks, emptyTurn, feedbackEvent, reduce, replay } from "./events";
+import { allTasks, emptyTurn, feedbackEvent, heldTry, reduce, replay } from "./events";
 import { pendingApproval } from "./fixtures";
 
 describe("reduce", () => {
@@ -214,6 +214,49 @@ describe("tries", () => {
     // A turn that never failed is its own steps.
     const plain = replay([start, step("a", "complete")]);
     expect(allTasks(plain)).toBe(plain.tasks);
+  });
+
+  it("holds the last failed try that said anything until the try under way speaks", () => {
+    const base = [
+      start,
+      { type: "try.started" },
+      said("Draft one."),
+      step("write", "error"),
+      failed(1),
+      { type: "try.started" },
+    ] as const;
+    // Between tries: the failed try's words and steps, where they were, as try 1's.
+    const between = replay([...base]);
+    expect(between.text).toBe("");
+    const held = heldTry(between);
+    expect(held?.place).toBe(1);
+    expect(held?.turn.text).toBe("Draft one.");
+    expect(held?.turn.tasks.map((t) => [t.id, t.status])).toEqual([["write", "error"]]);
+    // A try that failed saying nothing leaves the last words held.
+    const silent = replay([...base, failed(2), { type: "try.started" }]);
+    expect(heldTry(silent)?.place).toBe(1);
+    // The try under way speaks, thinks or steps: its own answer, nothing held.
+    expect(heldTry(replay([...base, said("Draft two.")]))).toBeUndefined();
+    expect(heldTry(replay([...base, step("list", "in_progress")]))).toBeUndefined();
+    expect(heldTry(replay([...base, { type: "reasoning.delta", text: "hm" }]))).toBeUndefined();
+    // An ended turn shows its last try as its answer; a first try holds nothing.
+    const ended = replay([
+      ...base,
+      { type: "turn.failed", failure: { kind: "internal", message: "x" } },
+    ]);
+    expect(heldTry(ended)).toBeUndefined();
+    expect(heldTry(replay([start, { type: "try.started" }]))).toBeUndefined();
+    // Words kept from before a park stay the answer: the failed try is not held over them.
+    const parked = replay([
+      start,
+      { type: "try.started" },
+      said("Before the question. "),
+      { type: "try.started" },
+      said("After."),
+      failed(2),
+      { type: "try.started" },
+    ]);
+    expect(heldTry(parked)).toBeUndefined();
   });
 });
 

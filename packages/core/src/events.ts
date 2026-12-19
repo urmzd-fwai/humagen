@@ -285,6 +285,29 @@ function lastTryShown(turn: Turn): Turn {
 }
 
 /**
+ * While a turn is tried again and the try under way has said and done
+ * nothing yet, the turn as the last failed try that said or did anything
+ * left it: that try's words and steps where they were, for a surface to draw
+ * marked as that try's until the try under way speaks, so the answer neither
+ * empties nor jumps between tries. `place` counts the tries from 1, as Show
+ * Details does. A try that began after words kept from before a park is not
+ * held: the answer keeps those words, and the failed try's stay with it.
+ */
+export function heldTry(turn: Turn): { turn: Turn; place: number } | undefined {
+  if (turn.status !== "working" && turn.status !== "queued") return undefined;
+  const tries = turn.tries ?? [];
+  const m = turn.tryMark ?? NOTHING;
+  if (m.text > 0 || m.tasks > 0 || turn.text || turn.tasks.length) return undefined;
+  if ((turn.thoughts?.length ?? 0) > m.thoughts) return undefined;
+  if ((turn.reasoning?.length ?? 0) > m.reasoning) return undefined;
+  let i = tries.length - 1;
+  while (i >= 0 && !tries[i]?.text?.trim() && !tries[i]?.tasks?.length) i--;
+  const said = tries[i];
+  if (!said) return undefined;
+  return { turn: { ...turn, text: said.text ?? "", tasks: said.tasks ?? [] }, place: i + 1 };
+}
+
+/**
  * Every step the turn took, its failed tries' included, for what a turn did
  * rather than what its answer shows: files changed, pull requests opened,
  * agents called. A step a later try took again under the same call id is

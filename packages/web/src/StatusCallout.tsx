@@ -1,5 +1,5 @@
 import { type Copy, failureLead } from "@humagen/components";
-import { ActionId, isRetryable, type Try, type Turn } from "@humagen/core";
+import { ActionId, heldTry, isRetryable, type Try, type Turn } from "@humagen/core";
 import {
   ActionContext,
   ActionsExtraContext,
@@ -375,6 +375,8 @@ export function TurnCallout({ turn, copy }: { turn: Turn; copy: Copy }) {
     );
   const retryLabel = turnRetryLabel(turn, copy);
   if (retryLabel) {
+    // Until the try under way speaks, the answer above is the last failed try's.
+    const held = heldTry(turn);
     return (
       <StatusCallout
         tone="info"
@@ -382,7 +384,7 @@ export function TurnCallout({ turn, copy }: { turn: Turn; copy: Copy }) {
         busy
         label={retryLabel}
         lead={retryLabel}
-        facts={host?.facts}
+        facts={[held ? words.heldTry(held.place) : null, ...(host?.facts ?? [])]}
       >
         <TriesDetails inline tries={tries} copy={copy} />
       </StatusCallout>

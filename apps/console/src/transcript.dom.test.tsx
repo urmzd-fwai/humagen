@@ -243,6 +243,49 @@ test("a try a later one replaced keeps its words and steps behind Show Details, 
   );
 });
 
+test("between tries the answer keeps the failed try's words and steps where they were, quiet and named as that try's, until the next try speaks", () => {
+  const words = defaultCopy.turnCallout;
+  const failedTry = {
+    attempt: 1,
+    error: "too many consecutive failed tool turns: 2 turns",
+    text: "I'll draft the plan in the scratchpad first.",
+    tasks: [{ id: "write", title: "File write", status: "error" as const, at: 45 }],
+  };
+  // Try 2 has begun and said nothing yet.
+  const between: Turn = {
+    ...emptyTurn("r-held", { name: "helper" }),
+    status: "working",
+    triesAllowed: 5,
+    tries: [failedTry],
+    tryMark: { text: 0, reasoning: 0, thoughts: 0, tasks: 0 },
+  };
+  const view = show(<AgentMessage turn={between} disclaimer={false} />);
+  const held = screen.getByRole("region", { name: words.heldTryLabel(1) });
+  assert.match(held.textContent ?? "", /scratchpad first\./);
+  assert.ok(held.querySelector("[data-tool], [data-aui-step], li, button"), "its steps too");
+  // Quiet and still: drawn faint, with nothing that moves.
+  assert.match(held.className, /opacity-/);
+  assert.doesNotMatch(held.className, /animate|transition/);
+  const callout = document.querySelector<HTMLElement>('[data-aui="status-callout"]') as HTMLElement;
+  assert.equal(callout.querySelector("[data-callout-lead]")?.textContent, words.retrying(2, 5));
+  assert.match(
+    callout.querySelector("[data-callout-facts]")?.textContent ?? "",
+    new RegExp(words.heldTry(1)),
+  );
+  // The held words come before the retry line, where the try said them.
+  assert.ok(held.compareDocumentPosition(callout) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  // Try 2 speaks: the answer is its own, and nothing is held or said to be.
+  view.rerender(
+    <WebSurface onAction={() => {}}>
+      <AgentMessage turn={{ ...between, text: "Drafting again." }} disclaimer={false} />
+    </WebSurface>,
+  );
+  assert.equal(document.querySelector("[data-try-held]"), null);
+  assert.ok(screen.getByText("Drafting again."));
+  assert.doesNotMatch(document.body.textContent ?? "", /scratchpad first|Above is what/);
+});
+
 test("a failed try's words that run past their first lines open in full with Show More", () => {
   // The clamp hides lines only where the quote is drawn taller than it shows.
   const proto = window.HTMLElement.prototype;

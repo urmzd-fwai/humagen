@@ -1,5 +1,5 @@
 import { defaultCopy } from "@humagen/components";
-import type { Task, Turn } from "@humagen/core";
+import { heldTry, type Task, type Turn } from "@humagen/core";
 import { ChevronRightIcon } from "@humagen/renderweb";
 import { agentShown } from "./branding.ts";
 
@@ -35,9 +35,15 @@ function state(task: Task, status: Turn["status"]) {
   return task.startedAt ? words.state.running : words.state.requested;
 }
 
-/** Observed calls in adapter order. The console has no future plan feed. */
+/**
+ * Observed calls in adapter order. The console has no future plan feed.
+ * Between tries, until the try under way calls anything, they are the last
+ * failed try's, quiet, as its words are (`heldTry`).
+ */
 export function RunSteps({ turn }: { turn: Turn }) {
-  const { tasks, status } = turn;
+  const held = heldTry(turn);
+  const { tasks } = held?.turn ?? turn;
+  const { status } = turn;
   if (tasks.length < 2 && !tasks.some((t) => t.subagent || t.tool === "use_skill")) return null;
   const current =
     tasks.find((t) => t.status === "waiting") ??
@@ -48,7 +54,8 @@ export function RunSteps({ turn }: { turn: Turn }) {
   return (
     <details
       data-run-steps=""
-      className="group/steps mt-2 min-w-0 rounded-aui-lg border border-aui-border text-aui-xs"
+      data-try-held={held ? "" : undefined}
+      className={`group/steps mt-2 min-w-0 rounded-aui-lg border border-aui-border text-aui-xs ${held ? "opacity-60" : ""}`}
     >
       <summary className="flex min-h-9 pointer-coarse:min-h-11 cursor-pointer list-none items-center gap-2 rounded-aui-lg px-3 hover:bg-aui-hover focus-visible:outline-2 focus-visible:outline-aui-accent [&::-webkit-details-marker]:hidden">
         <ChevronRightIcon aria-hidden size={14} className="shrink-0 group-open/steps:rotate-90" />

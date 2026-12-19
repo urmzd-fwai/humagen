@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { follow } from "@humagen/adapter";
 import { defaultCopy } from "@humagen/components";
-import { emptyTurn, type Task } from "@humagen/core";
+import { emptyTurn, heldTry, type Task } from "@humagen/core";
 import { turnRetryLabel } from "@humagen/web";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ActiveRuns } from "./ActiveRuns.tsx";
@@ -346,12 +346,36 @@ test("while a run is tried again, its steps and its Active runs row follow the t
     render(<ActiveRuns runs={[run]} retryLabels={new Map([[run.id, last]])} />);
     const row = screen.getByRole("list", { name: "Active runs" });
     assert.doesNotMatch(row.textContent ?? "", /of 5/);
-    // No step of a failed try stands in the answer while the record catches up.
+    // The turn holds no step of a failed try while the record catches up: a
+    // surface draws the last try's quiet, named as that try's (heldTry).
     assert.equal(spent.tasks.length, 0);
     assert.equal(spent.text, "");
+    assert.equal(heldTry(spent)?.place, RUN_TRIES);
   } finally {
     cleanup();
     restoreEvents();
     net.restore();
   }
+});
+
+test("between tries the Steps card keeps the failed try's steps, quiet, until the next try calls one", () => {
+  const f = follow(run);
+  f.apply(sent("run.accepted.v1", {}, 1));
+  for (const e of failedTry(1)) f.apply(e);
+  // Try 2 has begun and called nothing yet.
+  const [begins, says, calls] = failedTry(2);
+  f.apply(begins as RunEvent);
+  const between = { ...f.turn, triesAllowed: RUN_TRIES };
+  const steps = render(<RunSteps turn={between} />);
+  const card = steps.container.querySelector<HTMLElement>("[data-run-steps]");
+  assert.ok(card?.hasAttribute("data-try-held"), "try 1's steps stand in, marked held");
+  assert.match(card?.className ?? "", /opacity-/);
+  assert.match(card?.textContent ?? "", /0 of 2 done/);
+  steps.unmount();
+  // Try 2 speaks and calls: the card is its own.
+  f.apply(says as RunEvent);
+  f.apply(calls as RunEvent);
+  const own = render(<RunSteps turn={{ ...f.turn, triesAllowed: RUN_TRIES }} />);
+  assert.equal(own.container.querySelector("[data-try-held]"), null);
+  cleanup();
 });

@@ -4978,6 +4978,13 @@ export const defaultCopy = {
     allTriesFailed: (n: number) => `All ${n} tries failed`,
     /** A person's Retry, before its first try has an answer. */
     retryingNow: "Retrying",
+    /**
+     * In the retry line while the try under way has said nothing yet: the
+     * answer above is still the last failed try's, drawn quiet.
+     */
+    heldTry: (place: number) => `Above is what try ${place} said`,
+    /** That failed try's words and steps, as assistive technology names them. */
+    heldTryLabel: (place: number) => `What try ${place} said`,
     /** A turn that worked after some of its tries failed. */
     retried: (failed: number) =>
       failed === 1 ? "Failed once, then retried" : `Failed ${failed} times, then retried`,
