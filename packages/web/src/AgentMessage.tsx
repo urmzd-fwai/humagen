@@ -116,7 +116,9 @@ const working = (s: OrbState) => !["idle", "done", "error", "stopped", "waiting"
  * The mark of an agent at work, as the way to stop it. It moves while the
  * agent works; hover or keyboard focus turns it into a stop square. A touch
  * shows the square first and stops on the second tap. A run waiting on a
- * person is not working, so it is a plain, still mark.
+ * person is not working, so it is a plain, still mark. Drawn at 28px, it
+ * takes 44 by 44px of a touch screen with the invisible margin every control
+ * has there (DES-040); the name beside it leaves that margin clear.
  */
 export function StoppableMark({
   agent,
@@ -958,9 +960,11 @@ export function AgentMessage({
               <AgentAvatar agent={turn.agent} state={orb} />
             </StoppableMark>
             {onAskAgent ? (
+              // At least 44px wide on a touch screen, so its invisible margin
+              // does not reach over the mark's Stop beside it (DES-040).
               <button
                 type="button"
-                className="min-h-6 pointer-coarse:min-h-11 max-w-full break-words rounded-aui text-left font-semibold text-aui-fg hover:underline focus-visible:outline-2 focus-visible:outline-aui-accent"
+                className="min-h-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 max-w-full break-words rounded-aui text-left font-semibold text-aui-fg hover:underline focus-visible:outline-2 focus-visible:outline-aui-accent"
                 aria-label={copy.conversation.askAgent(who)}
                 onClick={onAskAgent}
               >
