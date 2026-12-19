@@ -160,7 +160,7 @@ export function SessionBulkControls({
           )}
           <button
             type="button"
-            className={`${textAction} min-h-11 px-1`}
+            className={`${textAction} min-h-11`}
             disabled={busy}
             onClick={onClear}
           >

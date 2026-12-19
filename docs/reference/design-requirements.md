@@ -1585,7 +1585,9 @@ This replaces the composer routing picker and the workspace join controls.
   already make it, and not in a specialist's own thread or to someone who
   may only read.
 - Hand Off is an underlined text action on its own line directly under the
-  coordinator's hint, 44px tall on touch (DES-040). It opens the shared
+  coordinator's hint, 44px tall on touch (DES-040). Its keyboard focus ring,
+  like Hand Back's, Retry's and every text action's, stands clear of its
+  letters and underline without moving them (`textRing` in `ui.tsx`). It opens the shared
   `Menu` in its `pane` form, not a `Popover`: below 1024px the inspector is
   a modal dialog and a popover's portal would be inert under it. The menu is
   as wide as the section, measured against the pane's scroller so it opens

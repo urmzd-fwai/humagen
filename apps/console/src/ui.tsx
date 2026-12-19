@@ -656,22 +656,24 @@ function CountBadge({ n }: { n: number }) {
   );
 }
 
+/** Rings clear of the letters, which stay put. */
+const textRing =
+  "px-1 -mx-1 outline-offset-1 focus-visible:outline-2 focus-visible:outline-aui-accent";
+
 /**
  * A control drawn as text: a section's way to see the rest ("See All"), a link
  * back. Its label is Title Case, its hit area at least 24px tall, and it is
  * underlined, so it reads as something to press, not as a line of text, on a
  * phone too, where nothing hovers.
  */
-export const textAction =
-  "inline-flex min-h-6 pointer-coarse:min-h-11 items-center gap-1 rounded-aui text-aui-sm font-medium text-aui-fg underline underline-offset-4 hover:no-underline focus-visible:outline-2 focus-visible:outline-aui-accent";
+export const textAction = `inline-flex min-h-6 pointer-coarse:min-h-11 items-center gap-1 rounded-aui text-aui-sm font-medium text-aui-fg underline underline-offset-4 hover:no-underline ${textRing}`;
 
 /**
  * A control inside a line of text, a row's details or a table cell: "Open the
  * run", an agent's name, Download. Underlined, so it never reads as plain text,
  * and a line 24px tall, so it is never too small to press.
  */
-export const textLink =
-  "inline-block min-h-6 rounded-aui-sm leading-6 text-aui-fg underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-aui-accent";
+export const textLink = `inline-block min-h-6 rounded-aui-sm leading-6 text-aui-fg underline underline-offset-2 hover:no-underline ${textRing}`;
 
 /**
  * A titled part of a page: a heading, its count, an optional line on it, and

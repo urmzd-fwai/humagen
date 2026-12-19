@@ -208,6 +208,8 @@ import {
   Stroke,
   setAgentHues,
   strokeOf,
+  textAction,
+  textLink,
 } from "./ui.tsx";
 
 const M = 1_000_000;
@@ -241,6 +243,37 @@ test("Menu in a pane: an underlined text action on a line of its own, 44px on to
   );
   assert.ok(!quiet.match(/<button[^>]*class="([^"]*)"/)?.[1]?.includes("underline"));
   assert.ok(quiet.startsWith('<div class="relative inline-flex'));
+});
+
+test("a control drawn as text rings clear of its letters, and its letters stay where they were", () => {
+  for (const [name, classes] of [
+    ["textAction", textAction],
+    ["textLink", textLink],
+  ] as const) {
+    const list = classes.split(" ");
+    // Padding each side, so the ring is not drawn against the first and last letter...
+    const pad = list.find((c) => /^px-\d/.test(c));
+    assert.ok(pad, `${name} pads its sides`);
+    // ...given back as margin, so the words do not move.
+    assert.ok(list.includes(`-mx-${pad.slice(3)}`), `${name} gives its padding back as margin`);
+    // And the ring outside the box, so it clears the underline under a 24px line.
+    assert.ok(
+      list.some((c) => /^(?:focus-visible:)?outline-offset-[1-9]/.test(c)),
+      `${name}'s ring stands outside its box`,
+    );
+    assert.ok(list.includes("focus-visible:outline-2"), `${name} draws a ring`);
+  }
+  // A place that adds its own side padding or margin to one would move its
+  // words, or take back the room the ring stands in.
+  const dir = new URL("./", import.meta.url);
+  const sides = /(?:^|\s)-?(?:p|m)(?:x|l|r|s|e)-/;
+  const found: string[] = [];
+  for (const file of readdirSync(dir).filter((f) => /\.tsx$/.test(f) && !f.includes(".test."))) {
+    const text = readFileSync(new URL(file, dir), "utf8");
+    for (const [, extra] of text.matchAll(/\$\{text(?:Action|Link)\}([^`]*)`/g))
+      if (sides.test(extra ?? "")) found.push(`${file}: ${extra?.trim()}`);
+  }
+  assert.deepEqual(found, []);
 });
 
 test("usageOf: none without a limit", () => {
