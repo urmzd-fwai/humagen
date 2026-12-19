@@ -707,6 +707,44 @@ test("folded, Details stands for the whole workbench: pressed on any of its tabs
   assert.equal(closed(), 0);
 });
 
+test("folded, More Views holds the view open that has no control of its own: drawn pressed, named for it, its row marked current", async () => {
+  setWidth(390);
+  const { opened } = views("files");
+  const group = screen.getByRole("group", { name: words.views });
+  assert.equal(group.getAttribute("data-session-switcher"), "folded");
+  // Details does not stand for the Workspace, so More Views says what the pane shows.
+  const more = within(group).getByRole("button", { name: `${words.more}: ${words.view.files}` });
+  assert.ok(more.className.split(" ").includes("bg-aui-hover"), "drawn as a pressed control");
+  fireEvent.click(more);
+  const menu = await screen.findByRole("menu", { name: words.more });
+  const files = within(menu).getByRole("menuitem", { name: words.view.files });
+  assert.equal(files.getAttribute("aria-current"), "true");
+  assert.ok(files.querySelector("svg[aria-hidden]:last-child"), "a check marks the row");
+  for (const row of within(menu).getAllByRole("menuitem"))
+    if (row !== files) assert.equal(row.getAttribute("aria-current"), null);
+  fireEvent.click(files);
+  assert.deepEqual(opened, ["files"]);
+  cleanup();
+  // A workbench tab is Details': More Views holds nothing then, and marks no row.
+  views("changes");
+  const plain = screen.getByRole("button", { name: words.more });
+  assert.ok(!plain.className.split(" ").includes("bg-aui-hover"));
+  fireEvent.click(plain);
+  const rows = within(await screen.findByRole("menu", { name: words.more })).getAllByRole(
+    "menuitem",
+  );
+  assert.ok(rows.every((row) => !row.hasAttribute("aria-current")));
+  cleanup();
+  // Wide, Files has its own control, pressed, and More Views holds nothing.
+  setWidth(1280);
+  views("files");
+  assert.equal(
+    screen.getByRole("button", { name: words.view.files }).getAttribute("aria-pressed"),
+    "true",
+  );
+  assert.ok(screen.getByRole("button", { name: words.more }));
+});
+
 test("wide, Details is pressed only on its own tab, and pressing it there opens Details", () => {
   const { opened } = views("changes");
   const group = screen.getByRole("group", { name: words.views });

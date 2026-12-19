@@ -1,5 +1,6 @@
 import { defaultCopy } from "@humagen/components";
 import {
+  CheckIcon,
   DiffIcon,
   EllipsisIcon,
   FolderIcon,
@@ -92,7 +93,10 @@ const headerIcon = `inline-flex size-9 shrink-0 pointer-coarse:size-11 items-cen
  * while its view is open, and pressing it again closes the pane. In a narrow header
  * only Details and More Views show, and the menu holds every view; there Details
  * stands for the whole workbench, so it is pressed while any of its tabs is open
- * (the pane's own strip shows which) and pressing it closes the pane.
+ * (the pane's own strip shows which) and pressing it closes the pane. A view
+ * open with no control of its own in the header, such as the Workspace's
+ * Files in a narrow header, is held by More Views: it reads pressed and is
+ * named "More Views: Files", and its row in the menu is marked current.
  */
 export function SessionViews({
   active,
@@ -154,6 +158,14 @@ export function SessionViews({
   }, [said]);
   // Folded, the strip in the pane switches tabs and Details stands for them all.
   const detailsOn = compact ? !!active && WORKBENCH_VIEWS.includes(active) : active === "details";
+  // The view open that has no control of its own in the header: More Views holds it.
+  const held =
+    active &&
+    shows(active) &&
+    !detailsOn &&
+    (compact || !(PRIMARY_VIEWS as readonly SessionView[]).includes(active))
+      ? active
+      : undefined;
   const toggle = (v: SessionView) => {
     const off = disabled[v];
     if (off) return setSaid(off);
@@ -175,6 +187,7 @@ export function SessionViews({
                 <span className={phoneMenu ? "sr-only" : "text-aui-muted text-aui-xs"}>{off}</span>
               )}
             </span>
+            {v === held && <CheckIcon size={16} aria-hidden className="shrink-0" />}
           </>
         );
         const cls = menuRow();
@@ -185,6 +198,7 @@ export function SessionViews({
             role="menuitem"
             data-session-view={v}
             className={`${cls} aria-disabled:opacity-60`}
+            aria-current={v === held ? "true" : undefined}
             aria-disabled={off ? true : undefined}
             onClick={() => {
               close();
@@ -272,11 +286,12 @@ export function SessionViews({
         phoneMenu(viewRows)
       ) : (
         <Popover
-          label={words.more}
+          // Named and drawn pressed for the view it holds, as that view's own control would be.
+          label={held ? `${words.more}: ${words.view[held]}` : words.more}
           popup="menu"
           align="right"
           narrow
-          className={headerIcon}
+          className={`${headerIcon} ${held ? "bg-aui-hover text-aui-fg" : ""}`}
           button={<EllipsisIcon size={18} />}
         >
           {(close) => (
