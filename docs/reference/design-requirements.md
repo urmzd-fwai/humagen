@@ -3410,7 +3410,9 @@ reads in 24rem and any other tab and the Workspace take 44rem, at most the
 window's width, so the sheet's edge moves when its tab does. Expand hides the
 conversation from view, keyboard navigation and assistive technology. Reading
 content is limited to 56rem. Show Conversation restores the column. A file or
-section opened from an expanded pane opens the Workspace expanded.
+section opened from an expanded pane opens the Workspace expanded. Every tab
+offers Expand, Details included: the owner kept it there on 2026-12-19, and
+expanded Details lays its sections out in two columns.
 
 Workspace lists files before selection. Files, Scratchpads, Artifacts, Sandboxes
 and Memories share one scrolling tab strip. Arrow keys, Home and End move
