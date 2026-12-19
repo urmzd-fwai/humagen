@@ -1490,17 +1490,23 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
         const at = `${new URL(page.url()).origin}/api/v1/sessions/${ids.handedOff.id}`;
         const real = (await (await page.request.get(at)).json()) as {
           agent: string;
-          coordinator: { agent: string; from: string };
+          coordinator: { agent: string; from: string; previous?: string };
           messages: { message?: { id: string; handoff?: { from: string; to: string } } }[];
         };
         const fixtureHandoff = real.messages.find(
           (m) => m.message?.handoff?.to === "screens-reader",
         );
         assert.ok(fixtureHandoff?.message, "the fixture's own handoff");
+        assert.equal(
+          real.coordinator.previous,
+          "screens-writer",
+          "the server says who it came from",
+        );
         const handed = {
           ...real,
           agent: "screens-writer",
-          coordinator: { ...real.coordinator, agent: "screens-writer" },
+          // Hand Back's agent is the one the server records the session came from.
+          coordinator: { ...real.coordinator, agent: "screens-writer", previous: "screens-reader" },
           messages: [
             ...real.messages,
             {

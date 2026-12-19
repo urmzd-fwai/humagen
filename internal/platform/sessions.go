@@ -1570,7 +1570,7 @@ func (p *Platform) ReadSession(ctx context.Context, who auth.Principal, id, sinc
 	if len(around) > 0 {
 		anchor = around[0]
 	}
-	turns, next, err := p.sessionTurns(who.Tenant, th, since, before, anchor)
+	turns, next, handoff, err := p.sessionTurns(who.Tenant, th, since, before, anchor)
 	if err != nil {
 		return SessionView{}, err
 	}
@@ -1582,6 +1582,7 @@ func (p *Platform) ReadSession(ctx context.Context, who auth.Principal, id, sinc
 	view.Thread = shown
 	view.WhoAnswers = p.WhoAnswersIn(who.Tenant, th)
 	view.Coordinator = p.coordinatorOf(ctx, seer, who.Tenant, th)
+	handedFrom(view.Coordinator, handoff, seer)
 	if store, ok := p.Sessions.(session.UsageStore); ok {
 		usage, e := store.Usage(ctx, who.Tenant, id)
 		if e != nil {

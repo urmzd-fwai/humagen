@@ -1597,7 +1597,13 @@ This replaces the composer routing picker and the workspace join controls.
   display name and one line (why it is offered, else its description, else
   its handle). "In this session" comes first, the previous coordinator then
   the session's specialists; then the workspace default under its source;
-  then "Other agents" by name. The current coordinator, a named answerer and
+  then "Other agents" by name. The previous coordinator, and Hand Back's
+  agent, are the server's `coordinator.previous`: the agent the newest
+  handoff came from, read from the whole transcript, never from the turns
+  the console holds, which for a long session or a page read around a
+  linked message may not reach back to that handoff, or may hold an older
+  one. Without it the menu tags no previous coordinator and no Hand Back is
+  offered, so neither ever names a wrong agent. The current coordinator, a named answerer and
   platform roles (Approver, Housekeeper, Skill Runner) are left out: by
   their job on an older server, by built-in name on a current one, unless
   the workspace made an agent of that name first. On a current server only
@@ -1616,7 +1622,8 @@ This replaces the composer routing picker and the workspace join controls.
 - While it sends, Hand Off reads Handing Off… and stays focused but
   `aria-disabled`, and a polite status says only that. On success the
   status says Handed to <name>., focus returns to Hand Off, and Hand Back
-  offers the agent the server says it was handed from, until the next
+  offers the agent the server says it was handed from (`coordinator.previous`
+  on the session it answers with), until the next
   handoff: a Hand Back that went through is not offered to undo itself. A
   success whose session another agent coordinates, because someone else's
   handoff landed after it, says who coordinates now and offers no Hand
@@ -1637,8 +1644,10 @@ This replaces the composer routing picker and the workspace join controls.
   to Hand Off while they are read again, and back to Retry if they still
   cannot be.
   See `who-answers.dom.test.tsx` (with the room's own: no Hand Off in a
-  child session, a read-only archive, or for someone who may only read, and
-  a handoff kept across a change of tab),
+  child session, a read-only archive, or for someone who may only read, a
+  handoff kept across a change of tab, and the previous coordinator the
+  server records whatever turns were read),
+  `TestASessionsPreviousCoordinatorHoldsOnEveryPage`,
   `menu.dom.test.tsx`, `crew.dom.test.tsx`,
   `TestASessionIsNeverHandedToAPlatformRole` and
   `TestPlatformRoleFailsClosedOnARevisionItCannotRead`. The

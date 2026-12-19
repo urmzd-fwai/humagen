@@ -1507,10 +1507,10 @@ export function ThreadRoom({
   const hasSessionControls = !!page.whoAnswers && id.startsWith("s_");
   // A child session keeps the agent it was opened for: the server refuses to hand it off.
   const childSession = /^(s_|th-)/.test(th.session?.parent ?? "");
-  // Who coordinates, and the agent it was handed from, as far as the turns read say.
+  // Who coordinates, and the agent it was handed from, as the server records
+  // them: not from the turns read, which may not reach back to the handoff.
   const coordinating = page.coordinator?.agent ?? page.answers.agent;
-  const handedFrom = turns.findLast((t) => t.message?.handoff?.to === coordinating)?.message
-    ?.handoff?.from;
+  const handedFrom = page.coordinator?.previous;
   const sessionActions = {
     thread: th,
     canManage:

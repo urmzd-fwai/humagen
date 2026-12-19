@@ -44,4 +44,22 @@ func TestWhoCoordinatesIsTheAgentThatAnswers(t *testing.T) {
 	if c := p.coordinatorOf(ctx, seer, "acme", handed); c == nil || *c != (Coordinator{Agent: "helper", From: threads.FromThread}) {
 		t.Fatalf("with the session's own: %+v", c)
 	}
+
+	// Who it was handed from is said only for a handoff to the agent that
+	// coordinates now.
+	for _, tc := range []struct {
+		last *threads.Handoff
+		want string
+	}{
+		{&threads.Handoff{From: "lead", To: "helper"}, "lead"},
+		{&threads.Handoff{From: "helper", To: "lead"}, ""},
+		{nil, ""},
+	} {
+		c := p.coordinatorOf(ctx, seer, "acme", handed)
+		handedFrom(c, tc.last, seer)
+		if c.Previous != tc.want {
+			t.Fatalf("handed by %+v: previous %q, want %q", tc.last, c.Previous, tc.want)
+		}
+	}
+	handedFrom(nil, &threads.Handoff{From: "lead", To: "helper"}, seer)
 }

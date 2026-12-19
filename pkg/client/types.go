@@ -387,10 +387,12 @@ type WhoAnswers struct {
 }
 
 // Coordinator is the agent that answers a session's untagged messages, and
-// where that is set.
+// where that is set, and the agent the session was handed from, when its
+// newest handoff handed it to that agent.
 type Coordinator struct {
-	Agent string `json:"agent"`
-	From  string `json:"from"`
+	Agent    string `json:"agent"`
+	From     string `json:"from"`
+	Previous string `json:"previous,omitempty"`
 }
 
 // VoiceUsage is what voice mode has used in a session.
