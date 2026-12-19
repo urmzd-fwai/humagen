@@ -134,3 +134,50 @@ test("a run that brought more events than are kept is handed none, rather than a
     globalThis.EventSource = original;
   }
 });
+
+test("a run's backlog is let go once the session lists it ended, and runs share one bound", () => {
+  const original = globalThis.EventSource;
+  const listeners = new Map<string, (event: { data: string }) => void>();
+  class Source {
+    addEventListener(type: string, callback: (event: { data: string }) => void) {
+      listeners.set(type, callback);
+    }
+    close() {}
+  }
+  globalThis.EventSource = Source as unknown as typeof EventSource;
+  const send = (type: string, data: unknown) =>
+    listeners.get(type)?.({ data: JSON.stringify(data) });
+  const handed = (run: string) => {
+    let n = 0;
+    followSession("s_bound", { backlog: run, run: () => n++ })();
+    return n;
+  };
+  try {
+    const closeRoom = followSession("s_bound", { session: () => {} });
+    send("run", { run: "r-done", type: "run.accepted.v1", seq: 1 });
+    send("run", { run: "r-going", type: "run.accepted.v1", seq: 1 });
+    // The session lists one run ended: its answer reads its journal, so what
+    // the stream brought of it is let go, and nothing it brings later is kept.
+    send("session", {
+      id: "s_bound",
+      messages: [
+        { run: { id: "r-done", status: "completed" } },
+        { run: { id: "r-going", status: "running" } },
+      ],
+    });
+    send("run", { run: "r-done", type: "run.completed.v1", seq: 2 });
+    assert.equal(handed("r-done"), 0);
+    assert.equal(handed("r-going"), 1);
+    // Runs still going share one bound: past it, the oldest are let go whole,
+    // and the newest is kept whole.
+    for (const run of ["r-a", "r-b", "r-c", "r-d"])
+      for (let seq = 1; seq <= 3000; seq++) send("run", { run, type: "run.delta.text.v1", seq });
+    assert.equal(handed("r-going"), 0);
+    assert.equal(handed("r-a"), 0);
+    assert.equal(handed("r-b"), 3000);
+    assert.equal(handed("r-d"), 3000);
+    closeRoom();
+  } finally {
+    globalThis.EventSource = original;
+  }
+});

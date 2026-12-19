@@ -1,5 +1,6 @@
 import type { AgentSession } from "../../../packages/client/src/generated/types.ts";
 import type { RunEvent } from "./adapter.ts";
+import { isEnded } from "./format.ts";
 import { openStream } from "./stream.ts";
 
 type Listener = {
@@ -14,27 +15,69 @@ type Listener = {
   backlog?: string;
 };
 
-/** The most events kept for one run, and the most runs kept, before the oldest is let go. */
+/**
+ * The most events kept for one run, across the runs kept, and the most runs
+ * kept track of. Only a run still going is kept: an ended run's answer reads
+ * its journal, never this.
+ */
 const BACKLOG_EVENTS = 4000;
+const BACKLOG_TOTAL = 10_000;
 const BACKLOG_RUNS = 50;
 
 /**
- * The run events a source brought, by run, since it opened. A run that
- * brought more than fit is marked lost (`null`): handed only in part, it
- * would be read as a run that began partway.
+ * The run events a source brought, by run, since it opened, and how many in
+ * all. A run let go before it ended (it brought more than fit, or older runs
+ * filled the rest) is marked lost (`null`): handed only in part, it would be
+ * read as a run that began partway.
  */
-type Backlog = Map<string, RunEvent[] | null>;
+type Backlog = { runs: Map<string, RunEvent[] | null>; size: number };
+
+function lose(backlog: Backlog, id: string) {
+  backlog.size -= backlog.runs.get(id)?.length ?? 0;
+  backlog.runs.set(id, null);
+}
 
 function keep(backlog: Backlog, event: RunEvent) {
   const id = event.run;
   if (!id) return;
-  const kept = backlog.get(id);
+  const { runs } = backlog;
+  const kept = runs.get(id);
   if (kept === null) return;
-  if (!kept) {
-    if (backlog.size >= BACKLOG_RUNS) backlog.delete(backlog.keys().next().value ?? id);
-    backlog.set(id, [event]);
-  } else if (kept.length >= BACKLOG_EVENTS) backlog.set(id, null);
-  else kept.push(event);
+  if (kept && kept.length >= BACKLOG_EVENTS) return lose(backlog, id);
+  if (kept) kept.push(event);
+  else {
+    if (runs.size >= BACKLOG_RUNS) {
+      // A run already let go is forgotten first, else the oldest.
+      let oldest = runs.keys().next().value ?? id;
+      for (const [other, events] of runs)
+        if (!events) {
+          oldest = other;
+          break;
+        }
+      backlog.size -= runs.get(oldest)?.length ?? 0;
+      runs.delete(oldest);
+    }
+    runs.set(id, [event]);
+  }
+  backlog.size++;
+  // Past the total, the oldest runs are let go: the newest is the one an
+  // answer is likeliest still to be drawn for.
+  for (const [other, events] of runs) {
+    if (backlog.size <= BACKLOG_TOTAL) break;
+    if (events) lose(backlog, other);
+  }
+}
+
+/** The runs a session lists as ended are let go: their answers read their journals. */
+function release(backlog: Backlog, session: AgentSession) {
+  for (const message of session.messages ?? [])
+    if (message.run && backlog.runs.get(message.run.id) && isEnded(message.run))
+      lose(backlog, message.run.id);
+}
+
+function clear(backlog: Backlog) {
+  backlog.runs.clear();
+  backlog.size = 0;
 }
 
 const streams = new Map<string, { stop: () => void; listeners: Set<Listener>; backlog: Backlog }>();
@@ -49,7 +92,7 @@ export function followSession(id: string, listener: Listener): () => void {
   let entry = streams.get(id);
   if (!entry) {
     const listeners = new Set<Listener>();
-    const backlog: Backlog = new Map();
+    const backlog: Backlog = { runs: new Map(), size: 0 };
     // With no connection to spare, the session is read as it stands instead.
     const poll = () => {
       fetch(`/api/v1/sessions/${encodeURIComponent(id)}`, { credentials: "same-origin" })
@@ -69,10 +112,11 @@ export function followSession(id: string, listener: Listener): () => void {
       (source, resumed) => {
         let reset = resumed;
         // A new source starts every run again from what the server sends it.
-        backlog.clear();
+        clear(backlog);
         source.addEventListener("session", (event) => {
           try {
             const session = JSON.parse((event as MessageEvent).data) as AgentSession;
+            release(backlog, session);
             const first = reset;
             reset = false;
             for (const current of listeners) {
@@ -87,7 +131,7 @@ export function followSession(id: string, listener: Listener): () => void {
           try {
             const session = JSON.parse((event as MessageEvent).data) as AgentSession;
             // What came before the reset is replaced by the session as it stands.
-            backlog.clear();
+            clear(backlog);
             for (const current of listeners) {
               current.reset?.(session);
               current.session?.(session);
@@ -113,7 +157,7 @@ export function followSession(id: string, listener: Listener): () => void {
   }
   entry.listeners.add(listener);
   if (listener.backlog && listener.run)
-    for (const event of entry.backlog.get(listener.backlog) ?? []) listener.run(event);
+    for (const event of entry.backlog.runs.get(listener.backlog) ?? []) listener.run(event);
   return () => {
     entry.listeners.delete(listener);
     if (!entry.listeners.size) {
