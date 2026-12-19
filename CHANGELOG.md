@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.311.7 -->
+## 0.311.7 (2026-12-19)
+
+### Bug Fixes
+
+- **dataguard**: cap cumulative deferred tool discovery budgets (#958) ([abc8bf6](https://github.com/urmzd/humagen/commit/abc8bf66b38e5d18b558942d6051c6700532c76a))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.311.6...v0.311.7)
+
+
 <!-- sr:release 0.311.6 -->
 ## 0.311.6 (2026-12-18)
 
