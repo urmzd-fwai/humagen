@@ -3676,8 +3676,8 @@ Terminal and Browser tabs taking a result.
   said" in the retry line), and the Steps card does the same. That try has
   ended, so a step or a call it left unfinished is not drawn running: it
   neither moves nor counts its time, says it has no result, as Show Details
-  and the Steps card do, and has no Stop (`TryEndedContext` in
-  `WorkSteps.tsx`). As soon as the try under way speaks, the
+  and the Steps card do, and has no Stop, and a write it left unfinished is
+  not said to have written its file (`TryEndedContext` in `WorkSteps.tsx`). As soon as the try under way speaks, the
   answer and the card are its own. It claims no more than is known: the
   turn itself holds only the try under way (`heldTry` in core is what the
   web view draws, `HeldTry` in `AgentMessage.tsx`), so Copy and Slack are

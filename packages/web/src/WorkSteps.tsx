@@ -613,7 +613,12 @@ export function StepGroup({
   const [open, setOpen] = useState<boolean | null>(null);
   // Opened from the failed count: the first failed step is scrolled to.
   const [toFailed, setToFailed] = useState(false);
-  const edits = useMemo(() => fileEdits(turn.tasks), [turn.tasks]);
+  const edits = useMemo(() => {
+    const all = fileEdits(turn.tasks);
+    // A write an ended try left unfinished may not have been made.
+    if (ended) for (const t of turn.tasks) if (live(t)) all.delete(t.id);
+    return all;
+  }, [turn.tasks, ended]);
   // A failure a later call in the turn recovered is said quietly, as retried.
   const recovered = useMemo(() => recoveredCalls(turn.tasks), [turn.tasks]);
   const line = useMemo(

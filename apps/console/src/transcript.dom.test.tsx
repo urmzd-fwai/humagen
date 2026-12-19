@@ -299,6 +299,15 @@ test("a held try's steps it left unfinished are drawn still, say they have no re
     tasks: [
       { id: "read", title: "File read", tool: "read_file", status: "complete" as const, at: 17 },
       {
+        id: "write",
+        title: "File write",
+        tool: "write_file",
+        status: "in_progress" as const,
+        input: JSON.stringify({ path: "plan.md", content: "one\ntwo\n" }),
+        startedAt: started,
+        at: 17,
+      },
+      {
         id: "list",
         title: "File list",
         tool: "list_files",
@@ -350,6 +359,8 @@ test("a held try's steps it left unfinished are drawn still, say they have no re
   };
   still();
   assert.doesNotMatch(heldText, /Running|Working/);
+  // A write it left unfinished may not have been made: no file is said written.
+  assert.doesNotMatch(heldText, /wrote|created|updated|\+\d/i);
   assert.deepEqual(
     inHeld("button").filter((b) => /^Stop/.test(b.getAttribute("aria-label") ?? "")),
     [],
