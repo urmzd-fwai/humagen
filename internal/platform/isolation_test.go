@@ -3,10 +3,14 @@ package platform_test
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/urmzd/humagen-sdk/orchestration/isolation"
 	"github.com/urmzd/humagen-sdk/orchestration/isolation/isolationtest"
@@ -166,5 +170,53 @@ func TestAFailedLeaseFailsClosed(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(p.SandboxDir(tenant, run.Thread), "a.md")); err == nil {
 		t.Fatal("a write fell back to the host")
+	}
+}
+
+func TestShellAppPreview(t *testing.T) {
+	leaser := &isolationtest.Leaser{Dir: t.TempDir()}
+	p := startWith(t, platform.Config{Sandbox: isolation.Sandbox{Leaser: leaser, Name: "test"}})
+	_, req := turn(t, p, "api-1", "")
+	ctx, claim := p.Claim(t.Context(), req)
+	defer func() { _ = claim.Release(t.Context()) }()
+	shell := func(args map[string]any) (string, error) {
+		return useIn(t, ctx, p, req, platform.ToolShell, args)
+	}
+	for _, args := range []map[string]any{
+		{"command": "true", "preview_path": "/"},
+		{"command": "true", "preview_command": " "},
+		{"command": "true", "preview_command": "true", "preview_path": "//example.com"},
+	} {
+		if _, err := shell(args); !errors.Is(err, platform.ErrSandbox) {
+			t.Fatalf("invalid preview %v: %v", args, err)
+		}
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("preview needs python3")
+	}
+	if _, err := useIn(t, ctx, p, req, platform.ToolFileWrite, map[string]any{"path": "health", "content": "healthy"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"0", "7"} {
+		out, err := shell(map[string]any{
+			"preview_command": `python3 -m http.server "$PORT" --bind "$HOST"`,
+			"preview_path":    "/health",
+			"command":         `python3 -c 'import os, urllib.request; assert urllib.request.urlopen(os.environ["PREVIEW_URL"] + "/health").read() == b"healthy"; print("validated")' && exit ` + code,
+		})
+		if err != nil || !strings.HasPrefix(out, "exit "+code+"\n") || !strings.Contains(out, "validated") {
+			t.Fatalf("validation = %q, %v", out, err)
+		}
+		address := regexp.MustCompile(`Preview ready: http://(127\.0\.0\.1:[0-9]+)/health \(HTTP 200\)`).FindStringSubmatch(out)
+		if address == nil {
+			t.Fatalf("missing readiness: %q", out)
+		}
+		if conn, err := net.DialTimeout("tcp", address[1], time.Second); err == nil {
+			conn.Close()
+			t.Fatalf("server still listening after exit %s", code)
+		}
+	}
+	out, err := shell(map[string]any{"preview_command": "exit 3", "command": "echo unexpected"})
+	if err != nil || !strings.Contains(out, "exited before readiness (exit 3)") || strings.Contains(out, "unexpected") {
+		t.Fatalf("startup failure = %q, %v", out, err)
 	}
 }
