@@ -1567,12 +1567,17 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
         await page.locator('[data-handoff="screens-reader"]').waitFor();
         await page.getByRole("button", { name: /^Details(?:,|$)/ }).click();
         const words = defaultCopy.whoAnswers;
-        await page.route(`**/api/v1/sessions/${ids.handedOff.id}/handoff`, (route) =>
-          route.fulfill({
-            status: 500,
-            contentType: "application/problem+json",
-            body: JSON.stringify({ detail: "The scene failed this send." }),
-          }),
+        // One page serves every screen at a width, so the failure answers this
+        // one send and is gone: a later screen's handoff reaches the server.
+        await page.route(
+          `**/api/v1/sessions/${ids.handedOff.id}/handoff`,
+          (route) =>
+            route.fulfill({
+              status: 500,
+              contentType: "application/problem+json",
+              body: JSON.stringify({ detail: "The scene failed this send." }),
+            }),
+          { times: 1 },
         );
         const trigger = page.getByRole("button", { name: words.handOffLabel, exact: true });
         await trigger.waitFor();
