@@ -74,32 +74,35 @@ const record = (id: string, status: string, more: Record<string, unknown> = {}) 
   ...more,
 });
 
-/** Five tries of one run, each failing: the runtime reports each as a try. */
+/** Five tries of one run, each saying a line and failing: the runtime reports each as a try. */
 function fiveFailedTries(run: string, minute: number): RunEvent[] {
   const time = (s: number) => `2026-12-04T09:0${minute}:0${s}Z`;
   const out: RunEvent[] = [
     { run, agent: "lead", type: "run.accepted.v1", seq: 1, time: time(0) } as RunEvent,
   ];
+  const add = (type: string, attempt: number, data: Record<string, unknown>) =>
+    out.push({
+      run,
+      agent: "lead",
+      type,
+      seq: out.length + 1,
+      time: time(attempt),
+      data,
+    } as unknown as RunEvent);
   for (let attempt = 1; attempt <= 5; attempt++) {
-    out.push({
-      run,
-      agent: "lead",
-      type: attempt === 1 ? "run.started.v1" : "run.resumed.v1",
-      seq: out.length + 1,
-      time: time(attempt),
-      data: { attempt },
-    } as RunEvent);
-    out.push({
-      run,
-      agent: "lead",
-      type: "run.failed.v1",
-      seq: out.length + 1,
-      time: time(attempt),
-      data: { attempt, error: `sandbox: no runtime (try ${minute}.${attempt})` },
-    } as RunEvent);
+    add(attempt === 1 ? "run.started.v1" : "run.resumed.v1", attempt, { attempt });
+    add("run.delta.text.v1", attempt, { text: `Draft ${minute}.${attempt}.` });
+    add("run.failed.v1", attempt, {
+      attempt,
+      error: `sandbox: no runtime (try ${minute}.${attempt})`,
+    });
   }
   return out;
 }
+
+/** The events of one try of five: where it begins, what it says, and its failure. */
+const tryEvents = (events: RunEvent[], attempt: number) =>
+  events.slice(3 * attempt - 2, 3 * attempt + 1);
 
 function session(runs: ReturnType<typeof record>[]): AgentSession {
   return {
@@ -177,6 +180,12 @@ const rowLabel = () => {
   return list ? (within(list).getAllByRole("button")[0]?.getAttribute("aria-label") ?? "") : "";
 };
 
+/** The answer's words, without its callout. */
+const answerOf = (id: string) =>
+  [...(turnOf(id)?.querySelectorAll(".aui-stack > :not([data-aui='status-callout'])") ?? [])]
+    .map((el) => el.textContent ?? "")
+    .join("");
+
 /** Opens each try's error and returns its lines: Try n and its time. */
 async function triesShown(id: string): Promise<string[]> {
   const turn = within(turnOf(id) as HTMLElement);
@@ -204,20 +213,27 @@ test("a retry whose every try fails is counted the same live and read again, and
   const send = (e: RunEvent) => stream.named.get("run")?.({ data: JSON.stringify(e) });
   // The retry's first try fails before the session lists its run: its
   // answer is drawn after the stream brought that try.
-  for (const e of again.slice(0, 3)) send(e);
+  for (const e of [again[0] as RunEvent, ...tryEvents(again, 1)]) send(e);
   const running = record("r-retry-2", "running", {
     retry_of: "r-retry-1",
     created_at: "2026-12-04T09:01:00Z",
   });
   now = session([failed, running]);
   stream.named.get("session")?.({ data: JSON.stringify(now) });
-  await waitFor(() => assert.equal(turnLabel("r-retry-2"), words.retrying(7)));
+  // The person's Retry gave the turn five more tries: the sixth failed, the seventh is under way.
+  await waitFor(() => assert.equal(turnLabel("r-retry-2"), words.retrying(7, 10)));
   assert.equal(turnOf("r-retry-1"), null, "the failed run is drawn as the run that asks it again");
   assert.match(rowLabel(), new RegExp(`${turnLabel("r-retry-2")}$`));
   for (let attempt = 2; attempt <= 5; attempt++) {
-    send(again[2 * attempt - 1] as RunEvent);
-    send(again[2 * attempt] as RunEvent);
-    await waitFor(() => assert.equal(turnLabel("r-retry-2"), words.retrying(6 + attempt)));
+    const [begins, says, fails] = tryEvents(again, attempt) as [RunEvent, RunEvent, RunEvent];
+    send(begins);
+    send(says);
+    // Each try writes the answer afresh: its own words, none of a try before it.
+    await waitFor(() => assert.match(answerOf("r-retry-2"), new RegExp(`Draft 1\\.${attempt}\\.`)));
+    assert.doesNotMatch(answerOf("r-retry-2"), /Draft 0\.|Draft 1\.[1-5]\.Draft/);
+    send(fails);
+    const label = attempt === 5 ? words.allTriesFailed(10) : words.retrying(6 + attempt, 10);
+    await waitFor(() => assert.equal(turnLabel("r-retry-2"), label));
     // The row reads the turn's own label, before the page is painted.
     assert.match(rowLabel(), new RegExp(`${turnLabel("r-retry-2")}$`));
   }
@@ -237,6 +253,12 @@ test("a retry whose every try fails is counted the same live and read again, and
   );
   const live = await triesShown("r-retry-2");
   assert.equal(live.length, 10);
+  // Every failed try keeps its words behind Show Details, the failed run's
+  // last one included; the answer is the last try's.
+  const details = turnOf("r-retry-2")?.querySelector('[data-testid="tries"]')?.textContent ?? "";
+  for (const said of ["Draft 0.1.", "Draft 0.5.", "Draft 1.1.", "Draft 1.4."])
+    assert.ok(details.includes(said), said);
+  assert.match(answerOf("r-retry-2"), /Draft 1\.5\./);
   assert.match(live[5] ?? "", /^Try 6/, "the retry's first try is the sixth");
 
   // Read again, from the record and the journal: the same tries.
@@ -250,4 +272,54 @@ test("a retry whose every try fails is counted the same live and read again, and
     ),
   );
   assert.deepEqual(await triesShown("r-retry-2"), live);
+});
+
+test("until the failed run's journal is read, a retry names no try rather than a wrong one", async () => {
+  const first = fiveFailedTries("r-pend-1", 0);
+  const failed = record("r-pend-1", "failed", { error: "sandbox: no runtime (try 0.5)" });
+  const running = record("r-pend-2", "running", { retry_of: "r-pend-1" });
+  let read: (events: unknown) => void = () => {};
+  const journal = new Promise((done) => {
+    read = done;
+  });
+  const events = sessionEvents();
+  restoreEvents = events.restore;
+  onView ??= stubOnView();
+  net = stubFetch({
+    [`GET /api/v1/sessions/${SID}`]: () => session([failed, running]),
+    "GET /api/v1/runs/r-pend-1/events": () => journal,
+    "GET /api/v1/runs/r-pend-2/events": () => ({ events: [], complete: true }),
+  });
+  render(
+    <ThreadRoom
+      id={SID}
+      me="ada"
+      initial={sessionPage(session([failed, running]))}
+      tick={0}
+      agents={[]}
+      projects={[]}
+      root={null}
+      workspaceName="Acme"
+      canRun
+      onOpenChannel={() => {}}
+      onOpenThread={() => {}}
+      onChanged={() => {}}
+    />,
+  );
+  const stream = await waitFor(() => {
+    const found = events.open.find((s) => s.url === `/api/v1/sessions/${SID}/stream`);
+    assert.ok(found);
+    return found;
+  });
+  const again = fiveFailedTries("r-pend-2", 1);
+  const send = (e: RunEvent | undefined) => stream.named.get("run")?.({ data: JSON.stringify(e) });
+  for (const e of again.slice(0, 3)) send(e);
+  await waitFor(() => assert.match(answerOf("r-pend-2"), /Draft 1\.1\./));
+  // Its first try fails while the failed run's journal is still being read.
+  send(again[3]);
+  await new Promise((done) => setTimeout(done, 50));
+  assert.equal(turnLabel("r-pend-2"), "", "no try is named while the count is not known");
+  assert.ok(!document.body.textContent?.includes("attempt"));
+  read({ events: first, complete: true });
+  await waitFor(() => assert.equal(turnLabel("r-pend-2"), words.retrying(7, 10)));
 });

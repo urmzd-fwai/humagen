@@ -74,10 +74,17 @@ function triesOf(run: Run, turn: Turn | undefined): Try[] {
   return turn?.tries?.length ? turn.tries : [tryOf(1, run.updated_at, run.error)];
 }
 
-/** The tries of the failed runs a run asks again, read from their journals, oldest first. */
-export function useEarlierTries(runs: Run[]): Try[] {
+/**
+ * The tries of the failed runs a run asks again, read from their journals,
+ * oldest first. Undefined while a journal is still being read: until then
+ * how many tries came before is not known, and is not guessed.
+ */
+export function useEarlierTries(runs: Run[]): Try[] | undefined {
   const key = runs.map((r) => r.id).join(",");
-  const [tries, setTries] = useState<Try[]>(() => runs.flatMap((r) => triesOf(r, rebuiltTurn(r))));
+  const [tries, setTries] = useState<Try[] | undefined>(() => {
+    const read = runs.map(rebuiltTurn);
+    return read.every(Boolean) ? runs.flatMap((r, i) => triesOf(r, read[i])) : undefined;
+  });
   // biome-ignore lint/correctness/useExhaustiveDependencies: read again only when the chain changes
   useEffect(() => {
     if (!runs.length) return setTries([]);
@@ -160,6 +167,8 @@ export function useFailureCard({
     if (retrying) return;
     setRetrying(true);
     setProblem("");
+    // The retry counts this run's tries first: its journal is read now, not once the retry shows.
+    void rebuildTurn(run).catch(() => {});
     call<Run>("POST", `/api/v1/runs/${encodeURIComponent(run.id)}/retry`)
       .then(() => onChanged())
       .catch((error) => {
