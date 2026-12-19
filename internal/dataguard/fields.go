@@ -325,7 +325,7 @@ func ToolFields(tools []sdktypes.ToolDef) int {
 	}
 	n := toolFieldsMargin
 	for _, t := range tools {
-		n += 8 + valueFields(t.Parameters)
+		n += 8 + embeddedFields(t.Name, 0) + embeddedFields(t.Description, 0) + valueFields(t.Parameters)
 	}
 	return n
 }
