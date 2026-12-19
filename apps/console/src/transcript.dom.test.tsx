@@ -7,6 +7,7 @@ import { GitHubRefKindsContext, githubRefKinds, NowContext, WebSurface } from "@
 import {
   AgentMessage,
   AgentNameContext,
+  CallThreadContext,
   ConnectLinkContext,
   type RetryCall,
   RetryCallContext,
@@ -491,6 +492,106 @@ test("a turn that ended with calls under way draws them still, with no result, n
     assert.match(changes.textContent ?? "", /notes\.md/, status);
     assert.doesNotMatch(changes.textContent ?? "", /plan\.md/, status);
     assert.match(changes.textContent ?? "", /1 file changed/, status);
+    cleanup();
+  }
+});
+
+test("an agent a turn that ended handed work to works on in its own thread, with its mark, its time and its Stop", () => {
+  const started = new Date(Date.now() - 5000).toISOString();
+  // The lead handed a look around to scout without waiting, then its run
+  // ended with a write of its own under way. Scout's run is its own and goes
+  // on whatever becomes of its caller, so its thread says what its own run
+  // says: a file list under way.
+  const lead: Turn["tasks"] = [
+    {
+      id: "handed",
+      title: "scout",
+      tool: "agent",
+      status: "complete",
+      input: JSON.stringify({ agent: "scout", title: "Look around", background: true }),
+      subagent: { name: "scout", runId: "r-scout", summary: "Background work. Open Activity." },
+      at: 0,
+    },
+    {
+      id: "write",
+      title: "File write",
+      tool: "write_file",
+      status: "in_progress",
+      input: JSON.stringify({ path: "plan.md", content: "one\n" }),
+      startedAt: started,
+      at: 0,
+    },
+  ];
+  const scout: Turn = {
+    ...emptyTurn("r-scout", { name: "scout" }),
+    status: "working",
+    tasks: [
+      {
+        id: "scout-list",
+        title: "File list",
+        tool: "list_files",
+        status: "in_progress",
+        startedAt: started,
+        at: 0,
+      },
+    ],
+  };
+  // A host that gives every step and call in flight a Stop.
+  const stops = {
+    of: ({ task }: { task?: { status: string } }) =>
+      task?.status === "in_progress" ? { what: "a step", onStop: () => {} } : null,
+    words: {
+      stop: "Stop",
+      stopping: "Stopping",
+      stopped: "Stopped",
+      stopLabel: (what: string) => `Stop ${what}`,
+      stoppingLabel: (what: string) => `Stopping ${what}`,
+      stoppedLabel: (what: string) => `Stopped ${what}`,
+    },
+  };
+  const stopsIn = (el: Element) =>
+    [...el.querySelectorAll("button")].filter((b) =>
+      /^Stop/.test(b.getAttribute("aria-label") ?? ""),
+    );
+  for (const status of ["done", "failed", "stopped"] as const) {
+    const turn: Turn = {
+      ...emptyTurn(`r-lead-${status}`, { name: "lead" }),
+      status,
+      text: "I asked scout to look around.",
+      tasks: lead,
+      ...(status === "failed" ? { failure: failureOf("sandbox: no runtime", "r-lead") } : {}),
+    };
+    show(
+      <CallThreadContext.Provider
+        value={(task) =>
+          task.subagent?.name === "scout" ? (
+            <AgentMessage turn={scout} disclaimer={false} embedded />
+          ) : null
+        }
+      >
+        <AgentMessage turn={turn} disclaimer={false} itemStops={stops} />
+      </CallThreadContext.Provider>,
+    );
+    const thread = document.querySelector<HTMLElement>('[data-aui="thread-stream"]') as HTMLElement;
+    assert.ok(thread, status);
+    // Scout's step runs: its mark, its time and its own Stop, and no word of no result.
+    const step = within(thread).getByTestId("step-group");
+    assert.equal(step.querySelectorAll('[data-testid="working-mark"]').length, 1, status);
+    assert.equal(step.querySelectorAll('[data-testid="elapsed"]').length, 1, status);
+    assert.equal(stopsIn(step).length, 1, status);
+    assert.match(step.textContent ?? "", /Running/, status);
+    assert.doesNotMatch(thread.textContent ?? "", /no result/i, status);
+    // The lead's own write, which its run left unfinished, is still and has no result.
+    const own = within(document.body)
+      .getAllByTestId("step-group")
+      .find((g) => !thread.contains(g)) as HTMLElement;
+    assert.equal(
+      within(own).getByTestId("unfinished-count").textContent,
+      `|${line.unfinishedCount(1)}`,
+      status,
+    );
+    assert.equal(own.querySelectorAll('[data-testid="working-mark"]').length, 0, status);
+    assert.equal(stopsIn(own).length, 0, status);
     cleanup();
   }
 });

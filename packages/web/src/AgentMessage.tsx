@@ -356,6 +356,14 @@ export const CallThreadContext = createContext<((task: Task) => ReactNode) | nul
 export const InlineCallContext = createContext<((task: Task) => ReactNode) | null>(null);
 
 /**
+ * Inside a try held between tries, which has ended, and so has all it holds.
+ * Only `HeldTry` with a place sets it. A turn whose run ended does not end
+ * the threads of the agents it called: each is a run of its own, and a
+ * delegated one works on after its caller, so its own status says.
+ */
+const HeldTryContext = createContext(false);
+
+/**
  * The name people see for an agent, from the name it is known by: a host
  * that knows its agents' display names gives them here ("security-reviewer"
  * is shown "Security Reviewer"). The mark is still drawn from the name the
@@ -794,8 +802,9 @@ export function AgentMessage({
   const final = turn.status === "done";
   const settledTurn = final || turn.status === "failed" || turn.status === "stopped";
   // A turn whose run has ended (done, failed or stopped) has ended its last
-  // try too, and inside one that has ended, so has this.
-  const ended = useContext(TryEndedContext) || settledTurn;
+  // try too, and so has a called agent's thread in a held try. Its caller's
+  // ending alone does not end it (HeldTryContext).
+  const ended = useContext(HeldTryContext) || settledTurn;
   const pending = directDecisions
     ? turn.interrupts.filter((i) =>
         i.type === "approval" ? i.decision.kind === "pending" : i.answer.kind === "pending",
@@ -1148,9 +1157,10 @@ export function AgentMessage({
  * way speaks: quiet, still, and named as that try's. Quiet is the muted text
  * colour, which reads at full contrast, rather than a fade over controls that
  * still open. That try has ended: a step it left unfinished is not running,
- * and nothing in it has a Stop. Without a place, its children are drawn as
- * they are, as the last try's of a turn whose run has `ended`: a step or a
- * call that try left unfinished is not running either (TryEndedContext).
+ * and nothing in it has a Stop, nor in the threads of the agents it called
+ * (HeldTryContext). Without a place, its children are drawn as they are, as
+ * the last try's of a turn whose run has `ended`: a step or a call that try
+ * left unfinished is not running either (TryEndedContext).
  */
 function HeldTry({
   place,
@@ -1160,7 +1170,7 @@ function HeldTry({
   children,
 }: {
   place?: number;
-  /** The turn's run has ended, or what holds this turn has. */
+  /** The turn's run has ended, or a held try holds this turn. */
   ended: boolean;
   copy: Copy;
   /** The first part of a held try is named; a later part is drawn the same, unnamed. */
@@ -1178,7 +1188,9 @@ function HeldTry({
       className="aui-stack min-w-0 text-aui-muted [--aui-fg:var(--aui-muted)]"
     >
       <ItemStopsContext.Provider value={null}>
-        <TryEndedContext.Provider value>{children}</TryEndedContext.Provider>
+        <HeldTryContext.Provider value>
+          <TryEndedContext.Provider value>{children}</TryEndedContext.Provider>
+        </HeldTryContext.Provider>
       </ItemStopsContext.Provider>
     </Part>
   );

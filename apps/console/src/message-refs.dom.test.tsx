@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { defaultCopy } from "@humagen/components";
-import { allTools, answerOf, foldAll, type ResponseTool, type Turn } from "@humagen/core";
+import {
+  allTools,
+  answerOf,
+  emptyTurn,
+  foldAll,
+  type ResponseEvent,
+  type ResponseTool,
+  type Turn,
+} from "@humagen/core";
 import { responseStreams } from "@humagen/core/fixtures/responses";
 import { WebSurface } from "@humagen/renderweb";
-import { AgentMessage, CallThreadContext } from "@humagen/web";
+import { AgentMessage, CallThreadContext, InlineCallContext } from "@humagen/web";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Run } from "./adapter.ts";
 import galleryEvents from "./agentsTrial.jsonl?raw";
@@ -863,6 +871,198 @@ test("a called agent that has said and done nothing yet is found by its run, so 
     ReturnType<typeof callThreadsOf>
   >[0];
   assert.ok(callThreadsOf(state)(task));
+});
+
+test("an agent handed work goes on in its own thread after the answer that handed it ended", async () => {
+  // The lead handed a look around to scout without waiting, then its own run
+  // ended: done, failed or stopped. Scout's run is its own, and its record
+  // has a file list under way, so its thread in the answer draws that step
+  // running, with its mark and its Stop, whatever became of its caller.
+  const S = hex("5");
+  // As the live stream says it: the call is handed off, so its thread is in the answer.
+  const live = [
+    {
+      type: "message_start",
+      t_ms: 0,
+      message: {
+        id: "msg_lead",
+        role: "assistant",
+        content: [],
+        humagen: { root_run: R1, agent: "lead" },
+      },
+    },
+    {
+      type: "content_block_start",
+      t_ms: 10,
+      index: 0,
+      content_block: {
+        type: "server_tool_use",
+        id: htu(R1, 1),
+        name: "agent",
+        kind: "agent",
+        title: "Look around",
+        input: { agent: "scout", title: "Look around", background: true },
+      },
+    },
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "humagen.tool_status",
+      t_ms: 13,
+      tool_use_id: htu(R1, 1),
+      path: [htu(R1, 1)],
+      status: "running",
+      elapsed_ms: 0,
+      agent_run_id: S,
+    },
+    {
+      type: "humagen.nested",
+      t_ms: 200,
+      parent_tool_use_id: htu(R1, 1),
+      agent_run_id: S,
+      depth: 1,
+      event: {
+        type: "content_block_start",
+        index: 0,
+        content_block: {
+          type: "server_tool_use",
+          id: htu(S, 1),
+          name: "list_files",
+          kind: "tool",
+          title: "File list",
+          input: { path: "." },
+        },
+      },
+    },
+    {
+      type: "humagen.tool_status",
+      t_ms: 201,
+      tool_use_id: htu(R1, 1),
+      path: [htu(R1, 1), htu(S, 1)],
+      status: "running",
+      elapsed_ms: 0,
+    },
+    {
+      type: "content_block_start",
+      t_ms: 300,
+      index: 1,
+      content_block: { type: "text", text: "I asked scout to look around." },
+    },
+    { type: "content_block_stop", t_ms: 301, index: 1 },
+    { type: "message_stop", t_ms: 311 },
+  ] as unknown as ResponseEvent[];
+  // As its record reads once read again: the call is one line that opens its thread.
+  const scout = node(
+    run(S, {
+      agent: "scout",
+      parent: R1,
+      depth: 1,
+      status: "running",
+      answer: "",
+      citations: [],
+      text: "Look around the repository",
+      created_at: at(2),
+      updated_at: at(3),
+    }),
+    {
+      ended_at: undefined,
+      tools: [
+        { id: htu(S, 1), name: "list_files", at: at(3), input: { path: "." }, withheld: false },
+      ],
+    },
+  );
+  const recorded = (status: TraceNode["status"]) =>
+    traceEvents(
+      traceOf([
+        node(run(R1, { status, answer: "I asked scout to look around." }), {
+          tools: [
+            {
+              id: htu(R1, 1),
+              name: "agent",
+              at: at(2),
+              ms: 40,
+              input: { agent: "scout", title: "Look around", background: true },
+              output: "Background work",
+              withheld: false,
+            },
+          ],
+          children: [scout],
+        }),
+      ]),
+    );
+  const stops = {
+    of: ({ task }: { task?: { status: string } }) =>
+      task?.status === "in_progress" ? { what: "a step", onStop: () => {} } : null,
+    words: {
+      stop: "Stop",
+      stopping: "Stopping",
+      stopped: "Stopped",
+      stopLabel: (what: string) => `Stop ${what}`,
+      stoppingLabel: (what: string) => `Stopping ${what}`,
+      stoppedLabel: (what: string) => `Stopped ${what}`,
+    },
+  };
+  const net = stubFetch({ [`GET /api/v1/runs/${S}/feedback`]: () => ({ feedback: [] }) });
+  try {
+    for (const [status, turnStatus] of [
+      ["completed", "done"],
+      ["failed", "failed"],
+      ["stopped", "stopped"],
+    ] as const) {
+      for (const [source, events] of [
+        ["live", live],
+        ["read again", recorded(status)],
+      ] as const) {
+        const said = `${turnStatus}, ${source}`;
+        const state = foldAll(events);
+        const turn: Turn = {
+          ...emptyTurn(R1, { name: "lead" }),
+          status: turnStatus,
+          text: "I asked scout to look around.",
+          tasks: [
+            {
+              id: htu(R1, 1),
+              title: "scout",
+              tool: "agent",
+              status: "complete",
+              input: JSON.stringify({ agent: "scout", background: true }),
+              subagent: { name: "scout", runId: S, summary: "Background work. Open Activity." },
+              at: 0,
+            },
+          ],
+        };
+        render(
+          <WebSurface>
+            <CallThreadContext.Provider value={callThreadsOf(state)}>
+              <InlineCallContext.Provider value={inlineCallsOf(state)}>
+                <AgentMessage turn={turn} disclaimer={false} itemStops={stops} />
+              </InlineCallContext.Provider>
+            </CallThreadContext.Provider>
+          </WebSurface>,
+        );
+        const line = document.querySelector<HTMLElement>(`[data-call-detail="${htu(R1, 1)}"]`);
+        if (line) fireEvent.click(line);
+        const lane = (await waitFor(() => {
+          const found = document.querySelector('[data-testid="activity-lane"][data-agent="scout"]');
+          assert.ok(found, `${said}: scout's thread`);
+          return found;
+        })) as HTMLElement;
+        const step = within(lane).getByTestId("step-group");
+        assert.match(step.textContent ?? "", /Running/, said);
+        assert.equal(step.querySelectorAll('[data-testid="working-mark"]').length, 1, said);
+        assert.equal(
+          [...step.querySelectorAll("button")].filter((b) =>
+            /^Stop/.test(b.getAttribute("aria-label") ?? ""),
+          ).length,
+          1,
+          said,
+        );
+        assert.doesNotMatch(lane.textContent ?? "", /no result/i, said);
+        cleanup();
+      }
+    }
+  } finally {
+    net.restore();
+  }
 });
 
 test("a called agent's message shows the file it published, read from its own run's events", async () => {
