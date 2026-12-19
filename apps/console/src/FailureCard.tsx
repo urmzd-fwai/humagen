@@ -75,22 +75,39 @@ function triesOf(run: Run, turn: Turn | undefined): Try[] {
 }
 
 /**
+ * The tries of earlier runs. `counted` is false when a journal no longer
+ * held a run's tries: its record then stands as one try, and how many it
+ * made is not known.
+ */
+export interface EarlierTries {
+  tries: Try[];
+  counted: boolean;
+}
+
+function earlierOf(runs: Run[], turns: (Turn | undefined)[]): EarlierTries {
+  return {
+    tries: runs.flatMap((r, i) => triesOf(r, turns[i])),
+    counted: turns.every((turn) => !!turn?.tries?.length),
+  };
+}
+
+/**
  * The tries of the failed runs a run asks again, read from their journals,
  * oldest first. Undefined while a journal is still being read: until then
  * how many tries came before is not known, and is not guessed.
  */
-export function useEarlierTries(runs: Run[]): Try[] | undefined {
+export function useEarlierTries(runs: Run[]): EarlierTries | undefined {
   const key = runs.map((r) => r.id).join(",");
-  const [tries, setTries] = useState<Try[] | undefined>(() => {
+  const [tries, setTries] = useState<EarlierTries | undefined>(() => {
     const read = runs.map(rebuiltTurn);
-    return read.every(Boolean) ? runs.flatMap((r, i) => triesOf(r, read[i])) : undefined;
+    return read.every(Boolean) ? earlierOf(runs, read) : undefined;
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: read again only when the chain changes
   useEffect(() => {
-    if (!runs.length) return setTries([]);
+    if (!runs.length) return setTries({ tries: [], counted: true });
     let live = true;
     Promise.all(runs.map((r) => rebuildTurn(r).catch(() => undefined))).then((turns) => {
-      if (live) setTries(runs.flatMap((r, i) => triesOf(r, turns[i])));
+      if (live) setTries(earlierOf(runs, turns));
     });
     return () => {
       live = false;

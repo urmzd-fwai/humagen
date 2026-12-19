@@ -844,11 +844,16 @@ function AnswerView({
       : run.status === "failed"
         ? [tryOf(1, run.updated_at, run.error)]
         : [];
-    const tries = [...earlierTries, ...own].map((t, i) => ({ ...t, attempt: i + 1 }));
+    const tries = [...earlierTries.tries, ...own].map((t, i) => ({ ...t, attempt: i + 1 }));
     // The person's Retry gave the turn a budget of its own: the tries already
     // made, then this run's. "Retrying · 6 of 10" names the try of the turn.
-    const triesAllowed = asked.triesAllowed && earlierTries.length + asked.triesAllowed;
-    return { ...asked, tries, triesAllowed: triesAllowed || undefined };
+    // Where a failed run's journal no longer held its tries, how many it made
+    // is not known, and no budget is said rather than a wrong one.
+    const triesAllowed =
+      earlierTries.counted && asked.triesAllowed
+        ? earlierTries.tries.length + asked.triesAllowed
+        : undefined;
+    return { ...asked, tries, triesAllowed };
   }, [drawn, ask, earlier.length, earlierTries, run]);
   useReportRetry(shown, reportRetry);
   // What fixes the failure, for a reader who may do it: beside Retry.

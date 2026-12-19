@@ -627,11 +627,12 @@ test("Active runs uses the transcript's cumulative count when a failed run is as
     ],
   } as unknown as ThreadPage;
   room([], {}, () => {}, shown);
-  // The failed run's journal is gone: its record is its one try, and the
-  // Retry gave the turn five more.
-  const label = defaultCopy.turnCallout.retrying(2, 6);
+  // The failed run's journal is gone: its record stands as one try, and how
+  // many it made is not known, so no budget is said rather than a guessed one.
+  const label = defaultCopy.turnCallout.retrying(2);
   const transcript = within(document.querySelector<HTMLElement>('[data-turn-id="r-2"]')!);
   await transcript.findByText(label);
+  assert.equal(transcript.queryByText(/Retrying · \d+ of \d+/), null);
   const list = within(screen.getByRole("list", { name: "Active runs" }));
   assert.ok(list.getByRole("button", { name: new RegExp(`Review it ${label}`) }));
   // The failed run and its retry are one row.
