@@ -6,8 +6,10 @@ import type { TaskStatus } from "@humagen/core";
  * (verified with blocks.validate). `waiting` is blocked on a person, so in a
  * plan it shows as pending (no spinner); `denied` is an outcome, shown as error
  * with the reason in output. A step or call that a turn which ended left
- * unfinished has no state either: it reaches here as error with "No result"
- * as its output (`endedCall` in components), never as running.
+ * unfinished has no state either: where Slack can still change its card
+ * (posted, or on the message still streaming), it reaches here as error
+ * with "No result" as its output (`endedCall` in components), never as
+ * running. A plan's step reaches here as its task says.
  */
 export function slackTaskStatus(status: TaskStatus, inPlan: boolean): string {
   switch (status) {

@@ -1,4 +1,4 @@
-import { defaultCopy } from "@humagen/components";
+import { defaultCopy, handedOver } from "@humagen/components";
 import { heldTry, type Task, type Turn } from "@humagen/core";
 import { ChevronRightIcon } from "@humagen/renderweb";
 import { agentShown } from "./branding.ts";
@@ -19,7 +19,13 @@ function label(task: Task) {
   return words.skill();
 }
 
-function state(task: Task, status: Turn["status"]) {
+/**
+ * How a step stands. One a held try or an ended turn left unfinished has no
+ * result, except a call whose run was handed over: that run works on after
+ * its caller ends, so the call says what it last said, as its row does. A
+ * held try ends everything it holds.
+ */
+function state(task: Task, status: Turn["status"], held: boolean) {
   switch (task.status) {
     case "complete":
       return task.subagent ? words.state.returned : words.state.done;
@@ -28,7 +34,8 @@ function state(task: Task, status: Turn["status"]) {
     case "denied":
       return words.state.denied;
   }
-  if (status === "stopped" || status === "failed" || status === "done") return words.state.noResult;
+  const ended = status === "stopped" || status === "failed" || status === "done";
+  if (ended && (held || !handedOver(task))) return words.state.noResult;
   if (task.status === "waiting") return words.state.waiting;
   if (task.status === "pending") return words.state.pending;
   if (task.subagent) return task.subagent.runId ? words.state.started : words.state.requested;
@@ -75,7 +82,7 @@ export function RunSteps({ turn }: { turn: Turn }) {
           <>
             <span className="ml-auto truncate group-open/steps:hidden">{label(current)}</span>
             <span className="shrink-0 text-aui-muted group-open/steps:hidden">
-              {state(current, status)}
+              {state(current, status, !!held)}
             </span>
           </>
         )}
@@ -92,7 +99,7 @@ export function RunSteps({ turn }: { turn: Turn }) {
             </span>
             <span className="min-w-0 flex-1 text-aui-sm [overflow-wrap:anywhere]">{label(t)}</span>
             <span className={t.status === "error" ? "text-aui-bad" : "text-aui-muted"}>
-              {state(t, status)}
+              {state(t, status, !!held)}
             </span>
           </li>
         ))}

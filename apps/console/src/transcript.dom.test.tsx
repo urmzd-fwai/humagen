@@ -16,6 +16,7 @@ import {
 } from "@humagen/web";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { RunSteps } from "./RunSteps.tsx";
 import {
   connectTurn,
   failedTurn,
@@ -28,6 +29,7 @@ import {
 afterEach(() => cleanup());
 
 const line = defaultCopy.conversation.toolLine;
+const steps = defaultCopy.runSteps;
 const call = defaultCopy.conversation.callFailure;
 
 function show(node: ReactNode, onAction: (a: UiAction) => void = () => {}) {
@@ -694,7 +696,34 @@ test("a call that handed work over is not left without a result by its caller's 
     assert.doesNotMatch(handed.textContent ?? "", /no result/i, status);
     assert.match(handed.textContent ?? "", /Working/, status);
     cleanup();
+    // The Steps card says the same of each: it names the handed-over call as under way, as its row does.
+    render(<RunSteps turn={turn} />);
+    const card = document.querySelector<HTMLElement>("[data-run-steps]");
+    const summary = card?.querySelector("summary");
+    assert.ok(summary, status);
+    assert.match(summary.textContent ?? "", new RegExp(`Scout${steps.state.started}$`), status);
+    assert.doesNotMatch(summary.textContent ?? "", new RegExp(steps.state.noResult), status);
+    const states = [...(card?.querySelectorAll("ol li") ?? [])].map((li) => li.textContent);
+    assert.deepEqual(
+      states,
+      [`○Scout${steps.state.noResult}`, `○Scout${steps.state.started}`],
+      status,
+    );
+    cleanup();
   }
+  // Between tries, a held try ends everything it holds, a call that handed work over too.
+  const held: Turn = {
+    ...emptyTurn("r-handing-held", { name: "lead" }),
+    status: "working",
+    triesAllowed: 5,
+    tries: [{ attempt: 1, error: "sandbox: no runtime", text: "I asked scout.", tasks }],
+    tryMark: { text: 0, reasoning: 0, thoughts: 0, tasks: 0 },
+  };
+  render(<RunSteps turn={held} />);
+  const heldStates = [...document.querySelectorAll("[data-run-steps] ol li")].map(
+    (li) => li.textContent,
+  );
+  assert.deepEqual(heldStates, [`○Scout${steps.state.noResult}`, `○Scout${steps.state.noResult}`]);
 });
 
 test("a failed try's words that run past their first lines open in full with Show More", () => {

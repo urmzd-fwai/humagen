@@ -141,6 +141,40 @@ describe("TurnStream", () => {
     expect(posts.filter((c) => String(c.args.text).startsWith("(2/"))).toHaveLength(2);
   });
 
+  it("settles a step's card a turn that ended left running on the message it streams, with no result", async () => {
+    const slack = fakeSlack();
+    const stream = new TurnStream(slack, target);
+    const working = {
+      ...fx.streamingTurn,
+      planTitle: undefined,
+      text: "Looking.",
+      tasks: [
+        {
+          id: "w",
+          title: "File write",
+          tool: "file_write",
+          status: "in_progress" as const,
+          input: JSON.stringify({ path: "plan.md", content: "a\n" }),
+        },
+      ],
+    };
+    await stream.update(working);
+    await stream.finish({ ...working, status: "failed", failure: undefined });
+    const cards = slack.calls
+      .filter((c) => c.method === "chat.appendStream")
+      .flatMap(
+        (c) => c.args.chunks as { type: string; id?: string; status?: string; output?: string }[],
+      )
+      .filter((c) => c.type === "task_update")
+      .map((c) => `${c.id}:${c.status}:${c.output ?? ""}`);
+    expect(cards).toEqual(["w:in_progress:", "w:error:No result"]);
+    // Settled before the message closed.
+    const methods = slack.methods();
+    expect(methods.lastIndexOf("chat.appendStream")).toBeLessThan(
+      methods.indexOf("chat.stopStream"),
+    );
+  });
+
   it("labels a continuation in words when the workspace refuses its header block", async () => {
     let starts = 0;
     const slack = {

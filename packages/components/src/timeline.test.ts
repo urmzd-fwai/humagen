@@ -1,6 +1,6 @@
 import { recoveredCalls, type Task } from "@humagen/core";
 import { describe, expect, it } from "vitest";
-import { callLine, clipTarget, toolsLine } from "./timeline";
+import { callLine, clipTarget, handedOver, leftUnfinished, toolsLine } from "./timeline";
 
 const call = (id: string, tool: string, args: unknown, over: Partial<Task> = {}): Task => ({
   id,
@@ -216,6 +216,43 @@ describe("toolsLine", () => {
     ]);
     expect(line.waiting).toBe(true);
     expect(line.text).toBe("Deploy");
+  });
+});
+
+describe("handedOver", () => {
+  const asked = (over: Partial<Task>): Task => ({
+    id: "c",
+    title: "scout",
+    tool: "agent",
+    status: "in_progress",
+    ...over,
+  });
+
+  it("takes the platform's word for whether a called run outlives its caller, over the call's input", () => {
+    // The adapter cuts a call's input at 32,000 characters: a long brief leaves JSON that does not parse.
+    const cut = `{"agent":"scout","brief":"${"x".repeat(40)}`;
+    const delegated = asked({
+      input: cut,
+      subagent: { name: "scout", runId: "r", lifecycle: "delegated" },
+    });
+    expect(handedOver(delegated)).toBe(true);
+    expect(leftUnfinished(delegated, true)).toBe(false);
+    // The platform said the run ends with its caller, whatever the input asked.
+    const attached = asked({
+      input: JSON.stringify({ agent: "scout", brief: "b", background: true }),
+      subagent: { name: "scout", runId: "r", lifecycle: "attached" },
+    });
+    expect(handedOver(attached)).toBe(false);
+    expect(leftUnfinished(attached, true)).toBe(true);
+    // A record that does not say falls back to the call itself.
+    const said = asked({
+      input: JSON.stringify({ agent: "scout", brief: "b", background: true }),
+      subagent: { name: "scout", runId: "r" },
+    });
+    expect(handedOver(said)).toBe(true);
+    expect(handedOver(asked({ input: cut, subagent: { name: "scout", runId: "r" } }))).toBe(false);
+    // No run was reported: nothing says it goes on.
+    expect(handedOver(asked({ tool: "delegate_task", subagent: { name: "scout" } }))).toBe(false);
   });
 });
 

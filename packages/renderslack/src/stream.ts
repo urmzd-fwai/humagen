@@ -131,29 +131,40 @@ const waits = (turn: Turn, task: Task) =>
  * starts a paragraph below it (`paragraphsAtSteps`). That needs no waiting, since
  * a step is only known once the words before it are. Text that was rewritten
  * (not appended) can't be streamed; the result says so and the host should
- * fall back to chat.update. Once the turn has ended, a card for a step or call
- * it left unfinished is updated to ended, with no result (`endedCall`): a
- * closed message would otherwise show it running for good. A call that
- * handed work over keeps its own status, since its run goes on.
+ * fall back to chat.update.
+ *
+ * Once the turn has ended, a step or call it left unfinished is drawn ended,
+ * with no result (`endedCall`), where Slack can still show it: a card still
+ * running on the message being streamed (`budget`, that message's
+ * `StreamBudget`), or one not sent yet. A card on a message already closed
+ * is left as that message has it: Slack takes nothing more there, and an
+ * update would open a second card for it here. A call that handed work over
+ * keeps its own status, since its run goes on, and so does a plan's step: a
+ * plan is drawn as its tasks say, posted or streamed.
  */
 export function streamUpdate(
   prev: Turn | null,
   next: Turn,
   copy: Copy = defaultCopy,
+  budget: Pick<StreamBudget, "open"> = emptyBudget(),
 ): { chunks: StreamChunk[]; rewritten: boolean } {
   const chunks: StreamChunk[] = [];
   const sent = streamable(prev?.text ?? "");
   const text = streamable(next.text);
   const rewritten = !text.startsWith(sent);
-  // Each card as it is drawn at that moment of the turn.
-  const cards = (t: Turn) => t.tasks.map((task) => endedCall(task, turnSettled(t.status), copy));
   // A card that waited on held words was not sent: it is still new.
   const before = new Map(
-    (prev ? cards(prev) : []).filter((t) => !waits(prev as Turn, t)).map((t) => [t.id, t]),
+    (prev?.tasks ?? []).filter((t) => !waits(prev as Turn, t)).map((t) => [t.id, t]),
   );
+  const ending = turnSettled(next.status) && !next.planTitle;
+  // Each card as Slack can draw it now.
+  const drawn = (task: Task) =>
+    ending && (Object.hasOwn(budget.open, task.id) || !before.has(task.id))
+      ? endedCall(task, true, copy)
+      : task;
   // New cards whose step came after the words Slack already has, by where.
   const placed: Task[] = [];
-  for (const task of cards(next)) {
+  for (const task of next.tasks.map(drawn)) {
     const old = before.get(task.id);
     if (sameTask(task, old)) continue;
     if (!old && waits(next, task)) continue;

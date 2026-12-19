@@ -1,4 +1,4 @@
-import { emptyTurn, reduce, type Turn } from "@humagen/core";
+import { emptyTurn, reduce, type Task, type Turn } from "@humagen/core";
 import * as fx from "@humagen/core/fixtures";
 import { describe, expect, it } from "vitest";
 import { lifecycle, reactionChanges } from "./lifecycle";
@@ -138,8 +138,11 @@ describe("streamUpdate", () => {
       text: "Looking.",
       tasks: [write, asked, handed],
     };
+    // The message being streamed holds all three cards, running.
+    const open = streamPages(emptyBudget(), streamUpdate(null, working).chunks).budget;
+    expect(Object.keys(open.open)).toEqual(["w", "c", "d"]);
     for (const status of ["failed", "stopped", "done"] as const) {
-      const { chunks } = streamUpdate(working, { ...working, status });
+      const { chunks } = streamUpdate(working, { ...working, status }, undefined, open);
       expect(chunks, status).toEqual([
         { type: "task_update", id: "w", title: "File write", status: "error", output: "No result" },
         {
@@ -152,7 +155,70 @@ describe("streamUpdate", () => {
       ]);
     }
     // While it goes, nothing changed, so nothing is sent.
-    expect(streamUpdate(working, { ...working }).chunks).toEqual([]);
+    expect(streamUpdate(working, { ...working }, undefined, open).chunks).toEqual([]);
+  });
+
+  it("leaves a card on a message already closed as that message has it, and draws one not yet sent as ended", () => {
+    const write: Task = {
+      id: "w",
+      title: "File write",
+      tool: "file_write",
+      status: "in_progress",
+      input: JSON.stringify({ path: "plan.md", content: "a\n" }),
+      at: 0,
+    };
+    const working: Turn = {
+      ...emptyTurn("t", { name: "lead" }),
+      status: "working",
+      text: "Looking.",
+      tasks: [write],
+    };
+    // Its message was closed (a question shown, or a page turned): the one now open has nothing of it.
+    const failed: Turn = { ...working, status: "failed" };
+    expect(streamUpdate(working, failed, undefined, emptyBudget()).chunks).toEqual([]);
+    // Nor does it come back once that message has settled it.
+    const settled = streamPages(
+      emptyBudget(),
+      streamUpdate(
+        working,
+        failed,
+        undefined,
+        streamPages(emptyBudget(), streamUpdate(null, working).chunks).budget,
+      ).chunks,
+    ).budget;
+    expect(settled.open).toEqual({});
+    expect(streamUpdate(failed, failed, undefined, settled).chunks).toEqual([]);
+    // A step Slack has not been shown yet is drawn ended where it first appears.
+    const list: Task = {
+      id: "l",
+      title: "File list",
+      tool: "file_list",
+      status: "in_progress",
+      at: 8,
+    };
+    expect(
+      streamUpdate(working, { ...failed, tasks: [write, list] }, undefined, emptyBudget()).chunks,
+    ).toEqual([
+      { type: "task_update", id: "l", title: "File list", status: "error", output: "No result" },
+    ]);
+  });
+
+  it("draws a plan's steps as its tasks say once the turn has ended, as a posted plan does", () => {
+    const plan: Turn = {
+      ...emptyTurn("t", { name: "lead" }),
+      status: "working",
+      planTitle: "Plan",
+      tasks: [
+        { id: "p1", title: "Read the notes", status: "complete" },
+        { id: "p2", title: "Write the plan", status: "in_progress" },
+        { id: "p3", title: "Review", status: "pending" },
+      ],
+    };
+    const open = streamPages(emptyBudget(), streamUpdate(null, plan).chunks).budget;
+    for (const status of ["failed", "stopped", "done"] as const) {
+      // A step that never started is not drawn as an error, nor is one under way.
+      expect(streamUpdate(plan, { ...plan, status }, undefined, open).chunks, status).toEqual([]);
+    }
   });
 
   it("flags rewritten text so the host falls back to chat.update", () => {

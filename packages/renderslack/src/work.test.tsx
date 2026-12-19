@@ -103,6 +103,15 @@ describe("a finished turn's work in Slack", () => {
       title: "Sweep",
       subagent: { name: "scout" },
     };
+    // A brief long enough that its input was cut short and does not parse: the platform's
+    // word that it started the run delegated still says it goes on.
+    const cut: Task = {
+      ...asked,
+      id: "cut",
+      title: "Read everything",
+      input: `{"agent":"scout","title":"Read everything","brief":"${"x".repeat(40)}`,
+      subagent: { name: "scout", runId: "r-cut", lifecycle: "delegated" },
+    };
     const cards = (bs: Any[]) =>
       bs
         .filter((b) => b.type === "task_card")
@@ -116,12 +125,13 @@ describe("a finished turn's work in Slack", () => {
         ...workTurn,
         status,
         failure: undefined,
-        tasks: [write, asked, handed, unstarted],
+        tasks: [write, asked, handed, unstarted, cut],
       });
       expect(cards(bs), status).toEqual([
         { title: "scout: Check the budget", status: "error", output: "No result" },
         { title: "scout: Look around", status: "in_progress", output: undefined },
         { title: "scout: Sweep", status: "error", output: "No result" },
+        { title: "scout: Read everything", status: "in_progress", output: undefined },
       ]);
       expect(contexts(bs)[0], status).toBe("File write plan.md | no result");
     }

@@ -54,13 +54,17 @@ export const callOpen = (t: Pick<Task, "status">) =>
 const live = callOpen;
 
 /**
- * A call to another agent that handed the work over without waiting (the
- * agent tool with `background`, or `delegate_task` on runs recorded before)
- * and whose run the platform said it started. That run is delegated: it
- * works on whatever becomes of its caller, so the caller's ending does not
- * end it. One whose run was never reported may never have started.
+ * A call to another agent that handed the work over without waiting, whose
+ * run the platform said it started. That run is delegated: it works on
+ * whatever becomes of its caller, so the caller's ending does not end it.
+ * The platform's own word decides (`Subagent.lifecycle`); a record without
+ * it falls back to the call (the agent tool with `background`, or
+ * `delegate_task` on runs recorded before), whose input may have been cut
+ * short. One whose run was never reported may never have started.
  */
 export function handedOver(t: Pick<Task, "tool" | "input" | "subagent">): boolean {
+  const lifecycle = t.subagent?.lifecycle;
+  if (lifecycle) return lifecycle === "delegated";
   if (!t.subagent?.runId) return false;
   return t.tool === "delegate_task" || toolArgs(t)?.background === true;
 }

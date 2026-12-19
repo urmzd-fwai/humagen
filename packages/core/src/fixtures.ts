@@ -583,6 +583,7 @@ export const unfinishedTurn: Turn = {
       subagent: {
         name: "scout",
         runId: "run-u1",
+        lifecycle: "delegated",
         summary: "Background work. Open Activity.",
         hue: 30,
       },
@@ -606,7 +607,7 @@ export const unfinishedTurn: Turn = {
         title: "Check the budget",
         brief: "Say what is left of this quarter's budget.",
       }),
-      subagent: { name: "scout", runId: "run-u3", hue: 30 },
+      subagent: { name: "scout", runId: "run-u3", lifecycle: "attached", hue: 30 },
       at: 19,
     },
   ],
