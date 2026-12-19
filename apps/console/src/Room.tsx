@@ -99,7 +99,7 @@ import { PaneRadioRow } from "./PaneMenu.tsx";
 import { PersonMark } from "./PersonMark.tsx";
 import { mentionPicks, PlusMenu } from "./Plus.tsx";
 import { LiveVoiceView } from "./pages.ts";
-import { openPane } from "./pane.ts";
+import { activeKey, openPane, parseTab } from "./pane.ts";
 import { ConversationActivity, ResponseActivityPanel } from "./ResponseActivity.tsx";
 import { RunFeedbackHost } from "./RunFeedback.tsx";
 import { RunSteps } from "./RunSteps.tsx";
@@ -1446,11 +1446,15 @@ export function ThreadRoom({
   };
 
   const unavailable = useUnavailableViews(th.id, !!th.session);
+  // The Workspace's Artifacts, or one of them, is a view of its own; Files stands for the rest.
+  const workspaceKind = parseTab(activeKey(shownView))?.kind;
   const activeView: SessionView | undefined =
     shownView.panel === "details"
       ? (shownView.bench ?? "details")
       : shownView.panel === "workspace"
-        ? "files"
+        ? workspaceKind === "artifacts" || workspaceKind === "artifact"
+          ? "artifacts"
+          : "files"
         : undefined;
   const runs = turns.flatMap((turn) => (turn.run ? [turn.run] : []));
   const usageVersion = `${runs.length}:${runs.filter((run) => isWorking(run.status)).length}`;

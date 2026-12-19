@@ -95,8 +95,9 @@ const headerIcon = `inline-flex size-9 shrink-0 pointer-coarse:size-11 items-cen
  * stands for the whole workbench, so it is pressed while any of its tabs is open
  * (the pane's own strip shows which) and pressing it closes the pane. A view
  * open with no control of its own in the header, such as the Workspace's
- * Files in a narrow header, is held by More Views: it reads pressed and is
- * named "More Views: Files", and its row in the menu is marked current.
+ * Files in a narrow header or its Artifacts at any width, is held by More
+ * Views: it reads pressed and is named for it ("More Views: Artifacts"), and
+ * its row in the menu is marked current, as on a phone in the session's menu.
  */
 export function SessionViews({
   active,

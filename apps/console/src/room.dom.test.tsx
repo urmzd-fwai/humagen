@@ -5,7 +5,7 @@ import { humanActivity, splitHumanActivity, type Turn } from "@humagen/core";
 import { GitHubIcon, SlackIcon, WebSurface } from "@humagen/renderweb";
 import { AgentMessage, StoppableMark } from "@humagen/web";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   api,
@@ -20,6 +20,8 @@ import { PlusMenu, SelectionChips } from "./Plus.tsx";
 import { globex, tree } from "./projects.fixtures.ts";
 import { ChannelPage, ChannelsTab, postedLine, ThreadRoom } from "./Room.tsx";
 import { useRunStop } from "./RunStop.tsx";
+import type { ConversationView } from "./route.ts";
+import { HEADER_FOLD_PX } from "./SessionViews.tsx";
 import { ShareDialog } from "./Share.tsx";
 import { useThreadSelection } from "./selection.ts";
 
@@ -243,7 +245,11 @@ afterEach(() => {
 // What says an answer is on view, for a test that reads what an answer reads only then.
 let view: ReturnType<typeof stubOnView> | undefined;
 
-function room(routes: Record<string, (body: unknown) => unknown> = {}, initial: ThreadPage = page) {
+function room(
+  routes: Record<string, (body: unknown) => unknown> = {},
+  initial: ThreadPage = page,
+  props: Partial<ComponentProps<typeof ThreadRoom>> = {},
+) {
   net = stubFetch({
     "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => initial,
     "GET /api/v1/projects/Globex/agents": () => ({
@@ -275,10 +281,108 @@ function room(routes: Record<string, (body: unknown) => unknown> = {}, initial: 
       canRun
       onOpenChannel={(p, c) => opened.push(`${p}/${c}`)}
       onChanged={() => {}}
+      {...props}
     />,
   );
   return { opened };
 }
+
+/** Draws the window this wide and, given a width, the session header that wide inside its padding. */
+function sized(width: number, header?: number) {
+  Object.defineProperty(globalThis.window, "innerWidth", {
+    value: width,
+    configurable: true,
+    writable: true,
+  });
+  const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return header !== undefined && this.classList.contains("humagen-conversation-header")
+        ? header
+        : real?.get?.call(this);
+    },
+  });
+  return () => {
+    if (real) Object.defineProperty(HTMLElement.prototype, "clientWidth", real);
+    Object.defineProperty(globalThis.window, "innerWidth", {
+      value: 1024,
+      configurable: true,
+      writable: true,
+    });
+  };
+}
+
+test("More Views holds the Workspace's Artifacts as the room opens them: folded, wide, and in the session's menu on a phone", async () => {
+  const panel = defaultCopy.sessionPanel;
+  const workspace = (tabs: string[], active: string): ConversationView => ({
+    panel: "workspace",
+    tabs,
+    active,
+  });
+  const onArtifacts = workspace(["files", "artifacts"], "artifacts");
+  const shown: ConversationView[] = [];
+  const routes = { "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }) };
+  const views = () => screen.getByRole("group", { name: panel.views });
+  // 1024 wide with the sidebar open beside the pane: the header is narrower than it folds at.
+  let restore = sized(1024, HEADER_FOLD_PX - 40);
+  try {
+    for (const [view, held] of [
+      [onArtifacts, "artifacts"],
+      // One artifact opened from the list is still the Artifacts.
+      [workspace(["artifact:a1"], "artifact:a1"), "artifacts"],
+      // Any other tab of the Workspace is its Files.
+      [workspace(["artifacts", "files"], "files"), "files"],
+      [workspace(["scratchpads"], "scratchpads"), "files"],
+    ] as const) {
+      room(routes, page, { view, onView: (next) => shown.push(next) });
+      await waitFor(() => assert.equal(views().getAttribute("data-session-switcher"), "folded"));
+      const more = within(views()).getByRole("button", {
+        name: `${panel.more}: ${panel.view[held]}`,
+      });
+      fireEvent.click(more);
+      const menu = await screen.findByRole("menu", { name: panel.more });
+      const marked = within(menu)
+        .getAllByRole("menuitem")
+        .filter((row) => row.getAttribute("aria-current") === "true")
+        .map((row) => row.getAttribute("data-session-view"));
+      assert.deepEqual(marked, [held], String(view.active));
+      cleanup();
+      net?.restore();
+    }
+    restore();
+    // Wide, Files has a control of its own: not pressed on the Artifacts, which More Views
+    // holds, and pressing it turns the Workspace to its files.
+    restore = sized(1024);
+    room(routes, page, { view: onArtifacts, onView: (next) => shown.push(next) });
+    await waitFor(() => assert.equal(views().getAttribute("data-session-switcher"), "wide"));
+    const files = within(views()).getByRole("button", { name: panel.view.files });
+    assert.equal(files.getAttribute("aria-pressed"), "false");
+    assert.ok(
+      within(views()).getByRole("button", { name: `${panel.more}: ${panel.view.artifacts}` }),
+    );
+    shown.length = 0;
+    fireEvent.click(files);
+    assert.equal(shown.at(-1)?.panel, "workspace");
+    assert.equal(shown.at(-1)?.active, "files");
+    cleanup();
+    net?.restore();
+    restore();
+    // On a phone the views are rows of the session's menu, and the Artifacts' row is marked.
+    restore = sized(390);
+    room(routes, page, { view: onArtifacts, onView: (next) => shown.push(next) });
+    fireEvent.click(await screen.findByRole("button", { name: panel.actions.label }));
+    const menu = await screen.findByRole("menu", { name: panel.actions.label });
+    const artifacts = within(menu).getByRole("menuitem", { name: panel.view.artifacts });
+    assert.equal(artifacts.getAttribute("aria-current"), "true");
+    assert.equal(
+      within(menu).getByRole("menuitem", { name: panel.view.files }).getAttribute("aria-current"),
+      null,
+    );
+  } finally {
+    restore();
+  }
+});
 
 test("a shared thread shows people by name and agents by theirs and where it is shared, with no line saying who answers and no Share", async () => {
   const { opened } = room();
