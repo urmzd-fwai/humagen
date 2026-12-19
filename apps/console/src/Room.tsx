@@ -1773,6 +1773,7 @@ export function ThreadRoom({
                             asks={activeAsks}
                             retryLabels={retryLabels}
                             canStop
+                            drawnAbove
                           />
                         )}
                         {posts && (

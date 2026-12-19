@@ -610,9 +610,21 @@ test("Active runs uses the transcript's cumulative count when a failed run is as
     retry_of: "r-1",
     answer: "",
   };
+  // Another answer at work, so the list is there.
+  const busy = {
+    ...run("r-busy", "scout", "2026-11-22T08:59:00Z"),
+    status: "running",
+    text: "Check the budget",
+    answer: "",
+  };
   const shown = {
     ...page,
-    turns: [page.turns[0], { kind: "run", run: failedRun }, { kind: "run", run: next }],
+    turns: [
+      page.turns[0],
+      { kind: "run", run: busy },
+      { kind: "run", run: failedRun },
+      { kind: "run", run: next },
+    ],
   } as unknown as ThreadPage;
   room([], {}, () => {}, shown);
   // The failed run's journal is gone: its record is its one try, and the
@@ -621,8 +633,9 @@ test("Active runs uses the transcript's cumulative count when a failed run is as
   const transcript = within(document.querySelector<HTMLElement>('[data-turn-id="r-2"]')!);
   await transcript.findByText(label);
   const list = within(screen.getByRole("list", { name: "Active runs" }));
-  assert.ok(list.getByRole("button", { name: new RegExp(label) }));
-  assert.equal(list.getAllByRole("listitem").length, 1);
+  assert.ok(list.getByRole("button", { name: new RegExp(`Review it ${label}`) }));
+  // The failed run and its retry are one row.
+  assert.equal(list.getAllByRole("listitem").length, 2);
 });
 
 test("a retry's run names the run it asks again, and only the inbox's people may retry here", async () => {

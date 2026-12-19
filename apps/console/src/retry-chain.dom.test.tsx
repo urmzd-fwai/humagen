@@ -175,10 +175,14 @@ const turnOf = (id: string) => document.querySelector<HTMLElement>(`[data-turn-i
 /** What the turn's callout leads with. */
 const turnLabel = (id: string) =>
   turnOf(id)?.querySelector("[data-callout-lead]")?.textContent?.trim() ?? "";
-/** What the run's Active runs row says of it. */
+const activeRuns = () =>
+  screen.queryByRole("list", { name: defaultCopy.conversation.activeRuns.label });
+/** What the retried run's Active runs row says of it. */
 const rowLabel = () => {
-  const list = screen.queryByRole("list", { name: defaultCopy.conversation.activeRuns.label });
-  return list ? (within(list).getAllByRole("button")[0]?.getAttribute("aria-label") ?? "") : "";
+  const list = activeRuns();
+  const rows = list ? within(list).getAllByRole("button") : [];
+  const row = rows.find((b) => b.getAttribute("aria-label")?.includes("Write a plan"));
+  return row?.getAttribute("aria-label") ?? "";
 };
 
 /** The answer's words, without its callout. */
@@ -199,10 +203,13 @@ test("a retry whose every try fails is counted the same live and read again, and
   const first = fiveFailedTries("r-retry-1", 0);
   const again = fiveFailedTries("r-retry-2", 1);
   const failed = record("r-retry-1", "failed", { error: "sandbox: no runtime (try 0.5)" });
-  let now = session([failed]);
+  // Another answer at work, so Active runs lists the retry beside it.
+  const busy = record("r-busy", "running", { text: "Check the budget" });
+  let now = session([busy, failed]);
   const events = sessionEvents();
   restoreEvents = events.restore;
-  open(() => now, { "r-retry-1": first, "r-retry-2": again });
+  const journals = { "r-busy": [], "r-retry-1": first, "r-retry-2": again };
+  open(() => now, journals);
   await waitFor(() =>
     assert.match(turnOf("r-retry-1")?.textContent ?? "", new RegExp(words.tries(5))),
   );
@@ -219,7 +226,7 @@ test("a retry whose every try fails is counted the same live and read again, and
     retry_of: "r-retry-1",
     created_at: "2026-12-04T09:01:00Z",
   });
-  now = session([failed, running]);
+  now = session([busy, failed, running]);
   stream.named.get("session")?.({ data: JSON.stringify(now) });
   // The person's Retry gave the turn five more tries: the sixth failed, the seventh is under way.
   await waitFor(() => assert.equal(turnLabel("r-retry-2"), words.retrying(7, 10)));
@@ -239,6 +246,7 @@ test("a retry whose every try fails is counted the same live and read again, and
     assert.match(rowLabel(), new RegExp(`${turnLabel("r-retry-2")}$`));
   }
   now = session([
+    busy,
     failed,
     record("r-retry-2", "failed", {
       retry_of: "r-retry-1",
@@ -265,7 +273,7 @@ test("a retry whose every try fails is counted the same live and read again, and
   // Read again, from the record and the journal: the same tries.
   cleanup();
   net?.restore();
-  open(() => now, { "r-retry-1": first, "r-retry-2": again });
+  open(() => now, journals);
   await waitFor(() =>
     assert.match(
       turnOf("r-retry-2")?.querySelector("[data-callout-facts]")?.textContent ?? "",
@@ -323,6 +331,8 @@ test("until the failed run's journal is read, a retry names no try rather than a
   assert.ok(!document.body.textContent?.includes("attempt"));
   read({ events: first, complete: true });
   await waitFor(() => assert.equal(turnLabel("r-pend-2"), words.retrying(7, 10)));
+  // The retry is the one answer at work: its turn says so, and Active runs does not again.
+  assert.equal(activeRuns(), null);
 });
 
 test("a browser a failed try opened stays reachable from the answer the next try gave", async () => {

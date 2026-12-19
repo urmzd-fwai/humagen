@@ -38,18 +38,25 @@ function state(task: Task, status: Turn["status"]) {
 /**
  * Observed calls in adapter order. The console has no future plan feed.
  * Between tries, until the try under way calls anything, they are the last
- * failed try's, quiet, as its words are (`heldTry`).
+ * failed try's, quiet, as its words are (`heldTry`): that try has ended, so
+ * none of its steps is running.
+ *
+ * The summary names the step at work while the turn goes, and the last step
+ * and how it ended once the turn has ended. A step that ended while the turn
+ * goes on, failed or not, is not the turn's outcome: the summary says only
+ * how many are done, and the list says how each ended.
  */
 export function RunSteps({ turn }: { turn: Turn }) {
   const held = heldTry(turn);
   const { tasks } = held?.turn ?? turn;
-  const { status } = turn;
+  const status = held ? "failed" : turn.status;
   if (tasks.length < 2 && !tasks.some((t) => t.subagent || t.tool === "use_skill")) return null;
-  const current =
-    tasks.find((t) => t.status === "waiting") ??
-    tasks.findLast((t) => t.status === "in_progress") ??
-    tasks.at(-1);
-  if (!current) return null;
+  const goes = turn.status === "queued" || turn.status === "working" || turn.status === "waiting";
+  const current = held
+    ? undefined
+    : (tasks.find((t) => t.status === "waiting") ??
+      tasks.findLast((t) => t.status === "in_progress" || t.status === "pending") ??
+      (goes ? undefined : tasks.at(-1)));
   const done = tasks.filter((t) => t.status === "complete").length;
   return (
     <details
@@ -63,10 +70,14 @@ export function RunSteps({ turn }: { turn: Turn }) {
         <span className="shrink-0 text-aui-muted tabular-nums">
           {words.done(done, tasks.length)}
         </span>
-        <span className="ml-auto truncate group-open/steps:hidden">{label(current)}</span>
-        <span className="shrink-0 text-aui-muted group-open/steps:hidden">
-          {state(current, status)}
-        </span>
+        {current && (
+          <>
+            <span className="ml-auto truncate group-open/steps:hidden">{label(current)}</span>
+            <span className="shrink-0 text-aui-muted group-open/steps:hidden">
+              {state(current, status)}
+            </span>
+          </>
+        )}
       </summary>
       <ol aria-label={words.list} className="aui-scroll max-h-[35dvh] overflow-y-auto px-3 pb-2">
         {tasks.map((t) => (
