@@ -662,6 +662,12 @@ export function StepGroup({
           {w.retried(line.retried)}
         </span>
       )}
+      {(line.unfinished ?? 0) > 0 && (
+        <span data-testid="unfinished-count" className="inline-flex shrink-0 items-center gap-1">
+          <span aria-hidden>|</span>
+          {w.unfinishedCount(line.unfinished ?? 0)}
+        </span>
+      )}
     </>
   );
   const lineClass =

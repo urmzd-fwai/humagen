@@ -370,6 +370,11 @@ test("a held try's steps it left unfinished are drawn still, say they have no re
   assert.ok(ask && within(ask).getByText(line.noResult));
   // Open, the file list is an ordinary row that says it has no result.
   const [group] = inHeld('[data-testid="step-group"]') as HTMLElement[];
+  // Its line counts the calls left unfinished beside what it names as done.
+  assert.equal(
+    within(group as HTMLElement).getByTestId("unfinished-count").textContent,
+    `|${line.unfinishedCount(2)}`,
+  );
   fireEvent.click((group as HTMLElement).querySelector("button[aria-expanded]") as HTMLElement);
   const row = within(group as HTMLElement)
     .getAllByTestId("tool-row")

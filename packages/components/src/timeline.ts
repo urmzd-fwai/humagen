@@ -92,6 +92,8 @@ export interface ToolsLine {
   file?: FileEdit;
   /** Lines added and removed across every file the run wrote, for "+17 -2". */
   counts?: string;
+  /** Calls an ended try left unfinished, said beside the line. Zero when the line itself says all had none. */
+  unfinished?: number;
 }
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -110,7 +112,7 @@ export function toolsLine(
   turnEdits?: Map<string, FileEdit>,
   /** Failed calls a later call recovered, across the whole turn (`recoveredCalls(turn.tasks)`), so a retry in a later run counts. */
   recovered: ReadonlySet<string> = recoveredCalls(tasks),
-  /** The calls are a try's that has ended: one it left unfinished is not running. */
+  /** The calls are a try's that has ended: one it left unfinished is not running, and only counted. */
   ended = false,
 ): ToolsLine {
   const w = copy.conversation.toolLine;
@@ -122,6 +124,8 @@ export function toolsLine(
   const failed = tasks.filter((t) => toolFailed(t) && !recovered.has(t.id)).length;
   const waiting = tasks.some((t) => t.status === "waiting");
   const running = ended ? undefined : [...tasks].reverse().find(live);
+  // What an ended try left unfinished did nothing known, so its count goes beside what is named.
+  const unfinished = ended ? tasks.filter(live).length : 0;
   const fileList = [...edits.values()];
   const added = fileList.reduce((n, e) => n + e.added, 0);
   const removed = fileList.reduce((n, e) => n + e.removed, 0);
@@ -132,7 +136,7 @@ export function toolsLine(
         change: fileList.some((e) => e.change === "updated") ? "updated" : "created",
       })
     : undefined;
-  const base = { failed, retried, waiting, running: running !== undefined, counts };
+  const base = { failed, retried, waiting, running: running !== undefined, counts, unfinished };
   if (waiting) {
     const pending = tasks.find((task) => task.status === "waiting");
     // The line names the call; "waiting for you" beside it says whose move it is.
@@ -155,6 +159,8 @@ export function toolsLine(
   }
   // Nothing was done, so nothing is named as done; the count is the whole line.
   if (failed === tasks.length) return { ...base, failed: 0, text: w.allFailed(failed) };
+  if (unfinished === tasks.length)
+    return { ...base, unfinished: 0, text: w.allUnfinished(unfinished) };
   // A failure a later call recovered still counts as a step of its kind.
   // Calls by kind, in the order each kind first came. Files written count as one kind.
   const order: string[] = [];

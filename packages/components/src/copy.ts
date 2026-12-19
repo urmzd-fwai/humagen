@@ -2500,8 +2500,12 @@ export const defaultCopy = {
       retriedRow: "retried",
       /** A row for a call a failed try left unfinished: it is not running, and has no result. */
       unfinished: "no result",
+      /** Calls a failed try left unfinished, beside the line that names the rest. */
+      unfinishedCount: (n: number) => `${n} with no result`,
       /** Every call in the run failed, so there is nothing done to name. */
       allFailed: (n: number) => `${n} steps failed`,
+      /** Every call of a failed try was left unfinished, so there is nothing done to name. */
+      allUnfinished: (n: number) => `${n} steps with no result`,
       earlierFailed: (n: number) =>
         `${n} earlier failed ${n === 1 ? "command" : "commands"} not shown`,
       waiting: "waiting for you",

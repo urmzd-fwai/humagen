@@ -157,6 +157,24 @@ describe("toolsLine", () => {
     expect(line.text).not.toMatch(/Running/);
   });
 
+  it("counts the calls an ended try left unfinished beside the line, and names none of them alone as done", () => {
+    const open = { status: "in_progress" as const };
+    const ended = (tasks: Task[]) => toolsLine(tasks, undefined, undefined, undefined, true);
+    expect(
+      ended([call("1", "file_read", { path: "a" }), call("2", "bash", { command: "ls" }, open)]),
+    ).toMatchObject({ unfinished: 1 });
+    expect(ended([call("1", "file_write", { path: "plan.md" }, open)])).toMatchObject({
+      unfinished: 1,
+    });
+    const none = ended([
+      call("1", "file_read", { path: "a" }, open),
+      call("2", "file_list", { path: "." }, open),
+    ]);
+    expect(none).toMatchObject({ text: "2 steps with no result", unfinished: 0 });
+    // A try still going has nothing unfinished: its open call runs.
+    expect(toolsLine([call("1", "bash", { command: "ls" }, open)]).unfinished).toBe(0);
+  });
+
   it("says a call waits on a person, and names the waiting call once", () => {
     const line = toolsLine([
       call("1", "file_read", { path: "a" }),
