@@ -579,7 +579,7 @@ export class Presenter {
           this.closedForStop();
           // After Stop, nothing more is streamed: the end is a message of its own.
           if (this.halted && !this.ts) return;
-          const { chunks } = streamUpdate(this.sent, turn);
+          const { chunks } = streamUpdate(this.sent, turn, this.copy);
           // A message opens with its first content, so none is ever empty.
           if (chunks.length > 0) await this.append(turn, chunks);
           this.sent = turn;
@@ -765,7 +765,7 @@ export class Presenter {
     if (waited && this.paused) {
       // Its card settles where it was shown.
       await this.settleQuestion(turn);
-      if (streamUpdate(this.sent, turn).chunks.length === 0) {
+      if (streamUpdate(this.sent, turn, this.copy).chunks.length === 0) {
         // Nothing new either: the question's message is where it stands.
         await this.sync(turn);
         return { ts: this.paused.ts, messages: this.messages };
@@ -775,7 +775,7 @@ export class Presenter {
       if (this.degraded) throw new Error("an earlier write failed");
       if (this.native && this.begun) {
         // Flush what was not yet appended, then stop with the final layout.
-        const { chunks, rewritten } = streamUpdate(this.sent, turn);
+        const { chunks, rewritten } = streamUpdate(this.sent, turn, this.copy);
         // Words Slack already has were changed: a stream cannot take that back.
         if (rewritten) throw new Error("the answer was rewritten after it streamed");
         const sent = chunks.length === 0 || (await this.append(turn, chunks));

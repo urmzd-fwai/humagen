@@ -2498,7 +2498,11 @@ export const defaultCopy = {
       retried: (n: number) => `${n} retried`,
       /** A row for a failed call that a later call recovered. */
       retriedRow: "retried",
-      /** A row for a call a try or turn that ended left unfinished: it is not running, and has no result. */
+      /**
+       * Beside a call a try or turn that ended left unfinished, in its row or
+       * beside the line that names it alone by what it was: it is not
+       * running, and has no result.
+       */
       unfinished: "no result",
       /** Calls a try or turn that ended left unfinished, beside the line that names the rest. */
       unfinishedCount: (n: number) => `${n} with no result`,
@@ -2515,6 +2519,7 @@ export const defaultCopy = {
       showLess: "Show less",
       arguments: "Arguments",
       result: "Result",
+      /** What a step or a call to another agent says when it has none: a call an ended turn left unfinished, on its own row or Slack card. */
       noResult: "No result",
       openFile: (path: string) => `Open ${path} in the Workspace`,
       details: (what: string) => `Details of ${what}`,

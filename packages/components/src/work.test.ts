@@ -79,11 +79,12 @@ describe("workSummary", () => {
       call("3", "shell", { command: "make" }, { status: "pending" }),
     ];
     const ended = (list: Task[]) => workSummary(list, undefined, undefined, undefined, true);
-    expect(ended(tasks)).toBe(
-      "Read a file, made a change (1 with no result), ran a command (1 with no result)",
-    );
+    // What finished is named; what was left so is only counted, never named by an outcome.
+    expect(ended(tasks)).toBe("Read a file | 2 with no result");
     // Every call was left so: nothing is named as done.
     expect(ended(tasks.slice(1))).toBe("2 steps with no result");
+    // A lone one is named by what it was.
+    expect(ended(tasks.slice(1, 2))).toBe("File write plan.md | no result");
     // A turn still going has nothing unfinished.
     expect(workSummary(tasks)).toBe("Read a file, wrote plan.md (+2), ran a command");
   });

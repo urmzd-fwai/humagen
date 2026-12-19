@@ -1,4 +1,10 @@
-import { answerTakesLink, type Copy, defaultCopy } from "@humagen/components";
+import {
+  answerTakesLink,
+  type Copy,
+  defaultCopy,
+  endedCall,
+  turnSettled,
+} from "@humagen/components";
 import {
   type PromptConfig,
   paragraphsAtSteps,
@@ -46,12 +52,12 @@ export function streamStart(turn: Turn): { task_display_mode: "plan" | "timeline
   return { task_display_mode: turn.planTitle ? "plan" : "timeline" };
 }
 
-function taskChunk(task: Task, prev: Task | undefined): StreamChunk {
+function taskChunk(task: Task, prev: Task | undefined, copy: Copy): StreamChunk {
   return {
     type: "task_update",
     id: task.id,
     // Another agent's step says so in its title; a task card has no other way to show it.
-    title: clip(task.subagent ? defaultCopy.delegated(task.subagent.name, task.title) : task.title),
+    title: clip(task.subagent ? copy.delegated(task.subagent.name, task.title) : task.title),
     status: slackTaskStatus(task.status, false) as Task["status"],
     // Slack appends details on every update with the same id, so send each field once.
     ...(task.details && task.details !== prev?.details ? { details: clip(task.details) } : {}),
@@ -125,23 +131,29 @@ const waits = (turn: Turn, task: Task) =>
  * starts a paragraph below it (`paragraphsAtSteps`). That needs no waiting, since
  * a step is only known once the words before it are. Text that was rewritten
  * (not appended) can't be streamed; the result says so and the host should
- * fall back to chat.update.
+ * fall back to chat.update. Once the turn has ended, a card for a step or call
+ * it left unfinished is updated to ended, with no result (`endedCall`): a
+ * closed message would otherwise show it running for good. A call that
+ * handed work over keeps its own status, since its run goes on.
  */
 export function streamUpdate(
   prev: Turn | null,
   next: Turn,
+  copy: Copy = defaultCopy,
 ): { chunks: StreamChunk[]; rewritten: boolean } {
   const chunks: StreamChunk[] = [];
   const sent = streamable(prev?.text ?? "");
   const text = streamable(next.text);
   const rewritten = !text.startsWith(sent);
+  // Each card as it is drawn at that moment of the turn.
+  const cards = (t: Turn) => t.tasks.map((task) => endedCall(task, turnSettled(t.status), copy));
   // A card that waited on held words was not sent: it is still new.
   const before = new Map(
-    (prev?.tasks ?? []).filter((t) => !waits(prev as Turn, t)).map((t) => [t.id, t]),
+    (prev ? cards(prev) : []).filter((t) => !waits(prev as Turn, t)).map((t) => [t.id, t]),
   );
   // New cards whose step came after the words Slack already has, by where.
   const placed: Task[] = [];
-  for (const task of next.tasks) {
+  for (const task of cards(next)) {
     const old = before.get(task.id);
     if (sameTask(task, old)) continue;
     if (!old && waits(next, task)) continue;
@@ -154,7 +166,7 @@ export function streamUpdate(
     ) {
       placed.push(task);
     } else {
-      chunks.push(taskChunk(task, old));
+      chunks.push(taskChunk(task, old, copy));
     }
   }
   placed.sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
@@ -184,7 +196,7 @@ export function streamUpdate(
   };
   for (const task of placed) {
     words(task.at as number);
-    chunks.push(taskChunk(task, undefined));
+    chunks.push(taskChunk(task, undefined, copy));
   }
   words(text.length);
   return { chunks, rewritten };

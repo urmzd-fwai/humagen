@@ -175,6 +175,40 @@ describe("toolsLine", () => {
     expect(toolsLine([call("1", "bash", { command: "ls" }, open)]).unfinished).toBe(0);
   });
 
+  it("names a lone call an ended try left unfinished by what it was, and no unfinished call by an outcome", () => {
+    const open = { status: "in_progress" as const };
+    const ended = (tasks: Task[]) => toolsLine(tasks, undefined, undefined, undefined, true);
+    // Alone: its title and what it was pointed at, as its opened row reads, with "no result".
+    const write = call("1", "file_write", { path: "plan.md", content: "a\nb\n" }, open);
+    expect(ended([write])).toMatchObject({
+      text: "File write plan.md",
+      unfinished: 1,
+      unfinishedNote: "no result",
+    });
+    expect(ended([write]).file).toBeUndefined();
+    expect(ended([call("1", "file_list", {}, open)]).text).toBe("File list");
+    // Beside others: the line names only what finished, as it would alone, and counts the rest.
+    const mixed = ended([call("2", "file_read", { path: "src/notes.md" }), write]);
+    expect(mixed).toMatchObject({
+      text: "Read notes.md",
+      unfinished: 1,
+      unfinishedNote: "1 with no result",
+    });
+    const more = ended([
+      call("2", "file_read", { path: "a.md" }),
+      call("3", "bash", { command: "ls" }),
+      write,
+      call("4", "file_list", {}, open),
+    ]);
+    expect(more).toMatchObject({ text: "Read a file, ran a command", unfinished: 2 });
+    for (const line of [ended([write]), mixed, more])
+      expect(line.text).not.toMatch(/changed|change|wrote|created|updated/i);
+    // A finished write still reads as what it did.
+    expect(ended([call("1", "file_write", { path: "plan.md", content: "a\n" })]).text).toBe(
+      "Wrote plan.md",
+    );
+  });
+
   it("says a call waits on a person, and names the waiting call once", () => {
     const line = toolsLine([
       call("1", "file_read", { path: "a" }),

@@ -106,6 +106,55 @@ describe("streamUpdate", () => {
     ]);
   });
 
+  it("settles the cards of steps and calls a turn that ended left unfinished, with no result, but not a call that handed work over", () => {
+    const write = {
+      id: "w",
+      title: "File write",
+      tool: "file_write",
+      status: "in_progress" as const,
+      input: JSON.stringify({ path: "plan.md", content: "a\n" }),
+      at: 0,
+    };
+    const asked = {
+      id: "c",
+      title: "Check the budget",
+      tool: "agent",
+      status: "in_progress" as const,
+      input: JSON.stringify({ agent: "scout", title: "Check the budget", brief: "b" }),
+      subagent: { name: "scout", runId: "r-c" },
+      at: 0,
+    };
+    // Its run was started without waiting: it works on after its caller.
+    const handed = {
+      ...asked,
+      id: "d",
+      title: "Look around",
+      input: JSON.stringify({ agent: "scout", title: "Look around", brief: "b", background: true }),
+      subagent: { name: "scout", runId: "r-d" },
+    };
+    const working: Turn = {
+      ...emptyTurn("t", { name: "lead" }),
+      status: "working",
+      text: "Looking.",
+      tasks: [write, asked, handed],
+    };
+    for (const status of ["failed", "stopped", "done"] as const) {
+      const { chunks } = streamUpdate(working, { ...working, status });
+      expect(chunks, status).toEqual([
+        { type: "task_update", id: "w", title: "File write", status: "error", output: "No result" },
+        {
+          type: "task_update",
+          id: "c",
+          title: "scout: Check the budget",
+          status: "error",
+          output: "No result",
+        },
+      ]);
+    }
+    // While it goes, nothing changed, so nothing is sent.
+    expect(streamUpdate(working, { ...working }).chunks).toEqual([]);
+  });
+
   it("flags rewritten text so the host falls back to chat.update", () => {
     const a: Turn = { ...emptyTurn("t", { name: "A" }), text: "Draft" };
     expect(streamUpdate(a, { ...a, text: "Final" }).rewritten).toBe(true);

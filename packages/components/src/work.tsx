@@ -9,7 +9,14 @@ import {
 } from "@humagen/core";
 import { Context, Terminal } from "@humagen/primitives";
 import { type Copy, defaultCopy } from "./copy";
-import { callOpen, clipTarget, editCounts, type LineKind, lineKind } from "./timeline";
+import {
+  callAsked,
+  clipTarget,
+  editCounts,
+  type LineKind,
+  leftUnfinished,
+  lineKind,
+} from "./timeline";
 
 /**
  * A finished turn's work in one line, counted by kind in the order each kind
@@ -17,7 +24,10 @@ import { callOpen, clipTarget, editCounts, type LineKind, lineKind } from "./tim
  * (+120 -18), ran 2 searches". The kinds are the ones every tool line uses
  * (`lineKind`, and `fileEdits` for files written), so the count agrees with
  * the steps a person opens in the console. Calls to other agents are not
- * counted here: each keeps its own row.
+ * counted here: each keeps its own row. Once the turn has ended, a call it
+ * left unfinished did nothing known: the line names the rest and counts it
+ * beside them ("Read a file | 2 with no result"), and a lone one is named by
+ * what it was ("File write plan.md | no result").
  */
 export function workSummary(
   tasks: readonly Task[],
@@ -32,30 +42,40 @@ export function workSummary(
   const own = tasks.filter((t) => !t.subagent);
   const all = new Map(turnEdits ?? fileEdits(tasks));
   // A write left unfinished may not have been made, so it is not a file written.
-  const left = ended ? own.filter(callOpen) : [];
+  const left = own.filter((t) => leftUnfinished(t, ended));
   for (const t of left) all.delete(t.id);
-  // Nothing was done, so nothing is named as done; the count is the whole line.
-  if (own.length > 0 && left.length === own.length) return w.allUnfinished(own.length);
+  if (left.length > 0) {
+    // A lone call is named by what it was, never by an outcome it did not reach.
+    if (own.length === 1) return `${callAsked(left[0] as Task)} | ${w.unfinished}`;
+    // Nothing was done, so nothing is named as done; the count is the whole line.
+    if (left.length === own.length) return w.allUnfinished(own.length);
+    const rest = workSummary(
+      own.filter((t) => !left.includes(t)),
+      copy,
+      all,
+      recovered,
+    );
+    return `${rest} | ${w.unfinishedCount(left.length)}`;
+  }
   const order: string[] = [];
-  type Tally = { n: number; failed: number; retried: number; unfinished: number; first: Task };
+  type Tally = { n: number; failed: number; retried: number; first: Task };
   const count = new Map<string, Tally>();
   for (const t of own) {
     const k = all.has(t.id) ? "file" : lineKind(t);
     let was = count.get(k);
     if (!was) {
       order.push(k);
-      was = { n: 0, failed: 0, retried: 0, unfinished: 0, first: t };
+      was = { n: 0, failed: 0, retried: 0, first: t };
       count.set(k, was);
     }
     was.n += 1;
     if (recovered.has(t.id)) was.retried += 1;
     else if (callFailed(t)) was.failed += 1;
-    else if (ended && callOpen(t)) was.unfinished += 1;
   }
   const written = own.flatMap((t) => (all.has(t.id) ? [all.get(t.id) as FileEdit] : []));
   const paths = new Set(written.map((e) => e.path));
   const phrases = order.map((k) => {
-    const { n, failed, retried, unfinished, first } = count.get(k) as Tally;
+    const { n, failed, retried, first } = count.get(k) as Tally;
     const notes: string[] = [];
     let phrase: string;
     if (k === "file") {
@@ -79,7 +99,6 @@ export function workSummary(
     }
     if (failed > 0) notes.push(w.failed(failed));
     if (retried > 0) notes.push(w.retried(retried));
-    if (unfinished > 0) notes.push(w.unfinishedCount(unfinished));
     return notes.length ? `${phrase} (${notes.join(", ")})` : phrase;
   });
   return phrases.map((p, i) => (i === 0 ? p : p.charAt(0).toLowerCase() + p.slice(1))).join(", ");

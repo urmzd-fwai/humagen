@@ -581,17 +581,118 @@ test("an agent a turn that ended handed work to works on in its own thread, with
     assert.equal(stopsIn(step).length, 1, status);
     assert.match(step.textContent ?? "", /Running/, status);
     assert.doesNotMatch(thread.textContent ?? "", /no result/i, status);
-    // The lead's own write, which its run left unfinished, is still and has no result.
+    // The lead's own write, which its run left unfinished, is still and has no result:
+    // alone on its line, it is named by what it was.
     const own = within(document.body)
       .getAllByTestId("step-group")
       .find((g) => !thread.contains(g)) as HTMLElement;
+    assert.match(own.textContent ?? "", /^File write plan\.md/, status);
     assert.equal(
       within(own).getByTestId("unfinished-count").textContent,
-      `|${line.unfinishedCount(1)}`,
+      `|${line.unfinished}`,
       status,
     );
     assert.equal(own.querySelectorAll('[data-testid="working-mark"]').length, 0, status);
     assert.equal(stopsIn(own).length, 0, status);
+    cleanup();
+  }
+});
+
+test("a lone step an ended try or turn left unfinished is named by what it was, never by an outcome it did not reach", () => {
+  const started = new Date(Date.now() - 5000).toISOString();
+  const write: Turn["tasks"][number] = {
+    id: "write",
+    title: "File write",
+    tool: "write_file",
+    status: "in_progress",
+    input: JSON.stringify({ path: "plan.md", content: "one\ntwo\n" }),
+    startedAt: started,
+    at: 0,
+  };
+  const ended = ["failed", "stopped", "done"].map(
+    (status): Turn => ({
+      ...emptyTurn(`r-lone-${status}`, { name: "helper" }),
+      status: status as Turn["status"],
+      text: "Drafting the plan now.",
+      tasks: [write],
+      ...(status === "failed" ? { failure: failureOf("sandbox: no runtime", "r-lone") } : {}),
+    }),
+  );
+  // Held between tries: try 1 failed with the write under way.
+  const held: Turn = {
+    ...emptyTurn("r-lone-held", { name: "helper" }),
+    status: "working",
+    triesAllowed: 5,
+    tries: [{ attempt: 1, error: "sandbox: no runtime", text: "Drafting.", tasks: [write] }],
+    tryMark: { text: 0, reasoning: 0, thoughts: 0, tasks: 0 },
+  };
+  for (const turn of [...ended, held]) {
+    show(<AgentMessage turn={turn} disclaimer={false} />);
+    const group = within(document.body).getByTestId("step-group");
+    const lineButton = group.querySelector("button[aria-expanded]") as HTMLElement;
+    // Its title and what it was pointed at, as its row reads, with "no result" beside it.
+    assert.equal(lineButton.textContent, `File write plan.md|${line.unfinished}`, turn.id);
+    assert.doesNotMatch(group.textContent ?? "", /Changed|Wrote|Created|Updated|\+2/, turn.id);
+    // Opened, its row says the same.
+    fireEvent.click(lineButton);
+    const row = within(group).getByTestId("tool-row");
+    assert.match(row.textContent ?? "", /^File write\s*plan\.md\s*no result/, turn.id);
+    cleanup();
+  }
+  // A write that finished still says what it did.
+  show(
+    <AgentMessage
+      turn={{ ...(ended[0] as Turn), tasks: [{ ...write, status: "complete" }] }}
+      disclaimer={false}
+    />,
+  );
+  assert.match(
+    within(document.body).getByTestId("step-group").textContent ?? "",
+    /^Wrote plan\.md/,
+  );
+  cleanup();
+});
+
+test("a call that handed work over is not left without a result by its caller's ending, while one waited on is", () => {
+  const started = new Date(Date.now() - 5000).toISOString();
+  const tasks: Turn["tasks"] = [
+    {
+      id: "asked",
+      title: "scout",
+      tool: "agent",
+      status: "in_progress",
+      input: JSON.stringify({ agent: "scout", title: "Check the budget", brief: "b" }),
+      startedAt: started,
+      subagent: { name: "scout", runId: "r-asked" },
+      at: 0,
+    },
+    {
+      id: "handed",
+      title: "scout",
+      tool: "agent",
+      status: "in_progress",
+      input: JSON.stringify({ agent: "scout", title: "Look around", brief: "b", background: true }),
+      startedAt: started,
+      subagent: { name: "scout", runId: "r-handed" },
+      at: 0,
+    },
+  ];
+  for (const status of ["failed", "stopped", "done"] as const) {
+    const turn: Turn = {
+      ...emptyTurn(`r-handing-${status}`, { name: "lead" }),
+      status,
+      text: "I asked scout.",
+      tasks,
+      ...(status === "failed" ? { failure: failureOf("sandbox: no runtime", "r-lead") } : {}),
+    };
+    show(<AgentMessage turn={turn} disclaimer={false} />);
+    const [asked, handed] = [...document.querySelectorAll<HTMLElement>('[data-aui="agent-call"]')];
+    // Waited on, its run ends with its caller: no result.
+    assert.ok(asked && within(asked).getByText(line.noResult), status);
+    // Handed over, its run goes on whatever became of its caller: it says what its own call says.
+    assert.ok(handed, status);
+    assert.doesNotMatch(handed.textContent ?? "", /no result/i, status);
+    assert.match(handed.textContent ?? "", /Working/, status);
     cleanup();
   }
 });

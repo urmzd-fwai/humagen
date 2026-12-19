@@ -5,7 +5,9 @@ import type { TaskStatus } from "@humagen/core";
  * and stream task_update chunks accept only in_progress/complete/error
  * (verified with blocks.validate). `waiting` is blocked on a person, so in a
  * plan it shows as pending (no spinner); `denied` is an outcome, shown as error
- * with the reason in output.
+ * with the reason in output. A step or call that a turn which ended left
+ * unfinished has no state either: it reaches here as error with "No result"
+ * as its output (`endedCall` in components), never as running.
  */
 export function slackTaskStatus(status: TaskStatus, inPlan: boolean): string {
   switch (status) {

@@ -1,8 +1,10 @@
 import {
   AnswerText,
   type Copy,
+  callOpen,
   DirectDecisionControls,
   defaultCopy,
+  leftUnfinished,
   linkCitations,
   OpenInterrupts,
   reviewMarkdown,
@@ -398,9 +400,12 @@ function AgentCall({
   const found = stops && turn ? stops.of({ kind: "subagent", turn, task }) : null;
   const stopped = Boolean(found?.stopped);
   // A call a try or turn that has ended left unfinished is not running, has
-  // no result, and has no Stop.
+  // no result, and has no Stop. A call that handed work over is not left so
+  // by its caller's ending: its run goes on, as its own thread says. Only a
+  // held try ends everything it holds (HeldTryContext).
   const ended = useContext(TryEndedContext);
-  const unfinished = ended && (task.status === "in_progress" || task.status === "pending");
+  const held = useContext(HeldTryContext);
+  const unfinished = held ? ended && callOpen(task) : leftUnfinished(task, ended);
   const stop = unfinished && !stopped ? null : found;
   const live = task.status === "in_progress" && !stopped && !unfinished;
   const [open, setOpen] = useState(false);

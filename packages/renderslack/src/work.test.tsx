@@ -58,16 +58,76 @@ describe("a finished turn's work in Slack", () => {
       input: JSON.stringify({ path: "plan.md", content: "a\nb\nc\nd\n" }),
     };
     const list: Task = { id: "list", title: "File list", tool: "file_list", status: "in_progress" };
-    for (const status of ["failed", "stopped"] as const) {
+    for (const status of ["failed", "stopped", "done"] as const) {
+      // Alone, it is named by what it was, never by an outcome it did not reach.
       const lone = contexts(blocks({ ...workTurn, status, failure: undefined, tasks: [write] }));
-      expect(lone[0]).toBe("Changed plan.md | 1 with no result");
-      expect(lone.some((l) => /Running|file changed|\+4/.test(l))).toBe(false);
+      expect(lone[0]).toBe("File write plan.md | no result");
+      expect(lone.some((l) => /Running|Changed|file changed|\+4/.test(l))).toBe(false);
       const both = contexts(
         blocks({ ...workTurn, status, failure: undefined, tasks: [write, list] }),
       );
       expect(both[0]).toBe("2 steps with no result");
       expect(both.some((l) => /file changed/.test(l))).toBe(false);
     }
+  });
+
+  it("draws a call to another agent the turn left unfinished as ended with no result, and one that handed work over as its own status says", () => {
+    const write: Task = {
+      id: "write",
+      title: "File write",
+      tool: "file_write",
+      status: "in_progress",
+      input: JSON.stringify({ path: "plan.md", content: "a\n" }),
+    };
+    // Waited on: its run ends with its caller, so the caller's ending leaves it with no result.
+    const asked: Task = {
+      id: "asked",
+      title: "Check the budget",
+      tool: "agent",
+      status: "in_progress",
+      input: JSON.stringify({ agent: "scout", title: "Check the budget", brief: "b" }),
+      subagent: { name: "scout", runId: "r-asked" },
+    };
+    // Handed over without waiting, and its run started: that run works on after its caller.
+    const handed: Task = {
+      ...asked,
+      id: "handed",
+      title: "Look around",
+      input: JSON.stringify({ agent: "scout", title: "Look around", brief: "b", background: true }),
+      subagent: { name: "scout", runId: "r-handed" },
+    };
+    // Handed over, but no run was ever said to start: nothing says it goes on.
+    const unstarted: Task = {
+      ...handed,
+      id: "unstarted",
+      title: "Sweep",
+      subagent: { name: "scout" },
+    };
+    const cards = (bs: Any[]) =>
+      bs
+        .filter((b) => b.type === "task_card")
+        .map((b) => ({
+          title: b.title,
+          status: b.status,
+          output: b.output?.elements[0].elements[0].text,
+        }));
+    for (const status of ["failed", "stopped", "done"] as const) {
+      const bs = blocks({
+        ...workTurn,
+        status,
+        failure: undefined,
+        tasks: [write, asked, handed, unstarted],
+      });
+      expect(cards(bs), status).toEqual([
+        { title: "scout: Check the budget", status: "error", output: "No result" },
+        { title: "scout: Look around", status: "in_progress", output: undefined },
+        { title: "scout: Sweep", status: "error", output: "No result" },
+      ]);
+      expect(contexts(bs)[0], status).toBe("File write plan.md | no result");
+    }
+    // While the turn goes, every call runs.
+    const going = blocks({ ...workTurn, status: "working", tasks: [write, asked, handed] });
+    expect(cards(going).map((c) => c.status)).toEqual(["in_progress", "in_progress"]);
   });
 });
 

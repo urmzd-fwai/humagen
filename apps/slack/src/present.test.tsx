@@ -110,6 +110,43 @@ test("an answer that arrives whole still streams, and closes at once", async () 
   assert.deepEqual(slack.statuses, ["processing", "active"]);
 });
 
+test("a turn that ended with steps under way settles their cards before the stream stops: none is left running", async () => {
+  const tasks: Turn["tasks"] = [
+    {
+      id: "w",
+      title: "File write",
+      tool: "file_write",
+      status: "in_progress",
+      input: JSON.stringify({ path: "plan.md", content: "a\n" }),
+    },
+    {
+      id: "c",
+      title: "Check the budget",
+      tool: "agent",
+      status: "in_progress",
+      subagent: { name: "scout", runId: "r-c" },
+    },
+  ];
+  const working: Turn = { ...streamingTurn, text: "Looking.", planTitle: undefined, tasks };
+  for (const status of ["failed", "stopped"] as const) {
+    const slack = new FakeSlack();
+    const { p } = presenter(slack);
+    await p.update(working);
+    await p.finish({ ...working, status, failure: undefined });
+    const chunks = slack
+      .of("chat.appendStream")
+      .flatMap((a) => a.chunks as { type: string; id?: string; status?: string; output?: string }[])
+      .filter((c) => c.type === "task_update");
+    // The last word on each card says it ended with no result, before the message closed.
+    const last = (id: string) => chunks.filter((c) => c.id === id).at(-1);
+    for (const id of ["w", "c"]) {
+      assert.equal(last(id)?.status, "error", `${status}: ${id}`);
+      assert.equal(last(id)?.output, "No result", `${status}: ${id}`);
+    }
+    assert.equal(stopsOf(slack).length, 1, status);
+  }
+});
+
 test("a message open nearly 10 minutes is closed before Slack's limit, and the turn goes on in a new one", async () => {
   const slack = new FakeSlack();
   const { p, clock } = presenter(slack);

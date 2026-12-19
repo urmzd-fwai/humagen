@@ -66,7 +66,7 @@ import { createContext, type ReactNode, useContext } from "react";
 import { AgentChangeCards } from "./agent-change";
 import { type Copy, defaultCopy } from "./copy";
 import { AnswerText, reviewCountLine, SubmittedReviewCard, submittedPoint } from "./review";
-import { callOpen, toolsLine } from "./timeline";
+import { endedCall, leftUnfinished, toolsLine } from "./timeline";
 import { ChangedFiles, turnSettled } from "./turn-changes";
 import { FailedCommands, workSummary } from "./work";
 
@@ -1251,7 +1251,7 @@ export function toolsLineText(
     line.counts && line.file && !line.running ? `${line.text} ${line.counts}` : line.text,
     line.failed > 0 ? w.failed(line.failed) : "",
     line.retried > 0 ? w.retried(line.retried) : "",
-    (line.unfinished ?? 0) > 0 ? w.unfinishedCount(line.unfinished ?? 0) : "",
+    line.unfinishedNote ?? "",
     line.waiting ? w.waiting : "",
   ]
     .filter(Boolean)
@@ -1263,7 +1263,10 @@ export function toolsLineText(
  * is going: every run of tool calls between two parts of the answer as one
  * context line, in the order they came, so the last line says what is
  * happening now. Once it has ended: one line that counts the work by kind
- * (`workSummary`). Each call to another agent keeps its own row either way.
+ * (`workSummary`). Each call to another agent keeps its own row either way:
+ * one the ended turn left unfinished is drawn as ended, with no result (a
+ * task card has no state for it), while one that handed work over keeps its
+ * own status, since its run goes on whatever became of its caller.
  * Slack draws this; the web opens each run in place.
  */
 export function ToolLines({ turn, copy = defaultCopy }: { turn: Turn } & WithCopy) {
@@ -1271,7 +1274,7 @@ export function ToolLines({ turn, copy = defaultCopy }: { turn: Turn } & WithCop
   const ended = turnSettled(turn.status);
   const edits = fileEdits(turn.tasks);
   // A write a turn that has ended left unfinished may not have been made.
-  if (ended) for (const t of turn.tasks) if (callOpen(t)) edits.delete(t.id);
+  for (const t of turn.tasks) if (leftUnfinished(t, ended)) edits.delete(t.id);
   const recovered = recoveredCalls(turn.tasks);
   const all = [...segments, ...rest].filter(
     (s): s is Extract<Segment, { kind: "tools" | "call" }> =>
@@ -1296,7 +1299,7 @@ export function ToolLines({ turn, copy = defaultCopy }: { turn: Turn } & WithCop
         s.kind === "call" ? (
           <TaskList
             key={s.key}
-            turn={{ ...turn, planTitle: undefined, tasks: [s.task] }}
+            turn={{ ...turn, planTitle: undefined, tasks: [endedCall(s.task, ended, copy)] }}
             copy={copy}
           />
         ) : (
