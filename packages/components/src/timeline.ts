@@ -110,6 +110,8 @@ export function toolsLine(
   turnEdits?: Map<string, FileEdit>,
   /** Failed calls a later call recovered, across the whole turn (`recoveredCalls(turn.tasks)`), so a retry in a later run counts. */
   recovered: ReadonlySet<string> = recoveredCalls(tasks),
+  /** The calls are a try's that has ended: one it left unfinished is not running. */
+  ended = false,
 ): ToolsLine {
   const w = copy.conversation.toolLine;
   const all = turnEdits ?? fileEdits(tasks);
@@ -119,7 +121,7 @@ export function toolsLine(
   const retried = tasks.filter((t) => toolFailed(t) && recovered.has(t.id)).length;
   const failed = tasks.filter((t) => toolFailed(t) && !recovered.has(t.id)).length;
   const waiting = tasks.some((t) => t.status === "waiting");
-  const running = [...tasks].reverse().find(live);
+  const running = ended ? undefined : [...tasks].reverse().find(live);
   const fileList = [...edits.values()];
   const added = fileList.reduce((n, e) => n + e.added, 0);
   const removed = fileList.reduce((n, e) => n + e.removed, 0);

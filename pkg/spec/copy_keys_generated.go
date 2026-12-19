@@ -1111,6 +1111,7 @@ var copyKeyList = []string{
 	"conversation.toolLine.showLess",
 	"conversation.toolLine.showMore",
 	"conversation.toolLine.tool.a",
+	"conversation.toolLine.unfinished",
 	"conversation.toolLine.waiting",
 	"conversation.toolLine.waitingCall",
 	"conversation.toolLine.write.a",

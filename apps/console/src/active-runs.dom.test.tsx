@@ -418,7 +418,9 @@ test("between tries the Steps card keeps the failed try's steps, quiet, until th
   const steps = render(<RunSteps turn={between} />);
   const card = steps.container.querySelector<HTMLElement>("[data-run-steps]");
   assert.ok(card?.hasAttribute("data-try-held"), "try 1's steps stand in, marked held");
-  assert.match(card?.className ?? "", /opacity-/);
+  // Quiet in the muted colour, which keeps its contrast, rather than faded.
+  assert.match(card?.className ?? "", /text-aui-muted/);
+  assert.doesNotMatch(card?.className ?? "", /opacity-/);
   assert.match(card?.textContent ?? "", /0 of 2 done/);
   // Its steps failed with its try, and the turn goes on: the summary names none of them.
   const summary = () => document.querySelector("[data-run-steps] summary")?.textContent ?? "";

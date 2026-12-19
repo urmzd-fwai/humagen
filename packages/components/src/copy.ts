@@ -2498,6 +2498,8 @@ export const defaultCopy = {
       retried: (n: number) => `${n} retried`,
       /** A row for a failed call that a later call recovered. */
       retriedRow: "retried",
+      /** A row for a call a failed try left unfinished: it is not running, and has no result. */
+      unfinished: "no result",
       /** Every call in the run failed, so there is nothing done to name. */
       allFailed: (n: number) => `${n} steps failed`,
       earlierFailed: (n: number) =>

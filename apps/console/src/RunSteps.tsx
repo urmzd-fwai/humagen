@@ -62,7 +62,8 @@ export function RunSteps({ turn }: { turn: Turn }) {
     <details
       data-run-steps=""
       data-try-held={held ? "" : undefined}
-      className={`group/steps mt-2 min-w-0 rounded-aui-lg border border-aui-border text-aui-xs ${held ? "opacity-60" : ""}`}
+      // Held, in the muted colour at full contrast, as the answer's held try is.
+      className={`group/steps mt-2 min-w-0 rounded-aui-lg border border-aui-border text-aui-xs ${held ? "text-aui-muted [--aui-fg:var(--aui-muted)]" : ""}`}
     >
       <summary className="flex min-h-9 pointer-coarse:min-h-11 cursor-pointer list-none items-center gap-2 rounded-aui-lg px-3 hover:bg-aui-hover focus-visible:outline-2 focus-visible:outline-aui-accent [&::-webkit-details-marker]:hidden">
         <ChevronRightIcon aria-hidden size={14} className="shrink-0 group-open/steps:rotate-90" />

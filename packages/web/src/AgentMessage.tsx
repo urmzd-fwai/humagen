@@ -67,7 +67,7 @@ import { Reasoning } from "./Reasoning";
 import { calloutButton, StatusCallout, TurnCallout, turnCalloutState } from "./StatusCallout";
 import { ToolSteps } from "./ToolViews";
 import { TurnChanges } from "./TurnChanges";
-import { type Block, Elapsed, failureLine, interleave } from "./WorkSteps";
+import { type Block, Elapsed, failureLine, interleave, TryEndedContext } from "./WorkSteps";
 
 function seconds(ms?: number) {
   if (ms === undefined) return null;
@@ -387,7 +387,10 @@ function AgentCall({
   const sub = task.subagent as NonNullable<Task["subagent"]>;
   const stop = stops && turn ? stops.of({ kind: "subagent", turn, task }) : null;
   const stopped = Boolean(stop?.stopped);
-  const live = task.status === "in_progress" && !stopped;
+  // A call a failed try left unfinished is not running, and has no result.
+  const ended = useContext(TryEndedContext);
+  const unfinished = ended && (task.status === "in_progress" || task.status === "pending");
+  const live = task.status === "in_progress" && !stopped && !unfinished;
   const [open, setOpen] = useState(false);
   const retryCalls = useContext(RetryCallContext);
   // Asking again is in flight, or was accepted; a refusal makes Retry usable again.
@@ -400,7 +403,11 @@ function AgentCall({
   const title = callTitle(task);
   const answer = task.status === "complete" ? task.output?.trim() : undefined;
   // A call someone stopped reads as stopped, calmly, not as a failure.
-  const word = stopped ? undefined : copy.conversation.callStatus[task.status];
+  const word = stopped
+    ? undefined
+    : unfinished
+      ? copy.conversation.toolLine.noResult
+      : copy.conversation.callStatus[task.status];
   const ms = sub.durationMs ?? task.durationMs;
   const tint =
     sub.hue === undefined
@@ -432,7 +439,7 @@ function AgentCall({
           </span>
           {word && (
             <span
-              className={`shrink-0 text-aui-xs ${task.status === "error" || task.status === "denied" ? "text-aui-bad" : task.status === "waiting" ? "text-aui-warn" : "text-aui-accent"}`}
+              className={`shrink-0 text-aui-xs ${unfinished ? "text-aui-muted" : task.status === "error" || task.status === "denied" ? "text-aui-bad" : task.status === "waiting" ? "text-aui-warn" : "text-aui-accent"}`}
             >
               {word}
             </span>
@@ -856,6 +863,7 @@ export function AgentMessage({
   );
   const lastThought = turn.thoughts?.[turn.thoughts.length - 1];
   const thinkingNow =
+    !held &&
     busy &&
     !turn.detached &&
     lastThought?.at === turn.text.length &&
@@ -1128,8 +1136,11 @@ export function AgentMessage({
 
 /**
  * A failed try's words and steps, held where they were until the try under
- * way speaks: quiet, still, and named as that try's. Without a place, its
- * children are drawn as they are.
+ * way speaks: quiet, still, and named as that try's. Quiet is the muted text
+ * colour, which reads at full contrast, rather than a fade over controls that
+ * still open. That try has ended: a step it left unfinished is not running,
+ * and nothing in it has a Stop. Without a place, its children are drawn as
+ * they are.
  */
 function HeldTry({
   place,
@@ -1149,9 +1160,12 @@ function HeldTry({
     <Part
       data-try-held=""
       aria-label={named ? copy.turnCallout.heldTryLabel(place) : undefined}
-      className="aui-stack min-w-0 opacity-60"
+      // The muted colour for its words, those drawn in the primary one too.
+      className="aui-stack min-w-0 text-aui-muted [--aui-fg:var(--aui-muted)]"
     >
-      {children}
+      <ItemStopsContext.Provider value={null}>
+        <TryEndedContext.Provider value>{children}</TryEndedContext.Provider>
+      </ItemStopsContext.Provider>
     </Part>
   );
 }

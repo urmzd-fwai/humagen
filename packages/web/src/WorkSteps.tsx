@@ -203,6 +203,13 @@ function Counts({ edit }: { edit: Pick<FileEdit, "added" | "removed" | "change">
 
 const live = (t: Task) => t.status === "in_progress" || t.status === "pending";
 
+/**
+ * The steps drawn are a try's that has ended (`heldTry` in core): one it left
+ * unfinished did not finish and is not running, so it neither moves nor
+ * counts its time, and says it has no result.
+ */
+export const TryEndedContext = createContext(false);
+
 function duration(ms?: number): string | undefined {
   // Under a tenth of a second is no time worth reading.
   if (ms === undefined || !Number.isFinite(ms) || ms < 100) return undefined;
@@ -412,7 +419,8 @@ function ToolRow({
 }) {
   const links = useContext(FileLinkContext);
   const itemActions = useContext(ItemActionsContext);
-  const running = live(task);
+  const ended = useContext(TryEndedContext);
+  const running = live(task) && !ended;
   // A running command shows what it runs, as a card does.
   const [open, setOpen] = useState(running && lineKind(task) === "run" && !!toolCommand(task));
   const w = copy.conversation.toolLine;
@@ -439,6 +447,7 @@ function ToolRow({
         ) : (
           <span className="shrink-0 text-aui-bad">{w.failed(1)}</span>
         ))}
+      {ended && live(task) && <span className="shrink-0 text-aui-muted">{w.unfinished}</span>}
       {running && <Elapsed since={task.startedAt} copy={copy} />}
       {took && !running && (
         <span className="ml-auto shrink-0 text-aui-2xs text-aui-muted tabular-nums">{took}</span>
@@ -598,6 +607,7 @@ export function StepGroup({
 }) {
   const links = useContext(FileLinkContext);
   const stops = useContext(ItemStopsContext);
+  const ended = useContext(TryEndedContext);
   const stop = useMemo(() => groupStop(stops, turn, tasks), [stops, turn, tasks]);
   const waiting = tasks.some((t) => t.status === "waiting");
   const [open, setOpen] = useState<boolean | null>(null);
@@ -607,10 +617,10 @@ export function StepGroup({
   // A failure a later call in the turn recovered is said quietly, as retried.
   const recovered = useMemo(() => recoveredCalls(turn.tasks), [turn.tasks]);
   const line = useMemo(
-    () => toolsLine(tasks, copy, edits, recovered),
-    [tasks, copy, edits, recovered],
+    () => toolsLine(tasks, copy, edits, recovered, ended),
+    [tasks, copy, edits, recovered, ended],
   );
-  const runningTask = tasks.find(live);
+  const runningTask = ended ? undefined : tasks.find(live);
   const graphs = useMemo(() => {
     const found = new Map<Task, Graph>();
     for (const task of tasks) {
@@ -627,8 +637,10 @@ export function StepGroup({
   const kind = line.file ? "file" : first ? lineKind(first) : "tool";
   const firstFailed = tasks.find((t) => toolFailed(t) && !recovered.has(t.id))?.id;
   // Calls waiting on a person, or with their own controls or sources, keep the full task row.
+  // A step an ended try left unfinished is an ordinary row: it is not running.
   const full = (t: Task) =>
-    t.status === "waiting" || t.interruptId !== undefined || (t.sources?.length ?? 0) > 0;
+    !(ended && live(t)) &&
+    (t.status === "waiting" || t.interruptId !== undefined || (t.sources?.length ?? 0) > 0);
   const href = line.file ? links.href(line.file.path) : undefined;
   const text = (
     <>

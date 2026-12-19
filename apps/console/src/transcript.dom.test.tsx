@@ -263,9 +263,10 @@ test("between tries the answer keeps the failed try's words and steps where they
   const held = screen.getByRole("region", { name: words.heldTryLabel(1) });
   assert.match(held.textContent ?? "", /scratchpad first\./);
   assert.ok(held.querySelector("[data-tool], [data-aui-step], li, button"), "its steps too");
-  // Quiet and still: drawn faint, with nothing that moves.
-  assert.match(held.className, /opacity-/);
-  assert.doesNotMatch(held.className, /animate|transition/);
+  // Quiet and still: in the muted colour, which keeps its contrast, rather
+  // than faded, and with nothing that moves.
+  assert.match(held.className, /text-aui-muted/);
+  assert.doesNotMatch(held.className, /opacity-|animate|transition/);
   const callout = document.querySelector<HTMLElement>('[data-aui="status-callout"]') as HTMLElement;
   assert.equal(callout.querySelector("[data-callout-lead]")?.textContent, words.retrying(2, 5));
   assert.match(
@@ -284,6 +285,86 @@ test("between tries the answer keeps the failed try's words and steps where they
   assert.equal(document.querySelector("[data-try-held]"), null);
   assert.ok(screen.getByText("Drafting again."));
   assert.doesNotMatch(document.body.textContent ?? "", /scratchpad first|Above is what/);
+});
+
+test("a held try's steps it left unfinished are drawn still, say they have no result, and have no Stop", () => {
+  const words = defaultCopy.turnCallout;
+  const started = new Date(Date.now() - 5000).toISOString();
+  // Try 1 failed while a file list and a call to another agent were under
+  // way; the adapter leaves them as they stood.
+  const failedTry = {
+    attempt: 1,
+    error: "sandbox: no runtime",
+    text: "Reading the plan.",
+    tasks: [
+      { id: "read", title: "File read", tool: "read_file", status: "complete" as const, at: 17 },
+      {
+        id: "list",
+        title: "File list",
+        tool: "list_files",
+        status: "in_progress" as const,
+        startedAt: started,
+        at: 17,
+      },
+      {
+        id: "ask",
+        title: "Check the budget",
+        status: "in_progress" as const,
+        startedAt: started,
+        subagent: { name: "scout", runId: "r-child" },
+        at: 17,
+      },
+    ],
+  };
+  const between: Turn = {
+    ...emptyTurn("r-held-open", { name: "helper" }),
+    status: "working",
+    triesAllowed: 5,
+    tries: [failedTry],
+    tryMark: { text: 0, reasoning: 0, thoughts: 0, tasks: 0 },
+  };
+  // A host that gives every step in flight a Stop.
+  const stops = {
+    of: ({ task }: { task?: { status: string } }) =>
+      task?.status === "in_progress" ? { what: "helper", onStop: () => {} } : null,
+    words: {
+      stop: "Stop",
+      stopping: "Stopping",
+      stopped: "Stopped",
+      stopLabel: (what: string) => `Stop ${what}`,
+      stoppingLabel: (what: string) => `Stopping ${what}`,
+      stoppedLabel: (what: string) => `Stopped ${what}`,
+    },
+  };
+  show(<AgentMessage turn={between} disclaimer={false} itemStops={stops} />);
+  assert.ok(screen.getByRole("region", { name: words.heldTryLabel(1) }));
+  // Its words, and the steps and calls after them, are all drawn held.
+  const parts = [...document.querySelectorAll<HTMLElement>("[data-try-held]")];
+  const inHeld = (selector: string) => parts.flatMap((p) => [...p.querySelectorAll(selector)]);
+  const heldText = parts.map((p) => p.textContent).join(" ");
+  assert.match(heldText, /Reading the plan\./);
+  // That try has ended: nothing in it moves, counts its time or says it runs.
+  const still = () => {
+    assert.deepEqual(inHeld('[data-testid="working-mark"], [data-testid="elapsed"]'), []);
+    assert.deepEqual(inHeld(".aui-shimmer, .aui-verb-in, [class*='animate-']"), []);
+  };
+  still();
+  assert.doesNotMatch(heldText, /Running|Working/);
+  assert.deepEqual(
+    inHeld("button").filter((b) => /^Stop/.test(b.getAttribute("aria-label") ?? "")),
+    [],
+  );
+  // The call says it has no result, as Show Details says of the step.
+  const [ask] = inHeld('[data-aui="agent-call"]') as HTMLElement[];
+  assert.ok(ask && within(ask).getByText(line.noResult));
+  // Open, the file list is an ordinary row that says it has no result.
+  const [group] = inHeld('[data-testid="step-group"]') as HTMLElement[];
+  fireEvent.click((group as HTMLElement).querySelector("button[aria-expanded]") as HTMLElement);
+  const row = within(group as HTMLElement)
+    .getAllByTestId("tool-row")
+    .find((r) => r.textContent?.includes("File list")) as HTMLElement;
+  assert.ok(within(row).getByText(line.unfinished));
+  still();
 });
 
 test("a failed try's words that run past their first lines open in full with Show More", () => {

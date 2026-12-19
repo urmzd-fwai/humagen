@@ -147,6 +147,16 @@ describe("toolsLine", () => {
     expect(line).toMatchObject({ text: "Running bash", running: true });
   });
 
+  it("says no call of a try that has ended is running, nor that one failed", () => {
+    const tasks = [
+      call("1", "file_read", { path: "a" }),
+      call("2", "bash", { command: "ls" }, { status: "in_progress" }),
+    ];
+    const line = toolsLine(tasks, undefined, undefined, undefined, true);
+    expect(line).toMatchObject({ running: false, failed: 0 });
+    expect(line.text).not.toMatch(/Running/);
+  });
+
   it("says a call waits on a person, and names the waiting call once", () => {
     const line = toolsLine([
       call("1", "file_read", { path: "a" }),
