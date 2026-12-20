@@ -50,6 +50,7 @@ var namedCategories = map[string]operations.Category{
 	"slack_post_message": operations.ExternalMessages, "source_search": operations.ReadContext, "tag_writer": operations.CallAgents, "write_eval_suite": operations.Other,
 	"start_review": operations.Other, "submit_review": operations.Other, "use_skill": operations.CallAgents,
 	toolSendA2A:            operations.ExternalMessages,
+	ToolMessageSession:     operations.CallAgents,
 	orchestration.ToolName: operations.CallAgents,
 }
 
@@ -229,8 +230,8 @@ func TestATurnsToolsAreBuiltFromTheRegistry(t *testing.T) {
 		}
 		built++
 	}
-	if built != 57 {
-		t.Errorf("built %d tools, want 57", built)
+	if built != 58 {
+		t.Errorf("built %d tools, want 58", built)
 	}
 	for _, name := range []string{"no_such_tool", "list_schedules", "session_call", "delegate_task"} {
 		if _, err := tools.Lookup(name); !errors.Is(err, native.ErrNoSuchTool) {
@@ -304,6 +305,14 @@ func TestEachToolsOwnApprovalIsWhatItAsked(t *testing.T) {
 		if tl.Name == ToolAgent {
 			if tl.Approval.PerCall == nil {
 				t.Error("the agent tool lost the called agent's call policy")
+			}
+			continue
+		}
+		if tl.Name == ToolMessageSession {
+			// A send to another project, or out of a private tree, is asked
+			// of the person the run acts for; any other is the policy's.
+			if tl.Approval.PerCall == nil || tl.Approval.Mode == ApprovalAlways || len(tl.Approval.Approvers) > 0 {
+				t.Error("message_session lost its per-call question to the person")
 			}
 			continue
 		}
