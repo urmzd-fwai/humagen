@@ -721,6 +721,7 @@ Admission and spend are counted in the shared store on Postgres (see [Storage](#
 
 - Slack adds bounded, untrusted public channel details to explicit mentions.
   It checks the channel identity and membership and continues without metadata on failure.
+  The metadata and code-channel lookups use a one-second abort signal, forwarded by both Slack API decorators, without rate-limit retries.
   See `apps/slack/src/history.test.ts`.
 
 - A completed turn claims its pending summary extract and publishes `session.summary_due.v1` in the same Postgres transaction. Each session alert has a dedicated inbox notice consumer, with notification repair as a backstop. Event handlers can take ordinary work through the same grants as other agents.
