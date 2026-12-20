@@ -1,5 +1,25 @@
 # Changelog
 
+<!-- sr:release 0.312.0 -->
+## 0.312.0 (2026-12-20)
+
+### Features
+
+- **platform**: run temporary HTTP app previews for sandbox validation (#965) ([08904d1](https://github.com/urmzd/humagen/commit/08904d1e0c5e8a786d515559dea86e5f0ef498bf))
+- **platform**: let sessions message each other through their agents (#964) ([6711247](https://github.com/urmzd/humagen/commit/67112472f41d61c37dd28d00b4f149a562f139e7))
+
+### Bug Fixes
+
+- **dataguard**: inspect encoded paths and split credentials (#960) ([60a2dcd](https://github.com/urmzd/humagen/commit/60a2dcd1b68bf3304326557e29807d1d373e777a))
+- **slack**: preserve abort signals through metadata reads (#959) ([954dfd6](https://github.com/urmzd/humagen/commit/954dfd6ce0fabf2a85b1b26ad51324aa60bcfbb9))
+
+### Misc
+
+- **console**: cover interrupted personal relay recovery (#957) ([03fb8d1](https://github.com/urmzd/humagen/commit/03fb8d18d6df83df740432e7589f74c6fe17a7cf))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.311.7...v0.312.0)
+
+
 <!-- sr:release 0.311.7 -->
 ## 0.311.7 (2026-12-19)
 

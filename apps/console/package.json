@@ -1,6 +1,6 @@
 {
   "name": "@humagen/console",
-  "version": "0.311.7",
+  "version": "0.312.0",
   "private": true,
   "type": "module",
   "scripts": {

@@ -1,6 +1,6 @@
 {
   "name": "@humagen/components",
-  "version": "0.311.7",
+  "version": "0.312.0",
   "private": true,
   "type": "module",
   "description": "Shared agent components (turn, approval, clarification, notice) built only from primitives.",
