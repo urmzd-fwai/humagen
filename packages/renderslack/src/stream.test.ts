@@ -203,7 +203,122 @@ describe("streamUpdate", () => {
     ]);
   });
 
-  it("draws a plan's steps as its tasks say once the turn has ended, as a posted plan does", () => {
+  it("sends nothing, once the turn has ended, for a card on a message already closed, even when the ending changed it", () => {
+    const call: Task = {
+      id: "c",
+      title: "agent",
+      tool: "agent",
+      status: "in_progress",
+      input: JSON.stringify({ agent: "scout", brief: "Look" }),
+      at: 0,
+    };
+    const asked: Task = {
+      id: "g",
+      title: "Github comment",
+      tool: "github_comment",
+      status: "waiting",
+      at: 0,
+    };
+    const working: Turn = {
+      ...emptyTurn("t", { name: "lead" }),
+      status: "working",
+      text: "Looking.",
+      tasks: [call, asked],
+    };
+    // Both cards are on a message already closed (a page turned, or the question's message);
+    // the one open now holds only words.
+    const open = streamPages(emptyBudget(), [{ type: "markdown_text", text: " More." }]).budget;
+    for (const status of ["failed", "stopped", "done"] as const) {
+      // Its run was named, and the person approved the step, just before the run ended.
+      const ended: Turn = {
+        ...working,
+        status,
+        tasks: [
+          { ...call, details: "Started scout" },
+          { ...asked, status: "in_progress" },
+        ],
+      };
+      expect(streamUpdate(working, ended, undefined, open).chunks, status).toEqual([]);
+    }
+  });
+
+  it("draws every card it sends once the turn has ended as ended, one already settled on this message too", () => {
+    const write: Task = {
+      id: "w",
+      title: "File write",
+      tool: "file_write",
+      status: "in_progress",
+      input: JSON.stringify({ path: "plan.md", content: "a\n" }),
+      at: 0,
+    };
+    const working: Turn = {
+      ...emptyTurn("t", { name: "lead" }),
+      status: "working",
+      text: "Looking.",
+      tasks: [write],
+    };
+    const shown = streamPages(emptyBudget(), streamUpdate(null, working).chunks).budget;
+    const failed: Turn = { ...working, status: "failed" };
+    const settled = streamPages(
+      shown,
+      streamUpdate(working, failed, undefined, shown).chunks,
+    ).budget;
+    expect(settled.open).toEqual({});
+    // A later word about the step changes its card as ended, never as running again,
+    // and says "No result" once: Slack appends a field sent twice.
+    const later: Turn = { ...failed, tasks: [{ ...write, details: "plan.md" }] };
+    expect(streamUpdate(failed, later, undefined, settled).chunks).toEqual([
+      { type: "task_update", id: "w", title: "File write", status: "error", details: "plan.md" },
+    ]);
+  });
+
+  it("settles a card a failed try left running on the message being streamed, as its held try is drawn", () => {
+    const write: Task = {
+      id: "w",
+      title: "File write",
+      tool: "file_write",
+      status: "in_progress",
+      input: JSON.stringify({ path: "plan.md", content: "a\n" }),
+    };
+    const handed: Task = {
+      id: "d",
+      title: "agent",
+      tool: "agent",
+      status: "in_progress",
+      input: JSON.stringify({ agent: "scout", brief: "Watch", background: true }),
+      subagent: { name: "scout", runId: "run-d", lifecycle: "delegated" },
+    };
+    let turn = [
+      { type: "turn.started" as const, turnId: "t", agent: { name: "lead" } },
+      { type: "try.started" as const },
+      { type: "text.delta" as const, text: "Looking." },
+      { type: "task.upserted" as const, task: write },
+      { type: "task.upserted" as const, task: handed },
+    ].reduce(reduce, emptyTurn("", { name: "" }));
+    let budget = emptyBudget();
+    let sent: Turn | null = null;
+    const cards: string[] = [];
+    const show = (next: Turn) => {
+      const plan = streamPages(budget, streamUpdate(sent, next, undefined, budget).chunks);
+      for (const c of plan.pages.flat()) {
+        if (c.type === "task_update") cards.push(`${c.id}:${c.status}:${c.output ?? ""}`);
+      }
+      budget = plan.budget;
+      sent = next;
+    };
+    show(turn);
+    turn = reduce(turn, { type: "try.failed", try: { attempt: 1, error: "boom" } });
+    show(turn);
+    turn = reduce(reduce(turn, { type: "try.started" }), { type: "text.delta", text: " Again." });
+    show(turn);
+    turn = reduce(turn, { type: "turn.failed", failure: { kind: "internal", message: "boom" } });
+    show(turn);
+    // The try's own step ends with no result where it is shown; the run it handed over goes on.
+    expect(cards).toEqual(["w:in_progress:", "d:in_progress:", "w:error:No result"]);
+    expect(Object.keys(budget.open)).toEqual(["d"]);
+  });
+
+  it("sends nothing more for a plan's steps once the turn has ended: an ended plan is not settled", () => {
     const plan: Turn = {
       ...emptyTurn("t", { name: "lead" }),
       status: "working",
@@ -214,7 +329,13 @@ describe("streamUpdate", () => {
         { id: "p3", title: "Review", status: "pending" },
       ],
     };
-    const open = streamPages(emptyBudget(), streamUpdate(null, plan).chunks).budget;
+    const { chunks } = streamUpdate(null, plan);
+    // A streamed card is sent only as in progress, complete or error, so a step that never
+    // started streams as in progress, unlike a posted plan's pending step.
+    expect(
+      chunks.flatMap((c) => (c.type === "task_update" ? [`${c.id}:${c.status}`] : [])),
+    ).toEqual(["p1:complete", "p2:in_progress", "p3:in_progress"]);
+    const open = streamPages(emptyBudget(), chunks).budget;
     for (const status of ["failed", "stopped", "done"] as const) {
       // A step that never started is not drawn as an error, nor is one under way.
       expect(streamUpdate(plan, { ...plan, status }, undefined, open).chunks, status).toEqual([]);
@@ -368,6 +489,42 @@ describe("streamPages", () => {
       status: "complete",
     });
     expect(pages).toHaveLength(2);
+  });
+
+  it("keeps an update to a card on the message it is on, however full that message is", () => {
+    const text = "x".repeat(STREAM_MESSAGE_CHARS - 135);
+    const working: Turn = {
+      ...emptyTurn("t", { name: "lead" }),
+      status: "working",
+      text,
+      tasks: [
+        {
+          id: "w",
+          title: "File write",
+          tool: "file_write",
+          status: "in_progress",
+          input: JSON.stringify({ path: "plan.md", content: "a\n" }),
+          at: text.length,
+        },
+      ],
+    };
+    const first = streamPages(emptyBudget(), streamUpdate(null, working).chunks);
+    expect(first.pages).toHaveLength(1);
+    // Settling the card adds "No result" to it: it is changed where it is, and no
+    // message opens only to hold a second card for it.
+    const failed: Turn = { ...working, status: "failed" };
+    const { pages } = streamPages(
+      first.budget,
+      streamUpdate(working, failed, undefined, first.budget).chunks,
+    );
+    expect(pages).toEqual([
+      [{ type: "task_update", id: "w", title: "File write", status: "error", output: "No result" }],
+    ]);
+    // A new card that does not fit still opens the next message.
+    const more = streamPages(first.budget, [
+      { type: "task_update", id: "l", title: "File list", status: "in_progress" },
+    ]);
+    expect(more.pages).toHaveLength(2);
   });
 
   it("counts a task update once, however often it changes", () => {

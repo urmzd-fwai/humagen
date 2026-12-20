@@ -6,6 +6,7 @@ import {
   turnSettled,
 } from "@humagen/components";
 import {
+  allTasks,
   type PromptConfig,
   paragraphsAtSteps,
   readLegacyReview,
@@ -133,20 +134,23 @@ const waits = (turn: Turn, task: Task) =>
  * (not appended) can't be streamed; the result says so and the host should
  * fall back to chat.update.
  *
- * Once the turn has ended, a step or call it left unfinished is drawn ended,
- * with no result (`endedCall`), where Slack can still show it: a card still
- * running on the message being streamed (`budget`, that message's
- * `StreamBudget`), or one not sent yet. A card on a message already closed
- * is left as that message has it: Slack takes nothing more there, and an
- * update would open a second card for it here. A call that handed work over
- * keeps its own status, since its run goes on, and so does a plan's step: a
- * plan is drawn as its tasks say, posted or streamed.
+ * Once the turn has ended, every card it sends draws a step or call the turn
+ * left unfinished as ended, with no result (`endedCall`), and it sends cards
+ * only where Slack can still show them: on the message being streamed
+ * (`budget`, that message's `StreamBudget`), or not sent yet. A card on a
+ * message already closed is left as that message has it, however the ending
+ * changed it: Slack takes nothing more there, and an update would open a
+ * second card for it here. A card a failed try left running on the message
+ * being streamed is settled there in the same way when the try is held
+ * (`Turn.tries`), as the held try is drawn. A call that handed work over
+ * keeps its own status, since its run goes on. A plan is not settled: its
+ * steps stay as they were streamed.
  */
 export function streamUpdate(
   prev: Turn | null,
   next: Turn,
   copy: Copy = defaultCopy,
-  budget: Pick<StreamBudget, "open"> = emptyBudget(),
+  budget: Pick<StreamBudget, "open" | "cards"> = emptyBudget(),
 ): { chunks: StreamChunk[]; rewritten: boolean } {
   const chunks: StreamChunk[] = [];
   const sent = streamable(prev?.text ?? "");
@@ -157,16 +161,18 @@ export function streamUpdate(
     (prev?.tasks ?? []).filter((t) => !waits(prev as Turn, t)).map((t) => [t.id, t]),
   );
   const ending = turnSettled(next.status) && !next.planTitle;
-  // Each card as Slack can draw it now.
-  const drawn = (task: Task) =>
-    ending && (Object.hasOwn(budget.open, task.id) || !before.has(task.id))
-      ? endedCall(task, true, copy)
-      : task;
+  const here = (id: string) => Object.hasOwn(budget.cards, id);
+  const running = (id: string) => Object.hasOwn(budget.open, id);
   // New cards whose step came after the words Slack already has, by where.
   const placed: Task[] = [];
-  for (const task of next.tasks.map(drawn)) {
-    const old = before.get(task.id);
-    if (sameTask(task, old)) continue;
+  for (const now of next.tasks) {
+    const old = before.get(now.id);
+    // Its message is closed: Slack takes nothing more there.
+    if (ending && old && !here(now.id)) continue;
+    const task = ending ? endedCall(now, true, copy) : now;
+    // A card no longer running on this message was settled there, as ended if it was unfinished.
+    const was = ending && old && !running(old.id) ? endedCall(old, true, copy) : old;
+    if (sameTask(task, was)) continue;
     if (!old && waits(next, task)) continue;
     if (
       !old &&
@@ -177,10 +183,22 @@ export function streamUpdate(
     ) {
       placed.push(task);
     } else {
-      chunks.push(taskChunk(task, old, copy));
+      chunks.push(taskChunk(task, was, copy));
     }
   }
   placed.sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+
+  // A failed try's steps went with it (`Turn.tries`): a card it left running here ends here.
+  if (!next.planTitle) {
+    const current = new Set(next.tasks.map((t) => t.id));
+    const earlier = new Map(allTasks(prev ?? { tasks: [] }).map((t) => [t.id, t]));
+    for (const tried of (next.tries ?? []).flatMap((t) => t.tasks ?? [])) {
+      if (current.has(tried.id) || !running(tried.id)) continue;
+      const task = endedCall(tried, true, copy);
+      const was = earlier.get(tried.id);
+      if (!sameTask(task, was)) chunks.push(taskChunk(task, was, copy));
+    }
+  }
 
   if (next.planTitle && next.planTitle !== prev?.planTitle) {
     chunks.push({ type: "plan_update", title: clip(next.planTitle) });
@@ -309,7 +327,12 @@ export function streamPages(
     if (chunk.type !== "markdown_text") {
       const key = chunk.type === "task_update" ? chunk.id : chunk.type;
       const weight = cardWeight(chunk);
-      if (used() > 0 && used() + weight - (now.cards[key] ?? 0) > max) turnPage();
+      // An update to a card on this message changes it there: sent to the next message it
+      // would be a second card, and this one would be closed as complete. What it adds goes
+      // into the room left for the trailer and the final blocks; should Slack still answer
+      // msg_too_long, the host opens the next message then.
+      const replaces = chunk.type === "task_update" && key in now.cards;
+      if (!replaces && used() > 0 && used() + weight - (now.cards[key] ?? 0) > max) turnPage();
       // A new task card lands below the words; an update stays where its card is.
       if (chunk.type === "task_update" && !(key in now.cards)) now.textLast = false;
       page().push(chunk);

@@ -1065,6 +1065,261 @@ test("an agent handed work goes on in its own thread after the answer that hande
   }
 });
 
+test("an agent a called agent handed work to keeps its own status in that agent's thread after it ended", async () => {
+  // The lead waited on ops; ops handed a sweep to analyst without waiting and
+  // then ended (done, failed or stopped). Analyst's run still works, so its
+  // call in ops' thread says so, with its Stop, never "no result": live, where
+  // the call's input says it, and read again, from its record.
+  const sweep = { agent: "analyst", title: "Sweep", brief: "Sweep the logs", background: true };
+  const ended = (status: TraceNode["status"]) => (status === "completed" ? "done" : status);
+  const live = (status: TraceNode["status"]) =>
+    [
+      {
+        type: "message_start",
+        t_ms: 0,
+        message: {
+          id: "msg_lead",
+          role: "assistant",
+          content: [],
+          humagen: { root_run: R1, agent: "lead" },
+        },
+      },
+      {
+        type: "content_block_start",
+        t_ms: 10,
+        index: 0,
+        content_block: {
+          type: "server_tool_use",
+          id: htu(R1, 1),
+          name: "agent",
+          kind: "agent",
+          title: "Check",
+          input: { agent: "ops", title: "Check" },
+        },
+      },
+      { type: "content_block_stop", index: 0 },
+      {
+        type: "humagen.tool_status",
+        t_ms: 12,
+        tool_use_id: htu(R1, 1),
+        path: [htu(R1, 1)],
+        status: "running",
+        elapsed_ms: 0,
+        agent_run_id: R2,
+      },
+      {
+        type: "humagen.nested",
+        t_ms: 100,
+        parent_tool_use_id: htu(R1, 1),
+        agent_run_id: R2,
+        depth: 1,
+        event: {
+          type: "content_block_start",
+          index: 0,
+          content_block: {
+            type: "server_tool_use",
+            id: htu(R2, 1),
+            name: "agent",
+            kind: "agent",
+            title: "Sweep",
+            input: sweep,
+          },
+        },
+      },
+      {
+        type: "humagen.tool_status",
+        t_ms: 101,
+        tool_use_id: htu(R1, 1),
+        path: [htu(R1, 1), htu(R2, 1)],
+        status: "running",
+        elapsed_ms: 0,
+        agent_run_id: R3,
+      },
+      {
+        type: "humagen.nested",
+        t_ms: 200,
+        parent_tool_use_id: htu(R1, 1),
+        agent_run_id: R2,
+        depth: 1,
+        event: {
+          type: "content_block_start",
+          index: 1,
+          content_block: { type: "text", text: "Handed it to analyst." },
+        },
+      },
+      {
+        type: "content_block_start",
+        t_ms: 300,
+        index: 1,
+        content_block: {
+          type: "server_tool_result",
+          tool_use_id: htu(R1, 1),
+          is_error: status !== "completed",
+          content: [{ type: "text", text: "Handed it to analyst." }],
+        },
+      },
+      {
+        type: "humagen.tool_status",
+        t_ms: 301,
+        tool_use_id: htu(R1, 1),
+        path: [htu(R1, 1)],
+        status: status === "completed" ? "done" : status === "failed" ? "error" : "stopped",
+        elapsed_ms: 290,
+      },
+      {
+        type: "content_block_start",
+        t_ms: 400,
+        index: 2,
+        content_block: { type: "text", text: "Ops is on it." },
+      },
+      { type: "content_block_stop", t_ms: 401, index: 2 },
+      { type: "message_stop", t_ms: 410 },
+    ] as unknown as ResponseEvent[];
+  const recorded = (status: TraceNode["status"]) => {
+    const sweeping = node(
+      run(R3, {
+        agent: "analyst",
+        parent: R2,
+        depth: 2,
+        status: "running",
+        answer: "",
+        citations: [],
+        created_at: at(4),
+        updated_at: at(5),
+      }),
+      { ended_at: undefined },
+    );
+    const handing = node(
+      run(R2, {
+        agent: "ops",
+        parent: R1,
+        depth: 1,
+        status,
+        answer: "Handed it to analyst.",
+        citations: [],
+        created_at: at(2),
+        updated_at: at(6),
+      }),
+      {
+        tools: [
+          { id: htu(R2, 1), name: "agent", at: at(3), ms: 20, input: sweep, withheld: false },
+        ],
+        children: [sweeping],
+      },
+    );
+    return traceEvents(
+      traceOf([
+        node(run(R1, { answer: "Ops is on it.", citations: [] }), {
+          tools: [
+            {
+              id: htu(R1, 1),
+              name: "agent",
+              at: at(2),
+              ms: 4000,
+              input: { agent: "ops", title: "Check" },
+              output: "Handed it to analyst.",
+              withheld: false,
+            },
+          ],
+          children: [handing],
+        }),
+      ]),
+    );
+  };
+  const stops = {
+    of: ({ task }: { task?: { status: string } }) =>
+      task?.status === "in_progress" ? { what: "a call", onStop: () => {} } : null,
+    words: {
+      stop: "Stop",
+      stopping: "Stopping",
+      stopped: "Stopped",
+      stopLabel: (what: string) => `Stop ${what}`,
+      stoppingLabel: (what: string) => `Stopping ${what}`,
+      stoppedLabel: (what: string) => `Stopped ${what}`,
+    },
+  };
+  const net = stubFetch({
+    [`GET /api/v1/runs/${R2}/feedback`]: () => ({ feedback: [] }),
+    [`GET /api/v1/runs/${R3}/feedback`]: () => ({ feedback: [] }),
+  });
+  try {
+    for (const status of ["completed", "failed", "stopped"] as const) {
+      for (const [source, events] of [
+        ["live", live(status)],
+        ["read again", recorded(status)],
+      ] as const) {
+        const said = `${ended(status)}, ${source}`;
+        const state = foldAll(events);
+        const turn: Turn = {
+          ...emptyTurn(R1, { name: "lead" }),
+          status: "done",
+          text: "Ops is on it.",
+          tasks: [
+            {
+              id: htu(R1, 1),
+              title: "ops",
+              tool: "agent",
+              status: status === "completed" ? "complete" : "error",
+              input: JSON.stringify({ agent: "ops", title: "Check" }),
+              output: "Handed it to analyst.",
+              subagent: { name: "ops", runId: R2, lifecycle: "attached" },
+              at: 0,
+            },
+          ],
+        };
+        render(
+          <WebSurface>
+            <CallThreadContext.Provider value={callThreadsOf(state)}>
+              <InlineCallContext.Provider value={inlineCallsOf(state)}>
+                <AgentMessage turn={turn} disclaimer={false} itemStops={stops} />
+              </InlineCallContext.Provider>
+            </CallThreadContext.Provider>
+          </WebSurface>,
+        );
+        const line = document.querySelector<HTMLElement>(`[data-call-detail="${htu(R1, 1)}"]`);
+        if (line) fireEvent.click(line);
+        const lane = (await waitFor(() => {
+          const found = document.querySelector('[data-testid="activity-lane"][data-agent="ops"]');
+          assert.ok(found, `${said}: ops' thread`);
+          return found;
+        })) as HTMLElement;
+        // In ops' thread analyst has a thread of its own, sent off to work on its own, read
+        // again as it was live.
+        const sent = lane.querySelector<HTMLElement>(
+          '[data-testid="activity-lane"][data-agent="analyst"]',
+        );
+        assert.ok(sent, `${said}: analyst's thread`);
+        assert.equal(sent.getAttribute("data-delegated"), "true", said);
+        assert.doesNotMatch(lane.textContent ?? "", /no result/i, said);
+        cleanup();
+        // Where the host holds no thread for it, the call is one line: still its own status.
+        const opsCall = allTools(state).find((t) => t.kind === "agent" && t.agent === "ops");
+        assert.ok(opsCall, said);
+        render(
+          <WebSurface>
+            <AgentMessage turn={turnOfCall(opsCall)} disclaimer={false} itemStops={stops} />
+          </WebSurface>,
+        );
+        const call = document.querySelector<HTMLElement>('[data-aui="agent-call"]');
+        assert.ok(call, `${said}: analyst's call`);
+        assert.match(call.textContent ?? "", /analyst/, said);
+        assert.doesNotMatch(call.textContent ?? "", /no result/i, said);
+        assert.equal(call.getAttribute("data-status"), "in_progress", said);
+        assert.equal(
+          [...call.querySelectorAll("button")].filter((b) =>
+            /^Stop/.test(b.getAttribute("aria-label") ?? ""),
+          ).length,
+          1,
+          `${said}: its Stop`,
+        );
+        cleanup();
+      }
+    }
+  } finally {
+    net.restore();
+  }
+});
+
 test("a called agent's message shows the file it published, read from its own run's events", async () => {
   const published = hex("9");
   const call = {

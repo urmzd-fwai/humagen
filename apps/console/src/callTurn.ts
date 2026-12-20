@@ -67,12 +67,20 @@ export function turnOfCall(call: ResponseTool, omit?: (step: ResponseTool) => bo
     if (b.type !== "tool" || b.hidden || omit?.(b)) continue;
     if (b.kind === "agent") {
       const name = b.agent ?? b.name;
+      // Whether it handed the work over without waiting. The platform's word on the run it
+      // started does not reach a thread, so the call's own decides that its caller's ending
+      // does not end it (`handedOver`).
+      const handed = b.input.background === true || b.name === "delegate_task";
       tasks.push({
         id: b.id,
         title: name,
         tool: "call_agent",
         status: taskStatus(b),
-        input: input({ agent: name, ...(b.title ? { title: b.title } : {}) }),
+        input: input({
+          agent: name,
+          ...(b.title ? { title: b.title } : {}),
+          ...(handed ? { background: true } : {}),
+        }),
         output: b.result?.text,
         durationMs: b.elapsedMs,
         subagent: { name, runId: b.runId, summary: b.title, durationMs: b.elapsedMs },

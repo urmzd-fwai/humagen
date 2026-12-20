@@ -471,6 +471,9 @@ export function traceEvents(trace: MessageTrace): ResponseEvent[] {
         // The call's own title when it gave one, else the start of its brief.
         const named = typeof call?.input?.title === "string" ? call.input.title.trim() : "";
         const title = named || titleOf(briefOf(call?.input));
+        // Whether it handed the work over without waiting, as the live stream says it: the
+        // agent tool with `background`, or delegate_task on runs recorded before it.
+        const handed = call?.input?.background === true || call?.name === "delegate_task";
         emit({
           type: "content_block_start",
           t_ms: ms(c.started_at),
@@ -481,7 +484,11 @@ export function traceEvents(trace: MessageTrace): ResponseEvent[] {
             name: "agent",
             kind: "agent",
             ...(title ? { title } : {}),
-            input: { agent: c.agent, ...(title ? { title, brief: briefOf(call?.input) } : {}) },
+            input: {
+              agent: c.agent,
+              ...(title ? { title, brief: briefOf(call?.input) } : {}),
+              ...(handed ? { background: true } : {}),
+            },
           },
         });
         scope(c, [...above, id]);
