@@ -10,6 +10,8 @@ import {
   ConnectLinkContext,
   type RetryCall,
   RetryCallContext,
+  triesText,
+  turnRetryLabel,
 } from "@humagen/web";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -157,6 +159,155 @@ test("while the runtime tries again the callout says which try, and a try that w
   assert.ok(quiet.textContent?.includes(defaultCopy.turnCallout.retried(1)));
   fireEvent.click(within(quiet).getByRole("button", { name: defaultCopy.turnCallout.details }));
   assert.match(screen.getByTestId("tries").textContent ?? "", /529 overloaded/);
+});
+
+test("the try under way is counted from the failed ones, and never past the budget", () => {
+  const failedTry = (attempt: number) => ({ attempt, error: "provider: 529 overloaded" });
+  const working = (attempts: number[], triesAllowed?: number): Turn => ({
+    ...emptyTurn("r-count", { name: "helper" }),
+    status: "working",
+    tries: attempts.map(failedTry),
+    ...(triesAllowed ? { triesAllowed } : {}),
+  });
+  const words = defaultCopy.turnCallout;
+  // The runtime numbers a park and its resume as attempts too: two failed
+  // tries after a park are tries 1 and 2, and the third is under way.
+  assert.equal(turnRetryLabel(working([2, 3], 5), defaultCopy), words.retrying(3, 5));
+  assert.equal(turnRetryLabel(working([1, 2, 3, 4], 5), defaultCopy), words.retrying(5, 5));
+  // Every try in the budget failed: no sixth of five while the record catches up.
+  assert.equal(turnRetryLabel(working([1, 2, 3, 4, 5], 5), defaultCopy), words.allTriesFailed(5));
+  assert.equal(turnRetryLabel(working([1, 2, 3, 4, 6], 5), defaultCopy), words.allTriesFailed(5));
+  // With no budget known, the count stands alone.
+  assert.equal(turnRetryLabel(working([1, 2]), defaultCopy), words.retrying(3));
+  show(<AgentMessage turn={working([2, 3, 4, 5, 6], 5)} disclaimer={false} />);
+  const callout = document.querySelector<HTMLElement>('[data-aui="status-callout"]') as HTMLElement;
+  assert.equal(callout.querySelector("[data-callout-lead]")?.textContent, words.allTriesFailed(5));
+  assert.doesNotMatch(document.body.textContent ?? "", /6 of 5|Retrying · 6/);
+  fireEvent.click(within(callout).getByRole("button", { name: words.showDetails }));
+  // Each try is named by its place, as "5 tries" counts them.
+  const lines = [...screen.getByTestId("tries").querySelectorAll("li > span:first-child")].map(
+    (l) => l.textContent,
+  );
+  assert.deepEqual(lines, [1, 2, 3, 4, 5].map(words.tryLine));
+});
+
+test("a try a later one replaced keeps its words and steps behind Show Details, and the answer is the try under way", () => {
+  const said = "I'll draft the plan in the scratchpad first.";
+  const turn: Turn = {
+    ...emptyTurn("r-replaced", { name: "helper" }),
+    status: "working",
+    triesAllowed: 5,
+    text: "Drafting again.",
+    tries: [
+      {
+        attempt: 1,
+        error: "too many consecutive failed tool turns: 2 turns",
+        text: `${said}\n\nThe draft is there.`,
+        tasks: [
+          { id: "multi-0-0", title: "File write", status: "error" },
+          { id: "multi-1-0", title: "File read", status: "in_progress" },
+        ],
+      },
+    ],
+  };
+  show(<AgentMessage turn={turn} disclaimer={false} />);
+  // What the failed try said is not in the answer.
+  assert.equal(document.body.textContent?.split(said).length, 1);
+  const callout = document.querySelector<HTMLElement>('[data-aui="status-callout"]') as HTMLElement;
+  assert.equal(
+    callout.querySelector("[data-callout-lead]")?.textContent,
+    defaultCopy.turnCallout.retrying(2, 5),
+  );
+  fireEvent.click(
+    within(callout).getByRole("button", { name: defaultCopy.turnCallout.showDetails }),
+  );
+  const tries = screen.getByTestId("tries");
+  const quote = within(tries).getByLabelText(defaultCopy.turnCallout.trySaid);
+  assert.match(quote.textContent ?? "", /scratchpad first\.\s+The draft is there\./);
+  const state = defaultCopy.turnCallout.tryStepState;
+  assert.equal(
+    tries.querySelector("[data-try-steps]")?.textContent,
+    defaultCopy.turnCallout.trySteps(`File write ${state.error}, File read ${state.unfinished}`),
+  );
+  // Copy, Copy Details and a report carry the words and the steps too.
+  assert.equal(
+    triesText(turn.tries ?? [], defaultCopy),
+    [
+      `${defaultCopy.turnCallout.tryLine(1)}`,
+      "too many consecutive failed tool turns: 2 turns",
+      `> ${said}`,
+      ">",
+      "> The draft is there.",
+      defaultCopy.turnCallout.trySteps(`File write ${state.error}, File read ${state.unfinished}`),
+    ].join("\n"),
+  );
+});
+
+test("a failed try's words that run past their first lines open in full with Show More", () => {
+  // The clamp hides lines only where the quote is drawn taller than it shows.
+  const proto = window.HTMLElement.prototype;
+  const own = (name: string) => Object.getOwnPropertyDescriptor(proto, name);
+  const was = { scrollHeight: own("scrollHeight"), clientHeight: own("clientHeight") };
+  const tall = (el: HTMLElement) => el.hasAttribute("data-try-said");
+  Object.defineProperty(proto, "scrollHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return tall(this) ? 120 : 0;
+    },
+  });
+  Object.defineProperty(proto, "clientHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return tall(this) ? 45 : 0;
+    },
+  });
+  try {
+    const long = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of what the try said.`).join(
+      "\n",
+    );
+    const turn: Turn = {
+      ...emptyTurn("r-long", { name: "helper" }),
+      status: "working",
+      triesAllowed: 5,
+      tries: [{ attempt: 1, error: "boom", text: long }],
+    };
+    show(<AgentMessage turn={turn} disclaimer={false} />);
+    fireEvent.click(screen.getByRole("button", { name: defaultCopy.turnCallout.showDetails }));
+    const quote = within(screen.getByTestId("tries")).getByLabelText(
+      defaultCopy.turnCallout.trySaid,
+    );
+    // Every word is there, its first lines on view.
+    assert.match(quote.textContent ?? "", /Line 1 of[\s\S]*Line 12 of/);
+    assert.ok(quote.className.includes("line-clamp-3"));
+    const more = screen.getByRole("button", { name: defaultCopy.turnCallout.trySaidMore });
+    assert.equal(more.getAttribute("aria-expanded"), "false");
+    assert.equal(more.getAttribute("aria-controls"), quote.id);
+    fireEvent.click(more);
+    assert.ok(!quote.className.includes("line-clamp"));
+    const less = screen.getByRole("button", { name: defaultCopy.turnCallout.trySaidLess });
+    assert.equal(less.getAttribute("aria-expanded"), "true");
+    fireEvent.click(less);
+    assert.ok(quote.className.includes("line-clamp-3"));
+  } finally {
+    for (const [name, d] of Object.entries(was)) {
+      if (d) Object.defineProperty(proto, name, d);
+      else delete (proto as unknown as Record<string, unknown>)[name];
+    }
+  }
+  // Words that fit their first lines offer nothing to open.
+  cleanup();
+  show(
+    <AgentMessage
+      turn={{
+        ...emptyTurn("r-short", { name: "helper" }),
+        status: "working",
+        tries: [{ attempt: 1, error: "boom", text: "Short." }],
+      }}
+      disclaimer={false}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: defaultCopy.turnCallout.showDetails }));
+  assert.equal(screen.queryByRole("button", { name: defaultCopy.turnCallout.trySaidMore }), null);
 });
 
 test("a failure a later call recovered reads as retried, quietly, with its reason kept", () => {

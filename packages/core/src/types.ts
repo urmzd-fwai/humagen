@@ -350,12 +350,34 @@ export type FailureCause =
  * tries before the turn fails for good (`RUN_TRIES` in the adapter).
  */
 export interface Try {
-  /** Its number, from 1. */
+  /**
+   * The runtime's number for it, from 1. It counts every time the run was
+   * taken up, a park and its resume included, so it names the try and is not
+   * its place among the tries: a surface counts those by position.
+   */
   attempt: number;
   /** When it failed, as an ISO time. */
   at?: string;
   /** The runtime's error, scrubbed of anything that reads as a key. */
   error: string;
+  /**
+   * What the try said, once a later try took its place: the answer shows the
+   * try under way, and a failed one's words stay with it.
+   */
+  text?: string;
+  /** The steps the try took, kept with it in the same way. */
+  tasks?: Task[];
+}
+
+/**
+ * Where the try under way began, as lengths of what the turn held then. A
+ * try that fails takes back what came after (the reducer's `try.failed`).
+ */
+export interface TryMark {
+  text: number;
+  reasoning: number;
+  thoughts: number;
+  tasks: number;
 }
 
 export interface Failure {
@@ -565,6 +587,8 @@ export interface Turn {
   tries?: Try[];
   /** How many tries the runtime gives a turn, when the host knows it. */
   triesAllowed?: number;
+  /** Where the try under way began. Kept by the reducer; a surface does not read it. */
+  tryMark?: TryMark;
   /**
    * Connections the run needed and the person has not made: the platform
    * records each when a tool group could not be opened for want of the

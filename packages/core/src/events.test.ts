@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ActionId, decodeAction, encodeAction, FEEDBACK_CLEAR, type UiAction } from "./actions";
-import { emptyTurn, feedbackEvent, reduce, replay } from "./events";
+import { allTasks, emptyTurn, feedbackEvent, reduce, replay } from "./events";
 import { pendingApproval } from "./fixtures";
 
 describe("reduce", () => {
@@ -58,6 +58,162 @@ describe("reduce", () => {
     ]);
     expect(resumed.status).toBe("working");
     expect(resumed.interrupts).toHaveLength(1);
+  });
+});
+
+describe("tries", () => {
+  const start = { type: "turn.started", turnId: "t", agent: { name: "A" } } as const;
+  const said = (text: string) => ({ type: "text.delta", text }) as const;
+  const step = (id: string, status: "in_progress" | "error" | "complete") =>
+    ({ type: "task.upserted", task: { id, title: id, status } }) as const;
+  const failed = (attempt: number) =>
+    ({ type: "try.failed", try: { attempt, error: "boom" } }) as const;
+
+  it("starts each try after a failed one from where the failed try began", () => {
+    const turn = replay([
+      start,
+      { type: "try.started" },
+      { type: "reasoning.delta", text: "plan" },
+      said("I'll draft the plan."),
+      step("write", "error"),
+      failed(1),
+      { type: "try.started" },
+      said("I'll draft the plan."),
+      step("write", "in_progress"),
+    ]);
+    // The answer is the try under way's, once.
+    expect(turn.text).toBe("I'll draft the plan.");
+    expect(turn.tasks.map((t) => [t.id, t.status, t.at])).toEqual([["write", "in_progress", 20]]);
+    expect(turn.thoughts).toEqual([]);
+    // The failed try keeps what it said and did.
+    expect(turn.tries).toEqual([
+      {
+        attempt: 1,
+        error: "boom",
+        text: "I'll draft the plan.",
+        tasks: [{ id: "write", title: "write", status: "error", at: 20 }],
+      },
+    ]);
+  });
+
+  it("takes back only what the failed try added, after a park it resumed from", () => {
+    const turn = replay([
+      start,
+      { type: "try.started" },
+      said("Before the question. "),
+      step("ask", "complete"),
+      // The run parked and a later attempt resumed it.
+      { type: "try.started" },
+      said("After the answer."),
+      step("write", "error"),
+      failed(2),
+    ]);
+    expect(turn.text).toBe("Before the question. ");
+    expect(turn.tasks.map((t) => t.id)).toEqual(["ask"]);
+    expect(turn.tries?.[0]).toMatchObject({ attempt: 2, text: "After the answer." });
+  });
+
+  it("shows the last try's words when the turn ends with nothing said since", () => {
+    const events = [
+      start,
+      { type: "try.started" },
+      said("Partial."),
+      step("write", "error"),
+      failed(1),
+    ] as const;
+    const failedTurn = replay([
+      ...events,
+      { type: "turn.failed", failure: { kind: "internal", message: "x" } },
+    ]);
+    expect(failedTurn.status).toBe("failed");
+    expect(failedTurn.text).toBe("Partial.");
+    expect(failedTurn.tasks.map((t) => t.id)).toEqual(["write"]);
+    expect(failedTurn.tries).toEqual([{ attempt: 1, error: "boom" }]);
+    const stopped = replay([...events, { type: "turn.stopped" }]);
+    expect(stopped.text).toBe("Partial.");
+    // A try that said something since keeps the answer its own.
+    const later = replay([
+      ...events,
+      { type: "try.started" },
+      said("Again."),
+      { type: "turn.stopped" },
+    ]);
+    expect(later.text).toBe("Again.");
+    expect(later.tries?.[0]?.text).toBe("Partial.");
+  });
+
+  it("keeps a try's words when its failure is read twice", () => {
+    const turn = replay([start, { type: "try.started" }, said("Once."), failed(1), failed(1)]);
+    expect(turn.text).toBe("");
+    expect(turn.tries).toEqual([{ attempt: 1, error: "boom", text: "Once.", tasks: [] }]);
+  });
+
+  it("brings back the try a later one replayed, past tries that said nothing", () => {
+    const turn = replay([
+      start,
+      { type: "try.started" },
+      said("Opened it."),
+      step("pr", "complete"),
+      failed(1),
+      { type: "try.started" },
+      failed(2),
+      { type: "try.started" },
+      { type: "try.replayed" },
+      { type: "turn.completed" },
+    ]);
+    expect(turn.status).toBe("done");
+    expect(turn.text).toBe("Opened it.");
+    expect(turn.tasks.map((t) => [t.id, t.status])).toEqual([["pr", "complete"]]);
+    expect(turn.tries).toEqual([
+      { attempt: 1, error: "boom" },
+      { attempt: 2, error: "boom" },
+    ]);
+    // The last try that said anything is the answer of a turn that fails too.
+    const failedTurn = replay([
+      start,
+      { type: "try.started" },
+      said("Partial."),
+      failed(1),
+      { type: "try.started" },
+      failed(2),
+      { type: "turn.failed", failure: { kind: "internal", message: "x" } },
+    ]);
+    expect(failedTurn.text).toBe("Partial.");
+    expect(failedTurn.tries?.map((t) => t.text)).toEqual([undefined, undefined]);
+  });
+
+  it("leaves the answer its own when the replaying try has said something", () => {
+    const turn = replay([
+      start,
+      { type: "try.started" },
+      said("First."),
+      failed(1),
+      { type: "try.started" },
+      said("Second."),
+      { type: "try.replayed" },
+    ]);
+    expect(turn.text).toBe("Second.");
+    expect(turn.tries?.[0]?.text).toBe("First.");
+  });
+
+  it("counts every step a turn took, its failed tries' too, once each", () => {
+    const turn = replay([
+      start,
+      { type: "try.started" },
+      step("pr", "complete"),
+      step("write", "error"),
+      failed(1),
+      { type: "try.started" },
+      step("write", "complete"),
+    ]);
+    expect(turn.tasks.map((t) => t.id)).toEqual(["write"]);
+    expect(allTasks(turn).map((t) => [t.id, t.status])).toEqual([
+      ["pr", "complete"],
+      ["write", "complete"],
+    ]);
+    // A turn that never failed is its own steps.
+    const plain = replay([start, step("a", "complete")]);
+    expect(allTasks(plain)).toBe(plain.tasks);
   });
 });
 

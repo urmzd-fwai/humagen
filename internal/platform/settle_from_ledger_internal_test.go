@@ -130,3 +130,38 @@ func TestARunWithNoRecordedUsageIsEndedFromTheLedgerAtOnce(t *testing.T) {
 		t.Fatal("the run's records were never read")
 	}
 }
+
+// A run whose every try failed is failed in the ledger after its last
+// failure, which the runtime reports as one more try and nothing after it.
+// The reconciler ends it, and says so to its thread's watchers, a session's
+// stream among them: without that, they would show the run working until a
+// later write to the thread, which may be late or may not come.
+func TestARunTheLedgerFailedIsToldToItsThreadsWatchers(t *testing.T) {
+	p, l := ledgerEnded(t, "r1", nil)
+	l.ended["r1"] = drun.Run{ID: "r1", Status: drun.StatusFailed, Error: "durable: max attempts exhausted: too many consecutive failed tool turns", CompletedAt: time.Now()}
+	r, err := p.Runs.Get("t", "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notices, stop := p.Threads.Watch("t")
+	defer stop()
+	p.reconcile(t.Context())
+	if r, err = p.Runs.Get("t", "r1"); err != nil || r.Status != runs.Failed {
+		t.Fatalf("the run is %q (%v), want failed from the ledger", r.Status, err)
+	}
+	select {
+	case n := <-notices:
+		if n.ID != r.Thread {
+			t.Fatalf("the notice names thread %q, want the run's %q", n.ID, r.Thread)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the run's thread's watchers were not told it ended")
+	}
+	// A pass that finds nothing new to end tells nobody again.
+	p.reconcile(t.Context())
+	select {
+	case n := <-notices:
+		t.Fatalf("a pass that ended nothing told the watchers of %q", n.ID)
+	case <-time.After(100 * time.Millisecond):
+	}
+}

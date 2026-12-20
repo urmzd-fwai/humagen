@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { follow } from "@humagen/adapter";
 import { defaultCopy } from "@humagen/components";
 import { emptyTurn, type Task } from "@humagen/core";
+import { turnRetryLabel } from "@humagen/web";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ActiveRuns } from "./ActiveRuns.tsx";
-import type { Run } from "./adapter.ts";
+import { RUN_TRIES, type Run, type RunEvent } from "./adapter.ts";
 import type { TraceNode } from "./api.ts";
 import { stubEventSource, stubFetch } from "./dom.ts";
 import { RunSteps } from "./RunSteps.tsx";
@@ -259,5 +261,97 @@ test("steps reflect observed calls, separate requests from starts and keep argum
     }
   } finally {
     cleanup();
+  }
+});
+
+/** One event of the launch run, as its stream sends it. */
+function sent(type: string, data: unknown, seq: number): RunEvent {
+  return {
+    id: `e${seq}`,
+    source: "humagen:test",
+    type,
+    channel: "humagen://test",
+    time: at,
+    hops: 0,
+    tenant: "test",
+    run: run.id,
+    seq,
+    agent: "lead",
+    version: "1.0.0",
+    data,
+  } as RunEvent;
+}
+
+/** A try of the launch run: a line, two calls that fail, and the try fails. */
+function failedTry(n: number): RunEvent[] {
+  const seq = n * 10;
+  return [
+    n === 1
+      ? sent("run.started.v1", { attempt: n }, seq)
+      : sent("run.resumed.v1", { attempt: n }, seq),
+    sent("run.delta.text.v1", { text: "I'll draft the plan in the scratchpad first." }, seq + 1),
+    sent(
+      "run.delta.tool.call.v1",
+      { id: "multi-1-0", name: "file_read", phase: "requested" },
+      seq + 2,
+    ),
+    sent(
+      "run.delta.tool.call.v1",
+      { id: "multi-1-1", name: "file_list", phase: "requested" },
+      seq + 3,
+    ),
+    sent(
+      "run.delta.tool.done.v1",
+      { id: "multi-1-1", name: "file_list", error: "tool not found" },
+      seq + 4,
+    ),
+    sent(
+      "run.delta.tool.done.v1",
+      { id: "multi-1-0", name: "file_read", error: "tool not found" },
+      seq + 5,
+    ),
+    sent("run.failed.v1", { attempt: n, error: "too many consecutive failed tool turns" }, seq + 6),
+  ];
+}
+
+test("while a run is tried again, its steps and its Active runs row follow the try under way", () => {
+  const f = follow(run);
+  f.apply(sent("run.accepted.v1", {}, 1));
+  for (const e of failedTry(1)) f.apply(e);
+  // The next try has begun and called the same tools again.
+  for (const e of failedTry(2).slice(0, 4)) f.apply(e);
+  const retrying = { ...f.turn, triesAllowed: RUN_TRIES };
+  const label = turnRetryLabel(retrying, defaultCopy) as string;
+  assert.equal(label, defaultCopy.turnCallout.retrying(2, RUN_TRIES));
+  const net = stubFetch({});
+  const restoreEvents = stubEventSource();
+  try {
+    const steps = render(<RunSteps turn={retrying} />);
+    const summary = steps.container.querySelector("summary")?.textContent ?? "";
+    // The failed try's calls are its own: none of them reads failed here.
+    assert.match(summary, /0 of 2 done/);
+    assert.doesNotMatch(steps.container.textContent ?? "", /Failed/);
+    steps.unmount();
+    render(<ActiveRuns runs={[run]} retryLabels={new Map([[run.id, label]])} />);
+    const list = within(screen.getByRole("list", { name: "Active runs" }));
+    assert.ok(list.getByRole("button", { name: new RegExp(label) }));
+    cleanup();
+
+    // Every try in the budget failed: the row never names a try past it.
+    for (const e of failedTry(2).slice(4)) f.apply(e);
+    for (let n = 3; n <= RUN_TRIES; n++) for (const e of failedTry(n)) f.apply(e);
+    const spent = { ...f.turn, triesAllowed: RUN_TRIES };
+    const last = turnRetryLabel(spent, defaultCopy) as string;
+    assert.equal(last, defaultCopy.turnCallout.allTriesFailed(RUN_TRIES));
+    render(<ActiveRuns runs={[run]} retryLabels={new Map([[run.id, last]])} />);
+    const row = screen.getByRole("list", { name: "Active runs" });
+    assert.doesNotMatch(row.textContent ?? "", /of 5/);
+    // No step of a failed try stands in the answer while the record catches up.
+    assert.equal(spent.tasks.length, 0);
+    assert.equal(spent.text, "");
+  } finally {
+    cleanup();
+    restoreEvents();
+    net.restore();
   }
 });

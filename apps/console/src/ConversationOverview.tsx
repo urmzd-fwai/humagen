@@ -1,5 +1,5 @@
 import { defaultCopy } from "@humagen/components";
-import { fileEdits, reduce, type Task } from "@humagen/core";
+import { allTasks, fileEdits, reduce, type Task } from "@humagen/core";
 import { FolderIcon } from "@humagen/renderweb";
 import { type ReactNode, useEffect, useState } from "react";
 import type { GitHubPull } from "../../../packages/client/src/generated/types.ts";
@@ -129,7 +129,10 @@ export function ConversationOverview({
           all.slice(-200).map(async (run) => {
             const { events } = await api.runEvents(run.id);
             const map = adapter();
-            return events.flatMap(map).reduce(reduce, turnOf(run)).tasks;
+            // What the session did, a failed try's steps included: its edits,
+            // pull requests and calls happened, though its answer shows the
+            // try that came after it.
+            return allTasks(events.flatMap(map).reduce(reduce, turnOf(run)));
           }),
         )
       ).flat();

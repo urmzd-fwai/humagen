@@ -4929,6 +4929,8 @@ export const defaultCopy = {
     /** While the runtime tries again. `of` is the turn's budget, when known. */
     retrying: (attempt: number, of?: number) =>
       of ? `Retrying · ${attempt} of ${of}` : `Retrying · attempt ${attempt}`,
+    /** Every try in the budget failed, and the record has not said the turn failed yet. */
+    allTriesFailed: (n: number) => `All ${n} tries failed`,
     /** A person's Retry, before its first try has an answer. */
     retryingNow: "Retrying",
     /** A turn that worked after some of its tries failed. */
@@ -4939,6 +4941,19 @@ export const defaultCopy = {
     showDetails: "Show Details",
     hideDetails: "Hide Details",
     tryLine: (attempt: number) => `Try ${attempt}`,
+    /** What a try a later one replaced had said, under its error. Its quote's name for assistive technology. */
+    trySaid: "What it said",
+    /** Opens a failed try's words where they run past their first lines, and closes them again. */
+    trySaidMore: "Show More",
+    trySaidLess: "Show Less",
+    /** The steps a replaced try took, each with how it ended. */
+    trySteps: (steps: string) => `Steps: ${steps}`,
+    tryStepState: {
+      complete: "done",
+      error: "failed",
+      denied: "not allowed",
+      unfinished: "no result",
+    },
     copy: "Copy",
     copied: "Copied",
     retry: "Retry",

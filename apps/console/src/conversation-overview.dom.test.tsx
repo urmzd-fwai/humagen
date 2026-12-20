@@ -158,3 +158,88 @@ test("one Details control opens and closes the session inspector", async () => {
   assert.equal(button.getAttribute("aria-expanded"), "false");
   assert.ok(!screen.queryByRole("button", { name: "Overview" }));
 });
+
+// One try of a run: an edit and a pull request that each finished, then the
+// try failed and the runtime tried again.
+function failedTry(n: number, path: string, pull?: string) {
+  const edit = `edit-${path}`;
+  return [
+    n === 1
+      ? { type: "run.started.v1", seq: n * 10, data: { attempt: 1 } }
+      : { type: "run.resumed.v1", seq: n * 10, data: { attempt: n } },
+    {
+      type: "run.delta.tool.call.v1",
+      seq: n * 10 + 1,
+      data: { id: edit, name: "edit_file", arguments: { path, old_string: "a", new_string: "b" } },
+    },
+    {
+      type: "run.delta.tool.done.v1",
+      seq: n * 10 + 2,
+      data: { id: edit, name: "edit_file", result: "done" },
+    },
+    ...(pull
+      ? [
+          {
+            type: "run.delta.tool.call.v1",
+            seq: n * 10 + 3,
+            data: { id: "pr", name: "github_create_pull_request", arguments: { repo: "acme/app" } },
+          },
+          {
+            type: "run.delta.tool.done.v1",
+            seq: n * 10 + 4,
+            data: { id: "pr", name: "github_create_pull_request", result: pull },
+          },
+        ]
+      : []),
+    { type: "run.failed.v1", seq: n * 10 + 5, data: { attempt: n, error: "boom" } },
+  ];
+}
+
+test("overview keeps what a failed try did: a run that failed on every try and one retried to success", async () => {
+  const asked = { ...run, text: "Fix the lease" };
+  const failed = {
+    ...asked,
+    id: "f1",
+    status: "failed",
+    error: "durable: max attempts exhausted: boom",
+  } as Run;
+  const retried = { ...asked, id: "s1", status: "completed", answer: "Done." } as Run;
+  net = stubFetch({
+    "GET /api/v1/sessions/c1/sandboxes": () => ({ session: {}, runs: [] }),
+    "GET /api/v1/runs/f1/trace": () => ({ runs: [failed] }),
+    "GET /api/v1/runs/s1/trace": () => ({ runs: [retried] }),
+    // Every try failed after it opened the pull request, and the ledger ended the run.
+    "GET /api/v1/runs/f1/events": () => ({
+      events: [1, 2, 3, 4, 5].flatMap((n) =>
+        failedTry(n, "b.go", "https://github.com/acme/app/pull/7"),
+      ),
+    }),
+    // The first try's edit stands, though the second try answered without it.
+    "GET /api/v1/runs/s1/events": () => ({
+      events: [
+        ...failedTry(1, "c.go"),
+        { type: "run.resumed.v1", seq: 20, data: { attempt: 2 } },
+        { type: "run.delta.text.v1", seq: 21, data: { text: "Done." } },
+        { type: "run.completed.v1", seq: 22, data: { text: "Done." } },
+      ],
+    }),
+    "GET /api/v1/github/pull": () => ({
+      subject: { title: "Fix lease", state: "open", head: { ref: "fix/lease" } },
+      files: [],
+      comments: [],
+      workflows: [],
+    }),
+  });
+  render(
+    <WebSurface>
+      <ConversationOverview thread={thread} project="Launch" runs={[failed, retried]} />
+    </WebSurface>,
+  );
+  await screen.findByText("Fix lease");
+  assert.ok(screen.getByText("acme/app #7"));
+  const changes = screen.getByRole("heading", { name: "Changes" }).closest("details")!;
+  assert.ok(within(changes).getByText("b.go"));
+  assert.ok(within(changes).getByText("c.go"));
+  // A step a later try took again is counted once.
+  assert.equal(within(changes).getAllByText("+1 -1").length, 2);
+});
