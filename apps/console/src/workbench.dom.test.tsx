@@ -178,6 +178,24 @@ test("with only Details built the pane is the Details it was: no strip, the same
   assert.ok(screen.getByRole("heading", { name: details.title }));
 });
 
+test("only the sheet under 1024px is sized by its tab: Details reads narrow there, any other tab wide", () => {
+  // Docked, the pane's width comes from the room beside it and never from `data-wide`
+  // (styles.css, checked in session-context-panel.dom.test.tsx), so a tab change moves nothing.
+  for (const [view, wide] of [
+    [{ panel: "details" }, false],
+    [{ panel: "details", bench: "terminal" }, true],
+  ] as const) {
+    bench(view);
+    const pane = document.querySelector("[data-layer=inspector]");
+    assert.equal(
+      pane?.hasAttribute("data-wide"),
+      wide,
+      ("bench" in view && view.bench) || "details",
+    );
+    cleanup();
+  }
+});
+
 test("a tab opens at its address, is given the session and its selection, and names the pane", async () => {
   const { views } = bench({ panel: "details", bench: "terminal", benchRef: "box-1" });
   const strip = screen.getByRole("tablist", { name: words.tabs });
@@ -193,7 +211,7 @@ test("a tab opens at its address, is given the session and its selection, and na
   assert.ok(screen.getByRole("heading", { name: words.tab.terminal }));
   const probe = within(screen.getByRole("tabpanel", { name: words.tab.terminal }));
   assert.ok(probe.getByText(`${thread} box-1 may ask`));
-  // A tab that fills the pane, and any tab but Details, takes the wide pane.
+  // A tab other than Details takes the wide sheet under 1024px; one that fills the pane gets its whole height.
   const pane = document.querySelector("[data-layer=inspector]");
   assert.equal(pane?.hasAttribute("data-wide"), true);
   assert.equal(pane?.hasAttribute("data-fill"), true);
@@ -208,6 +226,33 @@ test("a tab opens at its address, is given the session and its selection, and na
     { panel: "details" },
     { panel: "details", bench: "terminal", benchRef: "box-1", expanded: true },
   ]);
+});
+
+test("a strip whose tabs go on past its edge marks that edge with a chevron that scrolls toward it", () => {
+  bench({ panel: "details", bench: "terminal" });
+  const strip = screen.getByRole("tablist", { name: words.tabs });
+  const edge = (side: string) =>
+    document.querySelector<HTMLButtonElement>(`[data-strip-edge="${side}"]`);
+  // Out of the tab order and of what is read out: the arrow keys reach every tab.
+  for (const side of ["start", "end"]) {
+    assert.equal(edge(side)?.getAttribute("aria-hidden"), "true", side);
+    assert.equal(edge(side)?.tabIndex, -1, side);
+    assert.equal(edge(side)?.parentElement, strip.parentElement, side);
+  }
+  // The page lays the tabs out wider than the strip: the end is marked, and the chevron there scrolls on.
+  Object.defineProperty(strip, "clientWidth", { configurable: true, value: 200 });
+  Object.defineProperty(strip, "scrollWidth", { configurable: true, value: 360 });
+  const moved: number[] = [];
+  strip.scrollBy = ((o: ScrollToOptions) => moved.push(o.left ?? 0)) as typeof strip.scrollBy;
+  fireEvent.scroll(strip);
+  assert.equal(strip.getAttribute("data-more"), "end");
+  fireEvent.click(edge("end") as HTMLButtonElement);
+  fireEvent.click(edge("start") as HTMLButtonElement);
+  assert.deepEqual(moved, [150, -150]);
+  // A press leaves focus where it was, so Escape still reaches the pane.
+  for (const side of ["start", "end"]) {
+    assert.equal(fireEvent.mouseDown(edge(side) as HTMLButtonElement), false, side);
+  }
 });
 
 test("a reader who may not post is given no way to ask from a tab", () => {

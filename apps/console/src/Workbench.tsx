@@ -9,6 +9,7 @@ import type { PaneTab } from "./pane.ts";
 import type { TraceLoader } from "./responseSource.ts";
 import type { ConversationView } from "./route.ts";
 import { useSessionSummary } from "./SessionPanel.tsx";
+import { StripEdges, stripFrame } from "./StripEdges.tsx";
 import type { SavedFile } from "./sessionSummary.ts";
 import type { Reference as Ref } from "./trace.ts";
 import { moveChoice, SkeletonRows, tabItem, tabRule, tabStrip, useStrip } from "./ui.tsx";
@@ -36,9 +37,13 @@ const benchTab = tabItem
  * what it has selected in `?benchRef=`. With only Details to show there is no
  * strip, and the pane is the Details it always was.
  *
- * Details keeps the pane's narrow width. Any other tab is wide, since a
- * terminal or a browser needs the room, and the pane can fill the page
- * (`?full=1`). On a phone it is the Inspector's sheet with the same tabs.
+ * Docked, every tab, Details included, has the one width a session's pane
+ * has (the Workspace's too), so switching tabs moves neither the pane nor the
+ * conversation beside it: it is taken from the room the sidebar leaves
+ * (styles.css, `--session-pane`). The pane can fill the page (`?full=1`).
+ * Under 1024px it is the Inspector's sheet with the same tabs, over the
+ * conversation: there `wide` still sizes it, Details reading in 24rem and
+ * any other tab taking 44rem, as a terminal or a browser needs the room.
  */
 export function SessionWorkbench({
   runs,
@@ -143,6 +148,7 @@ export function SessionWorkbench({
       open={!leaving}
       title={active.label}
       onClose={onClose}
+      // Only the sheet under 1024px reads this; docked, every tab has one width.
       wide={active.id !== "details"}
       expanded={expanded}
       fill={!!active.fill}
@@ -214,7 +220,7 @@ function BenchStrip({
 }) {
   const strip = useStrip<HTMLDivElement>(active);
   return (
-    <div className="relative humagen-bench-strip" data-testid="workbench-tabs">
+    <div className={`${stripFrame} humagen-bench-strip`} data-testid="workbench-tabs">
       <span aria-hidden className={tabRule} />
       <div ref={strip} role="tablist" aria-label={words.tabs} className={tabStrip}>
         {shown.map((tab) => (
@@ -237,6 +243,7 @@ function BenchStrip({
           </button>
         ))}
       </div>
+      <StripEdges strip={strip} />
     </div>
   );
 }

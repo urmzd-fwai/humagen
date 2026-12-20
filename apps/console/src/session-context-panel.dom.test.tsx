@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 import { defaultCopy } from "@humagen/components";
 import type { ResponseState, ResponseTool } from "@humagen/core";
 import { UsersIcon } from "@humagen/renderweb";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { GitHubPull } from "../../../packages/client/src/generated/types.ts";
+import { App } from "./App.tsx";
 import type { Run } from "./adapter.ts";
 import type { TraceNode } from "./api.ts";
 import { ConversationPage } from "./ConversationShell.tsx";
-import { stubFetch } from "./dom.ts";
+import { stubEventSource, stubFetch } from "./dom.ts";
 import type { PaneTab } from "./pane.ts";
 import type { ConversationView, WorkbenchTabId } from "./route.ts";
 import { SessionActions } from "./SessionActions.tsx";
@@ -20,7 +22,7 @@ import {
   PanelChanges,
   PULLS_SHOWN,
 } from "./SessionSections.tsx";
-import { PhoneFolded, type SessionView, SessionViews } from "./SessionViews.tsx";
+import { HEADER_FOLD_PX, PhoneFolded, type SessionView, SessionViews } from "./SessionViews.tsx";
 import {
   checkoutOf,
   contextUse,
@@ -32,6 +34,7 @@ import {
   sandboxState,
 } from "./sessionContext.ts";
 import { type SessionSummary, summarize } from "./sessionSummary.ts";
+import { SESSION_RAIL_BELOW, SIDEBAR_KEY, SIDEBAR_WIDTH } from "./sidebarState.ts";
 import { SessionWorkbench } from "./Workbench.tsx";
 import type { ConversationSandboxes } from "./workspace-files.ts";
 
@@ -682,6 +685,118 @@ test("the header opens Details, Terminal, Changes, Browser and Files, each press
   );
 });
 
+test("folded, Details stands for the whole workbench: pressed on any of its tabs, and pressing it closes the pane", () => {
+  setWidth(390);
+  for (const tab of ["details", "changes", "terminal", "browser"] as const) {
+    const { opened, closed } = views(tab);
+    const group = screen.getByRole("group", { name: words.views });
+    assert.equal(group.getAttribute("data-session-switcher"), "folded");
+    const details = within(group).getByRole("button", { name: defaultCopy.details.open(0) });
+    assert.equal(details.getAttribute("aria-pressed"), "true", tab);
+    fireEvent.click(details);
+    assert.deepEqual(opened, [], tab);
+    assert.equal(closed(), 1, tab);
+    cleanup();
+  }
+  // The Workspace is not a workbench tab: Details opens the workbench beside it.
+  const { opened, closed } = views("files");
+  const details = screen.getByRole("button", { name: defaultCopy.details.open(0) });
+  assert.equal(details.getAttribute("aria-pressed"), "false");
+  fireEvent.click(details);
+  assert.deepEqual(opened, ["details"]);
+  assert.equal(closed(), 0);
+});
+
+test("wide, Details is pressed only on its own tab, and pressing it there opens Details", () => {
+  const { opened } = views("changes");
+  const group = screen.getByRole("group", { name: words.views });
+  assert.equal(group.getAttribute("data-session-switcher"), "wide");
+  const details = within(group).getByRole("button", { name: defaultCopy.details.open(0) });
+  assert.equal(details.getAttribute("aria-pressed"), "false");
+  fireEvent.click(details);
+  assert.deepEqual(opened, ["details"]);
+});
+
+test("beside a session's pane the conversation keeps room for a header that does not fold", () => {
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  const rem = (name: string) => {
+    const m = css.match(new RegExp(`${name}:\\s*([\\d.]+)rem;`));
+    assert.ok(m, `${name} is set in rem`);
+    return Number(m[1]) * 16;
+  };
+  const floor = rem("--conversation-floor");
+  const narrowest = rem("--session-pane-min");
+  // Past its ample width the conversation leaves the rest to the pane, never short of its floor.
+  assert.ok(
+    rem("--conversation-ample") >= floor,
+    "the conversation's ample width is over its floor",
+  );
+  // The floor is the page's border box: its 1px border and the header's 24px padding each side.
+  assert.ok(floor - 2 - 48 >= HEADER_FOLD_PX, `a ${floor}px page folds the header`);
+  // Below the rail's bound, the default sidebar, the floor, the narrowest pane and two gaps do not fit.
+  assert.equal(SESSION_RAIL_BELOW, SIDEBAR_WIDTH.initial + floor + narrowest + 16);
+  // One width for every tab: nothing in a session's pane is sized by a wide or narrow tab.
+  const session = [...css.matchAll(/([^{}]*data-session-pane[^{}]*)\{/g)].map((m) => m[1] ?? "");
+  assert.ok(session.length > 3, "the session pane's rules were found");
+  for (const selector of session) assert.doesNotMatch(selector, /data-wide/, selector.trim());
+  // The jump control is in the composer's dock: nothing places it beside the column any more.
+  assert.doesNotMatch(css, /thread-jump/);
+});
+
+test("the shell tells the pane's width how the sidebar is drawn: its rail while a session's pane is open under the rail's bound", async () => {
+  const happy = (window as unknown as { happyDOM: { setViewport(v: object): void } }).happyDOM;
+  const restoreEvents = stubEventSource();
+  const net = stubFetch({
+    "GET /api/v1/me": () => ({
+      principal: { subject: "ada", tenant: "acme", kind: "user", name: "Ada", roles: ["member"] },
+      permissions: ["runs:read", "runs:write"],
+    }),
+    "GET /api/v1/branding": () => ({ name: "Humagen", title: "Humagen" }),
+  });
+  window.localStorage.removeItem(SIDEBAR_KEY);
+  const shell = () =>
+    waitFor(() => {
+      const el = document.querySelector<HTMLElement>(".humagen-shell[data-sidebar]");
+      assert.ok(el, "the console's shell");
+      return el;
+    });
+  try {
+    for (const [width, address, sidebar] of [
+      [1024, "?panel=details", "rail"],
+      [SESSION_RAIL_BELOW - 1, "?panel=details&bench=changes", "rail"],
+      [1100, "?panel=files", "rail"],
+      // No pane, or room for the sidebar beside one: the saved choice, open.
+      [1100, "", "open"],
+      [SESSION_RAIL_BELOW, "?panel=details", "open"],
+      [1280, "?panel=files", "open"],
+    ] as const) {
+      const at = `${width} ${address || "no pane"}`;
+      happy.setViewport({ width, height: 800 });
+      window.history.replaceState(null, "", `/messages/${thread}${address}`);
+      render(<App />);
+      const el = await shell();
+      assert.equal(el.hasAttribute("data-session-pane"), address !== "", at);
+      assert.equal(el.getAttribute("data-sidebar"), sidebar, at);
+      cleanup();
+    }
+    // Opened over the rail, the sidebar is drawn open (the pane narrows, styles.css),
+    // and the saved choice is left alone.
+    happy.setViewport({ width: 1100, height: 800 });
+    window.history.replaceState(null, "", `/messages/${thread}?panel=details`);
+    render(<App />);
+    const el = await shell();
+    fireEvent.click(within(el).getAllByRole("button", { name: /^Open sidebar/ })[0] as HTMLElement);
+    await waitFor(() => assert.equal(el.getAttribute("data-sidebar"), "open"));
+    assert.equal(window.localStorage.getItem(SIDEBAR_KEY), null);
+  } finally {
+    cleanup();
+    happy.setViewport({ width: 1024, height: 768 });
+    window.history.replaceState(null, "", "/");
+    net.restore();
+    restoreEvents();
+  }
+});
+
 test("More Views holds Artifacts and Background Tasks; steps, search and side chats are not views of their own", async () => {
   const { opened } = views();
   fireEvent.click(screen.getByRole("button", { name: words.more }));
@@ -883,6 +998,11 @@ test("Details separates the latest subagent window from rolled-up usage and indi
     assert.match(info.textContent ?? "", /12 of 60 tokens/);
     assert.match(info.textContent ?? "", /Session usage \(partial\)Model calls7/);
     assert.match(info.textContent ?? "", /@editor · 1 call/);
+    // An agent's calls open under the console's chevron; the browser's triangle is hidden (DES-096).
+    const agent = info.querySelector<HTMLElement>('summary[data-agent-usage="editor"]');
+    assert.ok(agent?.querySelector("svg[aria-hidden]"), "the disclosure draws the chevron");
+    assert.match(agent?.className ?? "", /(^| )list-none( |$)/);
+    assert.match(agent?.className ?? "", /\[&::-webkit-details-marker\]:hidden/);
     assert.match(info.textContent ?? "", /mcp__notes__read/);
     assert.doesNotMatch(info.textContent ?? "", /compaction|gpt-4o|private/i);
   } finally {

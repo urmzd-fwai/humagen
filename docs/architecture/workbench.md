@@ -103,10 +103,15 @@ title and one action, no paragraph of explanation.
 | `ask(text)` | Puts words in the composer for the reader to send. Absent when they may not post. |
 | `expanded` | The pane fills the page. |
 
-Details is narrow. Any other tab gets the wide pane (44rem, at most 42% of
-the window) and the header's Expand control fills the page. The pane is not
-resized by dragging. Under 1024px it is the Inspector's sheet with the same
-tabs; a `fill` tab gets the sheet's full height.
+Docked, every tab, Details included, has the pane's one width, which the
+Workspace pane shares, so switching tabs moves nothing. The conversation takes
+three fifths of the room the sidebar leaves, at least 36rem so the session's
+header does not fold and, past 40rem, no more until the pane has 44rem; the
+pane takes the rest, from 20rem to 44rem (`--session-pane` in `styles.css`).
+The header's Expand control fills the page. The pane is not resized by
+dragging. Under 1024px it is the Inspector's sheet with the same tabs, 24rem
+for Details and 44rem for any other tab; a `fill` tab gets the sheet's full
+height.
 
 ### A card in the thread opens a tab
 

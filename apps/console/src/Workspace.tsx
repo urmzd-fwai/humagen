@@ -42,6 +42,7 @@ import type { ConversationView } from "./route.ts";
 import { SaveAsArtifact } from "./SaveAsArtifact.tsx";
 import { Scratchpads, usePadDrafts } from "./Scratchpads.tsx";
 import { DetailsNavigation } from "./SessionDetails.tsx";
+import { StripEdges, stripFrame } from "./StripEdges.tsx";
 import {
   AgentMark,
   ago,
@@ -50,6 +51,7 @@ import {
   Popover,
   SkeletonRows,
   tabItem,
+  tabRule,
   tabStrip,
   useStrip,
 } from "./ui.tsx";
@@ -644,25 +646,38 @@ function WorkspaceStrip({
   onPick: (kind: PaneKind) => void;
 }) {
   const stripRef = useStrip<HTMLDivElement>(section);
+  // The pane's container queries (styles.css) drop the marks, then some padding,
+  // so all five fit beside the conversation; a strip still too narrow shows its edges.
   return (
-    <div role="tablist" aria-label={pane.tabs} ref={stripRef} className={tabStrip}>
-      {PICKS.map((kind) => {
-        const on = section === kind;
-        return (
-          <button
-            key={kind}
-            type="button"
-            role="tab"
-            aria-selected={on}
-            onKeyDown={moveChoice}
-            onClick={() => onPick(kind)}
-            className={tabItem}
-          >
-            {icons[kind]}
-            {pane.kind[kind]}
-          </button>
-        );
-      })}
+    <div className={stripFrame} data-testid="workspace-tabs">
+      <span aria-hidden className={tabRule} />
+      <div
+        role="tablist"
+        aria-label={pane.tabs}
+        ref={stripRef}
+        className={`${tabStrip} humagen-workspace-strip`}
+      >
+        {PICKS.map((kind) => {
+          const on = section === kind;
+          return (
+            <button
+              key={kind}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onKeyDown={moveChoice}
+              onClick={() => onPick(kind)}
+              className={tabItem}
+            >
+              <span className="inline-flex" aria-hidden>
+                {icons[kind]}
+              </span>
+              {pane.kind[kind]}
+            </button>
+          );
+        })}
+      </div>
+      <StripEdges strip={stripRef} />
     </div>
   );
 }

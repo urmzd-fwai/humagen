@@ -72,6 +72,15 @@ const icon: Record<SessionView, Icon> = {
 export const PRIMARY_VIEWS = ["files", "changes", "terminal", "browser"] as const;
 /** The views in the More Views menu. On a phone the primary ones join them there. */
 export const SECONDARY_VIEWS = ["artifacts", "background"] as const;
+/** The views that are tabs of the workbench, which a folded header's Details stands for. */
+const WORKBENCH_VIEWS: readonly SessionView[] = ["details", "changes", "terminal", "browser"];
+
+/**
+ * The header's width, inside its padding, under which it folds to Details and
+ * More Views. A docked session pane leaves the conversation room for it
+ * (`--conversation-floor` in styles.css).
+ */
+export const HEADER_FOLD_PX = 520;
 
 const focus =
   "rounded-aui text-aui-muted hover:bg-aui-hover hover:text-aui-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aui-accent aria-pressed:bg-aui-hover aria-pressed:text-aui-fg";
@@ -81,7 +90,9 @@ const headerIcon = `inline-flex size-9 shrink-0 pointer-coarse:size-11 items-cen
  * The header's view controls, in a fixed order: Details, then Files,
  * Changes, Terminal and Browser, then More Views with the rest. Each is pressed
  * while its view is open, and pressing it again closes the pane. In a narrow header
- * only Details and More Views show, and the menu holds every view.
+ * only Details and More Views show, and the menu holds every view; there Details
+ * stands for the whole workbench, so it is pressed while any of its tabs is open
+ * (the pane's own strip shows which) and pressing it closes the pane.
  */
 export function SessionViews({
   active,
@@ -112,8 +123,17 @@ export function SessionViews({
     const header = group.current?.closest(".humagen-conversation-header");
     if (!header) return;
     const update = (width: number) =>
-      setCompact((width > 0 && width < 520) || window.innerWidth < 768);
-    const onResize = () => update(header.clientWidth);
+      setCompact((width > 0 && width < HEADER_FOLD_PX) || window.innerWidth < 768);
+    // The width inside the padding, as the observer reports it, so a resize
+    // that leaves the header's width alone does not fold it the other way.
+    const onResize = () => {
+      const style = getComputedStyle(header);
+      update(
+        header.clientWidth -
+          (parseFloat(style.paddingLeft) || 0) -
+          (parseFloat(style.paddingRight) || 0),
+      );
+    };
     onResize();
     const observer = new ResizeObserver(([entry]) => {
       if (entry) update(entry.contentRect.width);
@@ -132,11 +152,14 @@ export function SessionViews({
     const t = setTimeout(() => setSaid(undefined), 6000);
     return () => clearTimeout(t);
   }, [said]);
+  // Folded, the strip in the pane switches tabs and Details stands for them all.
+  const detailsOn = compact ? !!active && WORKBENCH_VIEWS.includes(active) : active === "details";
   const toggle = (v: SessionView) => {
     const off = disabled[v];
     if (off) return setSaid(off);
     setSaid(undefined);
-    return active === v ? onClose() : onOpen(v);
+    const on = v === "details" ? detailsOn : active === v;
+    return on ? onClose() : onOpen(v);
   };
   const viewRows = (close: () => void) => (
     <>
@@ -219,7 +242,7 @@ export function SessionViews({
         className={`${headerIcon} gap-0.5 ${progress?.working ? "text-aui-accent" : ""}`}
         aria-label={defaultCopy.details.open(progress?.open ?? 0)}
         title={defaultCopy.details.open(progress?.open ?? 0)}
-        aria-pressed={active === "details"}
+        aria-pressed={detailsOn}
         onClick={() => toggle("details")}
       >
         <ListChecksIcon size={18} />

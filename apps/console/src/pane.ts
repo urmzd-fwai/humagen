@@ -126,9 +126,16 @@ function paneView(view: ConversationView, keys: string[], active: string): Conve
   return out;
 }
 
-/** Opens the pane on one tab, or adds the tab to the open pane. */
+/**
+ * Opens the pane on one tab, or adds the tab to the open pane. A pane that
+ * fills the page keeps filling it: a file opened from expanded Details opens
+ * the Workspace expanded.
+ */
 export function openPane(view: ConversationView, tab: PaneTab): ConversationView {
-  if (view.panel !== "workspace")
-    return { panel: "workspace", tabs: [tabKey(tab)], active: tabKey(tab) };
+  if (view.panel !== "workspace") {
+    const next: ConversationView = { panel: "workspace", tabs: [tabKey(tab)], active: tabKey(tab) };
+    if (view.panel && view.expanded) next.expanded = true;
+    return next;
+  }
   return openTab(view, tab);
 }

@@ -632,14 +632,25 @@ export function ContextSection({
             <div>
               <p className="font-medium">Each agent’s own calls</p>
               {report.agents.map((a) => (
-                <details key={a.agent}>
-                  <summary className="cursor-pointer py-1.5">
-                    @{a.agent} ·{" "}
-                    {a.usage.model_calls === 1
-                      ? "1 call"
-                      : a.usage.model_calls != null
-                        ? count(a.usage.model_calls) + " calls"
-                        : words.contextNone}
+                <details key={a.agent} className="group/agent">
+                  {/* The console's chevron, not the browser's triangle (DES-096). */}
+                  <summary
+                    data-agent-usage={a.agent}
+                    className="-mx-1 flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-aui px-1 hover:bg-aui-hover focus-visible:outline-2 focus-visible:outline-aui-accent pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden"
+                  >
+                    <ChevronRightIcon
+                      size={14}
+                      aria-hidden
+                      className="shrink-0 text-aui-muted group-open/agent:rotate-90"
+                    />
+                    <span className="min-w-0">
+                      @{a.agent} ·{" "}
+                      {a.usage.model_calls === 1
+                        ? "1 call"
+                        : a.usage.model_calls != null
+                          ? count(a.usage.model_calls) + " calls"
+                          : words.contextNone}
+                    </span>
                   </summary>
                   {models.has(a.agent) && (
                     <p className="text-aui-xs">
@@ -941,7 +952,11 @@ export function MemorySection({ thread }: { thread: string | undefined }) {
     if (!note) return;
     if (await change(() => sessionMemory.keep(thread, { text: note }))) setText("");
   };
-  const notes = memory?.notes ?? [];
+  // Proposals wait on a decision, so they come first, where Show More cannot
+  // hide them; each group keeps the order the server gave.
+  const notes = [...(memory?.notes ?? [])].sort(
+    (a, b) => Number(b.status === "pending") - Number(a.status === "pending"),
+  );
   const kept = notes.filter((n) => n.status === "approved").length;
   return (
     <Section label={words.memory} testId="memory">
