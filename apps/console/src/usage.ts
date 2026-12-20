@@ -8,6 +8,14 @@
 import type { Cost, RunUsage, Usage } from "./adapter.ts";
 import type { Fill } from "./SessionGauge.tsx";
 
+/** Editable starting values for Setup and Limits, in micro-USD. */
+export const SPEND_DRAFT = {
+  spend_limit: 50_000_000,
+  max_grant: 5_000_000,
+  period: "month",
+  action: "approve",
+} as const;
+
 /**
  * Micro-units of a currency, written in it. Small amounts keep enough digits
  * to be seen. A code Intl does not know, which a deployment's own rate card

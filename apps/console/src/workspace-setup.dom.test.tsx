@@ -347,11 +347,68 @@ test("Set up: the spend limit starts at $50 a month, asks for approval when reac
   fireEvent.click(screen.getByRole("button", { name: words.spend.save }));
   await waitFor(() => assert.equal(shown().dataset.done, "true"));
   const saved = net.seen.find((r) => r.method === "PUT")?.body as Record<string, unknown>;
+  assert.equal(saved.max_grant, 5_000_000);
   assert.deepEqual(
     { spend: saved.spend_limit, period: saved.period, action: saved.action, scope: saved.scope },
     { spend: 50_000_000, period: "month", action: "approve", scope: { kind: "tenant" } },
   );
 });
+
+test("Set up: a positive dollar cap is required and a custom cap is saved in micro-USD", async () => {
+  net = newWorkspace({
+    "PUT /api/v1/policies": (body) => ({ ...(body as object), version: 1, updated_at: at }),
+  });
+  render(<WorkspaceSetup me={admin} step="spend" />);
+  const cap = (await screen.findByLabelText(
+    defaultCopy.limitApproval.maxGrant,
+  )) as HTMLInputElement;
+  assert.equal(cap.value, "5");
+  const save = screen.getByRole("button", { name: words.spend.save }) as HTMLButtonElement;
+  for (const value of ["", "0", "-1", "1e999"]) {
+    fireEvent.change(cap, { target: { value } });
+    assert.equal(save.disabled, true);
+  }
+  assert.ok(!net.seen.some((r) => r.method === "PUT"));
+  fireEvent.change(cap, { target: { value: "2.75" } });
+  fireEvent.click(save);
+  await waitFor(() => assert.equal(shown().dataset.done, "true"));
+  const saved = net.seen.find((r) => r.method === "PUT")?.body as Record<string, unknown>;
+  assert.equal(saved.max_grant, 2_750_000);
+});
+
+for (const action of ["block", "approve"]) {
+  test(`Set up: editing spend preserves an existing ${action} policy`, async () => {
+    const policy = {
+      scope: { kind: "tenant" },
+      period: "day",
+      action,
+      spend_limit: 20_000_000,
+      max_tokens: 10000,
+      version: 2,
+      updated_at: at,
+      ...(action === "approve" ? { max_grant: 750_000, max_grant_tokens: 1000 } : {}),
+    };
+    net = newWorkspace({
+      "GET /api/v1/policies": () => ({ policies: [policy] }),
+      "PUT /api/v1/policies": (body) => ({ ...(body as object), version: 3, updated_at: at }),
+    });
+    render(<WorkspaceSetup me={admin} step="spend" />);
+    const spend = await screen.findByLabelText(words.spend.amount("day"));
+    const cap = screen.queryByLabelText(
+      defaultCopy.limitApproval.maxGrant,
+    ) as HTMLInputElement | null;
+    assert.equal(cap?.value, action === "approve" ? "0.75" : undefined);
+    fireEvent.change(spend, { target: { value: "25" } });
+    fireEvent.click(screen.getByRole("button", { name: words.spend.save }));
+    await waitFor(() => assert.ok(net?.seen.some((r) => r.method === "PUT")));
+    const saved = net.seen.find((r) => r.method === "PUT")?.body as Record<string, unknown>;
+    assert.equal(saved.spend_limit, 25_000_000);
+    assert.equal(saved.action, action);
+    assert.equal(saved.max_grant, policy.max_grant);
+    assert.equal(saved.max_grant_tokens, policy.max_grant_tokens);
+    assert.equal(saved.max_tokens, policy.max_tokens);
+  });
+}
 
 test("Set up: integrations are listed by category, and Slack's numbered form opens only when chosen", async () => {
   let clients: unknown[] = [];
@@ -485,9 +542,17 @@ test("Limits from Set up: $50 a month, asking for approval when reached, saved o
     "approve",
   );
   assert.ok(!net.seen.some((r) => r.method === "PUT"), "nothing is saved before Save");
-  fireEvent.click(screen.getByRole("button", { name: "Save Limits" }));
+  const cap = screen.getByLabelText(defaultCopy.limitApproval.maxGrant) as HTMLInputElement;
+  const save = screen.getByRole("button", { name: "Save Limits" }) as HTMLButtonElement;
+  assert.equal(cap.value, "5");
+  fireEvent.change(cap, { target: { value: "" } });
+  assert.equal(save.disabled, true);
+  assert.ok(screen.getByText(defaultCopy.limitApproval.grantHint));
+  fireEvent.change(cap, { target: { value: "5" } });
+  fireEvent.click(save);
   await waitFor(() => assert.ok(net?.seen.some((r) => r.method === "PUT")));
   const saved = net.seen.find((r) => r.method === "PUT")?.body as Record<string, unknown>;
+  assert.equal(saved.max_grant, 5_000_000);
   assert.deepEqual(
     { spend: saved.spend_limit, period: saved.period, action: saved.action, scope: saved.scope },
     { spend: 50_000_000, period: "month", action: "approve", scope: { kind: "tenant" } },
