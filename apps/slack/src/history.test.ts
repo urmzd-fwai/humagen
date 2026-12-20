@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { CodeChannels } from "./codechannel-open.ts";
+import { withBlockFallback } from "./fallback.ts";
 import {
   BOT,
   CHANNEL,
@@ -24,6 +26,7 @@ import {
   withHistory,
 } from "./history.ts";
 import { words } from "./host.ts";
+import { journaled, memoryJournal } from "./journal.ts";
 import { SlackError, slackClient } from "./slack.ts";
 
 const ROOT = "1700000000.000100";
@@ -419,9 +422,31 @@ test("rate-limited context never retries or delays the question", async () => {
       });
     }) as unknown as typeof fetch,
   });
-  assert.equal(await readChannelBackground(slack, CHANNEL), "");
+  const wrapped = withBlockFallback(journaled(slack, memoryJournal()));
+  assert.equal(await readChannelBackground(wrapped, CHANNEL), "");
   assert.equal(calls.length, 1);
   assert.equal(String(calls[0]?.body), `channel=${CHANNEL}`);
+  assert.ok(calls[0]?.signal);
+});
+
+test("code channel lookup does not retry rate-limited metadata through production wrappers", async () => {
+  const calls: RequestInit[] = [];
+  const slack = slackClient("test", {
+    fetch: (async (_url: string, init: RequestInit) => {
+      calls.push(init);
+      return new Response(JSON.stringify({ ok: false, error: "ratelimited" }), {
+        status: 429,
+        headers: { "retry-after": "0" },
+      });
+    }) as unknown as typeof fetch,
+  });
+  const code = new CodeChannels(withBlockFallback(journaled(slack, memoryJournal())), {
+    team: TEAM,
+    botUser: BOT,
+    subject: SUBJECT,
+  });
+  assert.deepEqual(await code.place(CHANNEL), { code: false });
+  assert.equal(calls.length, 1);
   assert.ok(calls[0]?.signal);
 });
 

@@ -2576,7 +2576,20 @@ export interface ThreadMessage {
   who_answers?: ThreadMessageWhoAnswers;
   /** `named`: it tagged no agent where only a named agent answers, so nothing answered it. */
   unanswered: "named";
+  from_session?: ThreadFromSession;
   at: string;
+}
+
+/** The message was sent by an agent from another session with the `message_session` tool, for the person in `by`, who may post here. It starts a run as any message does, and the agent that answers it is told who sent it and how to answer back. It names the other session by its ID alone, never its project or title: the ID opens that session for a reader who may read it, and reads as not found for anyone else. */
+export interface ThreadFromSession {
+  /** The session it was sent from. */
+  session: string;
+  /** The agent that sent it. */
+  agent: string;
+  /** The run of that agent that sent it. */
+  run: string;
+  /** Its place in the exchange between agents since a person last posted in it, from 1. An exchange carries at most 4. */
+  hops: number;
 }
 
 /** The message records a session handed from one agent to another by its author (POST /api/v1/sessions/{id}/handoff). It started no run. Its text says the same, for the agents that read the conversation. */

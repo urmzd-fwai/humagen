@@ -627,6 +627,15 @@ function MessageView({
   const notes = (
     <>
       {origin && <span>{origin === "slack" ? words.fromSlack : words.fromGitHub}</span>}
+      {m.from_session && (
+        <a
+          data-from-session=""
+          href={href({ page: "conversation", id: m.from_session.session })}
+          className="underline-offset-2 hover:underline"
+        >
+          {words.fromSession(m.from_session.agent)}
+        </a>
+      )}
       {m.answers && <span>{words.answered}</span>}
       {followup && <span data-followup={m.followup?.outcome}>{followup}</span>}
       {unanswered && <span data-unanswered="">{unanswered}</span>}
@@ -686,7 +695,7 @@ function MessageView({
             {notes}
           </p>
         ) : (
-          (followup || unanswered) && (
+          (followup || unanswered || m.from_session) && (
             <p className="flex flex-wrap items-baseline gap-x-2 text-aui-xs text-aui-muted">
               {notes}
             </p>

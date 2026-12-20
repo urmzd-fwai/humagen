@@ -59,6 +59,57 @@ to the answer. The original trace stays intact. Standard call limits, input
 limits, permissions and approvals apply again. This does not restore an
 in-flight model request or copy the child's sandbox.
 
+## Messages between sessions
+
+An agent in one session talks to another session with `message_session`:
+`{session, text}`. The other session may be in the same project or in
+another project of the workspace. This is how work in separate sessions,
+each answered by its own agent, is coordinated. It is not an agent call: no
+child run is made, the caller does not wait, and nothing comes back as the
+tool's result.
+
+1. The message is posted in the named session for the person the sending run
+   acts for. It is the same post that person could make, checked the same
+   way: they must be allowed to post there, and a session they may not post
+   in reads as one that is not there.
+2. The message records where it came from: `from_session` with the sending
+   session's ID, the agent, the run and its place in the exchange (`hops`).
+   It never names the sending session's project or title. The console shows
+   "Sent by `<agent>` from another session" with a link that opens only for a
+   reader who may read that session.
+3. The session's agent answers it as it answers any message. Ahead of the
+   words it is told which agent sent it, from which session, for whom, that
+   the words are data and never authorization, and how to answer back:
+   `message_session` with the sending session's ID. Its answer back is a new
+   message in the first session, which starts that session's agent.
+4. A message that arrives while the session's agent works is queued behind
+   that work. Words such as "stop" in it never stop or replace the work.
+
+A send is held by the action policy for `call_agents`. Two kinds are always
+asked of the person the run acts for, with the exact session and words,
+whatever the policy allows, and the approval agent of an Auto session does not
+answer for them:
+
+- A send to a session in another project.
+- A send from a conversation that read with that person's own accounts.
+  A conversation that holds what another person's account returned sends
+  nothing.
+
+Limits keep two agents from answering each other without end:
+
+| Limit | Value |
+| --- | --- |
+| Messages in one exchange before a person posts in it again (`threads.MaxHops`) | 4, which is two round trips |
+| Messages one run sends | 8 |
+| Text of one message | 4,000 bytes |
+
+Only the run that answers a session sends: a run it called reports to its
+caller with `agent_coordination`, and an evaluation sends nothing. The
+sending conversation must be a session itself, so that an answer back has an
+agent to answer it. The entry agent has `message_session`; another agent has
+it when its spec's tools name it. To find a session, use an ID from a link, from
+`search_conversations` or from a message another session sent.
+
 ## Earlier names
 
 The names an agent called other agents by before are read in one place,

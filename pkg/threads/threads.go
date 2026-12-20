@@ -590,8 +590,37 @@ type Message struct {
 	WhoAnswers *WhoAnswersChange `json:"who_answers,omitempty"`
 	// Unanswered is RuleNamed on a message that tagged no agent where only a
 	// named agent answers, so nothing answered it.
-	Unanswered Rule      `json:"unanswered,omitempty"`
-	At         time.Time `json:"at"`
+	Unanswered Rule `json:"unanswered,omitempty"`
+	// FromSession is set on a message an agent sent here from another
+	// session (message_session), as the person its run acts for. By is still
+	// that person.
+	FromSession *FromSession `json:"from_session,omitempty"`
+	At          time.Time    `json:"at"`
+}
+
+// MaxHops bounds an exchange between agents in different sessions: the
+// messages they may send each other (FromSession.Hops) before a person
+// posts in it again. Four is two round trips.
+const MaxHops = 4
+
+// FromSession is the session, agent and run a message came from, when an
+// agent sent it from another session. It never names that session's
+// project or title, which a reader of this session may not see: the
+// session's ID opens it for a reader who may read it, and nobody else.
+type FromSession struct {
+	Session string `json:"session"`
+	Agent   string `json:"agent"`
+	Run     string `json:"run"`
+	// Hops counts the messages agents have sent each other in this
+	// exchange since a person last posted in it, this one included: 1 for
+	// the first, at most MaxHops.
+	Hops int `json:"hops"`
+}
+
+// FromSessionLabel is how a transcript names a message an agent sent from
+// another session, after the person it was sent for.
+func FromSessionLabel(f FromSession) string {
+	return " via " + agentLabel(f.Agent) + " from session " + flat(f.Session)
 }
 
 // WhoAnswersChange is who answered a conversation's untagged messages before
@@ -672,6 +701,10 @@ func (m Message) clone() Message {
 	if m.WhoAnswers != nil {
 		w := *m.WhoAnswers
 		m.WhoAnswers = &w
+	}
+	if m.FromSession != nil {
+		f := *m.FromSession
+		m.FromSession = &f
 	}
 	return m
 }
@@ -898,6 +931,11 @@ func (m Message) validate() error {
 		return fmt.Errorf("%w: a message goes unanswered only where an agent must be named", ErrInvalid)
 	case m.Handoff != nil && (!validAgentName(m.Handoff.From) || !validAgentName(m.Handoff.To) || m.Handoff.From == m.Handoff.To || m.Text != HandoffText(m.Handoff.From, m.Handoff.To)):
 		return fmt.Errorf("%w: a session is handed from one agent to another", ErrInvalid)
+	case m.FromSession != nil && (m.Answers != nil || m.Command != nil || m.Handoff != nil || m.WhoAnswers != nil):
+		return fmt.Errorf("%w: a message from another session is an agent's request and nothing else", ErrInvalid)
+	case m.FromSession != nil && (strings.TrimSpace(m.FromSession.Session) == "" || chars(m.FromSession.Session) > MaxName || !oneLine(m.FromSession.Session) ||
+		!validAgentName(m.FromSession.Agent) || !validRun.MatchString(m.FromSession.Run) || m.FromSession.Hops < 1 || m.FromSession.Hops > MaxHops):
+		return fmt.Errorf("%w: a message from another session names its session, agent and run, and is one of at most %d in its exchange", ErrInvalid, MaxHops)
 	}
 	if m.Followup != nil {
 		if err := m.Followup.validate(); err != nil {
