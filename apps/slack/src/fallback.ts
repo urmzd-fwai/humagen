@@ -20,9 +20,13 @@ export function withBlockFallback(
 ): SlackApi {
   return {
     respond: (url, body) => slack.respond(url, body),
-    async call<T>(method: string, args: Record<string, unknown> = {}): Promise<T> {
+    async call<T>(
+      method: string,
+      args: Record<string, unknown> = {},
+      signal?: AbortSignal,
+    ): Promise<T> {
       try {
-        return await slack.call<T>(method, args);
+        return await slack.call<T>(method, args, signal);
       } catch (e) {
         const { blocks, ...rest } = args;
         const sections = Array.isArray(blocks) && invalid(e) ? fallbackOf(blocks) : undefined;
@@ -30,14 +34,14 @@ export function withBlockFallback(
         log(`${method}: Slack refused its native blocks (${(e as SlackError).code})`);
         if (sections) {
           try {
-            return await slack.call<T>(method, { ...rest, blocks: sections });
+            return await slack.call<T>(method, { ...rest, blocks: sections }, signal);
           } catch (again) {
             if (!invalid(again)) throw again;
             log(`${method}: Slack refused the sections too (${(again as SlackError).code})`);
           }
         }
         log(`${method}: sending the text alone`);
-        return slack.call<T>(method, rest);
+        return slack.call<T>(method, rest, signal);
       }
     },
   };

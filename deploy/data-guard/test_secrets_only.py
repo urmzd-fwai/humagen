@@ -57,6 +57,23 @@ class SecretsOnlyTests(unittest.TestCase):
         ]})
         self.assertGreaterEqual(secrets(document), 2)
 
+    def test_exact_credentials_split_across_fields_are_found(self):
+        for secret in (GITHUB, AWS, KEY):
+            for split in (2, len(secret) // 2):
+                fragments = secret[:split], secret[split:]
+                for document in (
+                    anthropic(*[{"type": "text", "text": f} for f in fragments]),
+                    json.dumps({"messages": [{"content": list(fragments)}]}),
+                    json.dumps({"arguments": json.dumps({"first": fragments[0], "second": fragments[1]})}),
+                ):
+                    with self.subTest(split=split):
+                        self.assertGreater(secrets(document), 0)
+        # The preceding content has no space: it must not hide a credential
+        # whose first character starts a new text block.
+        self.assertGreater(secrets(anthropic({"type": "text", "text": "previous"},
+                                              {"type": "text", "text": GITHUB[:4]},
+                                              {"type": "text", "text": GITHUB[4:]})), 0)
+
     def test_a_base64_private_key_is_found(self):
         # As a Kubernetes Secret or a Helm values file holds a TLS key.
         pem = base64.b64encode((KEY + "\nb3BlbnNzaC1rZXktdjEAAAAA\n").encode()).decode()
