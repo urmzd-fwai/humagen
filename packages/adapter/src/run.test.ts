@@ -522,6 +522,8 @@ test("a call to another agent learns which run it started", () => {
   if (named?.type === "task.upserted") {
     assert.equal(named.task.id, "t1");
     assert.equal(named.task.subagent?.runId, "run-9");
+    // As the platform started it: this run ends with its caller.
+    assert.equal(named.task.subagent?.lifecycle, "attached");
     assert.equal(named.task.status, "in_progress");
   }
   // The run is still known when the answer comes back.
@@ -542,7 +544,8 @@ test("work handed on without waiting is drawn as the agent it went to", () => {
     const [named] = to(ev("run.action.taken.v1", { name, data: { run: "run-4", agent: "worker", tool_call_id: "t1", lifecycle: "delegated" } }));
     if (named?.type === "task.upserted") {
       assert.equal(named.task.title, "worker");
-      assert.deepEqual(named.task.subagent, { name: "worker", runId: "run-4", summary: "Background work. Open Activity.", hue: undefined });
+      // Delegated, as the platform said: its run works on whatever becomes of its caller.
+      assert.deepEqual(named.task.subagent, { name: "worker", runId: "run-4", lifecycle: "delegated", summary: "Background work. Open Activity.", hue: undefined });
     } else {
       assert.fail("no task for the run that was started");
     }

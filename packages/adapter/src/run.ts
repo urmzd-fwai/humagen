@@ -345,6 +345,8 @@ export function adapter(
           subagent: {
             name: to,
             runId: run?.run,
+            // Whether that run ends with its caller, as the platform said it started it.
+            ...(run?.lifecycle === "attached" || run?.lifecycle === "delegated" ? { lifecycle: run.lifecycle } : {}),
             summary: all.status === "error" ? "Helper failed. Open Activity for details."
               : run?.lifecycle === "delegated" ? "Background work. Open Activity."
               : all.status === "complete" ? "Result returned to caller" : undefined,

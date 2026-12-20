@@ -7,6 +7,7 @@ import { GitHubRefKindsContext, githubRefKinds, NowContext, WebSurface } from "@
 import {
   AgentMessage,
   AgentNameContext,
+  CallThreadContext,
   ConnectLinkContext,
   type RetryCall,
   RetryCallContext,
@@ -15,6 +16,7 @@ import {
 } from "@humagen/web";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { RunSteps } from "./RunSteps.tsx";
 import {
   connectTurn,
   failedTurn,
@@ -27,6 +29,7 @@ import {
 afterEach(() => cleanup());
 
 const line = defaultCopy.conversation.toolLine;
+const steps = defaultCopy.runSteps;
 const call = defaultCopy.conversation.callFailure;
 
 function show(node: ReactNode, onAction: (a: UiAction) => void = () => {}) {
@@ -241,6 +244,486 @@ test("a try a later one replaced keeps its words and steps behind Show Details, 
       defaultCopy.turnCallout.trySteps(`File write ${state.error}, File read ${state.unfinished}`),
     ].join("\n"),
   );
+});
+
+test("between tries the answer keeps the failed try's words and steps where they were, quiet and named as that try's, until the next try speaks", () => {
+  const words = defaultCopy.turnCallout;
+  const failedTry = {
+    attempt: 1,
+    error: "too many consecutive failed tool turns: 2 turns",
+    text: "I'll draft the plan in the scratchpad first.",
+    tasks: [{ id: "write", title: "File write", status: "error" as const, at: 45 }],
+  };
+  // Try 2 has begun and said nothing yet.
+  const between: Turn = {
+    ...emptyTurn("r-held", { name: "helper" }),
+    status: "working",
+    triesAllowed: 5,
+    tries: [failedTry],
+    tryMark: { text: 0, reasoning: 0, thoughts: 0, tasks: 0 },
+  };
+  const view = show(<AgentMessage turn={between} disclaimer={false} />);
+  const held = screen.getByRole("region", { name: words.heldTryLabel(1) });
+  assert.match(held.textContent ?? "", /scratchpad first\./);
+  assert.ok(held.querySelector("[data-tool], [data-aui-step], li, button"), "its steps too");
+  // Quiet and still: in the muted colour, which keeps its contrast, rather
+  // than faded, and with nothing that moves.
+  assert.match(held.className, /text-aui-muted/);
+  assert.doesNotMatch(held.className, /opacity-|animate|transition/);
+  const callout = document.querySelector<HTMLElement>('[data-aui="status-callout"]') as HTMLElement;
+  assert.equal(callout.querySelector("[data-callout-lead]")?.textContent, words.retrying(2, 5));
+  assert.match(
+    callout.querySelector("[data-callout-facts]")?.textContent ?? "",
+    new RegExp(words.heldTry(1)),
+  );
+  // The held words come before the retry line, where the try said them.
+  assert.ok(held.compareDocumentPosition(callout) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  // Try 2 speaks: the answer is its own, and nothing is held or said to be.
+  view.rerender(
+    <WebSurface onAction={() => {}}>
+      <AgentMessage turn={{ ...between, text: "Drafting again." }} disclaimer={false} />
+    </WebSurface>,
+  );
+  assert.equal(document.querySelector("[data-try-held]"), null);
+  assert.ok(screen.getByText("Drafting again."));
+  assert.doesNotMatch(document.body.textContent ?? "", /scratchpad first|Above is what/);
+});
+
+test("a held try's steps it left unfinished are drawn still, say they have no result, and have no Stop", () => {
+  const words = defaultCopy.turnCallout;
+  const started = new Date(Date.now() - 5000).toISOString();
+  // Try 1 failed while a file list and a call to another agent were under
+  // way; the adapter leaves them as they stood.
+  const failedTry = {
+    attempt: 1,
+    error: "sandbox: no runtime",
+    text: "Reading the plan.",
+    tasks: [
+      { id: "read", title: "File read", tool: "read_file", status: "complete" as const, at: 17 },
+      {
+        id: "write",
+        title: "File write",
+        tool: "write_file",
+        status: "in_progress" as const,
+        input: JSON.stringify({ path: "plan.md", content: "one\ntwo\n" }),
+        startedAt: started,
+        at: 17,
+      },
+      {
+        id: "list",
+        title: "File list",
+        tool: "list_files",
+        status: "in_progress" as const,
+        startedAt: started,
+        at: 17,
+      },
+      {
+        id: "ask",
+        title: "Check the budget",
+        status: "in_progress" as const,
+        startedAt: started,
+        subagent: { name: "scout", runId: "r-child" },
+        at: 17,
+      },
+    ],
+  };
+  const between: Turn = {
+    ...emptyTurn("r-held-open", { name: "helper" }),
+    status: "working",
+    triesAllowed: 5,
+    tries: [failedTry],
+    tryMark: { text: 0, reasoning: 0, thoughts: 0, tasks: 0 },
+  };
+  // A host that gives every step in flight a Stop.
+  const stops = {
+    of: ({ task }: { task?: { status: string } }) =>
+      task?.status === "in_progress" ? { what: "helper", onStop: () => {} } : null,
+    words: {
+      stop: "Stop",
+      stopping: "Stopping",
+      stopped: "Stopped",
+      stopLabel: (what: string) => `Stop ${what}`,
+      stoppingLabel: (what: string) => `Stopping ${what}`,
+      stoppedLabel: (what: string) => `Stopped ${what}`,
+    },
+  };
+  show(<AgentMessage turn={between} disclaimer={false} itemStops={stops} />);
+  assert.ok(screen.getByRole("region", { name: words.heldTryLabel(1) }));
+  // Its words, and the steps and calls after them, are all drawn held.
+  const parts = [...document.querySelectorAll<HTMLElement>("[data-try-held]")];
+  const inHeld = (selector: string) => parts.flatMap((p) => [...p.querySelectorAll(selector)]);
+  const heldText = parts.map((p) => p.textContent).join(" ");
+  assert.match(heldText, /Reading the plan\./);
+  // That try has ended: nothing in it moves, counts its time or says it runs.
+  const still = () => {
+    assert.deepEqual(inHeld('[data-testid="working-mark"], [data-testid="elapsed"]'), []);
+    assert.deepEqual(inHeld(".aui-shimmer, .aui-verb-in, [class*='animate-']"), []);
+  };
+  still();
+  assert.doesNotMatch(heldText, /Running|Working/);
+  // A write it left unfinished may not have been made: no file is said written.
+  assert.doesNotMatch(heldText, /wrote|created|updated|\+\d/i);
+  assert.deepEqual(
+    inHeld("button").filter((b) => /^Stop/.test(b.getAttribute("aria-label") ?? "")),
+    [],
+  );
+  // The call says it has no result, as Show Details says of the step.
+  const [ask] = inHeld('[data-aui="agent-call"]') as HTMLElement[];
+  assert.ok(ask && within(ask).getByText(line.noResult));
+  // Open, the file list is an ordinary row that says it has no result.
+  const [group] = inHeld('[data-testid="step-group"]') as HTMLElement[];
+  // Its line counts the calls left unfinished beside what it names as done.
+  assert.equal(
+    within(group as HTMLElement).getByTestId("unfinished-count").textContent,
+    `|${line.unfinishedCount(2)}`,
+  );
+  fireEvent.click((group as HTMLElement).querySelector("button[aria-expanded]") as HTMLElement);
+  const row = within(group as HTMLElement)
+    .getAllByTestId("tool-row")
+    .find((r) => r.textContent?.includes("File list")) as HTMLElement;
+  assert.ok(within(row).getByText(line.unfinished));
+  still();
+});
+
+test("a turn that ended with calls under way draws them still, with no result, no Stop and no file changed", () => {
+  const started = new Date(Date.now() - 5000).toISOString();
+  // The run's last try failed for good, or the run was stopped, while a
+  // write, a file list and a call to another agent were under way: the
+  // adapter leaves them as they stood. A write that finished before is kept.
+  const tasks: Turn["tasks"] = [
+    {
+      id: "notes",
+      title: "File write",
+      tool: "write_file",
+      status: "complete",
+      input: JSON.stringify({ path: "notes.md", content: "a\n" }),
+      at: 22,
+    },
+    {
+      id: "write",
+      title: "File write",
+      tool: "write_file",
+      status: "in_progress",
+      input: JSON.stringify({ path: "plan.md", content: "one\ntwo\nthree\nfour\n" }),
+      startedAt: started,
+      at: 22,
+    },
+    {
+      id: "list",
+      title: "File list",
+      tool: "list_files",
+      status: "in_progress",
+      startedAt: started,
+      at: 22,
+    },
+    {
+      id: "ask",
+      title: "Check the budget",
+      status: "in_progress",
+      startedAt: started,
+      subagent: { name: "scout", runId: "r-child" },
+      at: 22,
+    },
+  ];
+  // A host that gives every step and call in flight a Stop.
+  const stops = {
+    of: ({ task }: { task?: { status: string } }) =>
+      task?.status === "in_progress" ? { what: "helper", onStop: () => {} } : null,
+    words: {
+      stop: "Stop",
+      stopping: "Stopping",
+      stopped: "Stopped",
+      stopLabel: (what: string) => `Stop ${what}`,
+      stoppingLabel: (what: string) => `Stopping ${what}`,
+      stoppedLabel: (what: string) => `Stopped ${what}`,
+    },
+  };
+  for (const status of ["failed", "stopped", "done"] as const) {
+    const turn: Turn = {
+      ...emptyTurn(`r-ended-${status}`, { name: "helper" }),
+      status,
+      text: "Drafting the plan now.",
+      tasks,
+      ...(status === "failed" ? { failure: failureOf("sandbox: no runtime", "r-ended") } : {}),
+    };
+    show(<AgentMessage turn={turn} disclaimer={false} itemStops={stops} />);
+    const answer = document.querySelector<HTMLElement>("article") as HTMLElement;
+    // Nothing in it moves, counts its time or says it runs.
+    const still = () => {
+      assert.deepEqual(
+        [...answer.querySelectorAll('[data-testid="working-mark"], [data-testid="elapsed"]')],
+        [],
+        status,
+      );
+      assert.deepEqual(
+        [...answer.querySelectorAll(".aui-shimmer, .aui-verb-in, [class*='animate-']")],
+        [],
+        status,
+      );
+      assert.doesNotMatch(answer.textContent ?? "", /Running|Working/, status);
+      assert.deepEqual(
+        [...answer.querySelectorAll("button")].filter((b) =>
+          /^Stop/.test(b.getAttribute("aria-label") ?? ""),
+        ),
+        [],
+        status,
+      );
+    };
+    still();
+    // The call says it has no result, as the Steps card says of the step.
+    const ask = answer.querySelector<HTMLElement>('[data-aui="agent-call"]') as HTMLElement;
+    assert.ok(within(ask).getByText(line.noResult), status);
+    // The line counts the calls left unfinished beside what it names as done.
+    const group = within(answer).getByTestId("step-group");
+    assert.equal(
+      within(group).getByTestId("unfinished-count").textContent,
+      `|${line.unfinishedCount(2)}`,
+      status,
+    );
+    // Open, each is an ordinary row that says it has no result.
+    fireEvent.click(group.querySelector("button[aria-expanded]") as HTMLElement);
+    const rows = within(group).getAllByTestId("tool-row");
+    for (const name of ["File list", "plan.md"]) {
+      const row = rows.find((r) => r.textContent?.includes(name));
+      assert.ok(row && within(row).getByText(line.unfinished), `${status}: ${name}`);
+    }
+    still();
+    // The write that never finished is no file changed; the one that did is.
+    const changes = within(answer).getByTestId("turn-changes");
+    assert.match(changes.textContent ?? "", /notes\.md/, status);
+    assert.doesNotMatch(changes.textContent ?? "", /plan\.md/, status);
+    assert.match(changes.textContent ?? "", /1 file changed/, status);
+    cleanup();
+  }
+});
+
+test("an agent a turn that ended handed work to works on in its own thread, with its mark, its time and its Stop", () => {
+  const started = new Date(Date.now() - 5000).toISOString();
+  // The lead handed a look around to scout without waiting, then its run
+  // ended with a write of its own under way. Scout's run is its own and goes
+  // on whatever becomes of its caller, so its thread says what its own run
+  // says: a file list under way.
+  const lead: Turn["tasks"] = [
+    {
+      id: "handed",
+      title: "scout",
+      tool: "agent",
+      status: "complete",
+      input: JSON.stringify({ agent: "scout", title: "Look around", background: true }),
+      subagent: { name: "scout", runId: "r-scout", summary: "Background work. Open Activity." },
+      at: 0,
+    },
+    {
+      id: "write",
+      title: "File write",
+      tool: "write_file",
+      status: "in_progress",
+      input: JSON.stringify({ path: "plan.md", content: "one\n" }),
+      startedAt: started,
+      at: 0,
+    },
+  ];
+  const scout: Turn = {
+    ...emptyTurn("r-scout", { name: "scout" }),
+    status: "working",
+    tasks: [
+      {
+        id: "scout-list",
+        title: "File list",
+        tool: "list_files",
+        status: "in_progress",
+        startedAt: started,
+        at: 0,
+      },
+    ],
+  };
+  // A host that gives every step and call in flight a Stop.
+  const stops = {
+    of: ({ task }: { task?: { status: string } }) =>
+      task?.status === "in_progress" ? { what: "a step", onStop: () => {} } : null,
+    words: {
+      stop: "Stop",
+      stopping: "Stopping",
+      stopped: "Stopped",
+      stopLabel: (what: string) => `Stop ${what}`,
+      stoppingLabel: (what: string) => `Stopping ${what}`,
+      stoppedLabel: (what: string) => `Stopped ${what}`,
+    },
+  };
+  const stopsIn = (el: Element) =>
+    [...el.querySelectorAll("button")].filter((b) =>
+      /^Stop/.test(b.getAttribute("aria-label") ?? ""),
+    );
+  for (const status of ["done", "failed", "stopped"] as const) {
+    const turn: Turn = {
+      ...emptyTurn(`r-lead-${status}`, { name: "lead" }),
+      status,
+      text: "I asked scout to look around.",
+      tasks: lead,
+      ...(status === "failed" ? { failure: failureOf("sandbox: no runtime", "r-lead") } : {}),
+    };
+    show(
+      <CallThreadContext.Provider
+        value={(task) =>
+          task.subagent?.name === "scout" ? (
+            <AgentMessage turn={scout} disclaimer={false} embedded />
+          ) : null
+        }
+      >
+        <AgentMessage turn={turn} disclaimer={false} itemStops={stops} />
+      </CallThreadContext.Provider>,
+    );
+    const thread = document.querySelector<HTMLElement>('[data-aui="thread-stream"]') as HTMLElement;
+    assert.ok(thread, status);
+    // Scout's step runs: its mark, its time and its own Stop, and no word of no result.
+    const step = within(thread).getByTestId("step-group");
+    assert.equal(step.querySelectorAll('[data-testid="working-mark"]').length, 1, status);
+    assert.equal(step.querySelectorAll('[data-testid="elapsed"]').length, 1, status);
+    assert.equal(stopsIn(step).length, 1, status);
+    assert.match(step.textContent ?? "", /Running/, status);
+    assert.doesNotMatch(thread.textContent ?? "", /no result/i, status);
+    // The lead's own write, which its run left unfinished, is still and has no result:
+    // alone on its line, it is named by what it was.
+    const own = within(document.body)
+      .getAllByTestId("step-group")
+      .find((g) => !thread.contains(g)) as HTMLElement;
+    assert.match(own.textContent ?? "", /^File write plan\.md/, status);
+    assert.equal(
+      within(own).getByTestId("unfinished-count").textContent,
+      `|${line.unfinished}`,
+      status,
+    );
+    assert.equal(own.querySelectorAll('[data-testid="working-mark"]').length, 0, status);
+    assert.equal(stopsIn(own).length, 0, status);
+    cleanup();
+  }
+});
+
+test("a lone step an ended try or turn left unfinished is named by what it was, never by an outcome it did not reach", () => {
+  const started = new Date(Date.now() - 5000).toISOString();
+  const write: Turn["tasks"][number] = {
+    id: "write",
+    title: "File write",
+    tool: "write_file",
+    status: "in_progress",
+    input: JSON.stringify({ path: "plan.md", content: "one\ntwo\n" }),
+    startedAt: started,
+    at: 0,
+  };
+  const ended = ["failed", "stopped", "done"].map(
+    (status): Turn => ({
+      ...emptyTurn(`r-lone-${status}`, { name: "helper" }),
+      status: status as Turn["status"],
+      text: "Drafting the plan now.",
+      tasks: [write],
+      ...(status === "failed" ? { failure: failureOf("sandbox: no runtime", "r-lone") } : {}),
+    }),
+  );
+  // Held between tries: try 1 failed with the write under way.
+  const held: Turn = {
+    ...emptyTurn("r-lone-held", { name: "helper" }),
+    status: "working",
+    triesAllowed: 5,
+    tries: [{ attempt: 1, error: "sandbox: no runtime", text: "Drafting.", tasks: [write] }],
+    tryMark: { text: 0, reasoning: 0, thoughts: 0, tasks: 0 },
+  };
+  for (const turn of [...ended, held]) {
+    show(<AgentMessage turn={turn} disclaimer={false} />);
+    const group = within(document.body).getByTestId("step-group");
+    const lineButton = group.querySelector("button[aria-expanded]") as HTMLElement;
+    // Its title and what it was pointed at, as its row reads, with "no result" beside it.
+    assert.equal(lineButton.textContent, `File write plan.md|${line.unfinished}`, turn.id);
+    assert.doesNotMatch(group.textContent ?? "", /Changed|Wrote|Created|Updated|\+2/, turn.id);
+    // Opened, its row says the same.
+    fireEvent.click(lineButton);
+    const row = within(group).getByTestId("tool-row");
+    assert.match(row.textContent ?? "", /^File write\s*plan\.md\s*no result/, turn.id);
+    cleanup();
+  }
+  // A write that finished still says what it did.
+  show(
+    <AgentMessage
+      turn={{ ...(ended[0] as Turn), tasks: [{ ...write, status: "complete" }] }}
+      disclaimer={false}
+    />,
+  );
+  assert.match(
+    within(document.body).getByTestId("step-group").textContent ?? "",
+    /^Wrote plan\.md/,
+  );
+  cleanup();
+});
+
+test("a call that handed work over is not left without a result by its caller's ending, while one waited on is", () => {
+  const started = new Date(Date.now() - 5000).toISOString();
+  const tasks: Turn["tasks"] = [
+    {
+      id: "asked",
+      title: "scout",
+      tool: "agent",
+      status: "in_progress",
+      input: JSON.stringify({ agent: "scout", title: "Check the budget", brief: "b" }),
+      startedAt: started,
+      subagent: { name: "scout", runId: "r-asked" },
+      at: 0,
+    },
+    {
+      id: "handed",
+      title: "scout",
+      tool: "agent",
+      status: "in_progress",
+      input: JSON.stringify({ agent: "scout", title: "Look around", brief: "b", background: true }),
+      startedAt: started,
+      subagent: { name: "scout", runId: "r-handed" },
+      at: 0,
+    },
+  ];
+  for (const status of ["failed", "stopped", "done"] as const) {
+    const turn: Turn = {
+      ...emptyTurn(`r-handing-${status}`, { name: "lead" }),
+      status,
+      text: "I asked scout.",
+      tasks,
+      ...(status === "failed" ? { failure: failureOf("sandbox: no runtime", "r-lead") } : {}),
+    };
+    show(<AgentMessage turn={turn} disclaimer={false} />);
+    const [asked, handed] = [...document.querySelectorAll<HTMLElement>('[data-aui="agent-call"]')];
+    // Waited on, its run ends with its caller: no result.
+    assert.ok(asked && within(asked).getByText(line.noResult), status);
+    // Handed over, its run goes on whatever became of its caller: it says what its own call says.
+    assert.ok(handed, status);
+    assert.doesNotMatch(handed.textContent ?? "", /no result/i, status);
+    assert.match(handed.textContent ?? "", /Working/, status);
+    cleanup();
+    // The Steps card says the same of each: it names the handed-over call as under way, as its row does.
+    render(<RunSteps turn={turn} />);
+    const card = document.querySelector<HTMLElement>("[data-run-steps]");
+    const summary = card?.querySelector("summary");
+    assert.ok(summary, status);
+    assert.match(summary.textContent ?? "", new RegExp(`Scout${steps.state.started}$`), status);
+    assert.doesNotMatch(summary.textContent ?? "", new RegExp(steps.state.noResult), status);
+    const states = [...(card?.querySelectorAll("ol li") ?? [])].map((li) => li.textContent);
+    assert.deepEqual(
+      states,
+      [`○Scout${steps.state.noResult}`, `○Scout${steps.state.started}`],
+      status,
+    );
+    cleanup();
+  }
+  // Between tries, a held try ends everything it holds, a call that handed work over too.
+  const held: Turn = {
+    ...emptyTurn("r-handing-held", { name: "lead" }),
+    status: "working",
+    triesAllowed: 5,
+    tries: [{ attempt: 1, error: "sandbox: no runtime", text: "I asked scout.", tasks }],
+    tryMark: { text: 0, reasoning: 0, thoughts: 0, tasks: 0 },
+  };
+  render(<RunSteps turn={held} />);
+  const heldStates = [...document.querySelectorAll("[data-run-steps] ol li")].map(
+    (li) => li.textContent,
+  );
+  assert.deepEqual(heldStates, [`○Scout${steps.state.noResult}`, `○Scout${steps.state.noResult}`]);
 });
 
 test("a failed try's words that run past their first lines open in full with Show More", () => {

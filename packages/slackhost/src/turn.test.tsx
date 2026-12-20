@@ -1,6 +1,7 @@
 import { defaultCopy } from "@humagen/components";
 import type { TurnEvent } from "@humagen/core";
 import * as fx from "@humagen/core/fixtures";
+import { STREAM_MESSAGE_CHARS } from "@humagen/renderslack";
 import { describe, expect, it } from "vitest";
 import { SlackError, slackClient, slackCode } from "./client";
 import { type StreamTarget, streamTurn, TurnStream } from "./turn";
@@ -139,6 +140,104 @@ describe("TurnStream", () => {
     // Page 1 once, page 2 twice (the failed try and its retry), nothing posted whole again.
     expect(firsts.filter((c) => !String(c.args.text).startsWith("("))).toHaveLength(1);
     expect(posts.filter((c) => String(c.args.text).startsWith("(2/"))).toHaveLength(2);
+  });
+
+  it("settles a step's card a turn that ended left running on the message it streams, with no result", async () => {
+    const slack = fakeSlack();
+    const stream = new TurnStream(slack, target);
+    const working = {
+      ...fx.streamingTurn,
+      planTitle: undefined,
+      text: "Looking.",
+      tasks: [
+        {
+          id: "w",
+          title: "File write",
+          tool: "file_write",
+          status: "in_progress" as const,
+          input: JSON.stringify({ path: "plan.md", content: "a\n" }),
+        },
+      ],
+    };
+    await stream.update(working);
+    await stream.finish({ ...working, status: "failed", failure: undefined });
+    const cards = slack.calls
+      .filter((c) => c.method === "chat.appendStream")
+      .flatMap(
+        (c) => c.args.chunks as { type: string; id?: string; status?: string; output?: string }[],
+      )
+      .filter((c) => c.type === "task_update")
+      .map((c) => `${c.id}:${c.status}:${c.output ?? ""}`);
+    expect(cards).toEqual(["w:in_progress:", "w:error:No result"]);
+    // Settled before the message closed.
+    const methods = slack.methods();
+    expect(methods.lastIndexOf("chat.appendStream")).toBeLessThan(
+      methods.indexOf("chat.stopStream"),
+    );
+  });
+
+  /** Each task_update streamed, by message, as "id:status:output". */
+  const cardsByMessage = (calls: Call[]) => {
+    const out = new Map<string, string[]>();
+    for (const c of calls.filter((c) => c.method === "chat.appendStream")) {
+      const cards = (
+        c.args.chunks as { type: string; id?: string; status?: string; output?: string }[]
+      )
+        .filter((x) => x.type === "task_update")
+        .map((x) => `${x.id}:${x.status}:${x.output ?? ""}`);
+      if (cards.length)
+        out.set(String(c.args.ts), [...(out.get(String(c.args.ts)) ?? []), ...cards]);
+    }
+    return [...out.values()];
+  };
+
+  it("settles a step's card on a message near Slack's limit there, and opens no message for it", async () => {
+    const slack = fakeSlack();
+    const stream = new TurnStream(slack, target);
+    const text = "x".repeat(STREAM_MESSAGE_CHARS - 135);
+    const working = {
+      ...fx.streamingTurn,
+      planTitle: undefined,
+      text,
+      tasks: [
+        {
+          id: "w",
+          title: "File write",
+          tool: "file_write",
+          status: "in_progress" as const,
+          input: JSON.stringify({ path: "plan.md", content: "a\n" }),
+          at: text.length,
+        },
+      ],
+    };
+    await stream.update(working);
+    await stream.finish({ ...working, status: "failed", failure: undefined });
+    expect(slack.methods().filter((m) => m === "chat.startStream")).toHaveLength(1);
+    expect(cardsByMessage(slack.calls)).toEqual([["w:in_progress:", "w:error:No result"]]);
+  });
+
+  it("does not draw a step again in the next message when the ending changes a card on a message closed at a page turn", async () => {
+    const slack = fakeSlack();
+    const stream = new TurnStream(slack, target);
+    const call = {
+      id: "c",
+      title: "agent",
+      tool: "agent",
+      status: "in_progress" as const,
+      input: JSON.stringify({ agent: "scout", brief: "Look" }),
+    };
+    const working = { ...fx.streamingTurn, planTitle: undefined, text: "Looking.", tasks: [call] };
+    const long = `Looking.\n\n${"The deploy changed the pool size of the payments service. ".repeat(400)}`;
+    await stream.update({ ...working, text: long });
+    await stream.finish({
+      ...working,
+      text: long,
+      status: "failed",
+      failure: undefined,
+      tasks: [{ ...call, details: "Started scout" }],
+    });
+    // Settled at the page turn, as any running step is; no later message holds it.
+    expect(cardsByMessage(slack.calls)).toEqual([["c:in_progress:", "c:complete:"]]);
   });
 
   it("labels a continuation in words when the workspace refuses its header block", async () => {

@@ -71,6 +71,24 @@ describe("workSummary", () => {
     expect(workSummary(tasks.slice(1))).toBe("");
   });
 
+  it("once the turn has ended, counts a call it left unfinished as having no result, and no write of it as a file", () => {
+    const open = { status: "in_progress" as const };
+    const tasks = [
+      call("1", "file_read", { path: "a.ts" }),
+      call("2", "file_write", { path: "plan.md", content: "a\nb\n" }, open),
+      call("3", "shell", { command: "make" }, { status: "pending" }),
+    ];
+    const ended = (list: Task[]) => workSummary(list, undefined, undefined, undefined, true);
+    // What finished is named; what was left so is only counted, never named by an outcome.
+    expect(ended(tasks)).toBe("Read a file | 2 with no result");
+    // Every call was left so: nothing is named as done.
+    expect(ended(tasks.slice(1))).toBe("2 steps with no result");
+    // A lone one is named by what it was.
+    expect(ended(tasks.slice(1, 2))).toBe("File write plan.md | no result");
+    // A turn still going has nothing unfinished.
+    expect(workSummary(tasks)).toBe("Read a file, wrote plan.md (+2), ran a command");
+  });
+
   it("names a lone tool of no known kind and counts several", () => {
     expect(workSummary([call("1", "jira_triage", {})])).toBe("Used Jira triage");
     expect(workSummary([call("1", "jira_triage", {}), call("2", "jira_triage", {})])).toBe(

@@ -9,7 +9,14 @@ import {
 } from "@humagen/core";
 import { Context, Terminal } from "@humagen/primitives";
 import { type Copy, defaultCopy } from "./copy";
-import { clipTarget, editCounts, type LineKind, lineKind } from "./timeline";
+import {
+  callAsked,
+  clipTarget,
+  editCounts,
+  type LineKind,
+  leftUnfinished,
+  lineKind,
+} from "./timeline";
 
 /**
  * A finished turn's work in one line, counted by kind in the order each kind
@@ -17,7 +24,10 @@ import { clipTarget, editCounts, type LineKind, lineKind } from "./timeline";
  * (+120 -18), ran 2 searches". The kinds are the ones every tool line uses
  * (`lineKind`, and `fileEdits` for files written), so the count agrees with
  * the steps a person opens in the console. Calls to other agents are not
- * counted here: each keeps its own row.
+ * counted here: each keeps its own row. Once the turn has ended, a call it
+ * left unfinished did nothing known: the line names the rest and counts it
+ * beside them ("Read a file | 2 with no result"), and a lone one is named by
+ * what it was ("File write plan.md | no result").
  */
 export function workSummary(
   tasks: readonly Task[],
@@ -25,10 +35,28 @@ export function workSummary(
   turnEdits?: Map<string, FileEdit>,
   /** Failed calls a later call recovered (`recoveredCalls`): counted as retried, not failed. */
   recovered: ReadonlySet<string> = recoveredCalls(tasks),
+  /** The turn has ended: a call it left unfinished is counted as having no result. */
+  ended = false,
 ): string {
   const w = copy.conversation.toolLine;
   const own = tasks.filter((t) => !t.subagent);
-  const all = turnEdits ?? fileEdits(tasks);
+  const all = new Map(turnEdits ?? fileEdits(tasks));
+  // A write left unfinished may not have been made, so it is not a file written.
+  const left = own.filter((t) => leftUnfinished(t, ended));
+  for (const t of left) all.delete(t.id);
+  if (left.length > 0) {
+    // A lone call is named by what it was, never by an outcome it did not reach.
+    if (own.length === 1) return `${callAsked(left[0] as Task)} | ${w.unfinished}`;
+    // Nothing was done, so nothing is named as done; the count is the whole line.
+    if (left.length === own.length) return w.allUnfinished(own.length);
+    const rest = workSummary(
+      own.filter((t) => !left.includes(t)),
+      copy,
+      all,
+      recovered,
+    );
+    return `${rest} | ${w.unfinishedCount(left.length)}`;
+  }
   const order: string[] = [];
   type Tally = { n: number; failed: number; retried: number; first: Task };
   const count = new Map<string, Tally>();

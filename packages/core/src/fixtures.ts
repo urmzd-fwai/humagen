@@ -557,6 +557,62 @@ export const delegatingTurn: Turn = {
   ],
 };
 
+/**
+ * A run that failed for good while a write and a call it waited on were
+ * under way, after it handed other work over without waiting. The first two
+ * were left unfinished, with no result; the run it handed over goes on
+ * whatever became of its caller.
+ */
+export const unfinishedTurn: Turn = {
+  ...failedTurn,
+  id: "turn-unfinished",
+  planTitle: undefined,
+  text: "Drafting the plan, and asking scout to check the budget.",
+  tasks: [
+    {
+      id: "u1",
+      title: "Look around",
+      tool: "agent",
+      status: "in_progress",
+      input: JSON.stringify({
+        agent: "scout",
+        title: "Look around",
+        brief: "List what changed in the repository this week.",
+        background: true,
+      }),
+      subagent: {
+        name: "scout",
+        runId: "run-u1",
+        lifecycle: "delegated",
+        summary: "Background work. Open Activity.",
+        hue: 30,
+      },
+      at: 0,
+    },
+    {
+      id: "u2",
+      title: "File write",
+      tool: "file_write",
+      status: "in_progress",
+      input: JSON.stringify({ path: "plan.md", content: "# Plan\n\n1. Check the budget\n" }),
+      at: 19,
+    },
+    {
+      id: "u3",
+      title: "Check the budget",
+      tool: "agent",
+      status: "in_progress",
+      input: JSON.stringify({
+        agent: "scout",
+        title: "Check the budget",
+        brief: "Say what is left of this quarter's budget.",
+      }),
+      subagent: { name: "scout", runId: "run-u3", lifecycle: "attached", hue: 30 },
+      at: 19,
+    },
+  ],
+};
+
 export const handoffTurn: Turn = {
   ...doneTurn,
   id: "turn-handoff",

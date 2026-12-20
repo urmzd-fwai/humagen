@@ -5,6 +5,7 @@ import {
   recoveredCalls,
   type Task,
   type ToolKind,
+  toolArgs,
   toolFailed,
   toolKind,
   toolTarget,
@@ -44,7 +45,51 @@ export function clipTarget(target: string, max = MAX_TARGET): string {
   return `${one.slice(0, max - 1)}…`;
 }
 
-const live = (t: Task) => t.status === "in_progress" || t.status === "pending";
+/**
+ * A call that has not finished: it runs while its try goes on, and once that
+ * try or its turn has ended it was left unfinished, with no result.
+ */
+export const callOpen = (t: Pick<Task, "status">) =>
+  t.status === "in_progress" || t.status === "pending";
+const live = callOpen;
+
+/**
+ * A call to another agent that handed the work over without waiting, whose
+ * run the platform said it started. That run is delegated: it works on
+ * whatever becomes of its caller, so the caller's ending does not end it.
+ * The platform's own word decides (`Subagent.lifecycle`); a record without
+ * it falls back to the call (the agent tool with `background`, or
+ * `delegate_task` on runs recorded before), whose input may have been cut
+ * short. One whose run was never reported may never have started.
+ */
+export function handedOver(t: Pick<Task, "tool" | "input" | "subagent">): boolean {
+  const lifecycle = t.subagent?.lifecycle;
+  if (lifecycle) return lifecycle === "delegated";
+  if (!t.subagent?.runId) return false;
+  return t.tool === "delegate_task" || toolArgs(t)?.background === true;
+}
+
+/**
+ * A call a try or turn that has `ended` left unfinished: it is not running
+ * and has no result. A call that handed work over is not: its run goes on.
+ */
+export function leftUnfinished(
+  t: Pick<Task, "status" | "tool" | "input" | "subagent">,
+  ended: boolean,
+): boolean {
+  return ended && callOpen(t) && !handedOver(t);
+}
+
+/**
+ * A call a turn that has ended left unfinished, as a surface draws it that
+ * knows only running, done and failed (a Slack task card): ended, with the
+ * words that say it has no result, never as running. Any other call is as it is.
+ */
+export function endedCall(task: Task, ended: boolean, copy: Copy = defaultCopy): Task {
+  return leftUnfinished(task, ended)
+    ? { ...task, status: "error", output: copy.conversation.toolLine.noResult }
+    : task;
+}
 
 /** A tool name as words, with a lower-case start, for "Used github comment". */
 function toolWords(t: Pick<Task, "tool" | "title">): string {
@@ -58,6 +103,17 @@ export function editCounts(edit: Pick<FileEdit, "added" | "removed" | "change">)
   return edit.change === "updated" || edit.removed > 0
     ? `+${edit.added} -${edit.removed}`
     : `+${edit.added}`;
+}
+
+/**
+ * A call by what it was, as its opened row names it: its title and what it
+ * was pointed at ("File write plan.md"). A call that never finished is named
+ * so, never by an outcome it did not reach.
+ */
+export function callAsked(task: Pick<Task, "tool" | "title" | "input">): string {
+  const name = task.title || toolWords(task);
+  const target = toolTarget(task);
+  return target ? `${name} ${clipTarget(target)}` : name;
 }
 
 /** What one call did, as a row reads it: "Ran npm test", "Read docker.go", "Updated notes.md". */
@@ -92,6 +148,13 @@ export interface ToolsLine {
   file?: FileEdit;
   /** Lines added and removed across every file the run wrote, for "+17 -2". */
   counts?: string;
+  /** Calls an ended try left unfinished, said beside the line. Zero when the line itself says all had none. */
+  unfinished?: number;
+  /**
+   * The words for `unfinished` beside the line: "no result" beside the one
+   * call it names by what it was, or how many of the calls had none.
+   */
+  unfinishedNote?: string;
 }
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -101,7 +164,10 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
  * Once done: a lone call says what it was pointed at ("Read docker.go"), a
  * run of one kind counts ("Ran 3 commands"), a mix names each kind in the
  * order it came ("Read 2 files, ran a command"), and more than three kinds
- * count calls ("Used 6 tools"). Files written are said as files.
+ * count calls ("Used 6 tools"). Files written are said as files. Once the
+ * try has ended, a call it left unfinished did nothing known: the line names
+ * the rest as it would name them alone and counts it beside them, and a lone
+ * one is named by what it was ("File write plan.md", "no result" beside it).
  */
 export function toolsLine(
   tasks: readonly Task[],
@@ -110,16 +176,33 @@ export function toolsLine(
   turnEdits?: Map<string, FileEdit>,
   /** Failed calls a later call recovered, across the whole turn (`recoveredCalls(turn.tasks)`), so a retry in a later run counts. */
   recovered: ReadonlySet<string> = recoveredCalls(tasks),
+  /** The calls are a try's that has ended: one it left unfinished is not running, and only counted. */
+  ended = false,
 ): ToolsLine {
   const w = copy.conversation.toolLine;
   const all = turnEdits ?? fileEdits(tasks);
+  // What an ended try left unfinished did nothing known, so its count goes
+  // beside what is named, and a write of it is no file written.
+  const left = tasks.filter((t) => leftUnfinished(t, ended));
+  if (left.length > 0 && left.length < tasks.length) {
+    const rest = toolsLine(
+      tasks.filter((t) => !left.includes(t)),
+      copy,
+      new Map([...all].filter(([id]) => !left.some((t) => t.id === id))),
+      recovered,
+    );
+    return { ...rest, unfinished: left.length, unfinishedNote: w.unfinishedCount(left.length) };
+  }
   const edits = new Map(
-    tasks.flatMap((t) => (all.has(t.id) ? [[t.id, all.get(t.id) as FileEdit]] : [])),
+    tasks.flatMap((t) =>
+      all.has(t.id) && !left.includes(t) ? [[t.id, all.get(t.id) as FileEdit]] : [],
+    ),
   );
   const retried = tasks.filter((t) => toolFailed(t) && recovered.has(t.id)).length;
   const failed = tasks.filter((t) => toolFailed(t) && !recovered.has(t.id)).length;
   const waiting = tasks.some((t) => t.status === "waiting");
-  const running = [...tasks].reverse().find(live);
+  const running = ended ? undefined : [...tasks].reverse().find(live);
+  const unfinished = left.length;
   const fileList = [...edits.values()];
   const added = fileList.reduce((n, e) => n + e.added, 0);
   const removed = fileList.reduce((n, e) => n + e.removed, 0);
@@ -130,7 +213,7 @@ export function toolsLine(
         change: fileList.some((e) => e.change === "updated") ? "updated" : "created",
       })
     : undefined;
-  const base = { failed, retried, waiting, running: running !== undefined, counts };
+  const base = { failed, retried, waiting, running: running !== undefined, counts, unfinished };
   if (waiting) {
     const pending = tasks.find((task) => task.status === "waiting");
     // The line names the call; "waiting for you" beside it says whose move it is.
@@ -148,11 +231,15 @@ export function toolsLine(
   }
   if (tasks.length === 1) {
     const only = tasks[0] as Task;
+    // A lone call left unfinished is named by what it was, never by an outcome it did not reach.
+    if (unfinished === 1) return { ...base, text: callAsked(only), unfinishedNote: w.unfinished };
     const edit = edits.get(only.id);
     return { ...base, text: callLine(only, edit, copy), ...(edit ? { file: edit } : {}) };
   }
   // Nothing was done, so nothing is named as done; the count is the whole line.
   if (failed === tasks.length) return { ...base, failed: 0, text: w.allFailed(failed) };
+  if (unfinished === tasks.length)
+    return { ...base, unfinished: 0, text: w.allUnfinished(unfinished) };
   // A failure a later call recovered still counts as a step of its kind.
   // Calls by kind, in the order each kind first came. Files written count as one kind.
   const order: string[] = [];

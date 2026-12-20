@@ -1,6 +1,6 @@
 import { recoveredCalls, type Task } from "@humagen/core";
 import { describe, expect, it } from "vitest";
-import { callLine, clipTarget, toolsLine } from "./timeline";
+import { callLine, clipTarget, handedOver, leftUnfinished, toolsLine } from "./timeline";
 
 const call = (id: string, tool: string, args: unknown, over: Partial<Task> = {}): Task => ({
   id,
@@ -147,6 +147,68 @@ describe("toolsLine", () => {
     expect(line).toMatchObject({ text: "Running bash", running: true });
   });
 
+  it("says no call of a try that has ended is running, nor that one failed", () => {
+    const tasks = [
+      call("1", "file_read", { path: "a" }),
+      call("2", "bash", { command: "ls" }, { status: "in_progress" }),
+    ];
+    const line = toolsLine(tasks, undefined, undefined, undefined, true);
+    expect(line).toMatchObject({ running: false, failed: 0 });
+    expect(line.text).not.toMatch(/Running/);
+  });
+
+  it("counts the calls an ended try left unfinished beside the line, and names none of them alone as done", () => {
+    const open = { status: "in_progress" as const };
+    const ended = (tasks: Task[]) => toolsLine(tasks, undefined, undefined, undefined, true);
+    expect(
+      ended([call("1", "file_read", { path: "a" }), call("2", "bash", { command: "ls" }, open)]),
+    ).toMatchObject({ unfinished: 1 });
+    expect(ended([call("1", "file_write", { path: "plan.md" }, open)])).toMatchObject({
+      unfinished: 1,
+    });
+    const none = ended([
+      call("1", "file_read", { path: "a" }, open),
+      call("2", "file_list", { path: "." }, open),
+    ]);
+    expect(none).toMatchObject({ text: "2 steps with no result", unfinished: 0 });
+    // A try still going has nothing unfinished: its open call runs.
+    expect(toolsLine([call("1", "bash", { command: "ls" }, open)]).unfinished).toBe(0);
+  });
+
+  it("names a lone call an ended try left unfinished by what it was, and no unfinished call by an outcome", () => {
+    const open = { status: "in_progress" as const };
+    const ended = (tasks: Task[]) => toolsLine(tasks, undefined, undefined, undefined, true);
+    // Alone: its title and what it was pointed at, as its opened row reads, with "no result".
+    const write = call("1", "file_write", { path: "plan.md", content: "a\nb\n" }, open);
+    expect(ended([write])).toMatchObject({
+      text: "File write plan.md",
+      unfinished: 1,
+      unfinishedNote: "no result",
+    });
+    expect(ended([write]).file).toBeUndefined();
+    expect(ended([call("1", "file_list", {}, open)]).text).toBe("File list");
+    // Beside others: the line names only what finished, as it would alone, and counts the rest.
+    const mixed = ended([call("2", "file_read", { path: "src/notes.md" }), write]);
+    expect(mixed).toMatchObject({
+      text: "Read notes.md",
+      unfinished: 1,
+      unfinishedNote: "1 with no result",
+    });
+    const more = ended([
+      call("2", "file_read", { path: "a.md" }),
+      call("3", "bash", { command: "ls" }),
+      write,
+      call("4", "file_list", {}, open),
+    ]);
+    expect(more).toMatchObject({ text: "Read a file, ran a command", unfinished: 2 });
+    for (const line of [ended([write]), mixed, more])
+      expect(line.text).not.toMatch(/changed|change|wrote|created|updated/i);
+    // A finished write still reads as what it did.
+    expect(ended([call("1", "file_write", { path: "plan.md", content: "a\n" })]).text).toBe(
+      "Wrote plan.md",
+    );
+  });
+
   it("says a call waits on a person, and names the waiting call once", () => {
     const line = toolsLine([
       call("1", "file_read", { path: "a" }),
@@ -154,6 +216,43 @@ describe("toolsLine", () => {
     ]);
     expect(line.waiting).toBe(true);
     expect(line.text).toBe("Deploy");
+  });
+});
+
+describe("handedOver", () => {
+  const asked = (over: Partial<Task>): Task => ({
+    id: "c",
+    title: "scout",
+    tool: "agent",
+    status: "in_progress",
+    ...over,
+  });
+
+  it("takes the platform's word for whether a called run outlives its caller, over the call's input", () => {
+    // The adapter cuts a call's input at 32,000 characters: a long brief leaves JSON that does not parse.
+    const cut = `{"agent":"scout","brief":"${"x".repeat(40)}`;
+    const delegated = asked({
+      input: cut,
+      subagent: { name: "scout", runId: "r", lifecycle: "delegated" },
+    });
+    expect(handedOver(delegated)).toBe(true);
+    expect(leftUnfinished(delegated, true)).toBe(false);
+    // The platform said the run ends with its caller, whatever the input asked.
+    const attached = asked({
+      input: JSON.stringify({ agent: "scout", brief: "b", background: true }),
+      subagent: { name: "scout", runId: "r", lifecycle: "attached" },
+    });
+    expect(handedOver(attached)).toBe(false);
+    expect(leftUnfinished(attached, true)).toBe(true);
+    // A record that does not say falls back to the call itself.
+    const said = asked({
+      input: JSON.stringify({ agent: "scout", brief: "b", background: true }),
+      subagent: { name: "scout", runId: "r" },
+    });
+    expect(handedOver(said)).toBe(true);
+    expect(handedOver(asked({ input: cut, subagent: { name: "scout", runId: "r" } }))).toBe(false);
+    // No run was reported: nothing says it goes on.
+    expect(handedOver(asked({ tool: "delegate_task", subagent: { name: "scout" } }))).toBe(false);
   });
 });
 

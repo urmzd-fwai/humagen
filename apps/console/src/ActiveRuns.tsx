@@ -2,7 +2,7 @@ import { approvalTitle, defaultCopy } from "@humagen/components";
 import { allTools, foldAll, type ResponseState, type ResponseTool, type Turn } from "@humagen/core";
 import { ChevronRightIcon, ItemStopControl } from "@humagen/renderweb";
 import { stopWords, turnRetryLabel } from "@humagen/web";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { type Run, turnOf } from "./adapter.ts";
 import { type Answered, useRunAnswers, withAnswered } from "./answered.ts";
 import type { ThreadAsk } from "./api.ts";
@@ -186,11 +186,13 @@ export type ReportRetry = ReturnType<typeof useActiveRunRetries>["reportRetry"];
 
 /** Publish only a changed retry label, not every streamed transcript delta.
  * The transcript is already following the run; the dock need not follow it again.
+ * It is published before the page is painted, so the turn and its Active runs
+ * row never show two different tries.
  */
 export function useReportRetry(turn: Turn, report: ReportRetry) {
   const label = turnRetryLabel(turn, defaultCopy);
   const id = turn.id;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!label) return;
     report(id, label);
     return () => report(id, undefined);
@@ -202,17 +204,24 @@ export function useReportRetry(turn: Turn, report: ReportRetry) {
  * writes. With `canStop`, each row has its own Stop, also while the run waits
  * on a person, when the composer offers none: it stops that run alone, and
  * reads Stopping until the run ledger records the end (useRunStops).
+ *
+ * With `drawnAbove`, one answer that works alone is not listed again: its
+ * turn above says how it goes, its mark stops it, and so does the composer's
+ * Stop. The list is there once two things go or one waits on a person.
  */
 export function ActiveRuns({
   runs,
   asks,
   retryLabels,
   canStop = false,
+  drawnAbove = false,
 }: {
   runs: Run[];
   asks?: ReadonlyMap<string, ThreadAsk[]>;
   retryLabels?: ReadonlyMap<string, string>;
   canStop?: boolean;
+  /** Each run's turn is drawn in the conversation above, and stops from its mark. */
+  drawnAbove?: boolean;
 }) {
   const answers = useRunAnswers();
   const stops = useRunStops();
@@ -256,6 +265,13 @@ export function ActiveRuns({
     for (const call of calls.get(run.id) ?? []) if (!rows.has(call.id)) rows.set(call.id, call);
   if (!rows.size) return null;
   const ordered = [...rows.values()].sort((a, b) => priority[a.status] - priority[b.status]);
+  // An answer at work alone, no call of it open, nobody waited on, and no
+  // Stop asked of its row that has still to say how it went.
+  const [alone] = ordered;
+  const goes = alone?.status === "working" || alone?.status === "queued";
+  const asked = !!alone && (!!stops.state(alone.id) || !!stops.problem);
+  if (drawnAbove && ordered.length === 1 && alone?.id === alone?.root && goes && !asked)
+    return null;
   return (
     <section
       data-layer="active-runs"

@@ -1,8 +1,10 @@
 import {
   AnswerText,
   type Copy,
+  callOpen,
   DirectDecisionControls,
   defaultCopy,
+  leftUnfinished,
   linkCitations,
   OpenInterrupts,
   reviewMarkdown,
@@ -14,6 +16,7 @@ import {
   type ConnectionNeed,
   formatTokens,
   formatUsd,
+  heldTry,
   type Interrupt,
   readLegacyReview,
   type Task,
@@ -66,7 +69,7 @@ import { Reasoning } from "./Reasoning";
 import { calloutButton, StatusCallout, TurnCallout, turnCalloutState } from "./StatusCallout";
 import { ToolSteps } from "./ToolViews";
 import { TurnChanges } from "./TurnChanges";
-import { type Block, Elapsed, failureLine, interleave } from "./WorkSteps";
+import { type Block, Elapsed, failureLine, interleave, TryEndedContext } from "./WorkSteps";
 
 function seconds(ms?: number) {
   if (ms === undefined) return null;
@@ -115,7 +118,9 @@ const working = (s: OrbState) => !["idle", "done", "error", "stopped", "waiting"
  * The mark of an agent at work, as the way to stop it. It moves while the
  * agent works; hover or keyboard focus turns it into a stop square. A touch
  * shows the square first and stops on the second tap. A run waiting on a
- * person is not working, so it is a plain, still mark.
+ * person is not working, so it is a plain, still mark. Drawn at 28px, it
+ * takes 44 by 44px of a touch screen with the invisible margin every control
+ * has there (DES-040); the name beside it leaves that margin clear.
  */
 export function StoppableMark({
   agent,
@@ -353,6 +358,14 @@ export const CallThreadContext = createContext<((task: Task) => ReactNode) | nul
 export const InlineCallContext = createContext<((task: Task) => ReactNode) | null>(null);
 
 /**
+ * Inside a try held between tries, which has ended, and so has all it holds.
+ * Only `HeldTry` with a place sets it. A turn whose run ended does not end
+ * the threads of the agents it called: each is a run of its own, and a
+ * delegated one works on after its caller, so its own status says.
+ */
+const HeldTryContext = createContext(false);
+
+/**
  * The name people see for an agent, from the name it is known by: a host
  * that knows its agents' display names gives them here ("security-reviewer"
  * is shown "Security Reviewer"). The mark is still drawn from the name the
@@ -384,9 +397,17 @@ function AgentCall({
   const turn = useContext(TurnMetaContext);
   const nameOf = useContext(AgentNameContext);
   const sub = task.subagent as NonNullable<Task["subagent"]>;
-  const stop = stops && turn ? stops.of({ kind: "subagent", turn, task }) : null;
-  const stopped = Boolean(stop?.stopped);
-  const live = task.status === "in_progress" && !stopped;
+  const found = stops && turn ? stops.of({ kind: "subagent", turn, task }) : null;
+  const stopped = Boolean(found?.stopped);
+  // A call a try or turn that has ended left unfinished is not running, has
+  // no result, and has no Stop. A call that handed work over is not left so
+  // by its caller's ending: its run goes on, as its own thread says. Only a
+  // held try ends everything it holds (HeldTryContext).
+  const ended = useContext(TryEndedContext);
+  const held = useContext(HeldTryContext);
+  const unfinished = held ? ended && callOpen(task) : leftUnfinished(task, ended);
+  const stop = unfinished && !stopped ? null : found;
+  const live = task.status === "in_progress" && !stopped && !unfinished;
   const [open, setOpen] = useState(false);
   const retryCalls = useContext(RetryCallContext);
   // Asking again is in flight, or was accepted; a refusal makes Retry usable again.
@@ -399,7 +420,11 @@ function AgentCall({
   const title = callTitle(task);
   const answer = task.status === "complete" ? task.output?.trim() : undefined;
   // A call someone stopped reads as stopped, calmly, not as a failure.
-  const word = stopped ? undefined : copy.conversation.callStatus[task.status];
+  const word = stopped
+    ? undefined
+    : unfinished
+      ? copy.conversation.toolLine.noResult
+      : copy.conversation.callStatus[task.status];
   const ms = sub.durationMs ?? task.durationMs;
   const tint =
     sub.hue === undefined
@@ -431,7 +456,7 @@ function AgentCall({
           </span>
           {word && (
             <span
-              className={`shrink-0 text-aui-xs ${task.status === "error" || task.status === "denied" ? "text-aui-bad" : task.status === "waiting" ? "text-aui-warn" : "text-aui-accent"}`}
+              className={`shrink-0 text-aui-xs ${unfinished ? "text-aui-muted" : task.status === "error" || task.status === "denied" ? "text-aui-bad" : task.status === "waiting" ? "text-aui-warn" : "text-aui-accent"}`}
             >
               {word}
             </span>
@@ -781,6 +806,10 @@ export function AgentMessage({
   const extraActions = useContext(ActionsExtraContext);
   const final = turn.status === "done";
   const settledTurn = final || turn.status === "failed" || turn.status === "stopped";
+  // A turn whose run has ended (done, failed or stopped) has ended its last
+  // try too, and so has a called agent's thread in a held try. Its caller's
+  // ending alone does not end it (HeldTryContext).
+  const ended = useContext(HeldTryContext) || settledTurn;
   const pending = directDecisions
     ? turn.interrupts.filter((i) =>
         i.type === "approval" ? i.decision.kind === "pending" : i.answer.kind === "pending",
@@ -798,9 +827,13 @@ export function AgentMessage({
   const problemByDecision =
     !settledTurn && decisionProblem && hiddenIds.has(decisionProblem.question);
   const keepTask = (t: Task) => !hiddenIds.has(t.questionId ?? t.interruptId ?? "");
+  // Between tries, until the try under way speaks, the answer is still the
+  // last failed try's: drawn where it was, quiet, and named as that try's.
+  const held = heldTry(turn);
+  const content = held?.turn ?? turn;
   const inlineTurn = hidden.length
-    ? { ...turn, interrupts: turn.interrupts.filter((i) => !hiddenIds.has(i.id)) }
-    : turn;
+    ? { ...content, interrupts: content.interrupts.filter((i) => !hiddenIds.has(i.id)) }
+    : content;
   const inherited = useContext(ItemActionsContext);
   const inheritedStops = useContext(ItemStopsContext);
   const stops = itemStops ?? inheritedStops;
@@ -831,10 +864,10 @@ export function AgentMessage({
   const sessionKinds = useContext(GitHubRefKindsContext);
   const refKinds = useMemo(() => {
     const kinds = new Map(sessionKinds);
-    for (const [label, kind] of githubRefKinds(turn.text))
+    for (const [label, kind] of githubRefKinds(content.text))
       if (kind === "pull" || !kinds.has(label)) kinds.set(label, kind);
     return kinds;
-  }, [sessionKinds, turn.text]);
+  }, [sessionKinds, content.text]);
   const inlineCall = useContext(InlineCallContext);
   const callThread = useContext(CallThreadContext);
   const doing = useTurnActivity(turn);
@@ -846,11 +879,12 @@ export function AgentMessage({
   // Thinking, steps, calls and words in the order they came; the last words
   // after every step are the answer, drawn with the rest of the turn.
   const { blocks, tail, rest } = useMemo(
-    () => interleave(turn.text, turn.tasks, turn.thoughts),
-    [turn.text, turn.tasks, turn.thoughts],
+    () => interleave(content.text, content.tasks, content.thoughts),
+    [content.text, content.tasks, content.thoughts],
   );
   const lastThought = turn.thoughts?.[turn.thoughts.length - 1];
   const thinkingNow =
+    !held &&
     busy &&
     !turn.detached &&
     lastThought?.at === turn.text.length &&
@@ -945,9 +979,11 @@ export function AgentMessage({
               <AgentAvatar agent={turn.agent} state={orb} />
             </StoppableMark>
             {onAskAgent ? (
+              // At least 44px wide on a touch screen, so its invisible margin
+              // does not reach over the mark's Stop beside it (DES-040).
               <button
                 type="button"
-                className="min-h-6 pointer-coarse:min-h-11 max-w-full break-words rounded-aui text-left font-semibold text-aui-fg hover:underline focus-visible:outline-2 focus-visible:outline-aui-accent"
+                className="min-h-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 max-w-full break-words rounded-aui text-left font-semibold text-aui-fg hover:underline focus-visible:outline-2 focus-visible:outline-aui-accent"
                 aria-label={copy.conversation.askAgent(who)}
                 onClick={onAskAgent}
               >
@@ -1005,22 +1041,24 @@ export function AgentMessage({
                     <div className="aui-stack">
                       {/* Tries that failed before one worked: one quiet line, first. */}
                       {calloutState === "retried" && <TurnCallout turn={turn} copy={copy} />}
-                      {/* What happened, in the order it happened, before the last words. */}
-                      {before.nodes}
-                      {before.handed && lastWords && <Speaker agent={turn.agent} />}
-                      <TurnView
-                        turn={{
-                          ...inlineTurn,
-                          text: tail,
-                          // The failure and the step limit are this message's own callouts.
-                          failure: undefined,
-                          notices: inlineTurn.notices.filter((n) => n.id !== STEP_LIMIT),
-                        }}
-                        agentName={who}
-                        copy={copy}
-                        capabilities={{ ...capabilities, followUp }}
-                        hideTasks
-                      />
+                      <HeldTry place={held?.place} ended={ended} copy={copy}>
+                        {/* What happened, in the order it happened, before the last words. */}
+                        {before.nodes}
+                        {before.handed && lastWords && <Speaker agent={turn.agent} />}
+                        <TurnView
+                          turn={{
+                            ...inlineTurn,
+                            text: tail,
+                            // The failure and the step limit are this message's own callouts.
+                            failure: undefined,
+                            notices: inlineTurn.notices.filter((n) => n.id !== STEP_LIMIT),
+                          }}
+                          agentName={who}
+                          copy={copy}
+                          capabilities={{ ...capabilities, followUp }}
+                          hideTasks
+                        />
+                      </HeldTry>
                       {(calloutState === "failed" || calloutState === "retrying") && (
                         <TurnCallout turn={turn} copy={copy} />
                       )}
@@ -1075,7 +1113,12 @@ export function AgentMessage({
                       {settledTurn && turn.needsConnection?.length ? (
                         <ConnectCards needs={turn.needsConnection} copy={copy} />
                       ) : null}
-                      {later.nodes}
+                      {later.nodes.length > 0 && (
+                        // Calls after the held try's last words: theirs too, named once above.
+                        <HeldTry place={held?.place} ended={ended} copy={copy} named={false}>
+                          {later.nodes}
+                        </HeldTry>
+                      )}
                       {turn.status === "stopped" && turn.stop && (
                         <StopBanner
                           turnId={turn.id}
@@ -1111,6 +1154,50 @@ export function AgentMessage({
         )}
       </div>
     </Frame>
+  );
+}
+
+/**
+ * A failed try's words and steps, held where they were until the try under
+ * way speaks: quiet, still, and named as that try's. Quiet is the muted text
+ * colour, which reads at full contrast, rather than a fade over controls that
+ * still open. That try has ended: a step it left unfinished is not running,
+ * and nothing in it has a Stop, nor in the threads of the agents it called
+ * (HeldTryContext). Without a place, its children are drawn as they are, as
+ * the last try's of a turn whose run has `ended`: a step or a call that try
+ * left unfinished is not running either (TryEndedContext).
+ */
+function HeldTry({
+  place,
+  ended,
+  copy,
+  named = true,
+  children,
+}: {
+  place?: number;
+  /** The turn's run has ended, or a held try holds this turn. */
+  ended: boolean;
+  copy: Copy;
+  /** The first part of a held try is named; a later part is drawn the same, unnamed. */
+  named?: boolean;
+  children: ReactNode;
+}) {
+  if (place === undefined)
+    return <TryEndedContext.Provider value={ended}>{children}</TryEndedContext.Provider>;
+  const Part = named ? "section" : "div";
+  return (
+    <Part
+      data-try-held=""
+      aria-label={named ? copy.turnCallout.heldTryLabel(place) : undefined}
+      // The muted colour for its words, those drawn in the primary one too.
+      className="aui-stack min-w-0 text-aui-muted [--aui-fg:var(--aui-muted)]"
+    >
+      <ItemStopsContext.Provider value={null}>
+        <HeldTryContext.Provider value>
+          <TryEndedContext.Provider value>{children}</TryEndedContext.Provider>
+        </HeldTryContext.Provider>
+      </ItemStopsContext.Provider>
+    </Part>
   );
 }
 

@@ -283,7 +283,7 @@ export class TurnStream {
       if (this.native) {
         try {
           // A message opens with its first content (in append), so none is ever empty.
-          const { chunks } = streamUpdate(this.sent, turn);
+          const { chunks } = streamUpdate(this.sent, turn, this.copy, this.budget);
           if (chunks.length > 0) await this.append(turn, chunks);
           this.sent = turn;
           return;
@@ -324,7 +324,7 @@ export class TurnStream {
       if (this.degraded) throw new Error("an earlier write failed");
       if (this.native && this.ts) {
         // Flush what was not yet appended, then stop with the final layout.
-        const { chunks, rewritten } = streamUpdate(this.sent, turn);
+        const { chunks, rewritten } = streamUpdate(this.sent, turn, this.copy, this.budget);
         // Words Slack already has were changed: a stream can't take that back.
         if (rewritten) throw new Error("the answer was rewritten after it streamed");
         if (chunks.length > 0) await this.append(turn, chunks);

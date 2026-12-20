@@ -2498,8 +2498,18 @@ export const defaultCopy = {
       retried: (n: number) => `${n} retried`,
       /** A row for a failed call that a later call recovered. */
       retriedRow: "retried",
+      /**
+       * Beside a call a try or turn that ended left unfinished, in its row or
+       * beside the line that names it alone by what it was: it is not
+       * running, and has no result.
+       */
+      unfinished: "no result",
+      /** Calls a try or turn that ended left unfinished, beside the line that names the rest. */
+      unfinishedCount: (n: number) => `${n} with no result`,
       /** Every call in the run failed, so there is nothing done to name. */
       allFailed: (n: number) => `${n} steps failed`,
+      /** Every call of a try or turn that ended was left unfinished, so there is nothing done to name. */
+      allUnfinished: (n: number) => `${n} steps with no result`,
       earlierFailed: (n: number) =>
         `${n} earlier failed ${n === 1 ? "command" : "commands"} not shown`,
       waiting: "waiting for you",
@@ -2509,6 +2519,7 @@ export const defaultCopy = {
       showLess: "Show less",
       arguments: "Arguments",
       result: "Result",
+      /** What a step or a call to another agent says when it has none: a call an ended turn left unfinished, on its own row or Slack card. */
       noResult: "No result",
       openFile: (path: string) => `Open ${path} in the Workspace`,
       details: (what: string) => `Details of ${what}`,
@@ -4978,6 +4989,13 @@ export const defaultCopy = {
     allTriesFailed: (n: number) => `All ${n} tries failed`,
     /** A person's Retry, before its first try has an answer. */
     retryingNow: "Retrying",
+    /**
+     * In the retry line while the try under way has said nothing yet: the
+     * answer above is still the last failed try's, drawn quiet.
+     */
+    heldTry: (place: number) => `Above is what try ${place} said`,
+    /** That failed try's words and steps, as assistive technology names them. */
+    heldTryLabel: (place: number) => `What try ${place} said`,
     /** A turn that worked after some of its tries failed. */
     retried: (failed: number) =>
       failed === 1 ? "Failed once, then retried" : `Failed ${failed} times, then retried`,

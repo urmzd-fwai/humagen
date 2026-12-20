@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reduce, type Turn } from "@humagen/core";
+import { emptyTurn, reduce, type Turn } from "@humagen/core";
 import { doneTurn, streamingTurn, waitingTurn } from "@humagen/core/fixtures";
+import { STREAM_MESSAGE_CHARS } from "@humagen/renderslack";
 import { CHANNEL, FakeSlack, TEAM, USER } from "./harness.ts";
 import { Presenter, STREAM_OPEN_MS } from "./present.tsx";
 
@@ -108,6 +109,226 @@ test("an answer that arrives whole still streams, and closes at once", async () 
   assert.match(slack.streamed, /14:52/);
   assert.deepEqual(slack.of("chat.postMessage"), []);
   assert.deepEqual(slack.statuses, ["processing", "active"]);
+});
+
+test("a turn that ended with steps under way settles their cards on the message it streams, before that message closes", async () => {
+  const tasks: Turn["tasks"] = [
+    {
+      id: "w",
+      title: "File write",
+      tool: "file_write",
+      status: "in_progress",
+      input: JSON.stringify({ path: "plan.md", content: "a\n" }),
+    },
+    {
+      id: "c",
+      title: "Check the budget",
+      tool: "agent",
+      status: "in_progress",
+      subagent: { name: "scout", runId: "r-c" },
+    },
+  ];
+  const working: Turn = { ...streamingTurn, text: "Looking.", planTitle: undefined, tasks };
+  for (const status of ["failed", "stopped"] as const) {
+    const slack = new FakeSlack();
+    const { p } = presenter(slack);
+    await p.update(working);
+    await p.finish({ ...working, status, failure: undefined });
+    const chunks = slack
+      .of("chat.appendStream")
+      .flatMap((a) => a.chunks as { type: string; id?: string; status?: string; output?: string }[])
+      .filter((c) => c.type === "task_update");
+    // The last word on each card says it ended with no result, before the message closed.
+    const last = (id: string) => chunks.filter((c) => c.id === id).at(-1);
+    for (const id of ["w", "c"]) {
+      assert.equal(last(id)?.status, "error", `${status}: ${id}`);
+      assert.equal(last(id)?.output, "No result", `${status}: ${id}`);
+    }
+    assert.equal(stopsOf(slack).length, 1, status);
+  }
+});
+
+/** Each task_update streamed, by message, as "id:status:output". */
+const cardsByMessage = (slack: FakeSlack) => {
+  const out = new Map<string, string[]>();
+  for (const a of slack.of("chat.appendStream")) {
+    const cards = (a.chunks as { type: string; id?: string; status?: string; output?: string }[])
+      .filter((c) => c.type === "task_update")
+      .map((c) => `${c.id}:${c.status}:${c.output ?? ""}`);
+    out.set(String(a.ts), [...(out.get(String(a.ts)) ?? []), ...cards]);
+  }
+  return out;
+};
+
+test("a run that ends while it waits on its question, with a step under way, opens no message to settle that step's card", async () => {
+  const tasks: Turn["tasks"] = [
+    {
+      id: "w",
+      title: "File write",
+      tool: "file_write",
+      status: "in_progress",
+      input: JSON.stringify({ path: "plan.md", content: "a\n" }),
+    },
+  ];
+  const working: Turn = { ...streamingTurn, text: "Looking.", planTitle: undefined, tasks };
+  const parked: Turn = { ...waitingTurn, text: "Looking.", planTitle: undefined, tasks };
+  for (const status of ["stopped", "failed", "done"] as const) {
+    const slack = new FakeSlack();
+    const { p } = presenter(slack);
+    await p.update(working);
+    await p.pause(parked);
+    const question = stopsOf(slack)[0]?.ts;
+    const ended = await p.finish({ ...parked, status, failure: undefined });
+    // Its card is on the question's message, which Slack closed: a new message would only
+    // hold a second card for the same step.
+    assert.equal(slack.of("chat.startStream").length, 1, status);
+    assert.equal(stopsOf(slack).length, 1, status);
+    assert.deepEqual([...cardsByMessage(slack).values()].flat(), ["w:in_progress:"], status);
+    assert.equal(ended.ts, question, `${status}: the question's message is where the turn stands`);
+  }
+});
+
+test("a step whose message was closed at Slack's limit is not drawn again when the turn ends", async () => {
+  const tasks: Turn["tasks"] = [
+    {
+      id: "w",
+      title: "File write",
+      tool: "file_write",
+      status: "in_progress",
+      input: JSON.stringify({ path: "plan.md", content: "a\n" }),
+    },
+  ];
+  const working: Turn = { ...streamingTurn, text: "Looking.", planTitle: undefined, tasks };
+  const more: Turn = { ...working, text: "Looking. Still looking." };
+  for (const status of ["failed", "stopped"] as const) {
+    const slack = new FakeSlack();
+    const { p, clock } = presenter(slack);
+    await p.update(working);
+    clock.at = STREAM_OPEN_MS;
+    await p.update(more);
+    await p.finish({ ...more, status, failure: undefined });
+    const [first, second] = stopsOf(slack).map((a) => a.ts);
+    const cards = cardsByMessage(slack);
+    // Settled at the page turn, as any running step is, and never opened again in the next.
+    assert.deepEqual(cards.get(String(first)), ["w:in_progress:", "w:complete:"], status);
+    assert.deepEqual(cards.get(String(second)) ?? [], [], status);
+    assert.equal(stopsOf(slack).length, 2, status);
+  }
+});
+
+test("a step approved just before the run ended, while its question's message was the last, opens no message for its card", async () => {
+  const asked: Turn["tasks"][number] = {
+    id: "g",
+    title: "Github comment",
+    tool: "github_comment",
+    status: "waiting",
+    at: 8,
+  };
+  const working: Turn = { ...streamingTurn, planTitle: undefined, text: "Looking.", tasks: [] };
+  const parked: Turn = { ...waitingTurn, planTitle: undefined, text: "Looking.", tasks: [asked] };
+  for (const status of ["failed", "stopped", "done"] as const) {
+    const slack = new FakeSlack();
+    const { p } = presenter(slack);
+    await p.update(working);
+    await p.pause(parked);
+    const question = stopsOf(slack)[0]?.ts;
+    // The approval resumed the step, and the run ended before anything more was shown.
+    const ended = await p.finish({
+      ...parked,
+      status,
+      interrupts: [],
+      failure: undefined,
+      tasks: [{ ...asked, status: "in_progress" }],
+    });
+    assert.equal(slack.of("chat.startStream").length, 1, status);
+    assert.equal(stopsOf(slack).length, 1, status);
+    assert.deepEqual([...cardsByMessage(slack).values()].flat(), ["g:in_progress:"], status);
+    assert.equal(ended.ts, question, status);
+  }
+});
+
+test("a step whose message was closed at Slack's limit is not drawn again when the ending changes it", async () => {
+  const call: Turn["tasks"][number] = {
+    id: "c",
+    title: "agent",
+    tool: "agent",
+    status: "in_progress",
+    input: JSON.stringify({ agent: "scout", brief: "Look" }),
+  };
+  const working: Turn = { ...streamingTurn, planTitle: undefined, text: "Looking.", tasks: [call] };
+  const more: Turn = { ...working, text: "Looking. More." };
+  for (const status of ["failed", "stopped", "done"] as const) {
+    const slack = new FakeSlack();
+    const { p, clock } = presenter(slack);
+    await p.update(working);
+    clock.at = STREAM_OPEN_MS;
+    await p.update(more);
+    // The ending names the step's run: its card would change.
+    await p.finish({
+      ...more,
+      status,
+      failure: undefined,
+      tasks: [{ ...call, details: "Started scout" }],
+    });
+    const [first, second] = stopsOf(slack).map((a) => a.ts);
+    const cards = cardsByMessage(slack);
+    assert.deepEqual(cards.get(String(first)), ["c:in_progress:", "c:complete:"], status);
+    assert.deepEqual(cards.get(String(second)) ?? [], [], status);
+    assert.equal(slack.of("chat.startStream").length, 2, status);
+  }
+});
+
+test("a step's card on a message near Slack's limit is settled on that message, and none opens for it", async () => {
+  const text = "x".repeat(STREAM_MESSAGE_CHARS - 135);
+  const working: Turn = {
+    ...streamingTurn,
+    planTitle: undefined,
+    text,
+    tasks: [
+      {
+        id: "w",
+        title: "File write",
+        tool: "file_write",
+        status: "in_progress",
+        input: JSON.stringify({ path: "plan.md", content: "a\n" }),
+        at: text.length,
+      },
+    ],
+  };
+  const slack = new FakeSlack();
+  const { p } = presenter(slack);
+  await p.update(working);
+  await p.finish({ ...working, status: "failed", failure: undefined });
+  assert.equal(slack.of("chat.startStream").length, 1);
+  assert.deepEqual([...cardsByMessage(slack).values()], [["w:in_progress:", "w:error:No result"]]);
+});
+
+test("a step a failed try left running is settled on the message it streams, with no result", async () => {
+  const write: Turn["tasks"][number] = {
+    id: "w",
+    title: "File write",
+    tool: "file_write",
+    status: "in_progress",
+    input: JSON.stringify({ path: "plan.md", content: "a\n" }),
+  };
+  const slack = new FakeSlack();
+  const { p } = presenter(slack);
+  let turn = [
+    { type: "turn.started" as const, turnId: "t", agent: { name: "lead" } },
+    { type: "try.started" as const },
+    { type: "text.delta" as const, text: "Looking." },
+    { type: "task.upserted" as const, task: write },
+  ].reduce(reduce, emptyTurn("", { name: "" }));
+  await p.update(turn);
+  turn = reduce(turn, { type: "try.failed", try: { attempt: 1, error: "boom" } });
+  await p.update(turn);
+  turn = reduce(reduce(turn, { type: "try.started" }), { type: "text.delta", text: " Again." });
+  await p.update(turn);
+  await p.finish(
+    reduce(turn, { type: "turn.failed", failure: { kind: "internal", message: "boom" } }),
+  );
+  assert.equal(slack.of("chat.startStream").length, 1);
+  assert.deepEqual([...cardsByMessage(slack).values()], [["w:in_progress:", "w:error:No result"]]);
 });
 
 test("a message open nearly 10 minutes is closed before Slack's limit, and the turn goes on in a new one", async () => {

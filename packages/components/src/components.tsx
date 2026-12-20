@@ -66,7 +66,7 @@ import { createContext, type ReactNode, useContext } from "react";
 import { AgentChangeCards } from "./agent-change";
 import { type Copy, defaultCopy } from "./copy";
 import { AnswerText, reviewCountLine, SubmittedReviewCard, submittedPoint } from "./review";
-import { toolsLine } from "./timeline";
+import { endedCall, leftUnfinished, toolsLine } from "./timeline";
 import { ChangedFiles, turnSettled } from "./turn-changes";
 import { FailedCommands, workSummary } from "./work";
 
@@ -1242,13 +1242,16 @@ export function toolsLineText(
   copy: Copy = defaultCopy,
   turnEdits?: ReturnType<typeof fileEdits>,
   recovered?: ReadonlySet<string>,
+  /** The calls are a turn's that has ended: one it left unfinished is not running, and only counted. */
+  ended = false,
 ): string {
-  const line = toolsLine(tasks, copy, turnEdits, recovered);
+  const line = toolsLine(tasks, copy, turnEdits, recovered, ended);
   const w = copy.conversation.toolLine;
   return [
     line.counts && line.file && !line.running ? `${line.text} ${line.counts}` : line.text,
     line.failed > 0 ? w.failed(line.failed) : "",
     line.retried > 0 ? w.retried(line.retried) : "",
+    line.unfinishedNote ?? "",
     line.waiting ? w.waiting : "",
   ]
     .filter(Boolean)
@@ -1260,26 +1263,31 @@ export function toolsLineText(
  * is going: every run of tool calls between two parts of the answer as one
  * context line, in the order they came, so the last line says what is
  * happening now. Once it has ended: one line that counts the work by kind
- * (`workSummary`). Each call to another agent keeps its own row either way.
+ * (`workSummary`). Each call to another agent keeps its own row either way:
+ * one the ended turn left unfinished is drawn as ended, with no result (a
+ * task card has no state for it), while one that handed work over keeps its
+ * own status, since its run goes on whatever became of its caller.
  * Slack draws this; the web opens each run in place.
  */
 export function ToolLines({ turn, copy = defaultCopy }: { turn: Turn } & WithCopy) {
   const { segments, rest } = timeline(turn);
+  const ended = turnSettled(turn.status);
   const edits = fileEdits(turn.tasks);
+  // A write a turn that has ended left unfinished may not have been made.
+  for (const t of turn.tasks) if (leftUnfinished(t, ended)) edits.delete(t.id);
   const recovered = recoveredCalls(turn.tasks);
   const all = [...segments, ...rest].filter(
     (s): s is Extract<Segment, { kind: "tools" | "call" }> =>
       s.kind === "tools" || s.kind === "call",
   );
   if (all.length === 0) return null;
-  const ended = turn.status === "done" || turn.status === "failed" || turn.status === "stopped";
   const own = turn.tasks.filter((t) => !t.subagent);
   // A turn that made one call says what it was pointed at; more are counted.
   const summary =
     ended && own.length > 0
       ? own.length === 1
-        ? toolsLineText(own, copy, edits, recovered)
-        : workSummary(turn.tasks, copy, edits, recovered)
+        ? toolsLineText(own, copy, edits, recovered, true)
+        : workSummary(turn.tasks, copy, edits, recovered, true)
       : undefined;
   const runs = ended ? all.filter((s) => s.kind === "call") : all;
   const shown = runs.length > MAX_TOOL_LINES ? runs.slice(0, MAX_TOOL_LINES - 1) : runs;
@@ -1291,7 +1299,7 @@ export function ToolLines({ turn, copy = defaultCopy }: { turn: Turn } & WithCop
         s.kind === "call" ? (
           <TaskList
             key={s.key}
-            turn={{ ...turn, planTitle: undefined, tasks: [s.task] }}
+            turn={{ ...turn, planTitle: undefined, tasks: [endedCall(s.task, ended, copy)] }}
             copy={copy}
           />
         ) : (

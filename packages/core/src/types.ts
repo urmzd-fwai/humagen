@@ -41,17 +41,23 @@ export interface Citation {
   source?: string;
 }
 
-/** The agent a step was handed to, and the run it did the work in. */
 /** A connection a run needed: the provider's id, as Connections names it, and its display name. */
 export interface ConnectionNeed {
   provider: string;
   name: string;
 }
 
+/** The agent a step was handed to, and the run it did the work in. */
 export interface Subagent {
   name: string;
   /** The child run. With it the step is clickable: `openRun` carries it as the target. */
   runId?: string;
+  /**
+   * How the platform said it started that run: `attached` ends with its
+   * caller, `delegated` works on whatever becomes of its caller. Absent
+   * until the run is reported, and on records that do not say.
+   */
+  lifecycle?: "attached" | "delegated";
   /** One line: what it was asked, then what it returned once done. */
   summary?: string;
   steps?: number;

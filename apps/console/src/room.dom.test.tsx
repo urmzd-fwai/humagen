@@ -1010,7 +1010,7 @@ test("a run waiting on a person, such as an expert's answer, is shown still", as
   }
 });
 
-test("Active runs matches each transcript's live retry count, yields to approval, then clears on completion", async () => {
+test("Active runs matches each transcript's live retry count, yields to approval, and is not drawn for one answer at work alone", async () => {
   const live = liveEventSource();
   const first = { ...page.turns[1]!.run!, status: "running" as const, answer: "" };
   const second = { ...first, id: "r2", agent: "scout", text: "Check a separate request" };
@@ -1097,8 +1097,9 @@ test("Active runs matches each transcript's live retry count, yields to approval
         data: { text: "Done" },
       }),
     );
-    await waitFor(() => assert.ok(!list().queryByRole("button", { name: /^Helper / })));
-    assert.ok(list().getByRole("button", { name: new RegExp(`Scout .* ${secondTry}`) }));
+    // Scout works alone now: its turn says which try, and Active runs does not again.
+    await waitFor(() => assert.ok(!screen.queryByRole("list", { name: "Active runs" })));
+    assert.ok(transcript(second.id).getByText(secondTry));
     update({ ...second, status: "failed", error: "provider unavailable" });
     act(() => retry(second, 5, true));
     await waitFor(() => assert.ok(!screen.queryByRole("list", { name: "Active runs" })));

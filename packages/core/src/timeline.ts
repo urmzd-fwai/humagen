@@ -309,12 +309,15 @@ export interface FileChange extends FileEdit {
  * Every file a turn wrote, once each, in the order each was first written,
  * from the same detection as each call's own line (`fileEdits`). A file
  * written whole more than once counts from what the turn started with to
- * what it left; edits counted by their old and new text add up.
+ * what it left; edits counted by their old and new text add up. Only a
+ * call that finished wrote anything: one still running, or one a turn that
+ * has ended left unfinished, may not have been made.
  */
 export function turnChanges(tasks: readonly Task[]): FileChange[] {
-  const edits = fileEdits(tasks);
+  const finished = tasks.filter((t) => t.status === "complete");
+  const edits = fileEdits(finished);
   const out = new Map<string, FileChange & { first?: string; last?: string; whole: boolean }>();
-  for (const t of tasks) {
+  for (const t of finished) {
     const edit = edits.get(t.id);
     if (!edit) continue;
     const a = toolArgs(t);

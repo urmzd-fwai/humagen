@@ -843,16 +843,26 @@ function AnswerView({
     const asked = askedOf(drawn, ask);
     // A run that asks failed ones again counts their tries first, so the
     // failure is one callout that grows, and a retry that works says how
-    // many tries failed before it.
+    // many tries failed before it. Each run writes its own answer afresh.
     if (!earlier.length) return asked;
+    // Until the failed runs' journals are read, no count is said rather than a wrong one.
+    if (!earlierTries) return { ...asked, tries: undefined, triesAllowed: undefined };
     // A failed run whose journal is not read yet is still a try.
     const own = asked.tries?.length
       ? asked.tries
       : run.status === "failed"
         ? [tryOf(1, run.updated_at, run.error)]
         : [];
-    const tries = [...earlierTries, ...own].map((t, i) => ({ ...t, attempt: i + 1 }));
-    return { ...asked, tries, triesAllowed: undefined };
+    const tries = [...earlierTries.tries, ...own].map((t, i) => ({ ...t, attempt: i + 1 }));
+    // The person's Retry gave the turn a budget of its own: the tries already
+    // made, then this run's. "Retrying · 6 of 10" names the try of the turn.
+    // Where a failed run's journal no longer held its tries, how many it made
+    // is not known, and no budget is said rather than a wrong one.
+    const triesAllowed =
+      earlierTries.counted && asked.triesAllowed
+        ? earlierTries.tries.length + asked.triesAllowed
+        : undefined;
+    return { ...asked, tries, triesAllowed };
   }, [drawn, ask, earlier.length, earlierTries, run]);
   useReportRetry(shown, reportRetry);
   // What fixes the failure, for a reader who may do it: beside Retry.
@@ -924,7 +934,7 @@ function AnswerView({
       </AgentTint>
       {card.dialog}
       <AnswerRefs run={run} />
-      <BrowserCard thread={run.thread} tasks={drawn.tasks} />
+      <BrowserCard thread={run.thread} tasks={shown.tasks} tries={shown.tries} />
       {answered.note && (
         <p role="status" className="text-aui-xs text-aui-muted">
           {answered.note}
@@ -1777,6 +1787,7 @@ export function ThreadRoom({
                             asks={activeAsks}
                             retryLabels={retryLabels}
                             canStop
+                            drawnAbove
                           />
                         )}
                         {posts && (

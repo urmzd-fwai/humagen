@@ -203,6 +203,15 @@ function Counts({ edit }: { edit: Pick<FileEdit, "added" | "removed" | "change">
 
 const live = (t: Task) => t.status === "in_progress" || t.status === "pending";
 
+/**
+ * The steps drawn are a try's that has ended: one held between tries
+ * (`heldTry` in core), or the last of a turn whose run has ended (done,
+ * failed or stopped). A step it left unfinished did not finish and is not
+ * running, so it neither moves nor counts its time, has no Stop, says it has
+ * no result, and a write it left so is not counted as a file changed.
+ */
+export const TryEndedContext = createContext(false);
+
 function duration(ms?: number): string | undefined {
   // Under a tenth of a second is no time worth reading.
   if (ms === undefined || !Number.isFinite(ms) || ms < 100) return undefined;
@@ -412,7 +421,8 @@ function ToolRow({
 }) {
   const links = useContext(FileLinkContext);
   const itemActions = useContext(ItemActionsContext);
-  const running = live(task);
+  const ended = useContext(TryEndedContext);
+  const running = live(task) && !ended;
   // A running command shows what it runs, as a card does.
   const [open, setOpen] = useState(running && lineKind(task) === "run" && !!toolCommand(task));
   const w = copy.conversation.toolLine;
@@ -439,6 +449,7 @@ function ToolRow({
         ) : (
           <span className="shrink-0 text-aui-bad">{w.failed(1)}</span>
         ))}
+      {ended && live(task) && <span className="shrink-0 text-aui-muted">{w.unfinished}</span>}
       {running && <Elapsed since={task.startedAt} copy={copy} />}
       {took && !running && (
         <span className="ml-auto shrink-0 text-aui-2xs text-aui-muted tabular-nums">{took}</span>
@@ -598,19 +609,29 @@ export function StepGroup({
 }) {
   const links = useContext(FileLinkContext);
   const stops = useContext(ItemStopsContext);
-  const stop = useMemo(() => groupStop(stops, turn, tasks), [stops, turn, tasks]);
+  const ended = useContext(TryEndedContext);
+  // What an ended try left unfinished is not running, so nothing of it stops.
+  const stop = useMemo(
+    () => groupStop(stops, turn, ended ? tasks.filter((t) => !live(t)) : tasks),
+    [stops, turn, tasks, ended],
+  );
   const waiting = tasks.some((t) => t.status === "waiting");
   const [open, setOpen] = useState<boolean | null>(null);
   // Opened from the failed count: the first failed step is scrolled to.
   const [toFailed, setToFailed] = useState(false);
-  const edits = useMemo(() => fileEdits(turn.tasks), [turn.tasks]);
+  const edits = useMemo(() => {
+    const all = fileEdits(turn.tasks);
+    // A write an ended try left unfinished may not have been made.
+    if (ended) for (const t of turn.tasks) if (live(t)) all.delete(t.id);
+    return all;
+  }, [turn.tasks, ended]);
   // A failure a later call in the turn recovered is said quietly, as retried.
   const recovered = useMemo(() => recoveredCalls(turn.tasks), [turn.tasks]);
   const line = useMemo(
-    () => toolsLine(tasks, copy, edits, recovered),
-    [tasks, copy, edits, recovered],
+    () => toolsLine(tasks, copy, edits, recovered, ended),
+    [tasks, copy, edits, recovered, ended],
   );
-  const runningTask = tasks.find(live);
+  const runningTask = ended ? undefined : tasks.find(live);
   const graphs = useMemo(() => {
     const found = new Map<Task, Graph>();
     for (const task of tasks) {
@@ -627,8 +648,10 @@ export function StepGroup({
   const kind = line.file ? "file" : first ? lineKind(first) : "tool";
   const firstFailed = tasks.find((t) => toolFailed(t) && !recovered.has(t.id))?.id;
   // Calls waiting on a person, or with their own controls or sources, keep the full task row.
+  // A step an ended try left unfinished is an ordinary row: it is not running.
   const full = (t: Task) =>
-    t.status === "waiting" || t.interruptId !== undefined || (t.sources?.length ?? 0) > 0;
+    !(ended && live(t)) &&
+    (t.status === "waiting" || t.interruptId !== undefined || (t.sources?.length ?? 0) > 0);
   const href = line.file ? links.href(line.file.path) : undefined;
   const text = (
     <>
@@ -643,6 +666,12 @@ export function StepGroup({
         <span data-testid="retried-count" className="inline-flex shrink-0 items-center gap-1">
           <span aria-hidden>|</span>
           {w.retried(line.retried)}
+        </span>
+      )}
+      {line.unfinishedNote && (
+        <span data-testid="unfinished-count" className="inline-flex shrink-0 items-center gap-1">
+          <span aria-hidden>|</span>
+          {line.unfinishedNote}
         </span>
       )}
     </>

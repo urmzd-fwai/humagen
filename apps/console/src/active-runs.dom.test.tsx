@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { follow } from "@humagen/adapter";
 import { defaultCopy } from "@humagen/components";
-import { emptyTurn, type Task } from "@humagen/core";
+import { emptyTurn, heldTry, type Task } from "@humagen/core";
 import { turnRetryLabel } from "@humagen/web";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ActiveRuns } from "./ActiveRuns.tsx";
@@ -96,6 +96,47 @@ test("the composer shows current calls and focuses a nested approval before work
 
     view.rerender(<ActiveRuns runs={[{ ...run, status: "completed" }]} />);
     assert.equal(screen.queryByRole("list", { name: "Active runs" }), null);
+  } finally {
+    cleanup();
+    restoreEvents();
+    net.restore();
+  }
+});
+
+test("with its turn drawn above, one answer at work alone is not listed again; two, or one waiting on a person, are", () => {
+  const question = {
+    id: "write",
+    kind: "approval" as const,
+    prompt: "Allow writing the plan?",
+    tool: { name: "file_write", arguments: { path: "plan.md" } },
+  };
+  const other: Run = { ...run, id: "other", root: "other", text: "Write another plan" };
+  const label = defaultCopy.turnCallout.retrying(3, 5);
+  const net = stubFetch({});
+  const restoreEvents = stubEventSource();
+  const list = () => screen.queryByRole("list", { name: "Active runs" });
+  const draw = (runs: Run[]) => (
+    <ActiveRuns runs={runs} retryLabels={new Map([[run.id, label]])} canStop drawnAbove />
+  );
+  try {
+    // Working, queued or retried, its turn says so and its mark and the composer stop it.
+    const view = render(draw([run]));
+    assert.equal(list(), null);
+    view.rerender(draw([{ ...run, status: "accepted" }]));
+    assert.equal(list(), null);
+    // Waiting on a person, the composer has no Stop: the row keeps its own.
+    view.rerender(draw([{ ...run, status: "parked" }]));
+    assert.ok(within(list() as HTMLElement).getByRole("button", { name: "Stop Lead" }));
+    view.rerender(draw([{ ...run, status: "parked", question }]));
+    assert.ok(within(list() as HTMLElement).getByRole("button", { name: /Needs approval/ }));
+    // Two at work: each has its row, the retried one with its try.
+    view.rerender(draw([run, other]));
+    const rows = within(list() as HTMLElement);
+    assert.ok(rows.getByRole("button", { name: new RegExp(`Prepare the launch ${label}`) }));
+    assert.ok(rows.getByRole("button", { name: /Write another plan Working/ }));
+    // Without its turn drawn above, a run alone keeps its row.
+    view.rerender(<ActiveRuns runs={[run]} canStop />);
+    assert.ok(list());
   } finally {
     cleanup();
     restoreEvents();
@@ -250,13 +291,21 @@ test("steps reflect observed calls, separate requests from starts and keep argum
       ["denied", "Denied"],
       ["complete", "Call returned"],
     ] as const) {
-      view.rerender(
-        draw([
-          { ...skill, input: "{" },
-          { ...helper, status },
-        ]),
-      );
-      assert.ok(line().includes(text));
+      const steps = [
+        { ...skill, input: "{" },
+        { ...helper, status },
+      ];
+      // While the turn goes, a step that ended is not its outcome: the
+      // summary names only a step at work.
+      view.rerender(draw(steps));
+      if (status === "waiting") assert.ok(line().includes(text));
+      else {
+        const { title, done } = defaultCopy.runSteps;
+        assert.equal(line(), `${title}${done(status === "complete" ? 2 : 1, 2)}`);
+        // Once the turn has ended, the last step and how it ended.
+        view.rerender(draw(steps, "done"));
+        assert.ok(line().includes(text));
+      }
       assert.doesNotMatch(view.container.textContent ?? "", /plain-language/);
     }
   } finally {
@@ -346,12 +395,47 @@ test("while a run is tried again, its steps and its Active runs row follow the t
     render(<ActiveRuns runs={[run]} retryLabels={new Map([[run.id, last]])} />);
     const row = screen.getByRole("list", { name: "Active runs" });
     assert.doesNotMatch(row.textContent ?? "", /of 5/);
-    // No step of a failed try stands in the answer while the record catches up.
+    // The turn holds no step of a failed try while the record catches up: a
+    // surface draws the last try's quiet, named as that try's (heldTry).
     assert.equal(spent.tasks.length, 0);
     assert.equal(spent.text, "");
+    assert.equal(heldTry(spent)?.place, RUN_TRIES);
   } finally {
     cleanup();
     restoreEvents();
     net.restore();
   }
+});
+
+test("between tries the Steps card keeps the failed try's steps, quiet, until the next try calls one", () => {
+  const f = follow(run);
+  f.apply(sent("run.accepted.v1", {}, 1));
+  for (const e of failedTry(1)) f.apply(e);
+  // Try 2 has begun and called nothing yet.
+  const [begins, says, calls] = failedTry(2);
+  f.apply(begins as RunEvent);
+  const between = { ...f.turn, triesAllowed: RUN_TRIES };
+  const steps = render(<RunSteps turn={between} />);
+  const card = steps.container.querySelector<HTMLElement>("[data-run-steps]");
+  assert.ok(card?.hasAttribute("data-try-held"), "try 1's steps stand in, marked held");
+  // Quiet in the muted colour, which keeps its contrast, rather than faded.
+  assert.match(card?.className ?? "", /text-aui-muted/);
+  assert.doesNotMatch(card?.className ?? "", /opacity-/);
+  assert.match(card?.textContent ?? "", /0 of 2 done/);
+  // Its steps failed with its try, and the turn goes on: the summary names none of them.
+  const summary = () => document.querySelector("[data-run-steps] summary")?.textContent ?? "";
+  assert.equal(summary(), `${defaultCopy.runSteps.title}${defaultCopy.runSteps.done(0, 2)}`);
+  steps.unmount();
+  // Try 2 speaks and calls: the card is its own.
+  f.apply(says as RunEvent);
+  f.apply(calls as RunEvent);
+  const own = render(<RunSteps turn={{ ...f.turn, triesAllowed: RUN_TRIES }} />);
+  assert.equal(own.container.querySelector("[data-try-held]"), null);
+  own.unmount();
+  // Both of its calls fail while the try goes on: neither reads as the turn's outcome.
+  for (const e of failedTry(2).slice(3, 6)) f.apply(e);
+  render(<RunSteps turn={{ ...f.turn, triesAllowed: RUN_TRIES }} />);
+  assert.equal(f.turn.status, "working");
+  assert.equal(summary(), `${defaultCopy.runSteps.title}${defaultCopy.runSteps.done(0, 2)}`);
+  cleanup();
 });

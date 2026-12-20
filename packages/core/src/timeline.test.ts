@@ -276,6 +276,27 @@ describe("turnChanges", () => {
       ["src/a.go", 2, 2, ["3", "5"]],
     ]);
   });
+
+  it("counts only a write that finished: one under way, or one an ended turn left so, may not have been made", async () => {
+    const { turnChanges } = await import("./timeline");
+    const done = { status: "complete" as const };
+    const changes = turnChanges([
+      call("1", "file_write", { path: "notes.md", content: "a\n" }, done),
+      call("2", "file_write", { path: "plan.md", content: "a\nb\nc\nd\n" }),
+      call(
+        "3",
+        "edit_file",
+        { path: "notes.md", old_string: "a", new_string: "b" },
+        {
+          status: "pending",
+        },
+      ),
+      call("4", "file_write", { path: "todo.md", content: "x\n" }, { status: "waiting" }),
+    ]);
+    expect(changes.map((c) => [c.path, c.added, c.removed, c.calls])).toEqual([
+      ["notes.md", 1, 0, ["1"]],
+    ]);
+  });
 });
 
 describe("paragraphsAtSteps", () => {
