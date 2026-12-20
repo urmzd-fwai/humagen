@@ -115,7 +115,8 @@ func checkCopy(c map[string]string) error {
 // copyPlaceholders are the console's texts that take a placeholder, and
 // which. A misspelled one would be shown to people as written.
 var copyPlaceholders = map[string][]string{
-	"dock.aiNotice": {"{name}"},
+	"dock.aiNotice":            {"{name}"},
+	"whoAnswers.handOffFailed": {"{agent}"},
 }
 
 func checkEmail(e *EmailCopy) error {

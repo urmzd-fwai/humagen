@@ -200,6 +200,7 @@ import {
   button,
   dollars,
   hueOf,
+  Menu,
   Page,
   PageActions,
   primary,
@@ -213,6 +214,34 @@ const M = 1_000_000;
 const html = (el: ReactElement) => renderToStaticMarkup(el);
 /** The value of an attribute on the first element that has it. */
 const attr = (markup: string, name: string) => markup.match(new RegExp(`${name}="([^"]*)"`))?.[1];
+
+test("Menu in a pane: an underlined text action on a line of its own, 44px on touch, with no arrow", () => {
+  const options = [{ value: "lead", label: "Lead" }];
+  const markup = html(
+    <Menu
+      pane
+      label="Hand off this session"
+      value=""
+      shows="Hand Off"
+      options={options}
+      onChange={() => {}}
+    />,
+  );
+  const root = markup.match(/^<div class="([^"]*)"/)?.[1] ?? "";
+  assert.ok(root.split(" ").includes("w-full"), "its line is as wide as the pane");
+  const control = markup.match(/<button[^>]*class="([^"]*)"/)?.[1] ?? "";
+  for (const want of ["underline", "pointer-coarse:min-h-11", "font-medium", "text-aui-fg"])
+    assert.ok(control.split(" ").includes(want), `the control has ${want}`);
+  assert.equal(attr(markup, "aria-label"), "Hand off this session");
+  assert.equal(attr(markup, "aria-haspopup"), "listbox");
+  assert.ok(!markup.includes("<svg"), "no arrow beside its words (DES-096)");
+  // Every other menu keeps its own control.
+  const quiet = html(
+    <Menu quiet label="Agent" value="lead" options={options} onChange={() => {}} />,
+  );
+  assert.ok(!quiet.match(/<button[^>]*class="([^"]*)"/)?.[1]?.includes("underline"));
+  assert.ok(quiet.startsWith('<div class="relative inline-flex'));
+});
 
 test("usageOf: none without a limit", () => {
   assert.equal(usageOf(5 * M, 0), "none");

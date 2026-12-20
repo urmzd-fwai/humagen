@@ -1159,6 +1159,8 @@ export function Chat({
           onView={onView}
           onOpenThread={onThread}
           onOpenChannel={(p, c) => onOpenChannel?.(p, c)}
+          agentsFailed={agentsFailed}
+          onRetryAgents={onRetryAgents}
           onChanged={onChanged}
         />
       </LazyFrame>

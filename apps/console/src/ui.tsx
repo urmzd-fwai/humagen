@@ -22,6 +22,7 @@ import {
   type CSSProperties,
   createContext,
   Fragment,
+  type InputHTMLAttributes,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
@@ -1731,6 +1732,7 @@ export function SearchField({
   placeholder,
   hint,
   inputRef,
+  inputProps,
   className = "",
 }: {
   label: string;
@@ -1740,6 +1742,11 @@ export function SearchField({
   /** A shortcut shown while the box is empty, such as ⌘K. */
   hint?: string;
   inputRef?: React.Ref<HTMLInputElement>;
+  /** More for the input, such as a combobox's. */
+  inputProps?: Omit<
+    InputHTMLAttributes<HTMLInputElement>,
+    "type" | "value" | "onChange" | "placeholder" | "aria-label"
+  >;
   className?: string;
 }) {
   return (
@@ -1748,6 +1755,7 @@ export function SearchField({
     >
       <SearchIcon />
       <input
+        {...inputProps}
         ref={inputRef}
         type="search"
         aria-label={label}
@@ -1756,9 +1764,13 @@ export function SearchField({
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Escape" && value) {
+            // Only clears: a modal sheet would take it as a close request.
+            e.preventDefault();
             e.stopPropagation();
             onChange("");
+            return;
           }
+          inputProps?.onKeyDown?.(e);
         }}
         className="min-w-0 flex-1 self-stretch bg-transparent text-aui-sm text-aui-fg outline-none placeholder:text-aui-muted [&::-webkit-search-cancel-button]:hidden"
       />
@@ -1926,12 +1938,36 @@ export type Option<T extends string = string> = {
   mark?: ReactNode;
   /** A heading the option sits under; consecutive options with the same group share one. */
   group?: string;
+  /** More words the filter matches, such as a @handle. */
+  keywords?: string;
+  /** The row's accessible name, when it says more than its label and hint. */
+  spoken?: string;
 };
+
+/** Where a pane's menu may open: its scroller's box, within the window. */
+function roomIn(root: HTMLElement): { top: number; bottom: number } {
+  let top = 0;
+  let bottom = window.innerHeight;
+  for (let at = root.parentElement; at && at !== document.body; at = at.parentElement) {
+    if (!/auto|scroll|hidden|clip/.test(getComputedStyle(at).overflowY)) continue;
+    const box = at.getBoundingClientRect();
+    top = Math.max(top, box.top);
+    bottom = Math.min(bottom, box.bottom);
+    break;
+  }
+  return { top, bottom };
+}
+
+const PANE_GAP = 12;
+
+const coarse = () =>
+  typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 
 /**
  * A menu of choices, used wherever a person picks one thing from a list. It
  * opens toward the side with more room, moves with the arrow keys, jumps to a
- * choice as its name is typed, and grows a filter when the list is long.
+ * choice as its name is typed, and grows a filter, a combobox, when the list
+ * is long. Its groups are labelled; a row the keys reached is ringed.
  */
 export function Menu<T extends string>({
   label,
@@ -1940,8 +1976,10 @@ export function Menu<T extends string>({
   onChange,
   disabled,
   quiet,
+  pane,
   shows,
   header,
+  filterLabel,
   align = "left",
   className = "",
 }: {
@@ -1954,36 +1992,58 @@ export function Menu<T extends string>({
   disabled?: boolean;
   /** Text only, for a menu that sits in a line of other controls. */
   quiet?: boolean;
+  /**
+   * On a line of its own in a pane: a text action (44px on touch), a panel as
+   * wide as the line inside the pane's scroller, and on touch it opens on the
+   * list, not the filter, so no keyboard covers it. While `disabled` it is
+   * aria-disabled, so it keeps focus that was on it or was moved to it.
+   */
+  pane?: boolean;
   /** What the button says, when it is not the chosen option's label. */
   shows?: ReactNode;
+  /** The filter's name, when "Filter" does not say what it matches. */
+  filterLabel?: string;
   align?: "left" | "right";
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const present = usePresence(open);
   const [up, setUp] = useState(false);
+  const [room, setRoom] = useState<number>();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  // Whether keys moved to the active row, which is then ringed.
+  const [byKeys, setByKeys] = useState(false);
+  // Whether the list holds focus, not the filter: it opens there on touch, and takes it when clicked.
+  const [onList, setOnList] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const filter = useRef<HTMLInputElement>(null);
   const typed = useRef({ text: "", at: 0 });
   const id = useId();
-  const shift = useInsideGutter(panel, root, open);
+  const shift = useInsideGutter(panel, root, open && !pane);
 
   const searchable = options.length > 8;
+  const listFocused = !searchable || onList;
   const q = query.trim().toLowerCase();
   const shown = q
-    ? options.filter((o) => `${o.label} ${o.hint ?? ""}`.toLowerCase().includes(q))
+    ? options.filter((o) =>
+        `${o.label} ${o.hint ?? ""} ${o.keywords ?? ""}`.toLowerCase().includes(q),
+      )
     : options;
   const chosen = options.find((o) => o.value === value);
 
-  const show = () => {
+  const show = (keys = false) => {
     const box = root.current?.getBoundingClientRect();
-    if (box) {
-      const below = window.innerHeight - box.bottom;
-      setUp(below < 300 && box.top > below);
+    if (box && root.current) {
+      // Measured in a pane's scroller, it is not cut off nor makes the pane scroll.
+      const { top, bottom } = pane ? roomIn(root.current) : { top: 0, bottom: window.innerHeight };
+      const below = bottom - box.bottom;
+      const above = box.top - top;
+      const upward = below < 300 && above > below;
+      setUp(upward);
+      setRoom(pane ? Math.max(0, (upward ? above : below) - PANE_GAP) : undefined);
     }
     setQuery("");
     setActive(
@@ -1992,6 +2052,8 @@ export function Menu<T extends string>({
         0,
       ),
     );
+    setByKeys(keys);
+    setOnList(!!pane && coarse());
     setOpen(true);
   };
   const hide = (refocus = true) => {
@@ -2006,13 +2068,13 @@ export function Menu<T extends string>({
 
   useEffect(() => {
     if (!open) return;
-    (searchable ? filter.current : list.current)?.focus();
+    (listFocused ? list.current : filter.current)?.focus();
     const away = (e: MouseEvent) => {
       if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener("mousedown", away);
     return () => document.removeEventListener("mousedown", away);
-  }, [open, searchable]);
+  }, [open, listFocused]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll follows the highlighted row
   useEffect(() => {
@@ -2022,11 +2084,16 @@ export function Menu<T extends string>({
 
   const onKey = (e: React.KeyboardEvent) => {
     const last = shown.length - 1;
-    if (e.key === "ArrowDown") setActive((a) => Math.min(a + 1, last));
-    else if (e.key === "ArrowUp") setActive((a) => Math.max(a - 1, 0));
-    else if (e.key === "Home") setActive(0);
-    else if (e.key === "End") setActive(last);
-    else if (e.key === "Enter" || (e.key === " " && !searchable)) pick(shown[active]);
+    const move = (to: (a: number) => number) => {
+      setActive(to);
+      setByKeys(true);
+    };
+    if (e.key === "ArrowDown") move((a) => Math.min(a + 1, last));
+    else if (e.key === "ArrowUp") move((a) => Math.max(a - 1, 0));
+    else if (e.key === "Home") move(() => 0);
+    else if (e.key === "End") move(() => last);
+    else if (e.key === "Enter" || (e.key === " " && e.target !== filter.current))
+      pick(shown[active]);
     else if (e.key === "Escape") {
       e.stopPropagation();
       hide();
@@ -2034,41 +2101,92 @@ export function Menu<T extends string>({
       hide(false);
       return;
     } else {
+      const printable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
+      if (searchable && printable && e.target !== filter.current) filter.current?.focus();
       // Typing a name jumps to it, as a native menu does.
-      if (!searchable && e.key.length === 1 && !e.metaKey && !e.ctrlKey) {
+      if (!searchable && printable) {
         const now = Date.now();
         typed.current = {
           text: (now - typed.current.at > 600 ? "" : typed.current.text) + e.key.toLowerCase(),
           at: now,
         };
         const hit = shown.findIndex((o) => o.label.toLowerCase().startsWith(typed.current.text));
-        if (hit >= 0) setActive(hit);
+        if (hit >= 0) move(() => hit);
       }
       return;
     }
     e.preventDefault();
   };
 
+  const row = (o: Option<T>, i: number) => (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the listbox handles keys for its options
+    <li
+      key={o.value}
+      id={`${id}-${i}`}
+      role="option"
+      aria-selected={o.value === value}
+      aria-label={o.spoken}
+      data-active={i === active}
+      data-via={i === active && byKeys ? "keys" : undefined}
+      onMouseMove={() => {
+        setActive(i);
+        setByKeys(false);
+      }}
+      onClick={() => pick(o)}
+      className={`flex cursor-pointer items-center gap-2.5 rounded-aui px-2.5 py-1.5 text-aui-sm text-aui-fg data-[active=true]:bg-aui-hover data-[via=keys]:outline-2 data-[via=keys]:-outline-offset-2 data-[via=keys]:outline-aui-accent ${pane ? "pointer-coarse:min-h-11" : ""}`}
+    >
+      {o.mark}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{o.label}</span>
+        {o.hint && (
+          <span className={`${pane ? "line-clamp-2" : "block"} text-aui-xs text-aui-muted`}>
+            {o.hint}
+          </span>
+        )}
+      </span>
+      {o.value === value && shows === undefined && <CheckIcon size={14} className="text-aui-fg" />}
+    </li>
+  );
+  const runs: { group?: string; rows: { o: Option<T>; i: number }[] }[] = [];
+  shown.forEach((o, i) => {
+    const run = runs.at(-1);
+    if (run && run.group === o.group) run.rows.push({ o, i });
+    else runs.push({ group: o.group, rows: [{ o, i }] });
+  });
+  const activeId = shown[active] ? `${id}-${active}` : undefined;
+
   return (
-    <div ref={root} className={`relative ${quiet ? "inline-flex" : "flex"} ${className}`}>
+    <div
+      ref={root}
+      className={`relative ${pane ? "flex w-full" : quiet ? "inline-flex" : "flex"} ${className}`}
+    >
       <button
         type="button"
         aria-label={chosen ? `${label}: ${chosen.label}` : value ? `${label}: ${value}` : label}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        disabled={disabled}
-        onClick={() => (open ? hide() : show())}
+        disabled={pane ? undefined : disabled}
+        aria-disabled={pane && disabled ? true : undefined}
+        // A click from the keyboard (detail 0) opens with the row ringed.
+        onClick={(e) => {
+          if (pane && disabled) return;
+          if (open) hide();
+          else show(e.detail === 0);
+        }}
         onKeyDown={(e) => {
+          if (pane && disabled) return;
           if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
             e.preventDefault();
-            show();
+            show(true);
           }
         }}
         className={
-          quiet
-            ? "inline-flex h-7 max-w-60 items-center gap-1 rounded-aui px-1.5 text-aui-sm text-aui-muted transition-colors hover:bg-aui-hover hover:text-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent disabled:cursor-not-allowed disabled:opacity-50 aria-expanded:bg-aui-hover aria-expanded:text-aui-fg"
-            : `flex ${filterHeight} pointer-coarse:h-11 w-full min-w-0 items-center gap-2 rounded-aui border border-input bg-aui-bg px-2.5 text-left text-aui-sm text-aui-fg transition-colors hover:border-aui-ring focus-visible:border-aui-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aui-ring disabled:cursor-not-allowed disabled:opacity-50 aria-expanded:border-aui-accent`
+          pane
+            ? `${textAction} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`
+            : quiet
+              ? "inline-flex h-7 max-w-60 items-center gap-1 rounded-aui px-1.5 text-aui-sm text-aui-muted transition-colors hover:bg-aui-hover hover:text-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent disabled:cursor-not-allowed disabled:opacity-50 aria-expanded:bg-aui-hover aria-expanded:text-aui-fg"
+              : `flex ${filterHeight} pointer-coarse:h-11 w-full min-w-0 items-center gap-2 rounded-aui border border-input bg-aui-bg px-2.5 text-left text-aui-sm text-aui-fg transition-colors hover:border-aui-ring focus-visible:border-aui-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aui-ring disabled:cursor-not-allowed disabled:opacity-50 aria-expanded:border-aui-accent`
         }
       >
         {shows === undefined && chosen?.mark}
@@ -2085,12 +2203,15 @@ export function Menu<T extends string>({
           style={
             {
               ...(shift ? { translate: `${shift}px 0` } : {}),
+              ...(room !== undefined ? { maxHeight: Math.min(320, room) } : {}),
               "--humagen-pop-origin": `${up ? "bottom" : "top"} ${align}`,
             } as CSSProperties
           }
-          className={`humagen-glass-pop humagen-pop absolute z-40 flex max-h-80 min-w-full max-w-[min(22rem,calc(100vw-2rem))] flex-col rounded-aui-lg p-1 ${
-            quiet ? "w-max min-w-44" : ""
-          } ${align === "right" ? "right-0" : "left-0"} ${up ? "bottom-full mb-1.5" : "top-full mt-1.5"}`}
+          className={`humagen-glass-pop humagen-pop absolute z-40 flex max-h-80 max-w-[min(22rem,calc(100vw-2rem))] flex-col rounded-aui-lg p-1 ${
+            pane
+              ? "left-0 w-full"
+              : `min-w-full ${quiet ? "w-max min-w-44" : ""} ${align === "right" ? "right-0" : "left-0"}`
+          } ${up ? "bottom-full mb-1.5" : "top-full mt-1.5"}`}
         >
           {header && (
             <div className="shrink-0 border-[var(--humagen-rule)] border-b px-2.5 pt-1.5 pb-2 text-aui-xs text-aui-muted">
@@ -2099,13 +2220,22 @@ export function Menu<T extends string>({
           )}
           {searchable && (
             <SearchField
-              label={`Filter ${label.toLowerCase()}`}
-              placeholder="Filter"
+              label={filterLabel ?? `Filter ${label.toLowerCase()}`}
+              placeholder={filterLabel ?? "Filter"}
               value={query}
               inputRef={filter}
               onChange={(next) => {
                 setQuery(next);
                 setActive(0);
+              }}
+              inputProps={{
+                role: "combobox",
+                "aria-controls": id,
+                "aria-expanded": true,
+                "aria-autocomplete": "list",
+                "aria-activedescendant": activeId,
+                // Whichever holds focus names the active row: the filter, or the list once clicked.
+                onFocus: () => setOnList(false),
               }}
               className="mb-1 shrink-0"
             />
@@ -2115,44 +2245,38 @@ export function Menu<T extends string>({
             id={id}
             role="listbox"
             aria-label={label}
-            aria-activedescendant={shown[active] ? `${id}-${active}` : undefined}
+            aria-activedescendant={listFocused ? activeId : undefined}
             tabIndex={-1}
-            className="aui-scroll min-h-0 overflow-y-auto outline-none"
+            onFocus={() => setOnList(true)}
+            className={`aui-scroll min-h-0 overflow-y-auto outline-none ${pane ? "overscroll-contain" : ""}`}
           >
             {shown.length === 0 && (
               <li className="px-2.5 py-2 text-aui-sm text-aui-muted">Nothing matches.</li>
             )}
-            {shown.map((o, i) => (
-              <Fragment key={o.value}>
-                {o.group && o.group !== shown[i - 1]?.group && (
-                  <li
-                    role="presentation"
-                    className="px-2.5 pt-2 pb-1 text-aui-xs font-medium text-aui-muted first:pt-1"
-                  >
-                    {o.group}
-                  </li>
-                )}
-                {/* biome-ignore lint/a11y/useKeyWithClickEvents: the listbox handles keys for its options */}
+            {runs.map((run, r) =>
+              run.group ? (
                 <li
-                  id={`${id}-${i}`}
-                  role="option"
-                  aria-selected={o.value === value}
-                  data-active={i === active}
-                  onMouseMove={() => setActive(i)}
-                  onClick={() => pick(o)}
-                  className="flex cursor-pointer items-center gap-2.5 rounded-aui px-2.5 py-1.5 text-aui-sm text-aui-fg data-[active=true]:bg-aui-hover"
+                  key={`${run.group}-${run.rows[0]?.i}`}
+                  role="presentation"
+                  className="[&:first-child>span]:pt-1"
                 >
-                  {o.mark}
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{o.label}</span>
-                    {o.hint && <span className="block text-aui-xs text-aui-muted">{o.hint}</span>}
+                  <span
+                    id={`${id}-group-${r}`}
+                    className="block px-2.5 pt-2 pb-1 text-aui-xs font-medium text-aui-muted"
+                  >
+                    {run.group}
                   </span>
-                  {o.value === value && shows === undefined && (
-                    <CheckIcon size={14} className="text-aui-fg" />
-                  )}
+                  {/* biome-ignore lint/a11y/useSemanticElements: options are grouped in a list, as TokenField's are */}
+                  <ul role="group" aria-labelledby={`${id}-group-${r}`}>
+                    {run.rows.map(({ o, i }) => row(o, i))}
+                  </ul>
                 </li>
-              </Fragment>
-            ))}
+              ) : (
+                <Fragment key={`-${run.rows[0]?.i}`}>
+                  {run.rows.map(({ o, i }) => row(o, i))}
+                </Fragment>
+              ),
+            )}
           </ul>
         </div>
       )}

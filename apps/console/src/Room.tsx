@@ -995,6 +995,8 @@ export function ThreadRoom({
   onOpenThread,
   footerStart,
   initialDraft,
+  agentsFailed = false,
+  onRetryAgents,
   onChanged,
 }: {
   id: string;
@@ -1031,6 +1033,9 @@ export function ThreadRoom({
   /** The left of the row under the composer: where the session runs (its image). */
   footerStart?: ReactNode;
   initialDraft?: string;
+  /** The workspace's agents could not be read, and a way to read them again. */
+  agentsFailed?: boolean;
+  onRetryAgents?: () => void;
   onOpenChannel: (project: string, channel: string) => void;
   onChanged: () => void;
 }) {
@@ -1490,6 +1495,12 @@ export function ThreadRoom({
       : []),
   ];
   const hasSessionControls = !!page.whoAnswers && id.startsWith("s_");
+  // A child session keeps the agent it was opened for: the server refuses to hand it off.
+  const childSession = /^(s_|th-)/.test(th.session?.parent ?? "");
+  // Who coordinates, and the agent it was handed from, as far as the turns read say.
+  const coordinating = page.coordinator?.agent ?? page.answers.agent;
+  const handedFrom = turns.findLast((t) => t.message?.handoff?.to === coordinating)?.message
+    ?.handoff?.from;
   const sessionActions = {
     thread: th,
     canManage:
@@ -2128,11 +2139,21 @@ export function ThreadRoom({
                   specialists={page.specialists}
                   coordinator={page.coordinator}
                   handoff={
-                    hasSessionControls && posts && (started || owner) ? (
+                    hasSessionControls && posts && (started || owner) && !childSession ? (
                       <SessionHandoff
                         thread={th.id}
-                        agent={page.answers.agent}
+                        coordinator={coordinating}
+                        answering={page.answers.agent}
                         agents={tags.agents}
+                        previous={handedFrom}
+                        specialists={page.specialists?.map((s) => s.agent)}
+                        defaultAgent={tags.defaultAgent}
+                        defaultFrom={tags.defaultFrom}
+                        failed={agentsFailed || tags.agentsFailed}
+                        onRetry={() => {
+                          if (agentsFailed) onRetryAgents?.();
+                          if (tags.agentsFailed) tags.retryAgents();
+                        }}
                         onHandedOff={(next) => {
                           setPage(next);
                           setTurns((current) => mergeTurns(current, next.turns));

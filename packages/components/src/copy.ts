@@ -4633,13 +4633,50 @@ export const defaultCopy = {
     cancelPostOnly: "Cancel Post Only",
     postOnlyHint: "No agent answers it, unless it tags one.",
     postOnlyOn: "Next message: posted only",
-    /** The handoff's row, and the agents it lists. */
-    handOff: "Hand to another agent",
-    available: (n: number) => `${n} available`,
-    handOffTo: (agent: string) => `Hand to @${agent}`,
-    handOffNone: "No other agent can answer here.",
+    /**
+     * The handoff under Who coordinates: Hand Off opens a menu of the agents
+     * it may go to, picking one asks the question, and its Hand Off sends.
+     */
+    handOff: "Hand Off",
+    /** The Hand Off control's and its menu's name for assistive technology. */
+    handOffLabel: "Hand off this session",
+    handOffFilter: "Filter by name or @handle",
+    /** The menu's groups: the session's own agents first, then everyone else. */
+    inSession: "In this session",
+    otherAgents: "Other agents",
+    /** Why an agent in this session is offered first, under its name. */
+    previousCoordinator: "Previous coordinator",
+    specialist: "Specialist",
+    /** The question a pick asks, and what it changes. */
+    handOffAsk: (agent: string) => `Hand to ${agent}?`,
+    handOffWhat: "It answers untagged messages from now on. Earlier replies keep their agent.",
+    /** The question's Hand Off, by its full name, and the same while it is sent. */
+    handOffTo: (agent: string) => `Hand off to ${agent}`,
+    handingOff: "Handing Off…",
+    handingOffTo: (agent: string) => `Handing off to ${agent}`,
+    /** Said once the server has the session with the agent it went to. */
+    handedTo: (agent: string) => `Handed to ${agent}.`,
+    /** Right after a handoff: one press hands the session back. */
+    handBack: "Hand Back",
+    handBackTo: (agent: string) => `Hand back to ${agent}`,
+    handingBack: "Handing Back…",
+    handingBackTo: (agent: string) => `Handing back to ${agent}`,
+    handOffNone: "No other agent can coordinate this session.",
+    handOffUnread: "Could not load the agents this session can go to.",
     failed: "Could not change who answers. Try again.",
-    handOffFailed: "Could not hand the session off. Try again.",
+    /**
+     * A failed handoff, once the session read again says who still
+     * coordinates: {agent}, the one placeholder it takes. A string, so a
+     * workspace's branding.copy can still reword it.
+     */
+    handOffFailed: "The handoff did not go through, so {agent} still coordinates. Try again.",
+    /** A failed handoff, once the session read again says another agent took it meanwhile. */
+    handOffFailedMoved: (agent: string) =>
+      `The handoff did not go through, and ${agent} coordinates now. Try again.`,
+    /** A failed handoff the session could not be read again after. */
+    handOffUnconfirmed: "The console could not confirm the handoff. Try again.",
+    /** A handoff the server answered with another agent coordinating, handed on meanwhile. */
+    coordinatesNow: (agent: string) => `${agent} coordinates this session now.`,
     /** The transcript's line for a handoff. */
     handedOff: (who: string, from: string, to: string) =>
       `${who} handed this session from @${from} to @${to}`,

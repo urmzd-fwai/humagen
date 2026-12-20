@@ -180,6 +180,63 @@ func TestASessionIsHandedToAnotherAgent(t *testing.T) {
 	}
 }
 
+// A session is never handed to a platform role, which takes no messages of
+// its own: not the approval agent, the housekeeper or skill-runner. The
+// platform's reviewers are no roles, and a workspace's own agent that held a
+// role's name first is not one either.
+func TestASessionIsNeverHandedToAPlatformRole(t *testing.T) {
+	p := startWith(t, platform.Config{TestBuiltinProvider: "offline", TestBuiltinModel: "offline"})
+	field(t, p)
+	ctx := t.Context()
+	if err := p.EnsureBuiltins(ctx, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.InstallPackage(ctx, installer, "humagen/review"); err != nil {
+		t.Fatal(err)
+	}
+	root, err := p.StartSession(ctx, admin, platform.SessionInput{Project: "Field", Agent: "lead", Text: "Begin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	await(t, p, sessionRun(t, root).ID, runs.Completed)
+	for _, role := range []string{platform.BuiltinApprover, platform.BuiltinHousekeeper, platform.BuiltinSkillRunner} {
+		_, err := p.HandOff(ctx, admin, root.ID, "@"+role)
+		if !errors.Is(err, threads.ErrInvalid) || !strings.Contains(err.Error(), "platform role") {
+			t.Fatalf("handing off to @%s = %v", role, err)
+		}
+	}
+	view, err := p.ReadSession(ctx, admin, root.ID, "", "", false)
+	if err != nil || view.Agent != "lead" || view.Thread.Handoffs != 0 {
+		t.Fatalf("a refused handoff changed the session: %+v, %v", view.Thread, err)
+	}
+	if view, err := p.HandOff(ctx, admin, root.ID, platform.BuiltinArchitectReviewer); err != nil || view.Agent != platform.BuiltinArchitectReviewer {
+		t.Fatalf("handing off to a reviewer = %+v, %v", view.Agent, err)
+	}
+}
+
+// A workspace that named its own agent housekeeper before the platform had
+// one keeps it, and may hand a session to it as to any agent.
+func TestAWorkspacesOwnHousekeeperTakesAHandoff(t *testing.T) {
+	p := startWith(t, platform.Config{TestBuiltinProvider: "offline", TestBuiltinModel: "offline"})
+	field(t, p)
+	ctx := t.Context()
+	own := wire.AgentSpec{Name: platform.BuiltinHousekeeper, Model: "offline", Provider: "offline", SystemPrompt: "Keep the house."}
+	if _, err := p.Agents.Create(ctx, tenant, own, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.EnsureBuiltins(ctx, tenant); err != nil {
+		t.Fatal(err)
+	}
+	root, err := p.StartSession(ctx, admin, platform.SessionInput{Project: "Field", Agent: "lead", Text: "Begin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	await(t, p, sessionRun(t, root).ID, runs.Completed)
+	if view, err := p.HandOff(ctx, admin, root.ID, platform.BuiltinHousekeeper); err != nil || view.Agent != platform.BuiltinHousekeeper {
+		t.Fatalf("handing off to the workspace's own housekeeper = %+v, %v", view.Agent, err)
+	}
+}
+
 func slicesContain(ids []string, id string) bool {
 	for _, x := range ids {
 		if x == id {

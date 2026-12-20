@@ -162,8 +162,12 @@ function chain(seen: Map<string, string>, file: string): string {
  * narrow composer's rows (styles.css), and the saved read marker (marks.ts).
  * Raised by 1 kB for the note on a message an agent sent from another
  * session (Room.tsx, #964), beside the words moved to copy.
+ * Raised by 6 kB for the handoff menu (DES-093): the shared Menu's combobox
+ * filter, labelled groups, keyboard ring and pane placement (ui.tsx), the
+ * platform roles current servers send (workers.ts), and the default's origin
+ * and a failed read of a project's agents (completion.ts).
  */
-const HOME_SOURCE_BUDGET = 928_000;
+const HOME_SOURCE_BUDGET = 934_000;
 
 // main.tsx reads the console, the update prompt and the API once the branding is in.
 const main = join(src, "main.tsx");

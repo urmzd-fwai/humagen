@@ -15,12 +15,17 @@ import { type TagOption, type Typing, tagOptions } from "./tags.ts";
 export interface Completion {
   label: string;
   defaultAgent?: string;
+  /** Where the default is set: "project:Field", "project:~". */
+  defaultFrom?: string;
   options: TagOption[];
   onQuery: (typing: Typing) => void;
   /** The agents that may answer in the project, for the + menu; null while they load. */
   agents: { name: string; description?: string }[] | null;
   /** Whether the agents are still being read, for the @ menu's row that says so. */
   agentsLoading: boolean;
+  /** The project's agents could not be read, so `agents` is every agent; and a way to read again. */
+  agentsFailed: boolean;
+  retryAgents: () => void;
   /** Skills loaded for this exact project, also used by the composer picker. */
   skills: { name: string; description?: string }[] | null;
   skillsFailed: boolean;
@@ -34,6 +39,7 @@ export interface Completion {
 interface Kept {
   names?: { all: boolean; names: string[] };
   defaultAgent?: string;
+  defaultFrom?: string;
   skills?: { project: string; items: Skill[]; failed: boolean };
   kinds?: MentionKind[];
 }
@@ -80,6 +86,9 @@ export function useCompletion(
   const [defaultAgent, setDefaultAgent] = useState<string | undefined>(
     () => kept.get(project)?.defaultAgent,
   );
+  const [defaultFrom, setDefaultFrom] = useState(() => kept.get(project)?.defaultFrom);
+  const [reread, setReread] = useState(0);
+  const retryAgents = useCallback(() => setReread((n) => n + 1), []);
   const [people, setPeople] = useState<DirectoryPerson[]>([]);
   const [skills, setSkills] = useState<{ project: string; items: Skill[]; failed: boolean } | null>(
     () => kept.get(project)?.skills ?? null,
@@ -92,6 +101,7 @@ export function useCompletion(
   // The kinds read for the project, for a lookup made as one is typed.
   const kindsNow = useRef<MentionKind[] | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reread asks for every list again
   useEffect(() => {
     let live = true;
     // A lookup for the project before is not this one's.
@@ -101,6 +111,7 @@ export function useCompletion(
     const before = kept.get(project);
     setNames(before?.names);
     setDefaultAgent(before?.defaultAgent);
+    setDefaultFrom(before?.defaultFrom);
     setPeople([]);
     setSkills(before?.skills ?? null);
     if (before?.kinds) {
@@ -110,10 +121,12 @@ export function useCompletion(
     coworking
       .available(project)
       .then((a) => {
-        keep(project, { names: a.available, defaultAgent: a.default_resolved?.agent });
+        const d = a.default_resolved;
+        keep(project, { names: a.available, defaultAgent: d?.agent, defaultFrom: d?.from });
         if (live) {
           setNames(a.available);
-          setDefaultAgent(a.default_resolved?.agent);
+          setDefaultAgent(d?.agent);
+          setDefaultFrom(d?.from);
         }
       })
       .catch(() => live && setNames(null));
@@ -138,7 +151,7 @@ export function useCompletion(
     return () => {
       live = false;
     };
-  }, [project]);
+  }, [project, reread]);
 
   const onQuery = useCallback(
     (t: Typing) => {
@@ -242,10 +255,13 @@ export function useCompletion(
   return {
     label: defaultCopy.threads.typeahead,
     defaultAgent,
+    defaultFrom,
     options,
     onQuery,
     agents: names === undefined || !agentsRead ? null : here,
     agentsLoading: names === undefined || !agentsRead,
+    agentsFailed: names === null,
+    retryAgents,
     skills: scopedSkills ? skillOptions : null,
     skillsFailed: scopedSkills?.failed ?? false,
   };

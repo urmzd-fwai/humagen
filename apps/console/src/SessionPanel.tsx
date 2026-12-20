@@ -268,6 +268,8 @@ export function DetailsTab({
               <p className="mt-1 text-aui-xs text-aui-muted">{coordination.hint}</p>
             </>
           )}
+          {/* The way to hand the session off sits with what it changes, the coordinator. */}
+          {handoff}
           {!!specialists?.length && (
             <div className="mt-3">
               <p className="text-aui-xs text-aui-muted">{coordination.specialists}</p>
@@ -289,7 +291,6 @@ export function DetailsTab({
               </ul>
             </div>
           )}
-          {handoff}
         </section>
       )}
       <SessionDetailsBody
