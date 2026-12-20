@@ -2095,6 +2095,71 @@ test("a thread started in Slack says so, and so does each message posted there; 
   }
 });
 
+test("a message an agent sent from another session says which agent sent it, and links to that session", async () => {
+  const restore = stubEventSource();
+  try {
+    const sent: ThreadPage = {
+      ...page,
+      turns: [
+        page.turns[0] as ThreadTurn,
+        {
+          kind: "message",
+          message: {
+            id: "m-2",
+            thread: "th-0123456789abcdef",
+            by: "ben",
+            name: "Ben",
+            text: "Version 1.4.2 is live.",
+            mentions: [],
+            via: "console",
+            from_session: {
+              session: "s_0123456789abcdef0123456789abcdef",
+              agent: "ops",
+              run: "r0123456789abcdef0123456789abcdef",
+              hops: 2,
+            },
+            at,
+          },
+        },
+      ],
+    };
+    net = stubFetch({
+      "GET /api/v1/sessions/th-0123456789abcdef?view=thread": () => sent,
+      "GET /api/v1/projects/Globex/agents": () => ({
+        version: 1,
+        available: { all: true, names: [] },
+        homes: [],
+        default_resolved: null,
+      }),
+    });
+    render(
+      <ThreadRoom
+        id="th-0123456789abcdef"
+        me="ana"
+        initial={sent}
+        tick={0}
+        agents={[helper]}
+        projects={tree}
+        root={null}
+        workspaceName="Acme"
+        canRun
+        onOpenChannel={() => {}}
+        onChanged={() => {}}
+      />,
+    );
+    const fromBen = await screen.findByRole("article", { name: "Message from Ben" });
+    const link = within(fromBen).getByRole("link", { name: words.fromSession("ops") });
+    assert.match(link.getAttribute("href") ?? "", /s_0123456789abcdef0123456789abcdef$/);
+    assert.equal(
+      screen.queryAllByText(words.fromSession("ops")).length,
+      1,
+      "only the message from another session says so",
+    );
+  } finally {
+    restore();
+  }
+});
+
 /** The brand mark an element draws, by its path: the GitHub mark, the Slack mark, or neither. */
 function brandOf(el: Element | null): "github" | "slack" | "" {
   const d = el?.querySelector("svg path")?.getAttribute("d") ?? "";

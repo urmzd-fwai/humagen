@@ -89,6 +89,8 @@ func autoApprovable(q event.Question, alwaysAsk []string, forced bool, level ope
 		return false, "merging a pull request needs the person who asked for the run"
 	case q.Tool.Name == ToolGitHubDraft:
 		return false, "opening a draft pull request needs the person who asked for the run"
+	case q.Tool.Name == ToolMessageSession && strings.Contains(q.Prompt, messageSessionAsk):
+		return false, "sending a message to another project, or out of a conversation that read their own accounts, needs the person who asked for the run"
 	case q.Tool.ActsForPerson:
 		return false, "it acts with a person's own account, so it waits for them"
 	case slices.Contains(alwaysAsk, q.Tool.Name):

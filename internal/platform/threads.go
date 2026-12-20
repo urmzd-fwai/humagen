@@ -127,6 +127,9 @@ type MessageInput struct {
 	// heard is a message on a surface that addressed nobody, posted with
 	// listen (threads.Message.Heard).
 	heard bool
+	// from is the session, agent and run an agent sent the message from
+	// (message_session.go). It is never read from a request.
+	from *threads.FromSession
 }
 
 // ThreadUpdate changes a thread's title, visibility, default and routing,
@@ -1097,7 +1100,7 @@ func (p *Platform) PostMessage(ctx context.Context, who auth.Principal, id strin
 		return Posted{}, err
 	}
 	mentions = sideTags(th, p.checkTags(who.Tenant, tree, th.Project, mentions))
-	msg := threads.Message{By: by, Name: name, Text: text, Mentions: mentions, Via: via, Prev: prev, SurfaceID: surfaceID, Spoken: in.Spoken, ForceAsk: in.ForceAsk, Heard: in.heard && on != nil}
+	msg := threads.Message{By: by, Name: name, Text: text, Mentions: mentions, Via: via, Prev: prev, SurfaceID: surfaceID, Spoken: in.Spoken, ForceAsk: in.ForceAsk, Heard: in.heard && on != nil, FromSession: in.from}
 	if on != nil && len(in.Uploads) > 0 {
 		return Posted{}, fmt.Errorf("%w: surface files cannot be mixed with inline uploads", threads.ErrInvalid)
 	}
@@ -1127,6 +1130,11 @@ func (p *Platform) PostMessage(ctx context.Context, who auth.Principal, id strin
 	if !in.PostOnly && in.Answers == nil && !in.reply && (forcesStop(msg.Text) || p.startsWork(who.Tenant, th, msg.Mentions, clientOf(in.ActAs), sees)) {
 		if msg.Followup, err = p.followupOf(ctx, person, th, msg.Text); err != nil {
 			return Posted{}, err
+		}
+		// An agent in another session neither replaces nor stops the work
+		// going on here, whatever its words say: its message waits its turn.
+		if f := msg.Followup; f != nil && msg.FromSession != nil && f.Outcome != threads.FollowupQueue {
+			f.Outcome, f.Reason, f.Handled = threads.FollowupQueue, fromSessionQueued, false
 		}
 	}
 	// A message only a named agent would answer, that names none, says on
@@ -1730,6 +1738,11 @@ func (p *Platform) answerDirect(ctx context.Context, tenant string, th threads.T
 		body := bodyFor(a.agent)
 		if ask != "" && a.agent == th.Session.Agent {
 			body = ask + "\n\n" + body
+		}
+		// A message an agent sent from another session says so, and how to
+		// answer that agent, ahead of its words (message_session.go).
+		if note := fromSessionNote(m); note != "" {
+			body = note + "\n\n" + body
 		}
 		text := body
 		if hints := p.entryHintsFor(ctx, tenant, th.Project, a.agent, m.Text, sees); hints != "" {

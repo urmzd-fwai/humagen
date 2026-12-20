@@ -245,6 +245,10 @@ class PayloadRuleTests(unittest.TestCase):
             base64.urlsafe_b64encode(bytes(range(200))).decode(),
             # Encoded data split by slashes is still encoded data.
             "/".join(blob[i:i + 40] for i in range(0, 400, 40)).replace("+", "x"),
+            # Very short slash-separated parts must not receive the path exception.
+            "/".join(base64.urlsafe_b64encode(bytes(range(128))).decode().rstrip("=")),
+            # Nor can a path disguise a one-case encoded run split this way.
+            "/".join("a" * 64),
             # A link does not exempt an encoded payload in its query.
             f"https://github.com/acme/app/pull/1?state={blob}",
         ):

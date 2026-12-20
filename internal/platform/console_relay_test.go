@@ -49,12 +49,17 @@ func (r *relayRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
 		var b struct {
 			Channel, Text, Body string
 			TS                  string `json:"thread_ts"`
-			Metadata            any
+			Metadata            struct {
+				Type    string `json:"event_type"`
+				Payload struct {
+					Origin string `json:"origin"`
+				} `json:"event_payload"`
+			}
 		}
 		if err := json.NewDecoder(req.Body).Decode(&b); err != nil {
 			return nil, err
 		}
-		if req.URL.Path == "/api/chat.postMessage" && b.Metadata != nil {
+		if req.URL.Path == "/api/chat.postMessage" && b.Metadata.Type == "humagen_console_reply" && b.Metadata.Payload.Origin == "console" {
 			r.target = "T0TEAM/" + b.Channel + "/" + b.TS
 			r.text = b.Text
 			content = `{"ok":true,"channel":"C0123","ts":"1700000001.000100"}`

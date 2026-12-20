@@ -163,7 +163,11 @@ export class CodeChannels {
     if (known && (known.code || !describe)) return known;
     let info: ChannelInfo;
     try {
-      info = await this.slack.call<ChannelInfo>("conversations.info", { channel });
+      info = await this.slack.call<ChannelInfo>(
+        "conversations.info",
+        { channel },
+        AbortSignal.timeout(1000),
+      );
     } catch (e) {
       const code = e instanceof SlackError ? e.code : (e as Error).message;
       if (code === "missing_scope") {
