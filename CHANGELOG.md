@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.313.1 -->
+## 0.313.1 (2026-12-20)
+
+### Bug Fixes
+
+- **console**: pair setup spend limits with editable approval caps (#975) ([b54a02c](https://github.com/urmzd/humagen/commit/b54a02c08d40dad636364bad14ddbf1443ca4155))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.313.0...v0.313.1)
+
+
 <!-- sr:release 0.313.0 -->
 ## 0.313.0 (2026-12-20)
 
