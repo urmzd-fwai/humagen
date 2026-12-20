@@ -74,6 +74,7 @@ web_fetch | runs | read_context | idempotent,parallel,read-only | policy
 search_conversations | runs | read_context | idempotent,read-only | policy
 saved_file_context | runs | read_context | idempotent,read-only | policy
 send_a2a | runs | external_messages | destructive | always, approvers per call self=true expires=0s
+message_session | runs | call_agents |  | policy, and per call
 github_merge_pull_request | runs | external_messages+write_files | destructive | always, approvers per call self=true expires=0s
 github_open_draft_pull_request | runs | external_messages+write_files | destructive | always, approvers per call self=true expires=0s
 github_push_pr_branch | runs | external_messages+write_files | destructive | policy

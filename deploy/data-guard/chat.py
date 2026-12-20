@@ -36,7 +36,13 @@ def path_like(run):
     # A file or URL path: segments split by "/" that read as names.
     if "/" not in run or "+" in run or "=" in run:
         return False
-    return all(len(segment) <= 64 and not scrambled(segment) for segment in run.split("/"))
+    segments = run.strip("/").split("/")
+    # Separators must not turn an encoded run into a series of apparently
+    # harmless short names. Keep the ordinary path exception narrow.
+    if any(not segment for segment in segments) or sum(len(segment) < 4 for segment in segments) > 8:
+        return False
+    return (not scrambled("".join(segments))
+            and all(len(segment) <= 64 and not scrambled(segment) for segment in segments))
 
 
 def encoded(value):

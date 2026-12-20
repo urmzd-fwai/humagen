@@ -449,7 +449,19 @@ type Message struct {
 	Handoff    *Handoff          `json:"handoff,omitempty"`
 	WhoAnswers *WhoAnswersChange `json:"who_answers,omitempty"`
 	Unanswered string            `json:"unanswered,omitempty"`
-	At         time.Time         `json:"at"`
+	// FromSession is set on a message an agent sent from another session,
+	// for the person in By.
+	FromSession *FromSession `json:"from_session,omitempty"`
+	At          time.Time    `json:"at"`
+}
+
+// FromSession is the session, agent and run a message came from, and its
+// place in the exchange between agents since a person last posted in it.
+type FromSession struct {
+	Session string `json:"session"`
+	Agent   string `json:"agent"`
+	Run     string `json:"run"`
+	Hops    int    `json:"hops"`
 }
 
 // Followup is what a message posted while agents worked does to that work:

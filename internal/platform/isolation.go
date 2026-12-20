@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"errors"
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -377,6 +379,29 @@ func (a workArea) write(ctx context.Context, clean, content string) error {
 	return nil
 }
 
+//go:embed preview.py
+var previewRunner string
+
+// Keep model input in separate arguments. The shell wrapper also supports
+// the same workdir prefix as a plain command.
+func previewArgs(args map[string]any, command string) ([]string, error) {
+	start := strings.TrimSpace(arg(args, "preview_command"))
+	if start == "" {
+		return nil, fmt.Errorf("%w: a nonempty preview_command is required for a preview", ErrSandbox)
+	}
+	path := arg(args, "preview_path")
+	if path == "" {
+		path = "/"
+	}
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.ContainsFunc(path, func(r rune) bool {
+		return r <= ' ' || r > '~' || r == '#'
+	}) {
+		return nil, fmt.Errorf("%w: preview_path must be a local HTTP request path", ErrSandbox)
+	}
+	return []string{"sh", "-c", `exec python3 -I -c "$@"`, "preview",
+		previewRunner, start, command, path, strconv.Itoa(int(ShellTimeout.Seconds()))}, nil
+}
+
 // shellTool runs a command in the workload compartment of the run's
 // instance. Unisolated, it refuses: a model's command never runs on the
 // host.
@@ -392,9 +417,14 @@ func (p *Platform) shellTool(req runtime.Request, action func(event.Action) erro
 			Description: "Run a shell command (sh -c) in this run's sandbox, starting in the working directory the file tools use. " +
 				network + "files in the working directory are kept for the conversation. " +
 				fmt.Sprintf("A command may run for %s; the last %d bytes of its output are returned with its exit code.", ShellTimeout, MaxShellOutput) +
+				" For HTTP apps, set preview_command to start a temporary server for validation in this same sandbox (requires python3). " +
 				p.repoCheckoutNote(req.Tenant, req.RunID, req.Definition.Spec.Tools) +
 				p.workdirNote(req.Tenant, req.RunID),
-			Parameters: schema([]string{"command"}, map[string]string{"command": "The command, run with sh -c"}),
+			Parameters: schema([]string{"command"}, map[string]string{
+				"command":         "The command, run with sh -c. In preview mode, validate the app at $PREVIEW_URL. The server stops when this command finishes.",
+				"preview_command": "Optional foreground server command run with sh -c. Bind to $HOST and $PORT, e.g. python3 -m http.server \"$PORT\" --bind \"$HOST\".",
+				"preview_path":    "Optional HTTP GET path for readiness, default /. Must return 2xx within 20 seconds.",
+			}),
 		},
 		Fn: func(ctx context.Context, args map[string]any) (string, error) {
 			command := strings.TrimSpace(arg(args, "command"))
@@ -413,8 +443,16 @@ func (p *Platform) shellTool(req runtime.Request, action func(event.Action) erro
 				return "", err
 			}
 			cmd := isolation.Command{Argv: []string{"sh", "-c", command}, Timeout: ShellTimeout, In: isolation.Workload}
+			_, hasStart := args["preview_command"]
+			_, hasPath := args["preview_path"]
+			if hasStart || hasPath {
+				cmd.Argv, err = previewArgs(args, command)
+				if err != nil {
+					return "", err
+				}
+			}
 			if dir != "" {
-				cmd.Argv[2] = workdirCommand(command)
+				cmd.Argv[2] = workdirCommand(cmd.Argv[2])
 				cmd.Env = map[string]string{workdirEnv: dir}
 			}
 			inst, files, unlock, err := p.workingInstance(ctx, req, claim)
@@ -428,7 +466,11 @@ func (p *Platform) shellTool(req runtime.Request, action func(event.Action) erro
 				return "", fmt.Errorf("%w: the command did not finish: %w", ErrSandbox, err)
 			}
 			if action != nil {
-				_ = action(event.Action{Name: ToolShell, Summary: fmt.Sprintf("Ran a command in the sandbox (exit %d)", st.Code)})
+				summary := "Ran a command in the sandbox"
+				if hasStart {
+					summary = "Ran an app preview in the sandbox"
+				}
+				_ = action(event.Action{Name: ToolShell, Summary: fmt.Sprintf("%s (exit %d)", summary, st.Code)})
 			}
 			if files != nil {
 				if err := files.checkpoint(ctx, inst, false, p.now()); err != nil {
