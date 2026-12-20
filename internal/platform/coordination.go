@@ -32,9 +32,16 @@ type agentNote struct {
 }
 type agentMailbox []agentNote
 
-func (p *Platform) postAgentNote(tenant, target string, note agentNote) error {
+func validateAgentNote(note agentNote) error {
 	if note.Call == "" || strings.TrimSpace(note.Text) == "" || len(note.Text) > maxNoteBytes {
 		return fmt.Errorf("a message requires a call ID and 1 to %d bytes of text", maxNoteBytes)
+	}
+	return nil
+}
+
+func (p *Platform) appendAgentNote(tenant, target string, note agentNote) error {
+	if err := validateAgentNote(note); err != nil {
+		return err
 	}
 	_, err := p.agentMail.Update(tenant, target, func(box agentMailbox, _ bool) (agentMailbox, error) {
 		for _, prev := range box {
@@ -51,6 +58,26 @@ func (p *Platform) postAgentNote(tenant, target string, note agentNote) error {
 		return append(box, note), nil
 	})
 	return err
+}
+
+// postAgentNote carries the sender's current private classification to the
+// recipient before committing text the recipient may use in later tool calls.
+// It uses the same durable marker as child admission, under the same lock.
+func (p *Platform) postAgentNote(from, to runs.Run, note agentNote) error {
+	if from.Tenant == "" || from.Tenant != to.Tenant || from.ID == "" || to.ID == "" || note.From != from.ID {
+		return call.ErrInvalid
+	}
+	if err := validateAgentNote(note); err != nil {
+		return err
+	}
+	p.admission.Lock()
+	defer p.admission.Unlock()
+	if _, private := p.privateTree(from.Tenant, from.ID); private {
+		if err := p.markPrivateLocked(to.Tenant, to.ID); err != nil {
+			return err
+		}
+	}
+	return p.appendAgentNote(to.Tenant, to.ID, note)
 }
 
 type coordinationRequest struct {
@@ -175,7 +202,7 @@ func (p *Platform) coordinate(ctx context.Context, req runtime.Request, a coordi
 			return nil, err
 		}
 		note := agentNote{From: me.ID, Agent: me.Agent, Call: id, Text: a.Text}
-		if err := p.postAgentNote(req.Tenant, to.ID, note); err != nil {
+		if err := p.postAgentNote(me, to, note); err != nil {
 			return nil, err
 		}
 		return map[string]string{"status": "queued", "run": to.ID}, nil
