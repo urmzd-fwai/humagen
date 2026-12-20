@@ -154,6 +154,8 @@ test("a pane's menu is as wide as its line, and on a touch screen opens on the l
   const panel = list.closest<HTMLElement>(".humagen-glass-pop");
   assert.ok(panel?.className.split(" ").includes("w-full"));
   assert.ok(!panel?.className.includes("w-max"));
+  // However wide the pane: no cap that other menus keep leaves it short of its line.
+  assert.ok(!panel?.className.includes("max-w-"), panel?.className ?? "no panel");
   assert.equal(document.activeElement, list, "the screen's keyboard does not cover the list");
   assert.ok(list.getAttribute("aria-activedescendant"));
   assert.ok(list.className.includes("overscroll-contain"));

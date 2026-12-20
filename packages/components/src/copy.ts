@@ -4048,6 +4048,14 @@ export const defaultCopy = {
     `Followed ${files.join(", ")} from ${repository}@${ref}`,
   conversationLink: "↗︎",
   /** What a run used, shown on request to the one person who asked. */
+  /** The console's pickers (`Menu`, `Picker`): the trigger with nothing chosen, the filter, and no match. */
+  picker: {
+    choose: "Choose",
+    filter: "Filter",
+    find: "Find",
+    findIn: (label: string) => `Find: ${label}`,
+    nothingMatches: "Nothing matches.",
+  },
   runDetails: {
     title: "Run details",
     agent: "Agent",
@@ -5309,6 +5317,29 @@ export const defaultCopy = {
     /** The microphone button's tooltip: what pressing it does to the draft. */
     recordHint: "Record a voice note for this draft",
     dictateHint: "Dictate into this draft",
+    /** Why dictation stopped: the browser refused the microphone, heard nothing, or its speech service failed. */
+    dictationBlocked: "Dictation is not allowed. Check microphone permissions for this page.",
+    noSpeech: "No speech was detected. Try again.",
+    speechUnavailable: "The speech service is unavailable. You can keep typing your message.",
+  },
+  /** The Steps card under an answer: the calls a run made, in order, and each one's state. */
+  runSteps: {
+    title: "Steps",
+    done: (done: number, total: number) => `${done} of ${total} done`,
+    list: "Recorded steps",
+    skill: (name?: string) => (name ? `Skill · ${name}` : "Skill"),
+    state: {
+      returned: "Call returned",
+      done: "Done",
+      failed: "Failed",
+      denied: "Denied",
+      noResult: "No result",
+      waiting: "Waiting",
+      pending: "Pending",
+      started: "Started",
+      requested: "Requested",
+      running: "Running",
+    },
   },
   /** Emoji reactions under a message: each emoji's name, the picker, and its failure. */
   reactions: {
@@ -6676,6 +6707,35 @@ export const defaultCopy = {
     },
     contextLeft: (tokens: string) => `${tokens} tokens remaining`,
     contextUsed: (used: string, window: string) => `${used} of ${window} tokens`,
+    /** A context size with no window to measure it against. */
+    contextNoWindow: (used: string) => `${used} tokens · window unknown`,
+    contextTokens: (used: string) => `${used} tokens`,
+    contextCalls: (calls: number, shown: string) => `${shown} ${calls === 1 ? "call" : "calls"}`,
+    contextUnreported: "Token count not reported",
+    /** The Context row opened: the latest context an agent reported, and whose. */
+    contextLatest: (agent?: string) =>
+      agent ? `Latest reported context · @${agent}` : "Latest reported context",
+    /** The session's usage, from the server's report; partial when the report was cut. Visible answers when there is no report. */
+    usageTitle: {
+      full: "Session usage",
+      partial: "Session usage (partial)",
+      visible: "Visible answers",
+    },
+    usageUnavailable: "Session usage unavailable.",
+    agentsCapped: (max: number) => `Up to ${max} agents shown.`,
+    /** A row whose value the panel is still reading. */
+    checking: "Checking…",
+    /** The working files shared by the session, and their size. */
+    workingFiles: "Working files",
+    bytes: (bytes: string) => `${bytes} bytes`,
+    /** The Sandbox row opened: how this session's tools are isolated. */
+    isolation: {
+      isolated:
+        "Each run gets its own sandbox instance. Session files can carry over between runs.",
+      shared: "Tools run in a directory on the server. This session has no isolated instance.",
+      checking: "Checking the session runtime…",
+      unknown: "Isolation could not be verified.",
+    },
     /** Memory: what this session keeps for every agent answering in it. */
     memory: "Memory",
     memoryEmpty: "Nothing kept yet",
@@ -6688,6 +6748,10 @@ export const defaultCopy = {
     memoryFailed: "Memory could not be read.",
     memorySaveFailed: "That change was not kept. Try again.",
     memoryCount: (n: number) => `${n} kept`,
+    /** Under Memory's title: who reads the notes, and that a proposal waits. */
+    memoryHint: "Agents answering here receive kept notes. Proposals need approval.",
+    /** Over the usage each agent reported for itself. */
+    contextByAgent: "Each agent’s own calls",
     /** Connectors. */
     connectors: "Connectors",
     connected: (n: number) => `${n} connected`,
@@ -6744,7 +6808,7 @@ export const defaultCopy = {
   sessionSetup: {
     image: "Environment",
     defaultImage: "Default",
-    /** The default image, said on the control under the composer. */
+    /** The default image, said on the control under the composer and on Details' Image row. */
     defaultImageValue: "Default image",
     defaultHint: (ref: string) => (ref ? `Everyone's · ${ref}` : "Everyone's"),
     checking: "Checking",
@@ -7463,6 +7527,8 @@ export const defaultCopy = {
     message: "Reply",
     /** The same prompt while an agent works: what is sent waits for the current answer. */
     queueReply: "Queue a reply",
+    /** The prompt once a draft mentions agents: whom it asks. */
+    messageTo: (names: string[]) => `Message ${names.map((name) => `@${name}`).join(", ")}`,
     /** The control at the top of a private conversation that shares it in a project's channel. */
     share: "Share",
     shareTitle: "Share this conversation",

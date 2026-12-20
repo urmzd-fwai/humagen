@@ -308,15 +308,15 @@ export function EnvironmentSection({
   return (
     <>
       {open.workspace && files !== 0 && state !== "unreachable" && (
-        <Section label="Working files" testId="working-files" quiet>
+        <Section label={words.workingFiles} testId="working-files" quiet>
           <Row
             testId="panel-files"
             mark={<FolderIcon size={16} />}
-            label="Working files"
+            label={words.workingFiles}
             sub={
-              boxes && boxes.session.files > 0 ? count(boxes.session.bytes) + " bytes" : undefined
+              boxes && boxes.session.files > 0 ? words.bytes(count(boxes.session.bytes)) : undefined
             }
-            value={files === undefined ? "Checking…" : defaultCopy.details.files(files)}
+            value={files === undefined ? words.checking : defaultCopy.details.files(files)}
             onOpen={() => open.workspace?.({ kind: "files" })}
           />
         </Section>
@@ -326,7 +326,9 @@ export function EnvironmentSection({
           testId="panel-image"
           mark={<LayersIcon size={16} />}
           label={
-            image.name === defaultCopy.sessionSetup.defaultImage ? "Default image" : image.name
+            image.name === defaultCopy.sessionSetup.defaultImage
+              ? defaultCopy.sessionSetup.defaultImageValue
+              : image.name
           }
           sub={runtime && <span title={runtime}>{runtime}</span>}
           value={
@@ -361,11 +363,11 @@ export function EnvironmentSection({
             <p>
               {boxes
                 ? boxes.session.isolated
-                  ? "Each run gets its own sandbox instance. Session files can carry over between runs."
-                  : "Tools run in a directory on the server. This session has no isolated instance."
+                  ? words.isolation.isolated
+                  : words.isolation.shared
                 : state === "loading"
-                  ? "Checking the session runtime…"
-                  : "Isolation could not be verified."}
+                  ? words.isolation.checking
+                  : words.isolation.unknown}
             </p>
             {boxes?.session.commands && (
               <p className="mt-1">{defaultCopy.workbenchTerminal.fresh}</p>
@@ -569,11 +571,11 @@ export function ContextSection({
               </span>
             </span>
           ) : tokens != null ? (
-            count(tokens) + " tokens"
+            words.contextTokens(count(tokens))
           ) : calls != null ? (
-            count(calls) + (calls === 1 ? " call" : " calls")
+            words.contextCalls(calls, count(calls))
           ) : thread && report === undefined ? (
-            "Checking…"
+            words.checking
           ) : (
             words.contextNone
           )
@@ -584,7 +586,7 @@ export function ContextSection({
       />
       {report === null && (
         <li className="flex items-center justify-between gap-2 px-2.5 text-aui-sm">
-          <span className="text-aui-muted">Session usage unavailable.</span>
+          <span className="text-aui-muted">{words.usageUnavailable}</span>
           <button type="button" className={textAction} onClick={() => reload((n) => n + 1)}>
             {words.retry}
           </button>
@@ -598,7 +600,7 @@ export function ContextSection({
         >
           {current && (
             <div>
-              <p className="font-medium">Latest reported context {agent && "· @" + agent}</p>
+              <p className="font-medium">{words.contextLatest(agent || undefined)}</p>
               {current.model && (
                 <p>
                   {words.contextRows.model} · {current.model}
@@ -606,10 +608,10 @@ export function ContextSection({
               )}
               <p className="text-aui-muted">
                 {tokens == null
-                  ? "Token count not reported"
+                  ? words.contextUnreported
                   : window
                     ? words.contextUsed(count(tokens), count(window))
-                    : count(tokens) + " tokens · window unknown"}
+                    : words.contextNoWindow(count(tokens))}
               </p>
               {tokens != null && window != null && window > 0 && (
                 <p>{words.contextLeft(count(Math.max(0, window - tokens)))}</p>
@@ -621,16 +623,16 @@ export function ContextSection({
               <p className="font-medium">
                 {report
                   ? report.truncated
-                    ? "Session usage (partial)"
-                    : "Session usage"
-                  : "Visible answers"}
+                    ? words.usageTitle.partial
+                    : words.usageTitle.full
+                  : words.usageTitle.visible}
               </p>
               <UsageFacts usage={total} />
             </div>
           )}
           {!!report?.agents.length && (
             <div>
-              <p className="font-medium">Each agent’s own calls</p>
+              <p className="font-medium">{words.contextByAgent}</p>
               {report.agents.map((a) => (
                 <details key={a.agent} className="group/agent">
                   {/* The console's chevron, not the browser's triangle (DES-096). */}
@@ -645,11 +647,9 @@ export function ContextSection({
                     />
                     <span className="min-w-0">
                       @{a.agent} ·{" "}
-                      {a.usage.model_calls === 1
-                        ? "1 call"
-                        : a.usage.model_calls != null
-                          ? count(a.usage.model_calls) + " calls"
-                          : words.contextNone}
+                      {a.usage.model_calls != null
+                        ? words.contextCalls(a.usage.model_calls, count(a.usage.model_calls))
+                        : words.contextNone}
                     </span>
                   </summary>
                   {models.has(a.agent) && (
@@ -661,7 +661,7 @@ export function ContextSection({
                   <UsageFacts usage={a.usage} />
                 </details>
               ))}
-              {report.agents.length >= 20 && <p>Up to 20 agents shown.</p>}
+              {report.agents.length >= 20 && <p>{words.agentsCapped(20)}</p>}
             </div>
           )}
           {tools.length > 0 && (
@@ -952,17 +952,17 @@ export function MemorySection({ thread }: { thread: string | undefined }) {
     if (!note) return;
     if (await change(() => sessionMemory.keep(thread, { text: note }))) setText("");
   };
-  // Proposals wait on a decision, so they come first, where Show More cannot
-  // hide them; each group keeps the order the server gave.
+  // Proposals wait on a decision, so they come first and every one is shown:
+  // Show More folds only kept notes, past the first three rows. Each group
+  // keeps the order the server gave.
   const notes = [...(memory?.notes ?? [])].sort(
     (a, b) => Number(b.status === "pending") - Number(a.status === "pending"),
   );
   const kept = notes.filter((n) => n.status === "approved").length;
+  const proposed = notes.filter((n) => n.status === "pending").length;
   return (
     <Section label={words.memory} testId="memory">
-      <li className="px-2.5 pb-1 text-aui-xs text-aui-muted">
-        Agents answering here receive kept notes. Proposals need approval.
-      </li>
+      <li className="px-2.5 pb-1 text-aui-xs text-aui-muted">{words.memoryHint}</li>
       {memory === undefined ? (
         <li className="px-2.5">
           <SkeletonRows count={2} />
@@ -981,7 +981,7 @@ export function MemorySection({ thread }: { thread: string | undefined }) {
               {words.memoryEmpty}
             </li>
           )}
-          <ShowMoreList items={notes} shown={3}>
+          <ShowMoreList items={notes} shown={Math.max(3, proposed)}>
             {(n) => (
               <li
                 key={n.id}

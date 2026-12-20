@@ -155,10 +155,17 @@ import {
   Presence,
   Problem,
   primary,
+  textAction,
 } from "./ui.tsx";
 import { useLiveVoice } from "./useLiveVoice.ts";
 import { useVoiceNotes } from "./useVoiceNotes.ts";
-import { HandoffEvent, SessionHandoff, unansweredLine, WhoAnswersEvent } from "./WhoAnswers.tsx";
+import {
+  HandoffEvent,
+  type HandoffState,
+  SessionHandoff,
+  unansweredLine,
+  WhoAnswersEvent,
+} from "./WhoAnswers.tsx";
 import { SessionWorkbench } from "./Workbench.tsx";
 import { BrowserCard } from "./WorkbenchBrowserCard.tsx";
 import { Workspace } from "./Workspace.tsx";
@@ -469,7 +476,7 @@ function RoomComposer({
                   {" · "}
                   <button
                     type="button"
-                    className="underline"
+                    className={textAction}
                     onClick={() => {
                       setFailures((old) => old.filter((x) => x !== f));
                       void track(f.room, f.mid, f.copy, undefined, true);
@@ -1040,6 +1047,8 @@ export function ThreadRoom({
   onChanged: () => void;
 }) {
   const [page, setPage] = useState<ThreadPage>(initial);
+  // The session's handoff, kept here so leaving the Details tab loses none of it.
+  const handoffKept = useState<HandoffState>({});
   const { retryLabels, reportRetry } = useActiveRunRetries();
   const [phone, setPhone] = useState(() => window.innerWidth < 768);
   useEffect(() => {
@@ -2158,6 +2167,7 @@ export function ThreadRoom({
                           setPage(next);
                           setTurns((current) => mergeTurns(current, next.turns));
                         }}
+                        kept={handoffKept}
                       />
                     ) : undefined
                   }

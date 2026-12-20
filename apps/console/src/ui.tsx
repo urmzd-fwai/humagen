@@ -43,6 +43,7 @@ import { href } from "./route.ts";
 // Single-line sizing must not override a multiline editor's rows or minimum on touch.
 export const field = `${inputClass} humagen-field`;
 export const filterHeight = "h-9";
+const picker = defaultCopy.picker;
 
 // A button's label stays on one line: the button is one line tall.
 export const button = buttonVariants({ variant: "outline" });
@@ -293,15 +294,17 @@ export function PickMany({
                 // biome-ignore lint/a11y/noAutofocus: the list opened because the person asked to pick
                 autoFocus
                 type="search"
-                aria-label={`Find: ${label}`}
-                placeholder="Find"
+                aria-label={picker.findIn(label)}
+                placeholder={picker.find}
                 className={`${field} h-8`}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
               <ul className="aui-scroll flex flex-col overflow-y-auto">
                 {rest.length === 0 && (
-                  <li className="px-2.5 py-2 text-aui-xs text-aui-muted">Nothing matches.</li>
+                  <li className="px-2.5 py-2 text-aui-xs text-aui-muted">
+                    {picker.nothingMatches}
+                  </li>
                 )}
                 {rest.map((o) => (
                   <li key={o.value}>
@@ -2016,7 +2019,7 @@ export function Menu<T extends string>({
   const [active, setActive] = useState(0);
   // Whether keys moved to the active row, which is then ringed.
   const [byKeys, setByKeys] = useState(false);
-  // Whether the list holds focus, not the filter: it opens there on touch, and takes it when clicked.
+  // Whether the list, not the filter, holds focus: on touch, or once clicked.
   const [onList, setOnList] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -2193,7 +2196,7 @@ export function Menu<T extends string>({
       >
         {shows === undefined && chosen?.mark}
         {/* No arrow beside its words (DES-096): the owner removed the dropdown arrow. */}
-        <span className="min-w-0 flex-1 truncate">{shows ?? chosen?.label ?? "Choose"}</span>
+        <span className="min-w-0 flex-1 truncate">{shows ?? chosen?.label ?? picker.choose}</span>
       </button>
       {present.mounted && (
         // biome-ignore lint/a11y/noStaticElementInteractions: keys are handled here for the filter and the list together
@@ -2209,10 +2212,10 @@ export function Menu<T extends string>({
               "--humagen-pop-origin": `${up ? "bottom" : "top"} ${align}`,
             } as CSSProperties
           }
-          className={`humagen-glass-pop humagen-pop absolute z-40 flex max-h-80 max-w-[min(22rem,calc(100vw-2rem))] flex-col rounded-aui-lg p-1 ${
+          className={`humagen-glass-pop humagen-pop absolute z-40 flex max-h-80 flex-col rounded-aui-lg p-1 ${
             pane
               ? "left-0 w-full"
-              : `min-w-full ${quiet ? "w-max min-w-44" : ""} ${align === "right" ? "right-0" : "left-0"}`
+              : `max-w-[min(22rem,calc(100vw-2rem))] min-w-full ${quiet ? "w-max min-w-44" : ""} ${align === "right" ? "right-0" : "left-0"}`
           } ${up ? "bottom-full mb-1.5" : "top-full mt-1.5"}`}
         >
           {header && (
@@ -2223,7 +2226,7 @@ export function Menu<T extends string>({
           {searchable && (
             <SearchField
               label={filterLabel ?? `Filter ${label.toLowerCase()}`}
-              placeholder={filterLabel ?? "Filter"}
+              placeholder={filterLabel ?? picker.filter}
               value={query}
               inputRef={filter}
               onChange={(next) => {
@@ -2253,7 +2256,7 @@ export function Menu<T extends string>({
             className={`aui-scroll min-h-0 overflow-y-auto outline-none ${pane ? "overscroll-contain" : ""}`}
           >
             {shown.length === 0 && (
-              <li className="px-2.5 py-2 text-aui-sm text-aui-muted">Nothing matches.</li>
+              <li className="px-2.5 py-2 text-aui-sm text-aui-muted">{picker.nothingMatches}</li>
             )}
             {runs.map((run, r) =>
               run.group ? (

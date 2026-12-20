@@ -139,6 +139,15 @@ export default defineConfig({
     // Shared workspace packages use the console's React instance.
     dedupe: ["react", "react-dom"],
   },
+  build: {
+    // Vite warns past 500 kB of minified script in one chunk. The shell's
+    // shared chunk (assets/ui-*.js, named after ui.tsx: what Home and most
+    // pages share, the agents' mascots among it) is 503 kB. What Home loads is
+    // budgeted in src/entry-graph.test.ts; this is a tripwire just above the
+    // chunk as it is, so growth past it is seen and decided, not a budget.
+    // Splitting a library out of it pulls React along into a new chunk.
+    chunkSizeWarningLimit: 520,
+  },
   server: {
     host: "127.0.0.1",
     port: 5173,

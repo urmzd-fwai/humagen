@@ -1,6 +1,9 @@
+import { defaultCopy } from "@humagen/components";
 import type { Task, Turn } from "@humagen/core";
 import { ChevronRightIcon } from "@humagen/renderweb";
 import { agentShown } from "./branding.ts";
+
+const words = defaultCopy.runSteps;
 
 // Only the published skill identifier belongs here. The task, arguments
 // and result stay in the existing detailed view.
@@ -9,27 +12,27 @@ function label(task: Task) {
   if (task.tool !== "use_skill") return task.title;
   try {
     const name = JSON.parse(task.input ?? "").name;
-    if (typeof name === "string" && /^[\w.-]{1,80}$/.test(name)) return `Skill · ${name}`;
+    if (typeof name === "string" && /^[\w.-]{1,80}$/.test(name)) return words.skill(name);
   } catch {
     // A call can still be streaming, or its input may have been clipped.
   }
-  return "Skill";
+  return words.skill();
 }
 
 function state(task: Task, status: Turn["status"]) {
   switch (task.status) {
     case "complete":
-      return task.subagent ? "Call returned" : "Done";
+      return task.subagent ? words.state.returned : words.state.done;
     case "error":
-      return "Failed";
+      return words.state.failed;
     case "denied":
-      return "Denied";
+      return words.state.denied;
   }
-  if (status === "stopped" || status === "failed" || status === "done") return "No result";
-  if (task.status === "waiting") return "Waiting";
-  if (task.status === "pending") return "Pending";
-  if (task.subagent) return task.subagent.runId ? "Started" : "Requested";
-  return task.startedAt ? "Running" : "Requested";
+  if (status === "stopped" || status === "failed" || status === "done") return words.state.noResult;
+  if (task.status === "waiting") return words.state.waiting;
+  if (task.status === "pending") return words.state.pending;
+  if (task.subagent) return task.subagent.runId ? words.state.started : words.state.requested;
+  return task.startedAt ? words.state.running : words.state.requested;
 }
 
 /** Observed calls in adapter order. The console has no future plan feed. */
@@ -49,19 +52,16 @@ export function RunSteps({ turn }: { turn: Turn }) {
     >
       <summary className="flex min-h-9 pointer-coarse:min-h-11 cursor-pointer list-none items-center gap-2 rounded-aui-lg px-3 hover:bg-aui-hover focus-visible:outline-2 focus-visible:outline-aui-accent [&::-webkit-details-marker]:hidden">
         <ChevronRightIcon aria-hidden size={14} className="shrink-0 group-open/steps:rotate-90" />
-        <span className="font-medium">Steps</span>
+        <span className="font-medium">{words.title}</span>
         <span className="shrink-0 text-aui-muted tabular-nums">
-          {done} of {tasks.length} done
+          {words.done(done, tasks.length)}
         </span>
         <span className="ml-auto truncate group-open/steps:hidden">{label(current)}</span>
         <span className="shrink-0 text-aui-muted group-open/steps:hidden">
           {state(current, status)}
         </span>
       </summary>
-      <ol
-        aria-label="Recorded steps"
-        className="aui-scroll max-h-[35dvh] overflow-y-auto px-3 pb-2"
-      >
+      <ol aria-label={words.list} className="aui-scroll max-h-[35dvh] overflow-y-auto px-3 pb-2">
         {tasks.map((t) => (
           <li key={t.id} className="flex items-baseline gap-2 py-1">
             <span aria-hidden className="w-3 shrink-0 text-center text-aui-muted">

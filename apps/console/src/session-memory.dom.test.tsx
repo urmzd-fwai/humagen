@@ -126,3 +126,26 @@ test("proposals waiting on a decision are listed first, before the kept notes th
     restore();
   }
 });
+
+test("every proposal is shown, however many: Show More folds only kept notes", async () => {
+  const proposals = [1, 2, 3, 4].map((i) =>
+    note({ id: `m_p${i}`, text: `Proposal ${i}.`, status: "pending", source: "consolidated" }),
+  );
+  const kept = [1, 2].map((i) => note({ id: `m_${i}`, text: `Kept note ${i}.` }));
+  const { restore } = stubFetch({
+    [`GET ${path}`]: () => ({ notes: [...kept, ...proposals], can_write: true }),
+  });
+  try {
+    render(<MemorySection thread="s_1" />);
+    await screen.findByText("Proposal 4.");
+    assert.deepEqual(
+      screen.getAllByTestId("memory-note").map((n) => n.getAttribute("data-status")),
+      ["pending", "pending", "pending", "pending"],
+    );
+    assert.equal(screen.getAllByRole("button", { name: words.memoryApprove }).length, 4);
+    fireEvent.click(screen.getByRole("button", { name: words.showMore(2) }));
+    assert.match(screen.getAllByTestId("memory-note")[5]?.textContent ?? "", /Kept note 2\./);
+  } finally {
+    restore();
+  }
+});
