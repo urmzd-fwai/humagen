@@ -619,3 +619,31 @@ func receive(t *testing.T, tags <-chan event.Envelope) event.Envelope {
 		return event.Envelope{}
 	}
 }
+
+// GitHub's signed app attribution is independent of an in-process receipt.
+// A restarted connector must ignore that echo, but not a normal comment.
+func TestConsoleRelayEchoOnFreshGitHubConnector(t *testing.T) {
+	c, tags := start(t, github.Config{AppID: 123, Triggers: []string{"docs-bot"}})
+	echo := strings.Replace(issueComment, `"id": 2201234567,`, `"id": 2201234567, "performed_via_github_app": {"id": 123},`, 1)
+	for _, delivery := range []string{"relay-echo", "relay-echo-redelivery"} {
+		w := httptest.NewRecorder()
+		c.ServeHTTP(w, deliver(t, "issue_comment", delivery, echo))
+		if w.Code != http.StatusOK {
+			t.Fatalf("echo response %d: %s", w.Code, w.Body)
+		}
+		select {
+		case tag := <-tags:
+			t.Fatalf("relay echo raised %s", tag.ID)
+		default:
+		}
+	}
+	manual := strings.ReplaceAll(issueComment, "2201234567", "2201234568")
+	w := httptest.NewRecorder()
+	c.ServeHTTP(w, deliver(t, "issue_comment", "manual-comment", manual))
+	if w.Code != http.StatusOK {
+		t.Fatalf("manual response %d: %s", w.Code, w.Body)
+	}
+	if tag := receive(t, tags); wire.ActorOf(tag).ID != "urmzd" {
+		t.Fatalf("manual comment changed identity: %+v", wire.ActorOf(tag))
+	}
+}

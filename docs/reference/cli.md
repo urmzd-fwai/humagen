@@ -167,6 +167,34 @@ Humagen creates a separate branch and returns the PR URL and head SHA. If the
 action is unavailable, the agent can publish a patch with its source commit and
 test result for handoff.
 
+### Validate an app on a temporary HTTP endpoint
+
+Ask `humagen-coder` to build the app, run it in preview mode and verify a
+specific response. Choose a Linux sandbox image with Python 3 and the app's
+runtime and test tools. For example, after writing `public/index.html` with
+the text `Hello`, the agent can call `shell` with these arguments.
+
+```json
+{
+  "preview_command": "python3 -m http.server \"$PORT\" --bind \"$HOST\" --directory public",
+  "preview_path": "/index.html",
+  "command": "python3 -c 'import sys, urllib.request; assert b\"Hello\" in urllib.request.urlopen(sys.argv[1]).read()' \"$PREVIEW_URL/index.html\""
+}
+```
+
+Run the server in the foreground and bind it to the supplied `HOST`
+(`127.0.0.1`) and automatically chosen `PORT`. Humagen waits up to 20 seconds
+for a successful HTTP GET (2xx) at `preview_path`, which defaults to `/`.
+It then runs `command` with the base URL in `PREVIEW_URL`. A test script can
+exercise multiple routes or run a browser installed in the same sandbox.
+Readiness alone does not verify the app's behavior.
+
+The shell reports the validator's exit code and captures output from both
+commands. Startup and validation share the two-minute shell limit. The
+server stops after validation. The URL works only inside the workload
+during that call. Save reports in the working directory to review later.
+No inbound port or public link is created.
+
 ## Import sessions, skills and agents
 
 `humagenctl import` brings what you already have in other assistants into a
