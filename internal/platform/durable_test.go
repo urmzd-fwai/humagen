@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -319,6 +320,49 @@ func (h *holding) Stream(ctx context.Context, _ sdktypes.Request) (<-chan sdktyp
 		<-ctx.Done()
 	}()
 	return out, nil
+}
+
+// lingering is a model that, once cancelled, takes a moment to give up, as
+// a model call or a tool does that is slow to see its context end. It
+// closes called when it is first called and sets gaveUp as it returns.
+type lingering struct {
+	called chan struct{}
+	once   sync.Once
+	gaveUp atomic.Bool
+}
+
+func (l *lingering) Stream(ctx context.Context, _ sdktypes.Request) (<-chan sdktypes.Delta, error) {
+	l.once.Do(func() { close(l.called) })
+	<-ctx.Done()
+	time.Sleep(200 * time.Millisecond)
+	l.gaveUp.Store(true)
+	return nil, ctx.Err()
+}
+
+// A platform that stops waits for the turns still running to return, so
+// nothing a turn does (a tool writing a file, a write to a store) lands after
+// Run returns: after Close, or after a test's temporary directory is gone.
+func TestAPlatformThatStopsWaitsForItsTurns(t *testing.T) {
+	ctx := t.Context()
+	model := &lingering{called: make(chan struct{})}
+	p, stop := runningWith(t, platform.Config{AgentOptions: []native.Option{
+		native.WithProvider(native.ProviderOffline, func(native.Spec) (sdktypes.Provider, error) { return model, nil }),
+	}})
+	if _, err := p.Agents.Create(ctx, tenant, wire.AgentSpec{Name: "lead", Model: "offline", Provider: "offline", SystemPrompt: "Lead."}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Invoke(ctx, tag("in-flight", "lead")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-model.called:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the run never called its model")
+	}
+	stop()
+	if !model.gaveUp.Load() {
+		t.Fatal("Run returned while a turn was still running")
+	}
 }
 
 // A run still working when its platform stops is resumed from the ledger by
