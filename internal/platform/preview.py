@@ -24,6 +24,8 @@ def process(command):
                 break
             if sig == signal.SIGTERM:
                 time.sleep(0.1)
+                # Reap a stopped leader before signaling any remaining descendants on macOS.
+                child.poll()
         child.wait()
 
 

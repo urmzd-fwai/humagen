@@ -211,7 +211,7 @@ func TestShellAppPreview(t *testing.T) {
 			t.Fatalf("missing readiness: %q", out)
 		}
 		if conn, err := net.DialTimeout("tcp", address[1], time.Second); err == nil {
-			conn.Close()
+			_ = conn.Close()
 			t.Fatalf("server still listening after exit %s", code)
 		}
 	}
