@@ -343,3 +343,27 @@ func stopsSaid(f *slack.Fake) int {
 	}
 	return n
 }
+
+// A fresh connector (including one started after an interrupted personal
+// relay) must not turn a provider echo into another request. An ordinary
+// reply by the same person in the same thread must still be delivered.
+func TestConsoleRelayEchoOnFreshSlackConnector(t *testing.T) {
+	g := newGate(t)
+	reply := `{"type":"message","channel_type":"channel","user":"U0ANA","text":"and then?","ts":"1700000092.000100","thread_ts":"` + knownThread + `","channel":"C02CHANNEL"`
+	echo := eventBody(senderTeam, reply+`,"metadata":{"event_type":"humagen_console_reply","event_payload":{"origin":"console"}}}`)
+	for range 2 {
+		if w := g.post("", echo); w.Code != http.StatusOK {
+			t.Fatalf("echo response %d: %s", w.Code, w.Body)
+		}
+	}
+	if asked, raised := g.counts(); len(asked) != 0 || raised != 0 {
+		t.Fatalf("relay echo reached admission: %v, %d", asked, raised)
+	}
+	manual := eventBody(senderTeam, strings.Replace(reply, "1700000092.000100", "1700000093.000100", 1)+"}")
+	if w := g.post("", manual); w.Code != http.StatusOK {
+		t.Fatalf("manual reply response %d: %s", w.Code, w.Body)
+	}
+	if asked, raised := g.counts(); len(asked) != 1 || raised != 1 {
+		t.Fatalf("ordinary reply was suppressed: %v, %d", asked, raised)
+	}
+}
