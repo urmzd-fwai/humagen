@@ -671,6 +671,9 @@ type Platform struct {
 	// watching is the tenants whose events are observed and delivered.
 	watching tenants
 	rt       *runtime.Runtime
+	// plane runs every turn as a task (executor). Run closes it once its
+	// loops have stopped, which waits for the tasks still running.
+	plane *controlplane.Memory
 	// stops is how a run is asked to stop: the runtime, unless a test
 	// stands in for it.
 	stops stopper
@@ -1074,6 +1077,7 @@ func (p *Platform) executor(groups runtime.ToolGroupSource) (turn.Runtime, error
 	}
 	tools := tool.NewRegistry()
 	plane := controlplane.NewMemory(inproc.NewFactory(tools, ws), metrics.Nop())
+	p.plane = plane
 	if p.cfg.Runtime != nil {
 		inner := sandbox.Sandboxed(p.cfg.Runtime, sandbox.Plane{Control: plane, Tools: tools},
 			sandbox.WithReplicas(p.slots()), sandbox.WithLogger(p.log))
@@ -2210,8 +2214,32 @@ func (p *Platform) Run(ctx context.Context) error {
 	// No tenant starts being watched once the loops are winding down.
 	p.watching.end()
 	wg.Wait()
+	stopped := p.stopTurns()
 	close(errc)
-	return <-errc
+	return errors.Join(<-errc, stopped)
+}
+
+// turnStopGrace bounds how long a stopping platform waits for the turns
+// still running to return once they are cancelled.
+const turnStopGrace = 30 * time.Second
+
+// stopTurns cancels the turns still running and waits for them. A turn is
+// a task on the control plane, under the plane's context: a worker that
+// stops gives its runs back, but the runtime only asks their tasks to abort
+// and does not wait for them. Without this, a turn's tools could still be
+// writing (to a conversation's directory, to a store) after Run returns,
+// and after Close. The worker, which starts runs' turns, has stopped by
+// now, so the plane is closed for good: a turn asked for later is refused.
+func (p *Platform) stopTurns() error {
+	if p.plane == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), turnStopGrace)
+	defer cancel()
+	if err := p.plane.Close(ctx); err != nil {
+		return fmt.Errorf("platform: turns still running: %w", err)
+	}
+	return nil
 }
 
 // admitTick is how the schedule clock publishes: a tick is accepted before
