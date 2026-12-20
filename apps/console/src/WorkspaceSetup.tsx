@@ -34,6 +34,7 @@ import {
   primary,
   SkeletonRows,
 } from "./ui.tsx";
+import { SPEND_DRAFT } from "./usage.ts";
 
 const words = defaultCopy.workspaceSetup;
 
@@ -280,7 +281,7 @@ export function WorkspaceSetup({
         return {
           key: "spend" as const,
           title: words.spend.title,
-          hint: words.spend.hint,
+          hint: tenant?.action === "block" ? words.spend.blockHint : words.spend.hint,
           done: (tenant?.spend_limit ?? 0) > 0,
           body: (
             <SpendLimit
@@ -754,20 +755,26 @@ function YourName({
 
 /** The workspace's spend limit a period, filled in with $50 while none is set. */
 function SpendLimit({ tenant, onSaved }: { tenant?: Policy; onSaved: (saved: Policy) => void }) {
-  const period = tenant?.period ?? "month";
+  const period = tenant?.period ?? SPEND_DRAFT.period;
+  const action = tenant?.action ?? SPEND_DRAFT.action;
   const set = tenant?.spend_limit ?? 0;
-  const [amount, setAmount] = useState(String(set > 0 ? set / 1_000_000 : 50));
+  const [amount, setAmount] = useState(String((set || SPEND_DRAFT.spend_limit) / 1_000_000));
+  const [cap, setCap] = useState(String((tenant?.max_grant || SPEND_DRAFT.max_grant) / 1_000_000));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const value = Number(amount);
-  const valid = amount.trim() !== "" && Number.isFinite(value) && value > 0;
-  const micro = Math.round(value * 1_000_000);
+  const micro = Math.round(Number(amount) * 1_000_000);
+  const grant = Math.round(Number(cap) * 1_000_000);
+  const valid =
+    Number.isSafeInteger(micro) &&
+    micro > 0 &&
+    (action === "block" || (Number.isSafeInteger(grant) && grant > 0));
+  const unchanged = micro === set && (action === "block" || grant === tenant?.max_grant);
   return (
     <form
       className={box}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!valid || busy) return;
+        if (!valid || busy || unchanged) return;
         setBusy(true);
         setProblem(null);
         const {
@@ -782,7 +789,8 @@ function SpendLimit({ tenant, onSaved }: { tenant?: Policy; onSaved: (saved: Pol
             ...kept,
             scope: { kind: "tenant" },
             period,
-            action: tenant?.action ?? "approve",
+            action,
+            ...(action === "approve" ? { max_grant: grant } : {}),
             spend_limit: micro,
           })
           .then(onSaved)
@@ -801,17 +809,29 @@ function SpendLimit({ tenant, onSaved }: { tenant?: Policy; onSaved: (saved: Pol
             />
           </Label>
         </div>
+        {action === "approve" && (
+          <div>
+            <Label text={defaultCopy.limitApproval.maxGrant}>
+              <input
+                className={`${field} tabular-nums`}
+                type="number"
+                min="0.000001"
+                step="any"
+                inputMode="decimal"
+                required
+                value={cap}
+                onChange={(e) => setCap(e.target.value)}
+              />
+            </Label>
+          </div>
+        )}
         <span className="flex items-center gap-3">
           {set > 0 && (
             <span className="text-aui-xs text-aui-muted">
               {words.spend.set(dollars(set), period)}
             </span>
           )}
-          <button
-            type="submit"
-            className={primary}
-            disabled={!valid || busy || (set > 0 && micro === set)}
-          >
+          <button type="submit" className={primary} disabled={!valid || busy || unchanged}>
             {busy ? words.spend.saving : words.spend.save}
           </button>
         </span>

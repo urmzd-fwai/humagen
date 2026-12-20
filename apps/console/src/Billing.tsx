@@ -27,7 +27,7 @@ import {
   SkeletonRows,
   useFlash,
 } from "./ui.tsx";
-import { money } from "./usage.ts";
+import { money, SPEND_DRAFT } from "./usage.ts";
 
 const approval = defaultCopy.limitApproval;
 
@@ -212,7 +212,7 @@ export function Limits({
   canWrite: boolean;
   onChanged: () => void;
   /** A spend limit filled in while none is set, saved only on Save. */
-  draft?: Pick<Policy, "spend_limit" | "period" | "action">;
+  draft?: typeof SPEND_DRAFT;
 }) {
   // A draft fills in only a spend limit that is not set; a saved one is shown as it is.
   const fill = policy?.spend_limit ? undefined : draft;
@@ -222,9 +222,12 @@ export function Limits({
   const [spend, setSpend] = useState<number | null>(
     fill?.spend_limit || policy?.spend_limit || null,
   );
-  const [period, setPeriod] = useState<Policy["period"]>(fill?.period ?? policy?.period ?? "day");
-  const [action, setAction] = useState<Policy["action"]>(fill?.action ?? policy?.action ?? "block");
-  const [maxGrant, setMaxGrant] = useState<number | null>(policy?.max_grant || null);
+  const [period, setPeriod] = useState<Policy["period"]>(policy?.period ?? fill?.period ?? "day");
+  const initialAction = policy?.action ?? fill?.action ?? "block";
+  const [action, setAction] = useState<Policy["action"]>(initialAction);
+  const initialGrant =
+    initialAction === "approve" ? policy?.max_grant || fill?.max_grant || null : null;
+  const [maxGrant, setMaxGrant] = useState<number | null>(initialGrant);
   const [maxGrantTokens, setMaxGrantTokens] = useState(
     policy?.max_grant_tokens ? String(policy.max_grant_tokens) : "",
   );
@@ -238,15 +241,20 @@ export function Limits({
     setAtOnce(policy?.max_concurrent ? String(policy.max_concurrent) : "");
     setTokens(policy?.max_tokens ? String(policy.max_tokens) : "");
     setSpend(fill?.spend_limit || policy?.spend_limit || null);
-    setPeriod(fill?.period ?? policy?.period ?? "day");
-    setAction(fill?.action ?? policy?.action ?? "block");
-    setMaxGrant(policy?.max_grant || null);
+    setPeriod(policy?.period ?? fill?.period ?? "day");
+    setAction(initialAction);
+    setMaxGrant(initialGrant);
     setMaxGrantTokens(policy?.max_grant_tokens ? String(policy.max_grant_tokens) : "");
   }, [policy?.version]);
 
   const fail = (fallback: string) => (e: unknown) =>
     setProblem(e instanceof ApiError ? e.message : fallback);
   const empty = count(runs) === 0 && count(atOnce) === 0 && count(tokens) === 0 && !spend;
+  const invalidGrant =
+    action === "approve" &&
+    ((!spend && !count(tokens)) ||
+      Boolean(spend) !== Boolean(maxGrant) ||
+      Boolean(count(tokens)) !== Boolean(count(maxGrantTokens)));
   const dirty =
     count(runs) !== (policy?.max_runs ?? 0) ||
     count(atOnce) !== (policy?.max_concurrent ?? 0) ||
@@ -259,6 +267,7 @@ export function Limits({
 
   const save = (e: FormEvent) => {
     e.preventDefault();
+    if (invalidGrant) return;
     setProblem(null);
     api
       .savePolicy({
@@ -350,7 +359,7 @@ export function Limits({
                     className={field}
                     type="number"
                     min={0}
-                    step="0.01"
+                    step="any"
                     placeholder={approval.maxGrantPlaceholder}
                     value={maxGrant ? String(maxGrant / 1_000_000) : ""}
                     onChange={(e) => {
@@ -377,6 +386,7 @@ export function Limits({
               </>
             )}
           </div>
+          {invalidGrant && <Problem message={approval.grantHint} />}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-aui-xs text-aui-muted">
               {policy
@@ -401,7 +411,11 @@ export function Limits({
               )}
               <span className="relative">
                 <FlashNote flash={flash} align="right" />
-                <button type="submit" className={primary} disabled={!dirty || empty}>
+                <button
+                  type="submit"
+                  className={primary}
+                  disabled={!dirty || empty || invalidGrant}
+                >
                   Save Limits
                 </button>
               </span>
@@ -450,9 +464,6 @@ export function Burn({ tick }: { tick?: number }) {
 }
 
 /** The settings section: workspace limits, the narrower ones, and who changed what. */
-/** Set up's spend limit (RFC 0019): $50 a month, and ask for approval when it is reached. */
-const SPEND_DRAFT = { spend_limit: 50_000_000, period: "month", action: "approve" } as const;
-
 export function BillingSettings({
   projects,
   agents,
