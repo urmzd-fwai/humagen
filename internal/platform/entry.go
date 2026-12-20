@@ -92,7 +92,7 @@ func (p *Platform) entrySpec(base wire.AgentSpec) wire.AgentSpec {
 		Fallbacks:    slices.Clone(base.Fallbacks),
 		Effort:       "medium",
 		SystemPrompt: entryPrompt + "\n\n" + coding + "\n\n" + helperPrompt + "\n\nTo explain how agents are doing or why something failed, read runs_summary and list_alerts first.",
-		Tools:        append(append(append(BuilderTools(), AnalystTools()...), WebTools()...), ToolGetContext, ToolOutcome, ToolSearchConversations, ToolSavedFileContext, ToolGitHubMerge, ToolGitHubDraftBase, ToolGitHubDraft, ToolGitHubListPulls, ToolGitHubRecentMerges, "github_workflow_status", "person_tools"),
+		Tools:        append(append(append(BuilderTools(), AnalystTools()...), WebTools()...), ToolGetContext, ToolOutcome, ToolSearchConversations, ToolMessageSession, ToolSavedFileContext, ToolGitHubMerge, ToolGitHubDraftBase, ToolGitHubDraft, ToolGitHubListPulls, ToolGitHubRecentMerges, "github_workflow_status", "person_tools"),
 		Approvals:    []string{ToolSaveAgent},
 		Approvers:    []string{"role:admin", "role:manager"},
 		SelfApproval: true,
