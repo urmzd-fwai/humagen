@@ -1,5 +1,16 @@
 # Changelog
 
+<!-- sr:release 0.312.1 -->
+## 0.312.1 (2026-12-20)
+
+### Bug Fixes
+
+- **console**: move hard-coded words into copy and correct stale requirements (#966) ([14c7696](https://github.com/urmzd/humagen/commit/14c7696527b46970fab6654ca4e0348a92b80e79))
+- **console**: move hard-coded strings into copy and correct stale requirements ([fb58f2e](https://github.com/urmzd/humagen/commit/fb58f2e9e3fd910921e2928cb466ea0621404243))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.312.0...v0.312.1)
+
+
 <!-- sr:release 0.312.0 -->
 ## 0.312.0 (2026-12-20)
 

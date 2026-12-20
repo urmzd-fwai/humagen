@@ -1,6 +1,6 @@
 {
   "name": "@humagen/examplebasic",
-  "version": "0.312.0",
+  "version": "0.312.1",
   "private": true,
   "type": "module",
   "scripts": {
