@@ -5,6 +5,7 @@ import { defaultCopy } from "@humagen/components";
 import type { ResponseState, ResponseTool } from "@humagen/core";
 import { UsersIcon } from "@humagen/renderweb";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import type { GitHubPull } from "../../../packages/client/src/generated/types.ts";
 import { App } from "./App.tsx";
 import type { Run } from "./adapter.ts";
@@ -652,17 +653,43 @@ test("Details reads pinned repository guidance from the run's trace", async () =
   }
 });
 
-function views(active?: SessionView, hidden: SessionView[] = []) {
+function views(
+  active?: SessionView,
+  hidden: SessionView[] = [],
+  {
+    header,
+    phoneMenu,
+  }: {
+    /** Drawn in a session header this wide inside its padding. */
+    header?: number;
+    phoneMenu?: ComponentProps<typeof SessionViews>["phoneMenu"];
+  } = {},
+) {
   const opened: SessionView[] = [];
   let closed = 0;
-  render(
+  const switcher = (
     <SessionViews
       active={active}
       progress={{ open: 0, working: false }}
       onOpen={(v) => opened.push(v)}
       onClose={() => closed++}
       hidden={hidden}
-    />,
+      phoneMenu={phoneMenu}
+    />
+  );
+  render(
+    header === undefined ? (
+      switcher
+    ) : (
+      <div
+        className="humagen-conversation-header"
+        ref={(el) => {
+          if (el) Object.defineProperty(el, "clientWidth", { configurable: true, value: header });
+        }}
+      >
+        {switcher}
+      </div>
+    ),
   );
   return { opened, closed: () => closed };
 }
@@ -705,6 +732,107 @@ test("folded, Details stands for the whole workbench: pressed on any of its tabs
   fireEvent.click(details);
   assert.deepEqual(opened, ["details"]);
   assert.equal(closed(), 0);
+});
+
+test("folded, More Views holds the view open that has no control of its own: drawn pressed, named for it, its row marked current", async () => {
+  // 1024 wide with the sidebar open beside the pane: the header folds, the window is no phone.
+  setWidth(1024);
+  const folded = { header: HEADER_FOLD_PX - 40 };
+  const { opened } = views("files", [], folded);
+  const group = screen.getByRole("group", { name: words.views });
+  assert.equal(group.getAttribute("data-session-switcher"), "folded");
+  // Details does not stand for the Workspace, so More Views says what the pane shows.
+  const more = within(group).getByRole("button", { name: `${words.more}: ${words.view.files}` });
+  assert.ok(more.className.split(" ").includes("bg-aui-hover"), "drawn as a pressed control");
+  fireEvent.click(more);
+  const menu = await screen.findByRole("menu", { name: words.more });
+  const files = within(menu).getByRole("menuitem", { name: words.view.files });
+  assert.equal(files.getAttribute("aria-current"), "true");
+  assert.ok(files.querySelector("svg[aria-hidden]:last-child"), "a check marks the row");
+  for (const row of within(menu).getAllByRole("menuitem"))
+    if (row !== files) assert.equal(row.getAttribute("aria-current"), null);
+  fireEvent.click(files);
+  assert.deepEqual(opened, ["files"]);
+  cleanup();
+  // A workbench tab is Details': More Views holds nothing then, and marks no row.
+  views("changes", [], folded);
+  const plain = screen.getByRole("button", { name: words.more });
+  assert.ok(!plain.className.split(" ").includes("bg-aui-hover"));
+  fireEvent.click(plain);
+  const rows = within(await screen.findByRole("menu", { name: words.more })).getAllByRole(
+    "menuitem",
+  );
+  assert.ok(rows.every((row) => !row.hasAttribute("aria-current")));
+  cleanup();
+  // Wide, Files has its own control, pressed, and More Views holds nothing.
+  setWidth(1280);
+  views("files", [], { header: 900 });
+  assert.equal(
+    screen.getByRole("group", { name: words.views }).getAttribute("data-session-switcher"),
+    "wide",
+  );
+  assert.equal(
+    screen.getByRole("button", { name: words.view.files }).getAttribute("aria-pressed"),
+    "true",
+  );
+  assert.ok(screen.getByRole("button", { name: words.more }));
+  cleanup();
+  // The Artifacts have no control of their own at any width: wide, More Views holds them.
+  views("artifacts", [], { header: 900 });
+  assert.ok(
+    screen.getAllByRole("button").every((b) => b.getAttribute("aria-pressed") !== "true"),
+    "no control of the header's own reads pressed",
+  );
+  fireEvent.click(screen.getByRole("button", { name: `${words.more}: ${words.view.artifacts}` }));
+  const wide = await screen.findByRole("menu", { name: words.more });
+  assert.equal(
+    within(wide).getByRole("menuitem", { name: words.view.artifacts }).getAttribute("aria-current"),
+    "true",
+  );
+});
+
+test("on a phone the session's menu lists the views, and marks the one open as More Views would", async () => {
+  setWidth(390);
+  const fetch = stubFetch({ "GET /api/v1/marks": () => ({ archived: [], read: {}, tips: [] }) });
+  // As the room passes it on a phone: the session's menu, with the views among its rows.
+  const phoneMenu: ComponentProps<typeof SessionViews>["phoneMenu"] = (rows) => (
+    <SessionActions
+      thread={{ id: "th-1", title: "Phone", visibility: "private" } as never}
+      canManage
+      onChanged={() => {}}
+      onUpdated={() => {}}
+      phone={{ canStart: false, manageEnvironments: false, views: rows }}
+    />
+  );
+  try {
+    const { opened } = views("files", [], { phoneMenu });
+    // No More Views on a phone: the session's menu holds the views.
+    assert.equal(screen.queryByRole("button", { name: new RegExp(`^${words.more}`) }), null);
+    fireEvent.click(screen.getByRole("button", { name: words.actions.label }));
+    const menu = await screen.findByRole("menu", { name: words.actions.label });
+    const marked = within(menu)
+      .getAllByRole("menuitem")
+      .filter((row) => row.getAttribute("aria-current") === "true");
+    assert.deepEqual(
+      marked.map((row) => row.getAttribute("data-session-view")),
+      ["files"],
+    );
+    assert.ok(marked[0]?.querySelector("svg[aria-hidden]:last-child"), "a check marks the row");
+    fireEvent.click(marked[0] as HTMLElement);
+    assert.deepEqual(opened, ["files"]);
+    cleanup();
+    // A workbench tab is Details', which the header keeps on a phone: no row is marked.
+    views("terminal", [], { phoneMenu });
+    fireEvent.click(screen.getByRole("button", { name: words.actions.label }));
+    const plain = await screen.findByRole("menu", { name: words.actions.label });
+    assert.ok(
+      within(plain)
+        .getAllByRole("menuitem")
+        .every((row) => !row.hasAttribute("aria-current")),
+    );
+  } finally {
+    fetch.restore();
+  }
 });
 
 test("wide, Details is pressed only on its own tab, and pressing it there opens Details", () => {

@@ -7685,6 +7685,13 @@ it is when they post.
 export interface SessionCoordinator {
   agent: string;
   from: string;
+  /** The agent the session was handed from, when its newest handoff
+handed it to `agent`: the agent Hand Back returns it to. Read from
+the whole transcript, so it holds on any page of messages. Absent
+when the session was never handed to `agent`, or the reader may
+not read the agent it came from.
+ */
+  previous?: string;
 }
 
 export interface EvalTrace {

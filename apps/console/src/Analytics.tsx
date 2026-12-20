@@ -510,7 +510,9 @@ function Journal({
       {entries === null ? null : entries.length === 0 ? (
         <Empty inline title="No events match." />
       ) : (
-        <div className="aui-scroll max-h-96 overflow-y-auto">
+        // Out into the card's padding, so the last column's Open run has room for its focus ring
+        // inside the scroller, and the table stays where it was.
+        <div className="aui-scroll -mx-2 max-h-96 overflow-y-auto px-2">
           <table className="w-full text-aui-xs">
             <thead className="sticky top-0 bg-aui-surface">
               <tr className="text-left text-aui-2xs text-aui-muted">

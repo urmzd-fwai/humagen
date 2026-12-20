@@ -24,6 +24,12 @@ type Coordinator struct {
 	// through), "project:<name>" (a project's default, "project:~" the
 	// workspace's), or "entry" (none is set, and the entry agent answers).
 	From string `json:"from"`
+	// Previous is the agent the session was handed from, when its newest
+	// handoff handed it to Agent: what Hand Back returns it to. It is read
+	// from the whole transcript, so a page of it that does not reach back to
+	// the handoff still says it, and it is left out when the reader may not
+	// read that agent, as Agent is.
+	Previous string `json:"previous,omitempty"`
 }
 
 // coordinatorOf is who coordinates th as seer's reader is shown it: a
@@ -39,4 +45,13 @@ func (p *Platform) coordinatorOf(ctx context.Context, seer *Seer, tenant string,
 		return nil
 	}
 	return &Coordinator{Agent: r.Spec.Name, From: FromEntry}
+}
+
+// handedFrom sets c's Previous from the session's newest handoff, last: the
+// agent it came from, when it went to the agent that coordinates now and the
+// reader may read the agent it came from.
+func handedFrom(c *Coordinator, last *threads.Handoff, seer *Seer) {
+	if c != nil && last != nil && last.To == c.Agent && seer.Agent(last.From) {
+		c.Previous = last.From
+	}
 }

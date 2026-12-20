@@ -879,7 +879,9 @@ Admission and spend are counted in the shared store on Postgres (see [Storage](#
   summaries and approval decisions, each falling back without its model.
   `GET /api/v1/usage` gains `housekeeping` by job for 7 days, and a session's
   view gains `coordinator`, the agent that answers it and where that is
-  set. Workspace maintenance gains `agent.unused` and `agent.no_manager`,
+  set, and `previous`, the agent its newest handoff came from when that
+  handoff went to the coordinator, read from the whole transcript so any
+  page of it says the same. Workspace maintenance gains `agent.unused` and `agent.no_manager`,
   and raises Normal workspace alerts that resolve themselves: a schedule
   whose last 3 runs failed, a housekeeping job that keeps failing, a day
   whose housekeeping ceiling held a job (once that UTC day), automatic

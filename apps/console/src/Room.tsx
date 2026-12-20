@@ -99,7 +99,7 @@ import { PaneRadioRow } from "./PaneMenu.tsx";
 import { PersonMark } from "./PersonMark.tsx";
 import { mentionPicks, PlusMenu } from "./Plus.tsx";
 import { LiveVoiceView } from "./pages.ts";
-import { openPane } from "./pane.ts";
+import { activeKey, openPane, parseTab } from "./pane.ts";
 import { ConversationActivity, ResponseActivityPanel } from "./ResponseActivity.tsx";
 import { RunFeedbackHost } from "./RunFeedback.tsx";
 import { RunSteps } from "./RunSteps.tsx";
@@ -1455,11 +1455,15 @@ export function ThreadRoom({
   };
 
   const unavailable = useUnavailableViews(th.id, !!th.session);
+  // The Workspace's Artifacts, or one of them, is a view of its own; Files stands for the rest.
+  const workspaceKind = parseTab(activeKey(shownView))?.kind;
   const activeView: SessionView | undefined =
     shownView.panel === "details"
       ? (shownView.bench ?? "details")
       : shownView.panel === "workspace"
-        ? "files"
+        ? workspaceKind === "artifacts" || workspaceKind === "artifact"
+          ? "artifacts"
+          : "files"
         : undefined;
   const runs = turns.flatMap((turn) => (turn.run ? [turn.run] : []));
   const usageVersion = `${runs.length}:${runs.filter((run) => isWorking(run.status)).length}`;
@@ -1516,10 +1520,10 @@ export function ThreadRoom({
   const hasSessionControls = !!page.whoAnswers && id.startsWith("s_");
   // A child session keeps the agent it was opened for: the server refuses to hand it off.
   const childSession = /^(s_|th-)/.test(th.session?.parent ?? "");
-  // Who coordinates, and the agent it was handed from, as far as the turns read say.
+  // Who coordinates, and the agent it was handed from, as the server records
+  // them: not from the turns read, which may not reach back to the handoff.
   const coordinating = page.coordinator?.agent ?? page.answers.agent;
-  const handedFrom = turns.findLast((t) => t.message?.handoff?.to === coordinating)?.message
-    ?.handoff?.from;
+  const handedFrom = page.coordinator?.previous;
   const sessionActions = {
     thread: th,
     canManage:

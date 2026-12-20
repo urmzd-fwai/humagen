@@ -57,7 +57,11 @@ const current = () =>
     },
   });
 
-/** The session as the server answers it, coordinated by `agent`, handed `from` one agent when it was. */
+/**
+ * The session as the server answers it, coordinated by `agent`, handed `from`
+ * one agent when it was: the handoff in its transcript, and the agent it came
+ * from on its coordinator, read from the whole transcript.
+ */
 const session = (agent: string, from?: string) => ({
   id: "s_1",
   agent,
@@ -90,7 +94,22 @@ const session = (agent: string, from?: string) => ({
   people: [],
   cursor: "",
   who_answers: { mode: "agent", chosen: false, default: "agent", router: true },
-  coordinator: { agent, from: "thread" },
+  coordinator: { agent, from: "thread", ...(from ? { previous: from } : {}) },
+});
+
+/** A handoff message in a transcript, from one agent to another. */
+const handoffTurn = (id: string, from: string, to: string) => ({
+  message: {
+    id,
+    thread: "s_1",
+    by: "ada",
+    name: "Ada",
+    text: "",
+    mentions: [],
+    via: "console",
+    at: "2026-12-01T00:00:00Z",
+    handoff: { from, to },
+  },
 });
 
 const refusal = (status: number, detail: string) =>
@@ -345,6 +364,43 @@ test("a handoff that went through says so, focuses Hand Off, and offers Hand Bac
   fireEvent.click(back);
   await waitFor(() => assert.equal(pages.length, 2));
   assert.deepEqual(posts()[1]?.body, { agent: "lead" });
+});
+
+test("Hand Back goes to the agent the server records, whatever turns the answer holds", async () => {
+  current();
+  // An answer whose turns hold an older handoff to helper, from screens-writer,
+  // and not the newest: the server records that helper came from lead.
+  const older = {
+    ...session("helper"),
+    messages: [handoffTurn("m-1", "screens-writer", "helper")],
+    coordinator: { agent: "helper", from: "thread", previous: "lead" },
+  };
+  net = stubFetch({ "POST /api/v1/sessions/s_1/handoff": () => older });
+  const { pages } = draw();
+  open();
+  pick("helper");
+  fireEvent.click(handOff() as HTMLElement);
+  await waitFor(() => assert.equal(pages.length, 1));
+  assert.ok(screen.getByRole("button", { name: words.handBackTo("Lead") }));
+  assert.equal(backButton()?.getAttribute("data-hand-back"), "lead");
+});
+
+test("with no agent recorded as handed from, there is no Hand Back, even with a handoff in the turns", async () => {
+  current();
+  // A long session's page that holds an older handoff to helper: the server
+  // records none, as when the reader may not read the agent it came from.
+  const unrecorded = {
+    ...session("helper"),
+    messages: [handoffTurn("m-1", "screens-writer", "helper")],
+  };
+  net = stubFetch({ "POST /api/v1/sessions/s_1/handoff": () => unrecorded });
+  const { pages } = draw();
+  open();
+  pick("helper");
+  fireEvent.click(handOff() as HTMLElement);
+  await waitFor(() => assert.equal(pages.length, 1));
+  assert.equal(status(), words.handedTo("Helper"));
+  assert.equal(backButton(), null, "no Hand Back to an agent the server does not name");
 });
 
 test("Hand Back says it is sending and keeps focus while it waits", async () => {
@@ -683,6 +739,36 @@ test("the room offers Hand Off under Who coordinates to whoever started a root s
   assert.ok(
     await within(section).findByRole("button", { name: words.handOffLabel }),
     "the room draws Hand Off where a person may hand the session off",
+  );
+});
+
+test("the room tags the previous coordinator the server records when the turns it read hold no handoff", async () => {
+  // A long session: its newest page holds none of the turns before the handoff.
+  const read = {
+    ...roomSession(),
+    coordinator: { agent: "lead", from: "thread", previous: "screens-writer" },
+  } as unknown as AgentSession;
+  const section = await room(read);
+  fireEvent.click(await within(section).findByRole("button", { name: words.handOffLabel }));
+  assert.equal(optionNames()[0], `Screens Writer, @screens-writer, ${words.previousCoordinator}`);
+});
+
+test("the room tags the previous coordinator the server records, not one from the turns it read", async () => {
+  // A long session whose newest page reaches back to no handoff, and an older
+  // part of it, read around a linked message, that holds an older handoff to
+  // lead from helper: the server records that lead came from screens-writer.
+  const read = {
+    ...roomSession(),
+    messages: [handoffTurn("m-1", "helper", "lead")],
+    coordinator: { agent: "lead", from: "thread", previous: "screens-writer" },
+  } as unknown as AgentSession;
+  const section = await room(read);
+  fireEvent.click(await within(section).findByRole("button", { name: words.handOffLabel }));
+  const names = optionNames();
+  assert.equal(names[0], `Screens Writer, @screens-writer, ${words.previousCoordinator}`);
+  assert.ok(
+    names.every((n) => !n?.includes(`@helper, ${words.previousCoordinator}`)),
+    "the handoff in the turns read is not taken for the newest",
   );
 });
 

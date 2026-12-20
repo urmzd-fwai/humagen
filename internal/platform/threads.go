@@ -2617,12 +2617,21 @@ func (p *Platform) ThreadTurns(tenant, id, before string, limit int) (threads.Th
 	if err != nil {
 		return threads.Thread{}, nil, "", err
 	}
-	all := p.turnsOf(tenant, th)
+	page, next, err := turnPage(p.turnsOf(tenant, th), before, limit)
+	if err != nil {
+		return threads.Thread{}, nil, "", err
+	}
+	return th, page, next, nil
+}
+
+// turnPage is the page of all that ends where the cursor before points ("" at
+// the newest turn), at most limit turns, and the cursor for the page before it.
+func turnPage(all []ThreadTurn, before string, limit int) ([]ThreadTurn, string, error) {
 	end := len(all)
 	if before != "" {
 		n, err := turnPosition(before)
 		if err != nil || n > len(all) {
-			return threads.Thread{}, nil, "", ErrTurnCursor
+			return nil, "", ErrTurnCursor
 		}
 		end = n
 	}
@@ -2631,7 +2640,7 @@ func (p *Platform) ThreadTurns(tenant, id, before string, limit int) (threads.Th
 	if start > 0 {
 		next = turnCursor(start)
 	}
-	return th, all[start:end], next, nil
+	return all[start:end], next, nil
 }
 
 // turnsOf is every turn of a thread, in the order they were made: each

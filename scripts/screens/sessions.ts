@@ -1490,17 +1490,23 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
         const at = `${new URL(page.url()).origin}/api/v1/sessions/${ids.handedOff.id}`;
         const real = (await (await page.request.get(at)).json()) as {
           agent: string;
-          coordinator: { agent: string; from: string };
+          coordinator: { agent: string; from: string; previous?: string };
           messages: { message?: { id: string; handoff?: { from: string; to: string } } }[];
         };
         const fixtureHandoff = real.messages.find(
           (m) => m.message?.handoff?.to === "screens-reader",
         );
         assert.ok(fixtureHandoff?.message, "the fixture's own handoff");
+        assert.equal(
+          real.coordinator.previous,
+          "screens-writer",
+          "the server says who it came from",
+        );
         const handed = {
           ...real,
           agent: "screens-writer",
-          coordinator: { ...real.coordinator, agent: "screens-writer" },
+          // Hand Back's agent is the one the server records the session came from.
+          coordinator: { ...real.coordinator, agent: "screens-writer", previous: "screens-reader" },
           messages: [
             ...real.messages,
             {
@@ -1546,6 +1552,57 @@ export function sessionScreens(ids: SessionFixtures): SessionScreen[] {
         await options.first().waitFor();
         await page.keyboard.press("Enter");
         await ask.waitFor();
+      },
+    },
+    {
+      name: "session-handoff-failed",
+      path: `/messages/${ids.handedOff.id}`,
+      // DES-093: a handoff that failed keeps its question, says in an alert
+      // who still coordinates once the session is read again, and keeps Hand
+      // Off, focused, as the retry. The scene answers the send with a server
+      // failure, so the fixture stays as it was; the sending state before it
+      // is held and checked in session-handoff, not captured.
+      act: async (page) => {
+        await readySession(page);
+        await page.locator('[data-handoff="screens-reader"]').waitFor();
+        await page.getByRole("button", { name: /^Details(?:,|$)/ }).click();
+        const words = defaultCopy.whoAnswers;
+        // One page serves every screen at a width, so the failure answers this
+        // one send and is gone: a later screen's handoff reaches the server.
+        await page.route(
+          `**/api/v1/sessions/${ids.handedOff.id}/handoff`,
+          (route) =>
+            route.fulfill({
+              status: 500,
+              contentType: "application/problem+json",
+              body: JSON.stringify({ detail: "The scene failed this send." }),
+            }),
+          { times: 1 },
+        );
+        const trigger = page.getByRole("button", { name: words.handOffLabel, exact: true });
+        await trigger.waitFor();
+        await trigger.press("Enter");
+        const options = page.getByRole("listbox", { name: words.handOffLabel }).getByRole("option");
+        await options.first().waitFor();
+        await page.keyboard.press("Enter");
+        const ask = page.getByRole("group", { name: words.handOffAsk("Screens Writer") });
+        await ask.waitFor();
+        const send = ask.locator("[data-hand-to]");
+        await send.press("Enter");
+        const alert = ask.getByRole("alert");
+        await alert.waitFor();
+        assert.equal(
+          await alert.textContent(),
+          words.handOffFailed.split("{agent}").join("Screens Reader"),
+        );
+        assert.ok(
+          await send.evaluate(
+            (node) => node === document.activeElement && !node.hasAttribute("aria-disabled"),
+          ),
+          "Hand Off is the retry, with focus",
+        );
+        if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches))
+          assert.ok(((await send.boundingBox())?.height ?? 0) >= 44, "Hand Off touch target");
       },
     },
     {

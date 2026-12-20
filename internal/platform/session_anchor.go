@@ -7,22 +7,26 @@ import (
 )
 
 // sessionTurns keeps anchor reads on the same retained transcript and cursor
-// positions as ordinary paging. It returns one bounded page, oldest first.
-func (p *Platform) sessionTurns(tenant string, th threads.Thread, since, before, around string) ([]ThreadTurn, string, error) {
+// positions as ordinary paging. It returns one bounded page, oldest first,
+// and the session's newest handoff, found in the whole transcript, so a page
+// that does not reach back to it still says who the session came from.
+func (p *Platform) sessionTurns(tenant string, th threads.Thread, since, before, around string) ([]ThreadTurn, string, *threads.Handoff, error) {
 	if since != "" {
 		if before != "" || around != "" {
-			return nil, "", fmt.Errorf("%w: since cannot be combined with before or around", threads.ErrInvalid)
+			return nil, "", nil, fmt.Errorf("%w: since cannot be combined with before or around", threads.ErrInvalid)
 		}
 		// Updates to older runs and feedback belong in catch-up reads even
 		// when their original turns are outside the newest history page.
-		return p.turnsOf(tenant, th), "", nil
+		all := p.turnsOf(tenant, th)
+		return all, "", lastHandoff(all), nil
 	}
 	if around == "" {
-		_, turns, next, err := p.ThreadTurns(tenant, th.ID, before, MaxTurnPage)
-		return turns, next, err
+		all := p.turnsOf(tenant, th)
+		turns, next, err := turnPage(all, before, MaxTurnPage)
+		return turns, next, lastHandoff(all), err
 	}
 	if since != "" || before != "" || len(around) > 200 {
-		return nil, "", fmt.Errorf("%w: around is a message or run ID and cannot be combined with since or before", threads.ErrInvalid)
+		return nil, "", nil, fmt.Errorf("%w: around is a message or run ID and cannot be combined with since or before", threads.ErrInvalid)
 	}
 	all := p.turnsOf(tenant, th)
 	for i, turn := range all {
@@ -35,7 +39,18 @@ func (p *Platform) sessionTurns(tenant string, th threads.Thread, since, before,
 		if start > 0 {
 			next = turnCursor(start)
 		}
-		return all[start:end], next, nil
+		return all[start:end], next, lastHandoff(all), nil
 	}
-	return nil, "", threads.ErrNotFound
+	return nil, "", nil, threads.ErrNotFound
+}
+
+// lastHandoff is the newest handoff in turns, nil when there is none.
+func lastHandoff(turns []ThreadTurn) *threads.Handoff {
+	for i := len(turns) - 1; i >= 0; i-- {
+		if m := turns[i].Message; m != nil && m.Handoff != nil {
+			h := *m.Handoff
+			return &h
+		}
+	}
+	return nil
 }

@@ -6,6 +6,7 @@ import { WebSurface } from "@humagen/renderweb";
 import { AgentMessage, agentInitials } from "@humagen/web";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
 import { sampleTrees } from "./activity.fixtures.ts";
 import { type Run, turnOf } from "./adapter.ts";
 import type { Me, ProjectView, ScheduleView, ThreadSummary } from "./api.ts";
@@ -208,9 +209,83 @@ import {
   Stroke,
   setAgentHues,
   strokeOf,
+  textAction,
+  textLink,
 } from "./ui.tsx";
 
 const M = 1_000_000;
+
+/**
+ * The classes a file writes beside the shared `textAction` or `textLink` that
+ * pad or space its sides, with or without a variant (`pointer-coarse:px-2`),
+ * all round (`p-2`) or on one side: one entry per place that does. A place is
+ * the whole class name that composes the control, before it or after it, in a
+ * template, a call such as `cn`, a list or a sum, and the strings inside them.
+ */
+function besideTextControls(file: string, text: string): string[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const shared = new Set<string>(file === "ui.tsx" ? ["textAction", "textLink"] : []);
+  for (const statement of source.statements) {
+    const named = ts.isImportDeclaration(statement) && statement.importClause?.namedBindings;
+    if (
+      named &&
+      ts.isNamedImports(named) &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      statement.moduleSpecifier.text === "./ui.tsx"
+    )
+      for (const el of named.elements)
+        if (["textAction", "textLink"].includes((el.propertyName ?? el.name).text))
+          shared.add(el.name.text);
+  }
+  const composes = (n: ts.Node) =>
+    ts.isTemplateSpan(n) ||
+    ts.isTemplateExpression(n) ||
+    ts.isParenthesizedExpression(n) ||
+    ts.isConditionalExpression(n) ||
+    ts.isArrayLiteralExpression(n) ||
+    ts.isCallExpression(n) ||
+    (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.PlusToken);
+  const strings = (n: ts.Node, skip: Set<ts.Node>, out: string[] = []): string[] => {
+    if (skip.has(n)) return out;
+    if (
+      ts.isStringLiteral(n) ||
+      ts.isNoSubstitutionTemplateLiteral(n) ||
+      ts.isTemplateHead(n) ||
+      ts.isTemplateMiddle(n) ||
+      ts.isTemplateTail(n)
+    )
+      out.push(n.text);
+    else
+      ts.forEachChild(n, (c) => {
+        strings(c, skip, out);
+      });
+    return out;
+  };
+  const sides = /(?:^|\s)(?:[\w-]+:)*-?[pm][xlrse]?-/;
+  const places = new Map<ts.Node, Set<ts.Node>>();
+  const visit = (n: ts.Node) => {
+    if (ts.isIdentifier(n) && shared.has(n.text)) {
+      let place: ts.Node = n;
+      const skip = new Set<ts.Node>();
+      while (place.parent && composes(place.parent)) {
+        const up: ts.Node = place.parent;
+        // A conditional chooses the control or something else: the rest of it is not beside it.
+        if (ts.isConditionalExpression(up))
+          for (const other of [up.condition, up.whenTrue, up.whenFalse])
+            if (other !== place) skip.add(other);
+        place = up;
+      }
+      if (place !== n && !places.has(place)) places.set(place, skip);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(source);
+  return [...places].flatMap(([place, skip]) => {
+    const classes = strings(place, skip).join(" ").trim().replace(/\s+/g, " ");
+    return sides.test(classes) ? [classes] : [];
+  });
+}
+
 const html = (el: ReactElement) => renderToStaticMarkup(el);
 /** The value of an attribute on the first element that has it. */
 const attr = (markup: string, name: string) => markup.match(new RegExp(`${name}="([^"]*)"`))?.[1];
@@ -241,6 +316,77 @@ test("Menu in a pane: an underlined text action on a line of its own, 44px on to
   );
   assert.ok(!quiet.match(/<button[^>]*class="([^"]*)"/)?.[1]?.includes("underline"));
   assert.ok(quiet.startsWith('<div class="relative inline-flex'));
+});
+
+test("a control drawn as text rings clear of its letters, and its letters stay where they were", () => {
+  for (const [name, classes] of [
+    ["textAction", textAction],
+    ["textLink", textLink],
+  ] as const) {
+    const list = classes.split(" ");
+    // Padding each side, so the ring is not drawn against the first and last letter...
+    const pad = list.find((c) => /^px-\d/.test(c));
+    assert.ok(pad, `${name} pads its sides`);
+    // ...given back as margin, so the words do not move.
+    assert.ok(list.includes(`-mx-${pad.slice(3)}`), `${name} gives its padding back as margin`);
+    // And the ring outside the box, so it clears the underline under a 24px line.
+    const offset = list.find((c) => /^(?:focus-visible:)?outline-offset-[1-9]/.test(c));
+    assert.ok(offset, `${name}'s ring stands outside its box`);
+    assert.ok(list.includes("focus-visible:outline-2"), `${name} draws a ring`);
+    // Padding, offset and the ring's own 2px, from the letters out: at most
+    // 5px, so a neighbour a row's gap-2 (8px) away stays 3px clear of it.
+    const reach = Number(pad.slice(3)) * 4 + Number(offset.split("-").at(-1)) + 2;
+    assert.ok(reach <= 5, `${name}'s ring reaches ${reach}px past its letters`);
+  }
+  // A place that adds its own side padding or margin to one would move its
+  // words, or take back the room the ring stands in.
+  const dir = new URL("./", import.meta.url);
+  const found: string[] = [];
+  for (const file of readdirSync(dir).filter((f) => /\.tsx$/.test(f) && !f.includes(".test."))) {
+    const text = readFileSync(new URL(file, dir), "utf8");
+    if (/\btext(?:Action|Link)\b/.test(text))
+      for (const classes of besideTextControls(file, text)) found.push(`${file}: ${classes}`);
+  }
+  assert.deepEqual(found, []);
+});
+
+test("the guard finds side padding or margin wherever a place writes it beside a text control", () => {
+  const source = (body: string) =>
+    `import { textAction, textLink as link } from "./ui.tsx";\nconst on = true;\n${body}`;
+  // biome-ignore-start lint/suspicious/noTemplateCurlyInString: source to parse, not templates
+  for (const bad of [
+    "const a = `${textAction} px-2`;",
+    "const a = `px-2 ${textAction}`;",
+    "const a = `${textAction} pointer-coarse:px-2`;",
+    "const a = `${link} sm:-mx-1`;",
+    "const a = `${textAction} p-2`;",
+    "const a = `${textAction} m-1`;",
+    "const a = `${textAction} ms-1 pe-1`;",
+    'const a = `${textAction} ${on ? "pl-1" : ""}`;',
+    'const a = `${textAction} ${on ? `mr-1` : ""}`;',
+    'const a = cn(textAction, "mx-2");',
+    'const a = [textAction, "px-1"].join(" ");',
+    'const a = textAction + " px-1";',
+    "const a = `${on ? textAction : link} px-2`;",
+  ])
+    assert.equal(besideTextControls("bad.tsx", source(bad)).length, 1, bad);
+  for (const good of [
+    "const a = `${textAction} min-h-11 mt-2 py-2.5 self-start`;",
+    "const a = `${link} pointer-coarse:py-2.5 max-w-[32ch] truncate`;",
+    'const a = `${textAction} ${on ? "opacity-50" : ""}`;',
+    "const b = `px-2 ${on}`;",
+    'const a = on ? `${textAction} opacity-50` : "h-7 px-1.5";',
+  ])
+    assert.deepEqual(besideTextControls("good.tsx", source(good)), [], good);
+  // A file's own control of the same name is not the shared one.
+  assert.deepEqual(
+    besideTextControls(
+      "own.tsx",
+      "const textAction = 'h-6 px-2';\nconst a = `${textAction} px-1`;",
+    ),
+    [],
+  );
+  // biome-ignore-end lint/suspicious/noTemplateCurlyInString: source to parse, not templates
 });
 
 test("usageOf: none without a limit", () => {

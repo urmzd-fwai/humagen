@@ -2,6 +2,7 @@ package platform_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -155,6 +156,9 @@ func TestASessionIsHandedToAnotherAgent(t *testing.T) {
 	if handoff == nil || handoff.Handoff.From != "lead" || handoff.Handoff.To != "helper" || handoff.By != admin.Subject {
 		t.Fatalf("the transcript's handoff = %+v", handoff)
 	}
+	if c := view.Coordinator; c == nil || c.Agent != "helper" || c.Previous != "lead" {
+		t.Fatalf("the coordinator after the handoff = %+v", c)
+	}
 
 	// Its agent answers still, the new one, sent the conversation.
 	got := postedIn(t, p, root.ID, "carry on", false)
@@ -177,6 +181,82 @@ func TestASessionIsHandedToAnotherAgent(t *testing.T) {
 		return nil
 	}); !errors.Is(err, threads.ErrInvalid) {
 		t.Fatalf("a session's agent changed without a handoff = %v", err)
+	}
+}
+
+// Who a session was handed from is the server's to say, from the whole
+// transcript: a page of it that does not reach back to the newest handoff, or
+// an older part of it read around a linked message whose handoff is not the
+// newest, says the same agent Hand Back returns it to.
+func TestASessionsPreviousCoordinatorHoldsOnEveryPage(t *testing.T) {
+	p := start(t, call.Limits{})
+	field(t, p)
+	ctx := t.Context()
+	root, err := p.StartSession(ctx, admin, platform.SessionInput{Project: "Field", Agent: "lead", Text: "Begin the inspection"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	await(t, p, sessionRun(t, root).ID, runs.Completed)
+	if root.Coordinator == nil || root.Coordinator.Previous != "" {
+		t.Fatalf("a session never handed off names who it came from: %+v", root.Coordinator)
+	}
+	first, err := p.HandOff(ctx, admin, root.ID, "helper")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var older string
+	for _, m := range first.Messages {
+		if m.Message != nil && m.Message.Handoff != nil {
+			older = m.ID
+		}
+	}
+	if older == "" {
+		t.Fatal("the first handoff is not in the transcript")
+	}
+	if _, err := p.HandOff(ctx, admin, root.ID, "lead"); err != nil {
+		t.Fatal(err)
+	}
+	// Handed back to lead from helper, then a page's worth of notes after it.
+	for i := range platform.MaxTurnPage + 1 {
+		if _, _, err := p.Threads.Post(tenant, root.ID, threads.Message{By: admin.Subject, Name: "Ada", Text: fmt.Sprintf("note %d", i)}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	newest, err := p.ReadSession(ctx, admin, root.ID, "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range newest.Messages {
+		if m.Message != nil && m.Message.Handoff != nil {
+			t.Fatalf("the newest page reaches back to a handoff: %+v", m.Message.Handoff)
+		}
+	}
+	if c := newest.Coordinator; c == nil || c.Agent != "lead" || c.Previous != "helper" {
+		t.Fatalf("the newest page's coordinator = %+v", c)
+	}
+	around, err := p.ReadSession(ctx, admin, root.ID, "", "", false, older)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shown []threads.Handoff
+	for _, m := range around.Messages {
+		if m.Message != nil && m.Message.Handoff != nil {
+			shown = append(shown, *m.Message.Handoff)
+		}
+	}
+	if len(shown) == 0 || shown[0].From != "lead" || shown[0].To != "helper" {
+		t.Fatalf("the page around the first handoff holds %+v", shown)
+	}
+	if c := around.Coordinator; c == nil || c.Agent != "lead" || c.Previous != "helper" {
+		t.Fatalf("the coordinator on a page around an older handoff = %+v", c)
+	}
+	// A page before the newest says the same.
+	before, err := p.ReadSession(ctx, admin, root.ID, "", newest.Next, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := before.Coordinator; c == nil || c.Previous != "helper" {
+		t.Fatalf("an earlier page's coordinator = %+v", c)
 	}
 }
 

@@ -100,9 +100,14 @@ const retryable = (error: unknown) =>
 /** Who coordinates a session as its page says. */
 const coordinatorOf = (page: ThreadPage) => page.coordinator?.agent ?? page.answers.agent;
 
-/** The agent the session was handed from, to `to`, as the server recorded it. */
+/**
+ * The agent the session was handed from, to `to`, as the server records it
+ * (`coordinator.previous`, read from the whole transcript): never from the
+ * turns a page holds, which may not reach back to the handoff, or may be an
+ * older part of the transcript whose handoff is not the newest.
+ */
 const handedFrom = (page: ThreadPage, to: string) =>
-  page.turns.findLast((t) => t.message?.handoff?.to === to)?.message?.handoff?.from;
+  page.coordinator?.agent === to ? page.coordinator.previous : undefined;
 
 /** A still label that keeps the width of the wider of what it says, so it never jumps while it waits. */
 function Steady({ now, other }: { now: string; other: string }) {

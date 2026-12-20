@@ -49,7 +49,7 @@ planned collections, browser, protocol and improvement work from this UI pass.
 | DES-087 | The composer is flat: the AI notice is in the middle of the footer row, the sentence is the link to the terms, messages that wait show greyed at the end of the conversation with Send now, and the box keeps its placeholder while agents work | Implemented: `NoticeSlotContext` and `queuePlace` in `Composer.tsx`, `ComposerFooter` in `SessionUsage.tsx`, `QueuedMessages` in `packages/web`, `.humagen-composer-footer` in `styles.css`; `composer-notice.dom.test.tsx`, `queued-messages.dom.test.tsx` and `composer-overlay.dom.test.tsx` pass; checked in the browser in a session and on Home, light and dark, at 1280 and 390 wide, with a real run and two waiting messages |
 | DES-085 | Under every composer, one line says the product is AI and can make mistakes, with a Terms link when the workspace's branding names a page of terms | Implemented: `AiNotice` in `Composer.tsx`, `branding.terms_url` in `pkg/spec`, `terms_url` on `GET /api/v1/branding`; `composer-notice.dom.test.tsx`, `pkg/spec` and `internal/httpapi` tests pass; checked in the browser on Home and in a session, light and dark, at 1280 and 390 wide, with and without a terms address |
 | DES-079 | Auto answers questions: in a session set to Auto, the approval agent also answers a question an agent asks a person when the session already settles it, as the person who chose it, and hands them the rest. Two modes, Ask and Auto; Run and Answer folded into Auto | Implemented: `threads.ApprovalAuto` and `threads.ApprovalModeOf`, which reads a stored `decide` as `auto` (`pkg/threads/approval.go`), `internal/platform/approval_questions.go`, the `answer` field and `DescribeQuestion` in `pkg/approve`, `PUT /api/v1/sessions/{id}/approval` with `auto` (`decide` still taken as `auto`), the Ask and Auto menu in `ApprovalToggle.tsx`, and the judgement on a question's card (`ClarificationCard`). Evidence: `TestAutoAnswersAChoiceTheSessionSettles`, `TestAutoAnswersAReply`, `TestWhatAutoDoesNotSettleWaitsForAPerson`, `TestAutoNeverAnswersForSomeoneElse`, `TestAutoLeavesWhatSomeoneElseAskedFor`, `TestAskLeavesQuestionsForAPerson`, `TestDecideIsTakenAsAuto`, `TestAutoIsAModeAPersonChooses`, `TestApprovalModeIsSetOnItsOwnAndKept`, `TestStoredApprovalModesReadAsAuto`, `TestAQuestionsAnswerIsReadBesideTheDecision`; `approval-toggle.dom.test.tsx`, `ui.test.tsx`. Not run: `pnpm validate:slack` (needs the Slack bench) and a screen check in a running console. |
-| DES-076 | A session's Details pane is a workbench of tabs, and what a person does by hand in one goes with their next message | Implemented in `workbench.ts`, `Workbench.tsx` and `humanActivity.tsx`. The header or the pane shows the switcher. Details, Changes, Terminal and Browser follow the same order where available. From 1024px every tab and the Workspace share one pane width taken from the room the sidebar leaves, with a 36rem conversation floor, so the header does not fold at 1024, 1280 or 1440, and the pane reaches 44rem on a wide window (`--session-pane` in `styles.css`); through 1271px the open sidebar folds to its rail while the pane is open, so a wider window never leaves the pane narrower than at 1024 (`SESSION_RAIL_BELOW` in `sidebarState.ts`); under 1024px the sheet keeps Details at 24rem; folded, Details reads pressed for any workbench tab. See `workbench.dom.test.tsx`, `session-context-panel.dom.test.tsx`, `workspace-hub.dom.test.tsx`, `pane.test.ts`, `workspace-files.dom.test.tsx` and the `session-pane-tabs` screen. |
+| DES-076 | A session's Details pane is a workbench of tabs, and what a person does by hand in one goes with their next message | Implemented in `workbench.ts`, `Workbench.tsx` and `humanActivity.tsx`. The header or the pane shows the switcher. Details, Changes, Terminal and Browser follow the same order where available. From 1024px every tab and the Workspace share one pane width taken from the room the sidebar leaves, with a 36rem conversation floor, so the header does not fold at 1024, 1280 or 1440, and the pane reaches 44rem on a wide window (`--session-pane` in `styles.css`); through 1271px the open sidebar folds to its rail while the pane is open, so a wider window never leaves the pane narrower than at 1024 (`SESSION_RAIL_BELOW` in `sidebarState.ts`); under 1024px the sheet keeps Details at 24rem; folded, Details reads pressed for any workbench tab, and More Views holds a view the header has no control of its own for: drawn pressed, named for it ("More Views: Files" folded on the Workspace's files, "More Views: Artifacts" on its artifacts at any width, as the room reads the Workspace's open tab) and its row marked current (`aria-current`, a check), in the session's menu on a phone too; under 1024px the pane is a modal sheet that covers the header until it closes. See `workbench.dom.test.tsx`, `session-context-panel.dom.test.tsx`, `room.dom.test.tsx`, `workspace-hub.dom.test.tsx`, `pane.test.ts`, `workspace-files.dom.test.tsx` and the `session-pane-tabs` screen. |
 | DES-069 | Conversation overview and visible work controls | Implemented: Overview, Workspace, Context and Activity header controls collapse into the menu below the conversation's 3xl breakpoint. The addressed overview folds environment, latest context, agents and run changes from existing APIs; delegated transcript calls share one collapsed disclosure. Evidence: `conversation-overview.dom.test.tsx`, `timeline.dom.test.tsx` and route round-trip tests. Live browser verification unavailable in this session. |
 | DES-059 | PR review evidence in two panes, with GitHub issue and pull request Workspace tabs | Implemented: `GitHubTab.tsx`, `github-ref.ts`, tenant-scoped `GET /api/v1/github/pull` and `/api/v1/github/issue`, bounded repository/SHA patch cache, workflow status, labels and comments; unit, DOM and endpoint regressions added; `conversation-review-workspace` screen registered for CI. |
 | DES-061 | Automations gather schedules and signed GitHub event rules with agent instructions | Implemented; focused Go/DOM tests and phone/desktop screen definitions; CI screens pending |
@@ -1585,7 +1585,9 @@ This replaces the composer routing picker and the workspace join controls.
   already make it, and not in a specialist's own thread or to someone who
   may only read.
 - Hand Off is an underlined text action on its own line directly under the
-  coordinator's hint, 44px tall on touch (DES-040). It opens the shared
+  coordinator's hint, 44px tall on touch (DES-040). Its keyboard focus ring,
+  like Hand Back's, Retry's and every text action's, stands clear of its
+  letters and underline without moving them (`textRing` in `ui.tsx`). It opens the shared
   `Menu` in its `pane` form, not a `Popover`: below 1024px the inspector is
   a modal dialog and a popover's portal would be inert under it. The menu is
   as wide as the section, measured against the pane's scroller so it opens
@@ -1595,7 +1597,13 @@ This replaces the composer routing picker and the workspace join controls.
   display name and one line (why it is offered, else its description, else
   its handle). "In this session" comes first, the previous coordinator then
   the session's specialists; then the workspace default under its source;
-  then "Other agents" by name. The current coordinator, a named answerer and
+  then "Other agents" by name. The previous coordinator, and Hand Back's
+  agent, are the server's `coordinator.previous`: the agent the newest
+  handoff came from, read from the whole transcript, never from the turns
+  the console holds, which for a long session or a page read around a
+  linked message may not reach back to that handoff, or may hold an older
+  one. Without it the menu tags no previous coordinator and no Hand Back is
+  offered, so neither ever names a wrong agent. The current coordinator, a named answerer and
   platform roles (Approver, Housekeeper, Skill Runner) are left out: by
   their job on an older server, by built-in name on a current one, unless
   the workspace made an agent of that name first. On a current server only
@@ -1614,7 +1622,8 @@ This replaces the composer routing picker and the workspace join controls.
 - While it sends, Hand Off reads Handing Off… and stays focused but
   `aria-disabled`, and a polite status says only that. On success the
   status says Handed to <name>., focus returns to Hand Off, and Hand Back
-  offers the agent the server says it was handed from, until the next
+  offers the agent the server says it was handed from (`coordinator.previous`
+  on the session it answers with), until the next
   handoff: a Hand Back that went through is not offered to undo itself. A
   success whose session another agent coordinates, because someone else's
   handoff landed after it, says who coordinates now and offers no Hand
@@ -1635,15 +1644,21 @@ This replaces the composer routing picker and the workspace join controls.
   to Hand Off while they are read again, and back to Retry if they still
   cannot be.
   See `who-answers.dom.test.tsx` (with the room's own: no Hand Off in a
-  child session, a read-only archive, or for someone who may only read, and
-  a handoff kept across a change of tab),
+  child session, a read-only archive, or for someone who may only read, a
+  handoff kept across a change of tab, and the previous coordinator the
+  server records whatever turns were read),
+  `TestASessionsPreviousCoordinatorHoldsOnEveryPage`,
   `menu.dom.test.tsx`, `crew.dom.test.tsx`,
   `TestASessionIsNeverHandedToAPlatformRole` and
   `TestPlatformRoleFailsClosedOnARevisionItCannotRead`. The
   `session-handoff` screen checks the order, no platform role, 44px targets,
   that a pick sends nothing, Escape and Keep It, a held send (aria-disabled,
   focus kept), a failure with its alert, and a retry that goes through and is
-  handed back, then captures the question.
+  handed back, then captures the question. `session-handoff-failed` captures
+  the failure at rest: the question, its alert and Hand Off focused as the
+  retry. The sending state is checked there and not captured: it lasts only
+  while a request is held, and the canonical suite captures no held request
+  (a screen has no step to release one before the next).
 - Existing audit entries and API settings still read. A saved automatic
   mode in a session owned by the coordinator uses the coordinator.
 
@@ -3348,7 +3363,19 @@ Details opens the workbench. The header offers direct access on wide layouts.
 The pane shows its tabs when the header folds, the pane expands or a phone
 shows the sheet. In a folded header Details stands for the whole workbench: it
 reads pressed while any workbench tab is open (the pane's strip says which),
-and pressing it closes the pane. Changes includes an empty state. Terminal uses
+and pressing it closes the pane. The Workspace is two views in the header:
+Artifacts while its open tab is the artifacts or one of them, and Files for
+any other tab. A view open with no control of its own in the header, such
+as Files in a folded header or Artifacts at any width, is held by More
+Views, so one control always says what the pane shows: More Views is drawn
+pressed and named for it ("More Views: Artifacts"), and in its menu that
+view's row is marked current, with `aria-current` and a check. On a wide
+header Files then reads not pressed, and pressing it turns the Workspace to
+its files. More Views stays a menu button, not a toggle: its row opens that
+view again, and the pane's own Close closes it. Under 1024px the pane is a
+modal sheet over the header, and its own tab strip says what it shows: More
+Views, or on a phone the session's menu, carries the same name and marks,
+but the sheet covers them until it closes. Changes includes an empty state. Terminal uses
 the session’s reported capabilities. The address retains `bench` and `benchRef`.
 
 From 1024px a session's pane has one width for Details, every other workbench
@@ -3383,7 +3410,9 @@ reads in 24rem and any other tab and the Workspace take 44rem, at most the
 window's width, so the sheet's edge moves when its tab does. Expand hides the
 conversation from view, keyboard navigation and assistive technology. Reading
 content is limited to 56rem. Show Conversation restores the column. A file or
-section opened from an expanded pane opens the Workspace expanded.
+section opened from an expanded pane opens the Workspace expanded. Every tab
+offers Expand, Details included: the owner kept it there on 2026-12-19, and
+expanded Details lays its sections out in two columns.
 
 Workspace lists files before selection. Files, Scratchpads, Artifacts, Sandboxes
 and Memories share one scrolling tab strip. Arrow keys, Home and End move
