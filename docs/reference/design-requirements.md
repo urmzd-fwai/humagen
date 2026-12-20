@@ -117,7 +117,7 @@ planned collections, browser, protocol and improvement work from this UI pass.
 | DES-106 | Workspace owners can prepare a cloud environment from a registry image or export files for an approved build. | A build uses a pinned base and keeps its setup script offline. Registration checks and pins the resulting image. An environment can suggest repositories already available to the workspace. Workspace editors can rename a registered environment, add a description, or change its default repositories for new sessions. The build recipe accepts a setup script from a local file. |
 | DES-107 | The composer shows Talk Live when duplex is available. | When it is off, the composer menu links to Voice settings. The ordinary microphone follows its own availability. |
 | DES-108 | Environments places New environment at the right of the page heading. | The list shows the pinned image and update action. It explains on-demand sandboxes and the image layer cache. |
-| DES-109 | The message action bar opens an anchored reaction picker. | Pick an emoji to post it. Keep the count under the message and keep Fork in More actions. Show the Add reaction tooltip above its button to fit narrow screens, checked by `side-thread`. |
+| DES-109 | The message action bar opens an anchored reaction picker. | Pick an emoji to post it. Keep the count under the message. Fork is a direct button in the same bar, after the picker, not an item in More actions. Show the Add reaction tooltip above its button to fit narrow screens, checked by `side-thread`. |
 | DES-110 | Opening the Browser pane shows a connected browser immediately. | Capture on open when there is no recent local screenshot. Keep navigation and refresh in the pane. |
 | DES-111 | Keep the session title and two action controls in the phone header. | Details stays visible. Session actions collects New Session, personal pinning, copy ID, session management, and workspace views. If the deployment accepts registered images, the menu also opens Environments. |
 | DES-112 | A person can publish a private cloud environment and control what its sessions can access. | Proposed in [RFC 0013](../rfcs/0013-reusable-environments.md#secure-cloud-sessions). Cover repositories, setup, outbound internet, SSH, HTTP previews, HTTP secrets, variables, workload identity federation, private networking, and sharing. Show effective access and expiry. Verify denial and revocation against a running sandbox. |
@@ -1098,8 +1098,12 @@ project settings", with a clean outlook.
   and 32px targets on desktop or 44px targets on touch. The project
   and image controls under Home's bar have the same icons
   and are as tall, with their words beside them. The row grows upward
-  with the words and the buttons stay on its last line. Both buttons are always there: empty, Send
-  is dimmed and the microphone is the action; with words, Send is ready and the
+  with the words and the buttons stay centred beside them. Where the
+  composer is 32rem wide or less, an empty box without focus is one line with
+  no dimmed Send (DES-040); once it has focus or words, the words take the
+  whole first line and the buttons sit on a line under them: + at the left,
+  the microphone and Send at the right. Otherwise both buttons are always
+  there: empty, Send is dimmed and the microphone is the action; with words, Send is ready and the
   microphone stays, so a person can switch between talking and typing. While
   it records or dictates, the microphone shows it live and is the stop in the
   same place; the words land in the box to edit before sending, and Send stays

@@ -1,3 +1,4 @@
+import { defaultCopy } from "@humagen/components";
 import { ForkIcon, SmilePlusIcon } from "@humagen/renderweb";
 import { messageActionButton } from "@humagen/web";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -6,13 +7,14 @@ import { call } from "./api.ts";
 import { agentShown } from "./branding.ts";
 import { Popover, Problem } from "./ui.tsx";
 
+const words = defaultCopy.reactions;
 const emojis = [
-  ["👍", "Like"],
-  ["👀", "Seen"],
-  ["🎉", "Celebrate"],
-  ["❤️", "Love"],
-  ["✅", "Confirmed"],
-  ["🚩", "Flag"],
+  ["👍", words.like],
+  ["👀", words.seen],
+  ["🎉", words.celebrate],
+  ["❤️", words.love],
+  ["✅", words.confirmed],
+  ["🚩", words.flag],
 ] as const;
 
 const reactionPath = (thread: string) => `/api/v1/sessions/${encodeURIComponent(thread)}/reactions`;
@@ -81,7 +83,7 @@ export function MessageReactions({
   canReact,
   onChange,
   onFork,
-  forkLabel = "Fork from here",
+  forkLabel = defaultCopy.forking.fromHere,
 }: {
   id: string;
   items?: MessageReaction[];
@@ -101,7 +103,7 @@ export function MessageReactions({
       await onChange(id, emoji, present);
       close?.();
     } catch {
-      setError("Could not update your reaction. Try again.");
+      setError(words.failed);
     } finally {
       setPending(false);
     }
@@ -151,8 +153,8 @@ export function MessageReactions({
       })}
       {canReact && (
         <Popover
-          label="Add reaction"
-          tooltip="Add reaction"
+          label={words.add}
+          tooltip={words.add}
           tooltipSide="top"
           button={<SmilePlusIcon size={16} />}
           className={messageActionButton}

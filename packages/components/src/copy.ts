@@ -5251,6 +5251,32 @@ export const defaultCopy = {
     failed: (why: string) => `The voice note could not be transcribed: ${why}`,
     /** What marks a transcript in a message, as the server marks one from Slack. */
     mark: (language?: string) => (language ? `[Voice note, ${language}]` : "[Voice note]"),
+    /** The microphone button where the browser dictates (no speech service): its name, then while it listens. */
+    dictate: "Dictate",
+    stopDictating: "Stop dictating",
+    /** The microphone button's tooltip: what pressing it does to the draft. */
+    recordHint: "Record a voice note for this draft",
+    dictateHint: "Dictate into this draft",
+  },
+  /** Emoji reactions under a message: each emoji's name, the picker, and its failure. */
+  reactions: {
+    like: "Like",
+    seen: "Seen",
+    celebrate: "Celebrate",
+    love: "Love",
+    confirmed: "Confirmed",
+    flag: "Flag",
+    add: "Add reaction",
+    failed: "Could not update your reaction. Try again.",
+  },
+  /** A connection's access check, under its saved credentials. */
+  connectionHealth: {
+    verified: "Access verified",
+    notVerified: "Access not verified",
+    unchecked: "Access has not been checked. Saving credentials does not verify them.",
+    failed: "Access could not be checked.",
+    checking: "Checking…",
+    test: "Test Access",
   },
   liveVoice: {
     /** The composer's button that opens live voice, and its tooltip. */
@@ -7344,6 +7370,15 @@ export const defaultCopy = {
     inSlack: "Also in Slack",
     /** A message posted in Slack, beside when it was posted. */
     fromSlack: "From Slack",
+    /** A message that came from a GitHub comment, beside when it was posted. */
+    fromGitHub: "From GitHub",
+    /** Under a message the console could not post to the channel it mirrors: each line ends with a link to that channel. */
+    relay: {
+      connect: "Saved here. Allow posting in Connected accounts to share in ",
+      blocked: "Saved here only. Check access to ",
+      uncertain: "Delivery uncertain. Check ",
+      retry: "Retry Delivery",
+    },
     /** A message an agent sent from another session, beside when it was posted. Opens that session for a reader who may read it. */
     fromSession: (agent: string) => `Sent by ${agent} from another session`,
     /** Beside a message posted while an agent worked: what it did to that work. */
@@ -7374,6 +7409,8 @@ export const defaultCopy = {
     mentionKind: (kind: string, title?: string) => title || `Mention by ${kind}`,
     /** The chat bar's prompt in a conversation. Nothing runs until a message tags an agent. */
     message: "Reply",
+    /** The same prompt while an agent works: what is sent waits for the current answer. */
+    queueReply: "Queue a reply",
     /** The control at the top of a private conversation that shares it in a project's channel. */
     share: "Share",
     shareTitle: "Share this conversation",

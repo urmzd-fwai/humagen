@@ -1,6 +1,9 @@
+import { defaultCopy } from "@humagen/components";
 import { useEffect, useState } from "react";
 import { connectionApi, type ConnectionHealth as Health } from "./connectionApi.ts";
 import { button, Problem } from "./ui.tsx";
+
+const words = defaultCopy.connectionHealth;
 
 export function ConnectionHealth({
   provider,
@@ -39,8 +42,8 @@ export function ConnectionHealth({
     <div className="flex flex-col items-start gap-2">
       <output aria-live="polite" className="text-aui-xs text-aui-muted">
         {result
-          ? `${result.healthy ? "Access verified" : "Access not verified"} | ${new Date(result.checked_at).toLocaleString()}. ${result.message}`
-          : "Access has not been checked. Saving credentials does not verify them."}
+          ? `${result.healthy ? words.verified : words.notVerified} | ${new Date(result.checked_at).toLocaleString()}. ${result.message}`
+          : words.unchecked}
       </output>
       <Problem message={problem} />
       {canCheck && (
@@ -59,13 +62,13 @@ export function ConnectionHealth({
                   : await connectionApi.check(provider ?? ""),
               );
             } catch (error) {
-              setProblem(error instanceof Error ? error.message : "Access could not be checked.");
+              setProblem(error instanceof Error ? error.message : words.failed);
             } finally {
               setBusy(false);
             }
           }}
         >
-          {busy ? "Checking…" : "Test access"}
+          {busy ? words.checking : words.test}
         </button>
       )}
     </div>

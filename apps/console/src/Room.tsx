@@ -457,10 +457,10 @@ function RoomComposer({
               className="px-2 text-aui-sm text-aui-muted [overflow-wrap:anywhere]"
             >
               {f.status === "connect"
-                ? "Saved here. Allow posting in Connected accounts to share in "
+                ? words.relay.connect
                 : f.status === "blocked"
-                  ? "Saved here only. Check access to "
-                  : "Delivery uncertain. Check "}
+                  ? words.relay.blocked
+                  : words.relay.uncertain}
               <a className="underline" href={relay.url} target="_blank" rel="noreferrer">
                 {relay.label}
               </a>
@@ -475,7 +475,7 @@ function RoomComposer({
                       void track(f.room, f.mid, f.copy, undefined, true);
                     }}
                   >
-                    Retry delivery
+                    {words.relay.retry}
                   </button>
                 </>
               )}
@@ -619,7 +619,7 @@ function MessageView({
   ) : null;
   const notes = (
     <>
-      {origin && <span>{origin === "slack" ? words.fromSlack : "From GitHub"}</span>}
+      {origin && <span>{origin === "slack" ? words.fromSlack : words.fromGitHub}</span>}
       {m.from_session && (
         <a
           data-from-session=""

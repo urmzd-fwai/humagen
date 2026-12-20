@@ -805,8 +805,8 @@ export function Composer({
       ? defaultCopy.voice.stop
       : defaultCopy.voice.record
     : listening
-      ? "Stop dictating"
-      : "Dictate";
+      ? defaultCopy.voice.stopDictating
+      : defaultCopy.voice.dictate;
 
   // The footer row's place for the AI notice, when the footer has one.
   const [noticeSlot, setNoticeSlot] = useState<HTMLElement | null>(null);
@@ -1204,7 +1204,9 @@ export function Composer({
               mentioned.length > 0
                 ? `Message ${mentioned.map((name) => `@${name}`).join(", ")}`
                 : emptyText ||
-                  (queue.running ? "Queue a reply" : placeholder || defaultCopy.chat.placeholder)
+                  (queue.running
+                    ? defaultCopy.threads.queueReply
+                    : placeholder || defaultCopy.chat.placeholder)
             }
             onChange={(e) => {
               change(e.target.value);
@@ -1266,8 +1268,8 @@ export function Composer({
                 listening || recording
                   ? micLabel
                   : records
-                    ? "Record a voice note for this draft"
-                    : "Dictate into this draft"
+                    ? defaultCopy.voice.recordHint
+                    : defaultCopy.voice.dictateHint
               }
               disabled={transcribing}
               onClick={dictate}

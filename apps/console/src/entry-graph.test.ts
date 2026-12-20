@@ -160,8 +160,10 @@ function chain(seen: Map<string, string>, file: string): string {
  * Raised by 5 kB for the conversation fixes (#920): an unsent reply kept per
  * conversation (Composer.tsx), the jump control beside the column and the
  * narrow composer's rows (styles.css), and the saved read marker (marks.ts).
+ * Raised by 1 kB for the note on a message an agent sent from another
+ * session (Room.tsx, #964), beside the words moved to copy.
  */
-const HOME_SOURCE_BUDGET = 927_000;
+const HOME_SOURCE_BUDGET = 928_000;
 
 // main.tsx reads the console, the update prompt and the API once the branding is in.
 const main = join(src, "main.tsx");
