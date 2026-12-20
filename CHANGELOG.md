@@ -1,5 +1,76 @@
 # Changelog
 
+<!-- sr:release 0.313.0 -->
+## 0.313.0 (2026-12-20)
+
+### Features
+
+- **console**: hand a session off from a menu, and refuse platform roles (#968) ([540abd5](https://github.com/urmzd/humagen/commit/540abd59ac56c390d40087d9875f5ead1b3276dd))
+- **console**: hand a session off from a menu with an in-place question ([8c29176](https://github.com/urmzd/humagen/commit/8c29176ce882c5a73da14477da89b5bb0d4abf76))
+- **console**: give Menu a pane form, a combobox filter and labelled groups ([4e94273](https://github.com/urmzd/humagen/commit/4e94273c28adab9992ca19c126e70f95a4fc8390))
+
+### Bug Fixes
+
+- **platform**: wait for running turns during shutdown (#973) ([0dc3a3c](https://github.com/urmzd/humagen/commit/0dc3a3ca24f9822b475e1fca3510e1b633d3e2bd))
+- **console**: focus rings, More Views, and the previous coordinator the server records (#972) ([3ab3388](https://github.com/urmzd/humagen/commit/3ab338820c6e0d21145d167f025055e231e6d6ad))
+- **runs**: hold a failed try in place and draw what an ended run left unfinished still (#971) ([0fc12b9](https://github.com/urmzd/humagen/commit/0fc12b9777ab65f656be4abfb2a3d8fd82815885))
+- **console**: fixes from reviewing the copy, retries, handoff and panes together (#970) ([26c791a](https://github.com/urmzd/humagen/commit/26c791afa7e4d2642b18827d59ce82919dfaf9ef))
+- **console**: give session panes one width and keep the header from folding (#969) ([5da8790](https://github.com/urmzd/humagen/commit/5da8790c08e88bff045f048ece24f0569df02a8f))
+- **runs**: count retries within the budget and write each try's answer afresh (#967) ([9862889](https://github.com/urmzd/humagen/commit/9862889289f845800cf3dfcddeda4539125c839b))
+- **console**: keep Home's source within its budget after the text ring change ([2f93794](https://github.com/urmzd/humagen/commit/2f9379406a91e3e0cab67fd6a5b4e187b36aba9d))
+- **console**: let More Views hold the Workspace's Artifacts as the room opens them ([050cb16](https://github.com/urmzd/humagen/commit/050cb1606c135138e746e2dbbdd3fc23ee004cf4))
+- **console**: keep a text control's focus ring clear of its neighbours ([eee7e50](https://github.com/urmzd/humagen/commit/eee7e50687c7c240a4e5e1cfc7bfb6f9a6eefb00))
+- **screens**: let session-handoff-failed's failure answer one send only ([c35a69c](https://github.com/urmzd/humagen/commit/c35a69c24d4dfc86629c23ca4f191e0d8e0d4f5b))
+- **handoff**: say who a session was handed from as the server records it ([aa1d5e1](https://github.com/urmzd/humagen/commit/aa1d5e1c42a61505e2559e32c3380fbfb37a6712))
+- **console**: name the view More Views holds open in a folded header ([96e2d90](https://github.com/urmzd/humagen/commit/96e2d900d69816b4041bed5a22fda03c22a53ad8))
+- **console**: ring text actions and text links clear of their letters ([c776a48](https://github.com/urmzd/humagen/commit/c776a48307676de6ada6375949452ea44d2caaf3))
+- **runs**: send an ended turn's cards only to the message they are on ([cab689d](https://github.com/urmzd/humagen/commit/cab689da03642e47a3641c37d6a3926a2e5702ad))
+- **runs**: settle an unfinished card only where Slack can still change it ([ffb86a6](https://github.com/urmzd/humagen/commit/ffb86a6d44adc7ac88b0c030e617f0df709095e6))
+- **runs**: name an unfinished call by what it was, and end its Slack card with no result ([362be06](https://github.com/urmzd/humagen/commit/362be06bf63eace262b4816b32feba6637446e64))
+- **runs**: keep a caller's ending out of the threads of the agents it called ([95afdf9](https://github.com/urmzd/humagen/commit/95afdf973f0ef30dd7efabc63ce7a70621d2b9a9))
+- **runs**: draw what an ended run left unfinished still, with no result ([eb6b7af](https://github.com/urmzd/humagen/commit/eb6b7af0f5becc0021938776852af1ba85bc30ea))
+- **console**: count a held try's unfinished calls beside its step line ([97811fd](https://github.com/urmzd/humagen/commit/97811fd519c4d745b4bff8f51d8192e40741dd50))
+- **console**: give the mark's Stop its full 44px on a touch screen ([bf3ed74](https://github.com/urmzd/humagen/commit/bf3ed7452343f2d7b977925bafafcad7902b4adb))
+- **console**: say no file written for a write a held try left unfinished ([59c6a0c](https://github.com/urmzd/humagen/commit/59c6a0c93efe43c23491260a8c0db0d229819885))
+- **console**: keep a session stream's backlog only for runs still going, within one bound ([4dd5f6a](https://github.com/urmzd/humagen/commit/4dd5f6ae275ec82037f790368459e4a72f44f806))
+- **console**: say no budget for a Retry whose failed run's tries are not known ([d912e90](https://github.com/urmzd/humagen/commit/d912e903ceeff0d064853cf37a002cc110d5bd53))
+- **console**: draw a held try still and at full contrast, with no step of it running ([e20d189](https://github.com/urmzd/humagen/commit/e20d189973ada3704c49a6fa659032c07904811f))
+- **console**: say one run's state once, and no ended step as a live turn's outcome ([28e8506](https://github.com/urmzd/humagen/commit/28e85067b7f0f2d7b627a06f4de5271139a07f0b))
+- **console**: count a failed try's browser steps on the answer's browser card ([6e563df](https://github.com/urmzd/humagen/commit/6e563df2102ca47364ca7547f88ca3b5041ab205))
+- **console**: keep a failed try's words in place, quiet, until the next try speaks ([9f339de](https://github.com/urmzd/humagen/commit/9f339de44357dee1ec7ab721b463af7e777b6d77))
+- **console**: say a person's Retry's try within its budget, as an automatic retry does ([5db9ded](https://github.com/urmzd/humagen/commit/5db9dedee2a6f0c4386c008c2815e2aab725beb2))
+- **console**: read the pickers', Memory's and dictation's words from copy ([6a5808e](https://github.com/urmzd/humagen/commit/6a5808e32c9dd4372f8876fbde46a1fc3fcd3d03))
+- **console**: count a person's Retry's first tries live, as a reload does ([7fabd0b](https://github.com/urmzd/humagen/commit/7fabd0b4d0d0b5144c87f3bacd40e0a7091680d1))
+- **console**: give focus to Hand Off when a handoff lands on a tab opened again ([1e75d61](https://github.com/urmzd/humagen/commit/1e75d613c5fcae8b9bead755ca8ed022a5b6ac83))
+- **console**: keep a session's handoff in the room across a change of tab ([58c59cf](https://github.com/urmzd/humagen/commit/58c59cfca665438b0e7cc7e57c3b5d4256753aef))
+- **console**: keep the sidebar a rail until opening it leaves the pane its 1024 width ([f8fa9b6](https://github.com/urmzd/humagen/commit/f8fa9b63f92c739591325fb761b643ac162c34ab))
+- **console**: name the default image on Details with the composer's words ([9041b48](https://github.com/urmzd/humagen/commit/9041b48fd3c6903c420051f408babd7f926cdcac))
+- **console**: show every memory proposal before Show More ([86c3529](https://github.com/urmzd/humagen/commit/86c35298e7ddb170afdff340fd040c1d000225f5))
+- **console**: let a pane's menu be as wide as its line ([54344ce](https://github.com/urmzd/humagen/commit/54344cecfa0708126003738c725f04f43c815aa9))
+- **console**: name the handoff question's group as the console's other groups ([51f1202](https://github.com/urmzd/humagen/commit/51f12028f74a95ea472b1cc02e43c21c567ff173))
+- **console**: read the Steps card and the Details panel's words from copy ([f16125e](https://github.com/urmzd/humagen/commit/f16125ef84b55931fdb66fd597b28a9c11c26a35))
+- **console**: let a session's pane reach 44rem and keep Details narrow on tablets ([812b3b8](https://github.com/urmzd/humagen/commit/812b3b8cd9fbf25ec4a8dd1d0b1ab7db10565b0b))
+- **console**: give session panes one width and keep the header from folding ([e114fa0](https://github.com/urmzd/humagen/commit/e114fa01af414ba0b33a62d22695e00190df96a1))
+- **console**: keep an expanded pane expanded when it opens the Workspace ([56386f6](https://github.com/urmzd/humagen/commit/56386f64576ecf476f00a4f94ad0b5c204dc54d1))
+- **screens**: fill handOffFailed's agent as the console does ([f1e011c](https://github.com/urmzd/humagen/commit/f1e011cc674d8eb132eaa0bbe998bed0dd19acf9))
+- **console**: keep whoAnswers.handOffFailed a copy key a workspace can reword ([812b699](https://github.com/urmzd/humagen/commit/812b69978b8af2058348d10bd3a85834dab32261))
+- **console**: honest handoff outcomes, kept focus, and a scene that covers them ([f381fbf](https://github.com/urmzd/humagen/commit/f381fbf1d18db9842caf26e4733b2a9697e278ea))
+- **console**: leave platform roles out of the handoff only, as RFC 0021 asks ([86f2c10](https://github.com/urmzd/humagen/commit/86f2c104106d66ddaa7f6b24aa25c1c2b0fe86c6))
+- **platform**: fail closed when a platform role's revision cannot be read ([2eff8fe](https://github.com/urmzd/humagen/commit/2eff8fe97b51964566ec092ff852a32664a9a7c8))
+- **platform**: refuse to hand a session to a platform role ([6aeb0ef](https://github.com/urmzd/humagen/commit/6aeb0ef0b6149f52202376b028899216efe7bec3))
+- keep a failed try's work where a turn ends or replays it ([975f147](https://github.com/urmzd/humagen/commit/975f1471e8d7c6b7e1f34c330dfb7f9e58a7d8c4))
+- count retries within the budget and start each try's answer afresh ([3aca4a6](https://github.com/urmzd/humagen/commit/3aca4a6366cf295f248f471fafbf99a066dbe39b))
+
+### Misc
+
+- **console**: fold More Views by the header's width, and mark the phone menu's row ([6980b91](https://github.com/urmzd/humagen/commit/6980b91c51b8bccfb081ed89a7380d546d005a77))
+- **console**: find side padding or margin anywhere beside a text control ([a7890d8](https://github.com/urmzd/humagen/commit/a7890d8d8b08c609e4724c6e5d22f92ba189658d))
+- **screens**: capture a session handoff that failed, at rest ([fea96f5](https://github.com/urmzd/humagen/commit/fea96f58c8266d22fb0f76eeddaa7a472e6c1538))
+- **console**: warn past 520 kB a chunk, just above the shell's shared one ([93e5b94](https://github.com/urmzd/humagen/commit/93e5b94a0a0439758e2f35da916cba2180eb9c4e))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.312.1...v0.313.0)
+
+
 <!-- sr:release 0.312.0 -->
 ## 0.312.0 (2026-12-20)
 
