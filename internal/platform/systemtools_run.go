@@ -145,6 +145,10 @@ func (p *Platform) registerRunTools() error {
 		{Name: ToolSearchConversations, Category: read, ReadOnly: true, Idempotent: true, Run: of(p.conversationSearchTool)},
 		{Name: ToolSavedFileContext, Category: read, ReadOnly: true, Idempotent: true, Run: of(p.savedFileContextTool)},
 		{Name: toolSendA2A, Category: operations.ExternalMessages, Destructive: true, Approval: p.a2aApproval(), Offered: p.a2aOffered, Run: of(p.a2aTool)},
+		// A message to another session of the workspace, as the person the
+		// run acts for, which that session's agent answers there
+		// (message_session.go).
+		{Name: ToolMessageSession, Category: operations.CallAgents, Approval: p.messageSessionApproval(), Run: of(p.messageSessionTool)},
 		{Name: ToolGitHubMerge, Category: operations.ExternalMessages, Also: write, Destructive: true, Approval: p.githubMergeApproval(), Offered: p.githubMergeOffered, Run: of(p.githubMergeTool)},
 		{Name: ToolGitHubDraft, Category: operations.ExternalMessages, Also: write, Destructive: true, Approval: p.githubDraftApproval(), Offered: p.githubDraftOffered, Run: of(p.githubDraftTool)},
 		// A fix pushed to the pull request a run was asked on

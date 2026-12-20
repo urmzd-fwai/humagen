@@ -243,6 +243,10 @@ func (s *speakers) lines(t Turn) []string {
 		return []string{by + ": (announcement: " + flat(a.Subject) + ") " + flat(a.Text)}
 	case t.Message != nil && t.Message.Command != nil:
 		return []string{s.asker(askers(t)[0]) + ": " + commandLine(*t.Message.Command, maxCommandLine)}
+	case t.Message != nil && t.Message.FromSession != nil:
+		// An agent sent it from another session, for the person it names:
+		// said so from the record, never from what the text claims.
+		return []string{s.asker(askers(t)[0]) + FromSessionLabel(*t.Message.FromSession) + ": " + flat(t.Message.Text)}
 	case t.Message != nil:
 		return []string{s.asker(askers(t)[0]) + ": " + flat(t.Message.Text)}
 	case t.Run != nil && t.Run.Message != "":

@@ -475,7 +475,10 @@ type Platform struct {
 	// the store every replica shares (pkg/integrations/github).
 	approvalClaims state.Store
 	agentMail      *state.Table[agentMailbox]
-	Sessions       session.Store
+	// sessionMessages caps what one run sends to other sessions
+	// (message_session.go).
+	sessionMessages *state.Table[messageSessionLog]
+	Sessions        session.Store
 	// Rooms holds the conversations followed on this server (pkg/rooms).
 	Rooms    *rooms.Hub
 	roomGate *rooms.Gate
