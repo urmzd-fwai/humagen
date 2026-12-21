@@ -1,9 +1,10 @@
 # The session workbench
 
 The workbench sits beside the session conversation. People can share
-conversation context while operating separate computers. The older Browser
-and Terminal tabs still use the agent's workspace provider and session
-sandbox respectively. They have different access rules from Computers.
+conversation context while operating separate computers. The monitor in the session
+header opens Computers. Browser, Desktop, Terminal and SSH are connections
+on the selected computer. Session Commands runs one-off sandbox commands.
+Browser Activity shows recorded connector steps without live controls.
 
 ## What exists
 
@@ -33,7 +34,9 @@ pane draws its tabs after a reload.
 | `/messages/{id}?panel=details` | Details |
 | `/messages/{id}?panel=details&bench=computers` | the reader's own computers in this session |
 | `...&bench=computers&benchRef={computerId}.terminal1` | a terminal on an authorized machine |
-| `/messages/{id}?panel=details&bench=terminal` | the session sandbox Terminal tab |
+| `...&bench=computers&benchRef={computerId}.browser1` | a Chromium window on that machine |
+| `...&bench=browser&benchRef={stepId}` | read-only connector history |
+| `/messages/{id}?panel=details&bench=terminal` | Session Commands |
 | `...&bench=terminal&benchRef=box-2` | that tab with its own selection |
 | `...&full=1` | the pane filling the page |
 
@@ -170,15 +173,14 @@ specialist's prior context available to the next turn.
 
 ## What a person did by hand
 
-The older Terminal and Browser tabs can record a command, its output or a
-page address in the console's in-memory list. Each entry starts unchecked.
+Session Commands can record commands and output in memory. Each entry starts unchecked.
 Open the entry, read its contents and check it to include it in the next
 message. Unchecked entries stay local to the console. Remove or clear a
 record to discard it. The list shows the newest four entries and can
 expand to show earlier ones.
 
 This review controls what goes into the message. The underlying sandbox
-or workspace browser action has already happened. The `!` shortcut runs
+command has already happened. The `!` shortcut runs
 in the session sandbox and posts the command and output directly in chat.
 Private computer connections do not record anything in this list.
 

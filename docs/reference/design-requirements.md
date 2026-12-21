@@ -1729,7 +1729,7 @@ refers to the first, not a tab.
 - A person who wants a second conversation starts a new session and pastes
   the first one's link, or uses Fork on a message.
 - More Views lists Artifacts and, when present, Background Tasks.
-  The folded header adds Files, Changes, Terminal and Browser in that order.
+  The folded header adds Files, Changes and Computers in that order.
   Search, Progress and Side Chat have no entries here.
 
 ### DES-088: Automations, and background work in its session
@@ -3378,7 +3378,7 @@ its files. More Views stays a menu button, not a toggle: its row opens that
 view again, and the pane's own Close closes it. Under 1024px the pane is a
 modal sheet over the header, and its own tab strip says what it shows: More
 Views, or on a phone the session's menu, carries the same name and marks,
-but the sheet covers them until it closes. Changes includes an empty state. Terminal uses
+but the sheet covers them until it closes. Changes includes an empty state. Session Commands uses
 the session’s reported capabilities. The address retains `bench` and `benchRef`.
 
 From 1024px a session's pane has one width for Details, every other workbench
@@ -3429,8 +3429,8 @@ Escape still closes the pane. Show Two Tabs requires a pane at least 42rem
 wide inside its border: docked with the default sidebar that is from 1626px
 (1605px before), and expanded at any desktop width.
 
-A private computer sends no activity to the composer. The older workspace
-Browser and Terminal can queue activity above the composer. Each line can
+A private computer sends no activity to the composer. Session Commands
+can queue activity above the composer. Each line can
 be removed. Only the activity the sender chooses to include goes at the end
 of their next message. A successful post clears only the sent items. A failed
 post keeps the list. The API has no field for it, so
@@ -3444,15 +3444,14 @@ is sent can be read first. A record that goes without its detail is marked in
 the list and counted under it, and the section says in the detail's place that
 it was left out. The list shows its newest four lines and counts the earlier
 ones on a button that shows them, and says how many of the oldest were dropped
-when it was full. A browser action whose answer never arrived is recorded as
-outcome unknown, not as failed.
+when it was full.
 
 Text in the workbench and in both lists is 14px or larger, and secondary text
 is `text-aui-muted`. Details' own rows keep the sizes they had.
 
-#### Terminal tab
+#### Session Commands
 
-The Terminal tab is a log of every shell command the session's agents ran:
+Session Commands is a log of every shell command the session's agents ran:
 who ran it, the command, its output and how it ended, read from each answer's
 own stream (the `shell` tool's call and result, at every depth) and live while
 an answer works. Output longer than 40 lines is folded to its last 24 and
@@ -3496,42 +3495,11 @@ overflow line, and Details before this change at the same size. The five tabs
 are separate changes. The contract for them is
 [workbench.md](../architecture/workbench.md).
 
-**Browser tab.** Built (`WorkbenchBrowser.tsx`, `WorkbenchBrowserCard.tsx`,
-`browserSteps.ts`, `browserShots.ts`). An answer that used browser tools has
-one card under it: where the browser was left, how many steps, and the tool
-provider it runs on; it opens the tab on the answer's last step. The card
-counts every try's steps, a failed try's included, once each, as the tab and
-the overview do: the browser is the session's and the next try takes it up
-where a failed one left it, so a browser a failed try opened stays reachable
-from the answer the next try gave. A step a failed try left unfinished does
-not read as running. The tab lists
-the agent's steps from its tool calls, each with the page it left the browser
-on, and steps back through them at `?benchRef=<step>`. A person who may post
-acts on the same browser by hand through `POST /api/v1/sessions/{id}/browser`
-(`runs:write`, `internal/platform/browser_view.go`): a screenshot, an address,
-back, and a click or typed text on an element picked on the screenshot or from
-the list under it. Actions are staged for optional sharing. Typed text
-is recorded as a count. The agent's own screenshots are not kept by the
-platform, since a tool result reaches a run's events as text only, so the tab
-shows no picture of an earlier step and the card shows one only after the
-console has been given one. No live video. The empty state is a title and one
-action.
-
-Evidence: `workbench-browser.dom.test.tsx` (23 tests: steps, addresses,
-actions and what each records, refusals, the empty state, the card, a failed
-try's steps on the card); `retry-chain.dom.test.tsx` ("a browser a failed try
-opened stays reachable from the answer the next try gave");
-`TestAPersonActsOnTheSessionsBrowserByHand`,
-`TestABrowserActionIsRefusedBeforeItReachesTheBrowser` and the contract test
-in `internal/httpapi`. Seen in Chrome against a local server, a stand-in model
-and the pinned Playwright MCP worker driving a real headless browser, at
-1280x800 and 390x844, light and dark: the card, the steps, a screenshot, an
-element picked, the page after typing and clicking, the earlier screenshots,
-the pane filling the page, the list above the composer, the posted message
-open, the empty state, and a session with no browser. Smallest text measured
-14px; lowest contrast measured 8.3:1 (dark) and 10.6:1 (light). Not seen: a
-step still running, a browser that cannot be reached (502), a policy refusal
-(403), and a reader who may not post.
+**Browser Activity.** An answer that used a browser connector opens its
+read-only steps by call ID. The console does not request a capture or
+replay actions. An old Browser bookmark without a step opens Computers
+for session participants who can post. Only an owner's selected computer
+can supply an interactive browser (`WorkbenchComputers.tsx`, DES-170).
 
 Changes tab (`WorkbenchChanges.tsx`, `workbenchChanges.ts`): implemented. It
 lists the files the session's runs wrote or removed in its working files, from
@@ -3588,8 +3556,8 @@ grouped: files (the Workspace pane), pull requests and issues (their own
 address, in a new browser tab), links (Slack posts, where the session started,
 pages it read, the sessions it started or is linked to), commands, browser
 steps, tools and agents (the answer's activity at that call), and attachments
-(the message they came with). A command opens in the Terminal tab and a browser
-step in the Browser tab, on the call's id as the tab's selection, once those
+(the message they came with). A command opens in Session Commands and a browser
+step in Browser Activity, on the call's id as the tab's selection, once those
 tabs are built; until then they open in the answer's activity. It searches what
 the page already holds (the session's summary and each answer's calls) and one
 read of `GET /api/v1/sessions/{id}` for links and attachments; it asks the server
@@ -3976,10 +3944,9 @@ Facts without actions are plain text. Progress stays in the conversation.
   lease an instance), Not started (an isolated deployment whose runs have
   not started one, "Starts when a tool needs it"), On this
   server (a `local` or `unisolated` deployment), Checking, or Unreachable
-  with Try Again. The sandbox row explains isolation. It offers Open Terminal
+  with Try Again. The sandbox row explains isolation. It offers Open Session Commands
   when the session reports isolation or command access. Working files opens
-  Workspace and is omitted for a known empty list. Browser, when the session used
-  one, opens the Browser tab. The repositories chosen for the session come
+  Workspace and is omitted for a known empty list. The repositories chosen for the session come
   first, then those its pull requests are in, with their branches, each
   linking to GitHub. A chosen repository's second line says what its
   newest run did with it: "Checked out at" and the commit's first seven
@@ -4013,7 +3980,7 @@ file's hash on hover. It marks files the runtime cut or skipped and lists
 the skills the runtime offered. The existing message trace supplies metadata.
 A session without recorded guidance leaves the section out.
 
-The header shows Details, Files, Changes, Terminal, Browser and More Views.
+The header shows Details, Files, Changes, Computers and More Views.
 When it folds, Details remains beside the menu, pressed while any workbench
 tab is open, and pressing it then closes the pane. The menu adds the other
 primary views in the same order, followed by Artifacts and any Background
@@ -4037,14 +4004,9 @@ under 60 characters. A session that starts with only a greeting ("howdy",
 "hi there", "good morning") takes its title from the first later message
 that asks for something, unless someone renamed it first.
 
-Terminal and Browser are in the header on every session, a new one
-included. Where they cannot open they say why, on hover and read out, and do
-nothing when pressed: the Terminal where the deployment runs tools on the
-server or the sandbox cannot be reached, the Browser where the session's
-agent has no browser (`GET /api/v1/sessions/{id}/browser`). A terminal opened on
-a session whose sandbox has not started starts it first with a command that
-does nothing, saying Starting environment… and then Environment ready, and
-records nothing for the next message; a failure to start says why.
+Computers appears for people who can post in the session. Its Browser and
+Terminal connections belong to the selected machine. The header never
+probes a workspace browser provider or starts a session sandbox.
 
 A new private session is set up beside the composer's plus, before its first
 message: the image its tools run in (Default, the deployment's own, or one
@@ -4060,8 +4022,8 @@ it is refused. The pickers sit in the composer's `leading` slot; the composer's
 footer layout belongs to #474, and they move to its left footer slot when
 that lands.
 
-Evidence: `session-setup.dom.test.tsx` (the pickers, what a new session is started with, the panel showing it, the header saying why Terminal or Browser cannot open, the terminal starting a new session's sandbox); `session-context-panel.dom.test.tsx` (each section, the rows that
-open Terminal, Files and Changes, the header's views and More Views, the
+Evidence: `session-setup.dom.test.tsx` (the pickers, what a new session is started with, the panel showing it, Computers visibility, the terminal starting a new session's sandbox); `session-context-panel.dom.test.tsx` (each section, the rows that
+open Session Commands, Files and Changes, the header's views and More Views, the
 keys, the title menu and Rename, the meta line);
 `TestSessionTitleDropsLeadingMention`,
 `TestSessionTitleSubstantiveFirstMessageKeepsItsTitle`,

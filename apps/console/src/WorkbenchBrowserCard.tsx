@@ -2,56 +2,30 @@ import { defaultCopy } from "@humagen/components";
 import { allTasks, type Task, type Try } from "@humagen/core";
 import { MonitorIcon } from "@humagen/renderweb";
 import { useMemo } from "react";
-import { type BrowserShots, useBrowserShots } from "./browserShots.ts";
 import { browserNow, browserSteps, callsOfTasks } from "./browserSteps.ts";
 import { useOpenWorkbench } from "./workbench.ts";
 
 const words = defaultCopy.workbenchBrowser;
 
-/**
- * Under an answer that worked in a browser: one card for all of it. It says
- * where the browser was left, how much was done and where the browser runs,
- * and opens the Browser tab on the answer's last step. The picture is the
- * latest screenshot this console was given, when it has one; the platform
- * keeps none of the agent's own, so without one the card shows no picture.
- * Outside a session's page it is the same card, and opens nothing.
- *
- * The browser is the session's, and a try takes it up where a failed one left
- * it, so the card counts every try's steps, as the Browser tab and the
- * overview do: a browser a failed try opened stays reachable from the answer.
- */
+/** Opens the recorded connector steps without attaching a browser. */
 export function BrowserCard({
-  thread,
   tasks,
   tries,
-  shots,
 }: {
-  thread: string;
   /** The answer's steps, as the thread holds them. */
   tasks: Task[];
   /** The answer's failed tries, with the steps each took. */
   tries?: Try[];
-  shots?: BrowserShots;
 }) {
   const open = useOpenWorkbench("browser");
   const steps = useMemo(() => browserSteps(callsOfTasks(triedTasks(tasks, tries))), [tasks, tries]);
-  const taken = useBrowserShots(thread, shots);
   if (!steps.length) return null;
   const now = browserNow(steps);
-  const latest = taken[taken.length - 1];
   const where = now.title ?? now.url ?? steps[steps.length - 1]?.label ?? "";
   const body = (
     <>
       <span className="flex h-14 w-20 shrink-0 items-center justify-center overflow-hidden rounded-aui border border-aui-border bg-aui-surface text-aui-muted">
-        {latest ? (
-          <img
-            src={latest.src}
-            alt={words.card.thumbnail}
-            className="size-full object-cover object-top"
-          />
-        ) : (
-          <MonitorIcon size={20} />
-        )}
+        <MonitorIcon size={20} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col text-left">
         <span className="font-medium text-aui-base text-aui-fg">{words.card.title}</span>

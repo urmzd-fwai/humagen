@@ -17,7 +17,8 @@ recorded response and a test computer.
 
 ## Use a computer
 
-1. Open **Computers** in the session workbench. Choose a name, an approved
+1. Open **Computers** (the monitor in the session header, or in the session
+   menu on a phone). Choose **New Computer**, a name, an approved
    image and, if available, a machine size. Start a separate computer for
    each account or task that needs isolation. To change the image or limits,
    start another computer. Save any needed work before stopping the first.

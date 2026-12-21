@@ -77,14 +77,13 @@ answers, and its tools are accepted then.
 
 What the image and the chart hold to:
 
-- **One browser for every Humagen process.** A server pod's Browser tab and a
+- **One browser for every Humagen process.** A server API client and a
   worker pod's run share the sign-ins and the tabs. A browser started with
   `--isolated`, as the local worker above is, gives each process its own,
   which is right for one process and wrong for several. No client may close
   the shared browser.
 - **Each connection has its own current tab.** An agent that opens a second
-  tab moves only itself there. The console's Browser tab, on another
-  connection, stays on the tab it was on, and has no action to change tab.
+  tab moves only itself there. Another connection stays on its own tab.
   While everything stays in one tab, every connection sees the same page.
 - **It lasts as long as its container.** The server closes the browser when
   its last client leaves, so the image keeps a client of its own connected
@@ -202,29 +201,19 @@ access share that machine's state. A private side thread can host an
 agent-enabled computer when the owner chooses to grant access. Only
 share a reviewed summary back to the original conversation.
 
-The **Browser** tab below uses a workspace MCP provider. Other sessions
-and agents with the grant can see the same browser state. A person taking
-a screenshot may see whatever another session just opened. Keep one
-provider per group allowed to see each other's pages. Never connect a
-personal signed-in profile to that shared provider.
+Open **Computers**, choose your machine and select **Browser**. Each
+window uses the Chromium profile on that machine. Switch to Desktop to
+see the same window. See [private computers](computers.md) for image
+requirements, lifetime and agent access.
 
-### Operate the workspace browser
+### Workspace automation and Browser Activity
 
-A session whose agent used the browser has a Browser tab in its workbench, and
-a card under each answer that used it, which opens the tab. The tab lists what
-the agent did, step by step, with the page each step left the browser on.
+An answer's **Browser Activity** card opens a read-only list of connector
+steps. The console never connects that history to a live browser. Agents
+with access to the same MCP provider may share its sign-ins across sessions.
+Never connect a personal profile to a shared provider.
 
-A person who may post in the session can act on that same browser from the
-tab: take a screenshot, go to an address, go back, and click or type into
-something on the page. Pick the element on the screenshot or in the list under
-it, then press Click or Type. The screenshot is taken again after each action.
-Browser actions can appear above the composer. Expand each entry and
-check only those you intend to include in the message. Typed text is
-represented by a character count, but a page title or address could still
-contain private data. Leaving an entry unchecked keeps it out of the post.
-It cannot hide the resulting page from others using that provider.
-
-The tab calls `POST /api/v1/sessions/{id}/browser` (`runs:write`). It reaches the
+The compatibility API `POST /api/v1/sessions/{id}/browser` (`runs:write`) reaches the
 browser through the provider the session's agent holds a write grant on, on
 the connection the agent's own runs use, and only with the tools an admin
 accepted. It is refused when:
@@ -244,19 +233,6 @@ accepted. It is refused when:
 Every action except a screenshot is audited as `session.browser.<action>`.
 The audit records the provider and, for typing, the character count and
 submit flag. It omits the address, element, key and typed text.
-
-What is not there:
-
-- Screenshots the agent took are not kept. A tool's result reaches a run's
-  events as text, so the tab has the agent's steps and no picture of them. The
-  pictures in the tab are the ones taken from it, kept in the browser tab's
-  memory and gone on reload.
-- No live video. The page is drawn again after each action and on Refresh.
-- No click by coordinates, drag, hover, file upload or dialog answer by hand.
-  The pinned tool list has no coordinate tools, and the rest are left to the
-  agent.
-- A session whose agent calls another agent that holds the grant has the
-  steps and the card, and no control: the session's own agent holds no browser.
 
 ## Read pages and inspect pixels
 

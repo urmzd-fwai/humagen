@@ -2,9 +2,9 @@ import { defaultCopy } from "@humagen/components";
 import type { HumanActivityInput, HumanActivityRecord, ResponseState } from "@humagen/core";
 import {
   DiffIcon,
+  LayersIcon,
   ListChecksIcon,
   MonitorIcon,
-  ServerIcon,
   TerminalIcon,
 } from "@humagen/renderweb";
 import { type ComponentType, createContext, type ReactNode, useContext } from "react";
@@ -46,10 +46,6 @@ export interface WorkbenchSession {
   /** Whether the reader may post in the conversation. A tab that acts for them needs it. */
   canPost: boolean;
   isSession?: boolean;
-  /** The session header has checked for Terminal access. */
-  terminalAvailable?: boolean;
-  /** The session has an available browser provider. */
-  browserAvailable?: boolean;
 }
 
 /** What a tab's view is given. */
@@ -111,8 +107,8 @@ export interface WorkbenchTab extends WorkbenchTabEntry {
 // so a tab's own change touches neither this table nor copy's `workbench.tab`.
 const icons: Record<WorkbenchTabId, ComponentType<{ size?: number }>> = {
   details: ListChecksIcon,
-  computers: ServerIcon,
-  browser: MonitorIcon,
+  computers: MonitorIcon,
+  browser: LayersIcon,
   terminal: TerminalIcon,
   changes: DiffIcon,
 };
@@ -141,27 +137,24 @@ const entries: Record<WorkbenchTabId, WorkbenchTabEntry | undefined> = {
     available: ({ canPost, isSession }) => canPost && !!isSession,
     fill: true,
   },
-  // Browser slot: the agent's browser or computer view (WorkbenchBrowser.tsx).
+  // Historical step links only. Live browser windows belong to Computers.
   browser: {
     view: lazyView(
       () => import("./WorkbenchBrowser.tsx"),
       (m) => m.WorkbenchBrowser,
     ),
-    available: (session) =>
-      !!session.browserAvailable ||
-      !!session.summary?.environment.some((e) => e.kind === "browser"),
+    available: () => false,
     fill: true,
   },
-  // Terminal slot: a terminal in the session's sandbox (WorkbenchTerminal.tsx).
+  // Session commands and their log (WorkbenchTerminal.tsx).
   terminal: {
     view: lazyView(
       () => import("./WorkbenchTerminal.tsx"),
       (m) => m.WorkbenchTerminal,
     ),
     available: (session) =>
-      session.terminalAvailable ??
-      (ranCommands(session.responses) ||
-        (session.summary?.environment.some((e) => e.kind === "sandbox") ?? false)),
+      ranCommands(session.responses) ||
+      (session.summary?.environment.some((e) => e.kind === "sandbox") ?? false),
     fill: true,
   },
   // Changes slot: what the session changed, to keep or discard (WorkbenchChanges.tsx).
@@ -232,7 +225,7 @@ export const WorkbenchOpen = createContext<((id: WorkbenchTabId, ref?: string) =
 
 /**
  * The way to open a workbench tab from a card in the thread, as a card for
- * browser work opens the Browser tab. Undefined outside a session's page and
+ * browser work opens Browser Activity. Undefined outside a session's page and
  * for a tab that is not built, so a card draws no link that leads nowhere.
  */
 export function useOpenWorkbench(

@@ -51,8 +51,6 @@ export function SessionWorkbench({
   uploads,
   origin,
   canPost = false,
-  terminalAvailable,
-  browserAvailable,
   view,
   onView,
   leaving,
@@ -74,8 +72,6 @@ export function SessionWorkbench({
   origin?: Ref;
   /** Whether the reader may post here. */
   canPost?: boolean;
-  terminalAvailable?: boolean;
-  browserAvailable?: boolean;
   /** The conversation's view: the open tab and its selection are read from it. */
   view: ConversationView;
   /** Shows a view of this pane: another tab, a selection, the pane filling the page. */
@@ -115,8 +111,6 @@ export function SessionWorkbench({
     summary,
     canPost,
     isSession: !!chosen,
-    terminalAvailable,
-    browserAvailable,
   };
   const shown = workbenchTabs(session, view.bench, tabs);
   const active = activeBench(view, shown);

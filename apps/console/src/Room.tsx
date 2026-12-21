@@ -132,7 +132,7 @@ import { SessionDetailsProvider } from "./SessionDetails.tsx";
 import { sessionFiles, sessionProgress } from "./SessionPanel.tsx";
 import { OriginButton, referenceOfPlace, SessionPlace, usePlace } from "./SessionPlace.tsx";
 import { SessionUsageButton } from "./SessionUsage.tsx";
-import { type SessionView, SessionViews, useUnavailableViews } from "./SessionViews.tsx";
+import { type SessionView, SessionViews } from "./SessionViews.tsx";
 import { ShareDialog } from "./Share.tsx";
 import { offersSideThread } from "./SideThread.tsx";
 import { sessionPage } from "./sessionAdapter.ts";
@@ -956,7 +956,7 @@ function AnswerView({
       </AgentTint>
       {card.dialog}
       <AnswerRefs run={run} />
-      <BrowserCard thread={run.thread} tasks={shown.tasks} tries={shown.tries} />
+      <BrowserCard tasks={shown.tasks} tries={shown.tries} />
       {answered.note && (
         <p role="status" className="text-aui-xs text-aui-muted">
           {answered.note}
@@ -1176,7 +1176,15 @@ export function ThreadRoom({
   // Arriving from Home's first message, the bar slides down to its place.
   const dock = useRef<HTMLDivElement>(null);
   useDockArrival(dock);
-  const shownView = onView ? (view ?? {}) : localView;
+  const th = page.thread;
+  const posts = canRun && !th.read_only && postsIn(projects, th.project);
+  const requested = onView ? (view ?? {}) : localView;
+  // Old unscoped Browser bookmarks open the owner's picker. A step ID
+  // still addresses the agent's history and is never a computer ID.
+  const shownView =
+    requested.bench === "browser" && !requested.benchRef && posts && th.session
+      ? openBench(requested, "computers")
+      : requested;
   const openPanel = (
     panel?: ConversationPanel,
     selection: Omit<ConversationView, "panel"> = {},
@@ -1298,7 +1306,6 @@ export function ThreadRoom({
     };
   }, [id, focus]);
 
-  const th = page.thread;
   const [approvalSaving, setApprovalSaving] = useState<ApprovalMode>();
   const approvalSaved = (approval: ThreadPage["thread"]["approval"]) =>
     setPage((p) => (p.thread.id === th.id ? { ...p, thread: { ...p.thread, approval } } : p));
@@ -1331,7 +1338,6 @@ export function ThreadRoom({
   );
   // A thread names its starter as the platform names people elsewhere: by handle, which a subject holding an address is not.
   const started = th.created_by === me || (!!handle && th.created_by === handle);
-  const posts = canRun && !th.read_only && postsIn(projects, th.project);
   // A private conversation is published from its header by its starter, or
   // an owner of its project, as the server holds them to it.
   const owner =
@@ -1476,12 +1482,13 @@ export function ThreadRoom({
     );
   };
 
-  const unavailable = useUnavailableViews(th.id, !!th.session);
   // The Workspace's Artifacts, or one of them, is a view of its own; Files stands for the rest.
   const workspaceKind = parseTab(activeKey(shownView))?.kind;
   const activeView: SessionView | undefined =
     shownView.panel === "details"
-      ? (shownView.bench ?? "details")
+      ? shownView.bench === "browser" || shownView.bench === "terminal"
+        ? "details"
+        : (shownView.bench ?? "details")
       : shownView.panel === "workspace"
         ? workspaceKind === "artifacts" || workspaceKind === "artifact"
           ? "artifacts"
@@ -1596,7 +1603,6 @@ export function ThreadRoom({
                   progress={posts ? undefined : sessionProgress(sessionRuns)}
                   onOpen={openView}
                   onClose={() => openPanel()}
-                  disabled={unavailable}
                   hidden={hiddenViews}
                   phoneMenu={
                     phone
@@ -2180,10 +2186,6 @@ export function ThreadRoom({
                     )}
                     origin={referenceOfPlace(place)}
                     canPost={posts}
-                    terminalAvailable={
-                      Object.hasOwn(unavailable, "terminal") && !unavailable.terminal
-                    }
-                    browserAvailable={Object.hasOwn(unavailable, "browser") && !unavailable.browser}
                     view={shownView}
                     onView={(next) => openPanel("details", next)}
                     files={sessionFiles}

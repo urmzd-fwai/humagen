@@ -6678,9 +6678,7 @@ export const defaultCopy = {
     view: {
       details: "Details",
       computers: "Computers",
-      terminal: "Terminal",
       changes: "Changes",
-      browser: "Browser",
       files: "Files",
       artifacts: "Artifacts",
       background: "Background Tasks",
@@ -6699,9 +6697,8 @@ export const defaultCopy = {
       unreachable: "Could not be reached",
     },
     retry: "Try Again",
-    openTerminal: "Open Terminal",
+    openTerminal: "Open Session Commands",
     files: "Files",
-    browser: "Browser",
     repo: (repo: string) => repo,
     /** A session's repository in its latest run's sandbox: the commit it was checked out at, or why it was not. */
     checkedOut: (commit: string) => `Checked out at ${commit.slice(0, 7)}`,
@@ -6807,14 +6804,6 @@ export const defaultCopy = {
     imageSub: (ref: string, sandbox: string) => [ref, sandbox].filter(Boolean).join(" · "),
     manageImages: "Manage environments",
     chosenRepo: "Chosen repository",
-    /** The header's Terminal and Browser, when they cannot open, and why. */
-    unavailable: {
-      terminalHost:
-        "No terminal here: this deployment runs tools on the server, with no sandbox to open one in",
-      terminalUnreachable: "No terminal now: the sandbox could not be reached",
-      browser: "No browser: this session's agent has none",
-      browserUnknown: "No browser now: it could not be checked",
-    },
     starting: "Starting environment…",
     started: "Environment ready",
     startFailed: (why: string) => `The environment could not start: ${why}`,
@@ -6952,8 +6941,8 @@ export const defaultCopy = {
     tab: {
       details: "Details",
       computers: "Computers",
-      browser: "Browser",
-      terminal: "Terminal",
+      browser: "Browser Activity",
+      terminal: "Session Commands",
       changes: "Changes",
     },
     expand: "Expand Workbench",
@@ -7007,20 +6996,16 @@ export const defaultCopy = {
   },
   // Each workbench tab keeps its own words in its own block below, so two
   // tabs never change the same lines. Only the tab's own change edits its block.
-  /** The Browser tab (WorkbenchBrowser.tsx). */
+  /** Read-only Browser Activity (WorkbenchBrowser.tsx). */
   workbenchBrowser: {
-    side: "The workspace browser is unavailable in a private side thread.",
-    sharedWarning:
-      "This workspace browser is shared across sessions. Use a private computer to sign in.",
     /** The card under an answer that used the browser. It opens the tab. */
     card: {
-      title: "Browser",
-      open: "Open Browser",
+      title: "Browser Activity",
+      open: "Review Browser Activity",
       steps: (n: number) => (n === 1 ? "1 step" : `${n} steps`),
       /** Where the browser runs: the tool provider it is reached through. */
       on: (provider: string) => `on ${provider}`,
       working: "Working",
-      thumbnail: "The latest screenshot",
     },
     /** What the agent did at one step, from its tool call. */
     step: {
@@ -7048,63 +7033,11 @@ export const defaultCopy = {
     stepOf: (n: number, total: number) => `Step ${n} of ${total}`,
     earlier: "Earlier Step",
     later: "Later Step",
-    goThere: "Go To This Address",
     /** Nothing was done in a browser in this session. */
     none: "No browser work in this session",
-    ask: "Ask For Browser Work",
-    askSeed: "Use the browser to ",
-    toDetails: "Back To Details",
-    /** The page as it is now. */
-    page: "The page now",
     untitled: "Untitled page",
-    noShot: "No screenshot yet",
-    look: "Take Screenshot",
-    refresh: "Refresh",
-    back: "Back",
-    address: "Address",
-    addressHint: "https://",
-    go: "Go",
-    working: "Working in the browser",
-    /** On the screenshot: pick what to act on. */
-    screenshot: (title: string) => `Screenshot of ${title}`,
-    pick: "Pick something on the page to click or type into",
-    elements: "On this page",
-    element: (role: string, name: string) => (name ? `${role} "${name}"` : role),
-    moreElements: (n: number) => `${n} more are not listed`,
-    selected: "Selected",
-    click: "Click",
-    typeInto: (what: string) => `Text for ${what}`,
-    type: "Type",
-    submit: "Press Enter after",
-    cancel: "Cancel",
-    /** Screenshots this console took, newest first. */
-    shots: "Screenshots taken here",
-    shotOf: (when: string, what: string) => `${when}: ${what}`,
-    latest: "Latest",
-    /** Why the page cannot be opened from here. */
-    noControl: "This session's browser cannot be opened from here",
-    notKept: "Screenshots the agent took are not kept",
-    /** An action's answer never arrived. */
-    cut: "No answer arrived, so this may or may not have happened. Take a screenshot to see the page as it is.",
-    /** What a person did, as their next message says it. */
-    did: {
-      look: "Took a screenshot",
-      navigate: (url: string) => `Went to ${url} in the browser`,
-      back: (url: string) =>
-        url ? `Went back in the browser, to ${url}` : "Went back in the browser",
-      click: (what: string, page: string) => `Clicked ${what} on ${page}`,
-      type: (n: number, what: string, submit: boolean) =>
-        `Typed ${n} ${n === 1 ? "character" : "characters"} into ${what}${submit ? " and pressed Enter" : ""}`,
-      press: (key: string) => `Pressed ${key} in the browser`,
-      failed: (what: string, why: string) => `Tried in the browser, and it failed: ${what}. ${why}`,
-      /** The answer never arrived, so nobody knows whether it was done. */
-      unknown: (what: string) =>
-        `Tried in the browser, outcome unknown (no answer arrived, so it may or may not have happened): ${what}`,
-      page: (title: string, url: string) =>
-        [title && `Page: ${title}`, url].filter(Boolean).join("\n"),
-    },
   },
-  /** The Terminal tab (WorkbenchTerminal.tsx). */
+  /** Session Commands (WorkbenchTerminal.tsx). */
   workbenchTerminal: {
     /** The log's name, for assistive technology. */
     log: "Commands run in this session",

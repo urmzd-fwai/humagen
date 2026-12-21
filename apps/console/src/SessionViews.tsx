@@ -7,8 +7,6 @@ import {
   LayersIcon,
   ListChecksIcon,
   MonitorIcon,
-  ServerIcon,
-  TerminalIcon,
   ZapIcon,
 } from "@humagen/renderweb";
 import {
@@ -20,9 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ApiError, call } from "./api.ts";
 import { menuRow, Popover } from "./ui.tsx";
-import { workspaceFiles } from "./workspace-files.ts";
 
 const words = defaultCopy.sessionPanel;
 
@@ -51,9 +47,7 @@ export const PhoneFolded = createContext<readonly FoldedControl[]>([]);
  */
 export type SessionView =
   | "details"
-  | "terminal"
   | "changes"
-  | "browser"
   | "files"
   | "computers"
   | "artifacts"
@@ -63,27 +57,19 @@ type Icon = ComponentType<{ size?: number }>;
 
 const icon: Record<SessionView, Icon> = {
   details: ListChecksIcon,
-  terminal: TerminalIcon,
   changes: DiffIcon,
-  browser: MonitorIcon,
   files: FolderIcon,
-  computers: ServerIcon,
+  computers: MonitorIcon,
   artifacts: LayersIcon,
   background: ZapIcon,
 };
 
 /** The views with a button of their own in the header, after Details, on a wide header. */
-export const PRIMARY_VIEWS = ["files", "changes", "terminal", "browser"] as const;
+export const PRIMARY_VIEWS = ["files", "changes", "computers"] as const;
 /** The views in the More Views menu. On a phone the primary ones join them there. */
-export const SECONDARY_VIEWS = ["computers", "artifacts", "background"] as const;
+export const SECONDARY_VIEWS = ["artifacts", "background"] as const;
 /** The views that are tabs of the workbench, which a folded header's Details stands for. */
-const WORKBENCH_VIEWS: readonly SessionView[] = [
-  "details",
-  "computers",
-  "changes",
-  "terminal",
-  "browser",
-];
+const WORKBENCH_VIEWS: readonly SessionView[] = ["details", "computers", "changes"];
 
 /**
  * The header's width, inside its padding, under which it folds to Details and
@@ -98,7 +84,7 @@ const headerIcon = `inline-flex size-9 shrink-0 pointer-coarse:size-11 items-cen
 
 /**
  * The header's view controls, in a fixed order: Details, then Files,
- * Changes, Terminal and Browser, then More Views with the rest. Each is pressed
+ * Changes and Computers, then More Views with the rest. Each is pressed
  * while its view is open, and pressing it again closes the pane. In a narrow header
  * only Details and More Views show, and the menu holds every view; there Details
  * stands for the whole workbench, so it is pressed while any of its tabs is open
@@ -114,12 +100,9 @@ export function SessionViews({
   onOpen,
   onClose,
   hidden = [],
-  disabled = {},
   phoneMenu,
 }: {
   phoneMenu?: (views: (close: () => void) => ReactNode) => ReactNode;
-  /** Views that cannot open here, with why: said on hover and read out, and the control does nothing. */
-  disabled?: Partial<Record<SessionView, string>>;
   /** The view open beside the thread, if one of these is. */
   active?: SessionView;
   /** Calls running or waiting on a person, shown on Details; highlighted while working. */
@@ -159,13 +142,6 @@ export function SessionViews({
       window.removeEventListener("resize", onResize);
     };
   }, []);
-  // A control that cannot open says why when pressed, as a touch screen has no hover.
-  const [said, setSaid] = useState<string>();
-  useEffect(() => {
-    if (!said) return;
-    const t = setTimeout(() => setSaid(undefined), 6000);
-    return () => clearTimeout(t);
-  }, [said]);
   // Folded, the strip in the pane switches tabs and Details stands for them all.
   const detailsOn = compact ? !!active && WORKBENCH_VIEWS.includes(active) : active === "details";
   // The view open that has no control of its own in the header: More Views holds it.
@@ -177,9 +153,6 @@ export function SessionViews({
       ? active
       : undefined;
   const toggle = (v: SessionView) => {
-    const off = disabled[v];
-    if (off) return setSaid(off);
-    setSaid(undefined);
     const on = v === "details" ? detailsOn : active === v;
     return on ? onClose() : onOpen(v);
   };
@@ -187,15 +160,11 @@ export function SessionViews({
     <>
       {[...(compact ? PRIMARY_VIEWS : []), ...SECONDARY_VIEWS].filter(shows).map((v) => {
         const Mark = icon[v];
-        const off = disabled[v];
         const body = (
           <>
             <Mark size={16} />
             <span className="flex min-w-0 flex-1 flex-col">
               <span>{words.view[v]}</span>
-              {off && (
-                <span className={phoneMenu ? "sr-only" : "text-aui-muted text-aui-xs"}>{off}</span>
-              )}
             </span>
             {v === held && <CheckIcon size={16} aria-hidden className="shrink-0" />}
           </>
@@ -207,12 +176,10 @@ export function SessionViews({
             type="button"
             role="menuitem"
             data-session-view={v}
-            className={`${cls} aria-disabled:opacity-60`}
+            className={cls}
             aria-current={v === held ? "true" : undefined}
-            aria-disabled={off ? true : undefined}
             onClick={() => {
               close();
-              if (off) return setSaid(off);
               onOpen(v);
             }}
           >
@@ -248,17 +215,6 @@ export function SessionViews({
       aria-label={words.views}
       className="relative flex items-center gap-0.5"
     >
-      <p
-        role="status"
-        data-testid="view-unavailable"
-        className={
-          said
-            ? "absolute top-full right-0 z-30 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-aui border border-aui-border bg-aui-bg px-3 py-2 text-aui-sm text-aui-fg shadow-lg"
-            : "sr-only"
-        }
-      >
-        {said}
-      </p>
       <button
         type="button"
         data-session-details
@@ -280,11 +236,9 @@ export function SessionViews({
               key={v}
               type="button"
               data-session-view={v}
-              className={`${headerIcon} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent`}
+              className={headerIcon}
               aria-label={words.view[v]}
-              title={disabled[v] ?? words.view[v]}
-              aria-description={disabled[v]}
-              aria-disabled={disabled[v] ? true : undefined}
+              title={words.view[v]}
               aria-pressed={active === v}
               onClick={() => toggle(v)}
             >
@@ -313,62 +267,4 @@ export function SessionViews({
       )}
     </div>
   );
-}
-
-/** Whether a session's browser can be acted on (`GET /api/v1/sessions/{id}/browser`). */
-export interface BrowserAvailability {
-  available: boolean;
-  providers?: string[];
-  reason?: string;
-}
-
-/**
- * Which of the header's views cannot open for this session, and why: the
- * Terminal where the deployment runs tools on the server or the sandbox
- * cannot be reached, and the Browser where the session's agent has none.
- * Read when the session's page opens.
- */
-export function useUnavailableViews(
-  thread: string,
-  isSession: boolean,
-  api: {
-    sandboxes: (thread: string) => Promise<{ session: { isolated: boolean; commands: boolean } }>;
-    browser: (thread: string) => Promise<BrowserAvailability>;
-  } = {
-    sandboxes: workspaceFiles.sandboxes,
-    browser: (id) =>
-      call<BrowserAvailability>("GET", `/api/v1/sessions/${encodeURIComponent(id)}/browser`),
-  },
-): Partial<Record<SessionView, string>> {
-  const [off, setOff] = useState<Partial<Record<SessionView, string>>>({});
-  const u = words.unavailable;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: read once per session.
-  useEffect(() => {
-    let on = true;
-    setOff({});
-    api.sandboxes(thread).then(
-      (b) =>
-        on &&
-        setOff((o) => ({
-          ...o,
-          terminal: !b.session.isolated && !b.session.commands ? u.terminalHost : undefined,
-        })),
-      () => on && setOff((o) => ({ ...o, terminal: u.terminalUnreachable })),
-    );
-    if (!isSession) setOff((o) => ({ ...o, browser: u.browser }));
-    else
-      api.browser(thread).then(
-        (b) => on && setOff((o) => ({ ...o, browser: b.available ? undefined : u.browser })),
-        (e) =>
-          on &&
-          setOff((o) => ({
-            ...o,
-            browser: e instanceof ApiError && e.status === 404 ? u.browser : u.browserUnknown,
-          })),
-      );
-    return () => {
-      on = false;
-    };
-  }, [thread, isSession]);
-  return off;
 }

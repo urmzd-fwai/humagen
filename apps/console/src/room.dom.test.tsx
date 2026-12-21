@@ -297,6 +297,21 @@ function room(
   return { opened };
 }
 
+test("a legacy browser bookmark opens only the owner's computer list", async () => {
+  const path = `/api/v1/sessions/${page.thread.id}/computers`;
+  room(
+    { [`GET ${path}`]: () => ({ computers: [], classes: [] }) },
+    { ...page, thread: { ...page.thread, session: { agent: "helper", parent: "" } } },
+    { view: { panel: "details", bench: "browser" }, onView: () => {} },
+  );
+  await screen.findByText(defaultCopy.computers.empty);
+  assert.ok(net?.seen.some((r) => r.path === path));
+  assert.equal(
+    net?.seen.some((r) => r.path.endsWith("/browser") || r.path.includes("/connect?")),
+    false,
+  );
+});
+
 /** Draws the window this wide and, given a width, the session header that wide inside its padding. */
 function sized(width: number, header?: number) {
   Object.defineProperty(globalThis.window, "innerWidth", {

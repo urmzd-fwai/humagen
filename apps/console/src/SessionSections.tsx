@@ -9,7 +9,6 @@ import {
   FolderIcon,
   GitHubIcon,
   LayersIcon,
-  MonitorIcon,
   PlugIcon,
   ServerIcon,
   SettingsIcon,
@@ -264,20 +263,17 @@ function usePulls(pulls: readonly PullRef[]): Record<string, PullFacts | null | 
 }
 
 /**
- * Environment: the sandbox and where it stands, its files, the browser when
- * the session used one, and the repositories and branches its pull requests
- * are on. The sandbox explains isolation before offering the Terminal.
+ * Environment: the sandbox and where it stands, its files and the repositories and branches its pull requests
+ * are on. The sandbox explains isolation before offering Session Commands.
  */
 export function EnvironmentSection({
   thread,
-  summary,
   pulls,
   facts,
   open,
   chosen,
 }: {
   thread: string | undefined;
-  summary: SessionSummary;
   pulls: readonly PullRef[];
   facts: Readonly<Record<string, PullFacts | null | undefined>>;
   open: PanelOpen;
@@ -285,7 +281,6 @@ export function EnvironmentSection({
   chosen?: SessionChoice;
 }) {
   const { boxes, state, retry } = useSandboxes(thread);
-  const browser = summary.environment.some((e) => e.kind === "browser");
   const fromPulls = reposOf(
     pulls,
     Object.fromEntries(Object.entries(facts).map(([k, v]) => [k, v ?? undefined])),
@@ -385,14 +380,6 @@ export function EnvironmentSection({
               {words.retry}
             </button>
           </li>
-        )}
-        {browser && (
-          <Row
-            testId="panel-browser"
-            mark={<MonitorIcon size={16} />}
-            label={words.browser}
-            onOpen={() => open.tab("browser")}
-          />
         )}
         {repos.map((r) => (
           <RepoRows
@@ -1196,7 +1183,6 @@ export function SessionSections({
             </div>
             <EnvironmentSection
               thread={thread}
-              summary={summary}
               pulls={pulls}
               facts={facts}
               open={open}

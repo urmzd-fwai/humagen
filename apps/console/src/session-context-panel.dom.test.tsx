@@ -308,7 +308,6 @@ test("Environment: each chosen repository says the commit its sandbox has, or wh
     <ul>
       <EnvironmentSection
         thread={thread}
-        summary={summarize([], {})}
         pulls={[]}
         facts={{}}
         open={{ tab: () => {} }}
@@ -342,7 +341,6 @@ function environment(answer: () => unknown, summary = summaryWithPulls()) {
     <ul>
       <EnvironmentSection
         thread={thread}
-        summary={summary}
         pulls={pullsOf(summary)}
         facts={{ "acme/billing#41": pullFacts(pull()) }}
         open={{
@@ -694,27 +692,27 @@ function views(
   return { opened, closed: () => closed };
 }
 
-test("the header opens Details, Terminal, Changes, Browser and Files, each pressed while open", () => {
-  const { opened, closed } = views("terminal");
+test("the header opens Details, Computers, Changes and Files, each pressed while open", () => {
+  const { opened, closed } = views("computers");
   const group = screen.getByRole("group", { name: words.views });
   const buttons = within(group).getAllByRole("button");
   assert.equal(buttons[0]?.getAttribute("aria-label"), defaultCopy.details.open(0));
   assert.equal(buttons[1]?.getAttribute("aria-label"), words.view.files);
-  for (const v of ["terminal", "changes", "browser", "files"] as const)
+  for (const v of ["computers", "changes", "files"] as const)
     fireEvent.click(within(group).getByRole("button", { name: words.view[v] }));
   fireEvent.click(within(group).getByRole("button", { name: defaultCopy.details.open(0) }));
-  // Terminal was open, so pressing it closed the pane.
-  assert.deepEqual(opened, ["changes", "browser", "files", "details"]);
+  // Computers was open, so pressing it closed the pane.
+  assert.deepEqual(opened, ["changes", "files", "details"]);
   assert.equal(closed(), 1);
   assert.equal(
-    within(group).getByRole("button", { name: words.view.terminal }).getAttribute("aria-pressed"),
+    within(group).getByRole("button", { name: words.view.computers }).getAttribute("aria-pressed"),
     "true",
   );
 });
 
 test("folded, Details stands for the whole workbench: pressed on any of its tabs, and pressing it closes the pane", () => {
   setWidth(390);
-  for (const tab of ["details", "computers", "changes", "terminal", "browser"] as const) {
+  for (const tab of ["details", "computers", "changes"] as const) {
     const { opened, closed } = views(tab);
     const group = screen.getByRole("group", { name: words.views });
     assert.equal(group.getAttribute("data-session-switcher"), "folded");
@@ -822,7 +820,7 @@ test("on a phone the session's menu lists the views, and marks the one open as M
     assert.deepEqual(opened, ["files"]);
     cleanup();
     // A workbench tab is Details', which the header keeps on a phone: no row is marked.
-    views("terminal", [], { phoneMenu });
+    views("computers", [], { phoneMenu });
     fireEvent.click(screen.getByRole("button", { name: words.actions.label }));
     const plain = await screen.findByRole("menu", { name: words.actions.label });
     assert.ok(
@@ -930,14 +928,14 @@ test("the shell tells the pane's width how the sidebar is drawn: its rail while 
   }
 });
 
-test("More Views holds Computers, Artifacts and Background Tasks; steps, search and side chats are not views of their own", async () => {
+test("More Views holds Artifacts and Background Tasks; steps, search and side chats are not views of their own", async () => {
   const { opened } = views();
   fireEvent.click(screen.getByRole("button", { name: words.more }));
   const menu = await screen.findByRole("menu", { name: words.more });
   const items = within(menu)
     .getAllByRole("menuitem")
     .map((i) => i.getAttribute("data-session-view"));
-  assert.deepEqual(items, ["computers", "artifacts", "background"]);
+  assert.deepEqual(items, ["artifacts", "background"]);
   // What a turn did is in the turn itself: there is no Progress, Search or Side Chat to open.
   for (const gone of [/Progress/, /Search/, /Side Chat/])
     assert.equal(within(menu).queryByRole("menuitem", { name: gone }), null);
@@ -963,7 +961,7 @@ test("on a phone, More Views also lists the header's People, which the header hi
   fireEvent.click(screen.getByRole("button", { name: words.more }));
   const menu = await screen.findByRole("menu", { name: words.more });
   const people = within(menu).getByRole("menuitem", { name: "People" });
-  assert.ok(within(menu).getByRole("menuitem", { name: words.view.terminal }));
+  assert.ok(within(menu).getByRole("menuitem", { name: words.view.computers }));
   fireEvent.click(people);
   assert.deepEqual(chosen, ["people"]);
   // The menu closed and gave focus back to its button.

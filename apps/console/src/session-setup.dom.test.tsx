@@ -10,7 +10,7 @@ import { Composer } from "./Composer.tsx";
 import { stubFetch } from "./dom.ts";
 import { useHumanActivity } from "./humanActivity.tsx";
 import { EnvironmentSection } from "./SessionSections.tsx";
-import { type SessionView, SessionViews, useUnavailableViews } from "./SessionViews.tsx";
+import { SessionViews } from "./SessionViews.tsx";
 import { SettingsMenu } from "./SettingsMenu.tsx";
 import {
   DEFAULT_SETUP,
@@ -18,7 +18,6 @@ import {
   type SessionSetup,
   useSessionOptions,
 } from "./sessionOptions.ts";
-import { summarize } from "./sessionSummary.ts";
 import { type TerminalApi, WorkbenchTerminal } from "./WorkbenchTerminal.tsx";
 
 const words = defaultCopy.sessionSetup;
@@ -414,7 +413,6 @@ test("the panel's Environment names the session's image, pinned, and where it ru
     <ul>
       <EnvironmentSection
         thread="s_set"
-        summary={summarize([], {})}
         pulls={[]}
         facts={{}}
         open={{ tab: () => {} }}
@@ -436,76 +434,15 @@ test("the panel's Environment names the session's image, pinned, and where it ru
   net.restore();
 });
 
-function Header({
-  isSession = true,
-  api,
-}: {
-  isSession?: boolean;
-  api: Parameters<typeof useUnavailableViews>[2];
-}) {
-  const off = useUnavailableViews("s_hdr", isSession, api);
-  const [opened, setOpened] = useState<SessionView[]>([]);
-  return (
-    <>
-      <SessionViews disabled={off} onOpen={(v) => setOpened((o) => [...o, v])} onClose={() => {}} />
-      <p data-testid="opened">{opened.join(",")}</p>
-    </>
-  );
-}
-
-test("Terminal and Browser are always in the header, and say why when they cannot open", async () => {
-  render(
-    <Header
-      api={{
-        sandboxes: async () => ({ session: { isolated: false, commands: false } }),
-        browser: async () => ({ available: false, reason: "no provider" }),
-      }}
-    />,
-  );
-  const terminal = screen.getByRole("button", { name: panel.view.terminal });
-  const browser = screen.getByRole("button", { name: panel.view.browser });
-  await waitFor(() => assert.equal(terminal.getAttribute("aria-disabled"), "true"));
-  assert.equal(terminal.getAttribute("title"), panel.unavailable.terminalHost);
-  await waitFor(() => assert.equal(browser.getAttribute("title"), panel.unavailable.browser));
-  fireEvent.click(terminal);
-  // Pressed, it says why where a touch screen can read it, and opens nothing.
-  assert.equal(screen.getByTestId("view-unavailable").textContent, panel.unavailable.terminalHost);
-  fireEvent.click(browser);
-  assert.equal(screen.getByTestId("view-unavailable").textContent, panel.unavailable.browser);
-  assert.equal(screen.getByTestId("opened").textContent, "");
-});
-
-test("a sandbox that cannot be reached leaves the Terminal unable to open; a live one opens it", async () => {
-  render(
-    <Header
-      api={{
-        sandboxes: async () => {
-          throw new Error("503");
-        },
-        browser: async () => ({ available: true, providers: ["playwright"] }),
-      }}
-    />,
-  );
-  const terminal = screen.getByRole("button", { name: panel.view.terminal });
-  await waitFor(() =>
-    assert.equal(terminal.getAttribute("title"), panel.unavailable.terminalUnreachable),
-  );
-  const browser = screen.getByRole("button", { name: panel.view.browser });
-  fireEvent.click(browser);
-  assert.equal(screen.getByTestId("opened").textContent, "browser");
-  cleanup();
-  render(
-    <Header
-      api={{
-        sandboxes: async () => ({ session: { isolated: true, commands: true } }),
-        browser: async () => ({ available: true }),
-      }}
-    />,
-  );
-  const live = screen.getByRole("button", { name: panel.view.terminal });
-  await waitFor(() => assert.equal(live.getAttribute("aria-disabled"), null));
-  fireEvent.click(live);
-  assert.equal(screen.getByTestId("opened").textContent, "terminal");
+test("Computers replaces the legacy session controls and respects access", () => {
+  const opened: string[] = [];
+  const props = { onOpen: (v: string) => opened.push(v), onClose: () => {} };
+  const { rerender } = render(<SessionViews {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: panel.view.computers }));
+  assert.deepEqual(opened, ["computers"]);
+  assert.equal(screen.queryByRole("button", { name: /^(Terminal|Browser)$/ }), null);
+  rerender(<SessionViews {...props} hidden={["computers"]} />);
+  assert.equal(screen.queryByRole("button", { name: panel.view.computers }), null);
 });
 
 function Term({ api, thread }: { api: TerminalApi; thread: string }) {
