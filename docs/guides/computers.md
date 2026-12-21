@@ -6,6 +6,15 @@ one session.** Two people opening Computers in the same session see separate
 lists. One person can run multiple computers. Starting with the same image
 gives them the same software and separate files, processes and browser profiles.
 
+The coordinator answers directly in the conversation. Expand the agent
+count to see which specialists it called. In the workbench, open Computers
+to see your own environment and connections. These phone examples use a
+recorded response and a test computer.
+
+| Shared conversation | Private computer |
+| --- | --- |
+| ![Expanded list of six specialists below a coordinator reply](../assets/private-computers/coordinator.png) | ![Computer tabs, machine size, connection actions and expiration](../assets/private-computers/computer.png) |
+
 ## Use a computer
 
 1. Open **Computers** in the session workbench. Choose a name, an approved

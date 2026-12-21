@@ -2333,7 +2333,7 @@ export const defaultCopy = {
       `@${agent} redirecting [this outcome](${link}). Please change direction: `,
     stopAgent: (agent: string) => `Stop ${agent}`,
     delegatedWork: (count: number, working: boolean) =>
-      `${count} ${count === 1 ? "agent" : "agents"} ${working ? "working" : "worked"}`,
+      `${count} ${count === 1 ? "agent" : "agents"} ${working ? "started working" : "worked"}`,
     stoppingAgent: (agent: string) => `Stopping ${agent}`,
     openCall: (agent: string) => `Open ${agent}'s conversation`,
     callAsked: (caller: string) => `${caller} asked`,

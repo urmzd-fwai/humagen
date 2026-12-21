@@ -221,8 +221,11 @@ func TestSSHPinsComputerAndDeniesForwarding(t *testing.T) {
 	}
 	defer func() { _ = client2.Close() }()
 	stop()
-	closed := make(chan error, 1)
-	go func() { closed <- client2.Wait() }()
+	closed := make(chan struct{})
+	go func() {
+		_ = client2.Wait() // Expiry can close the connection with EOF or a transport error.
+		close(closed)
+	}()
 	select {
 	case <-closed:
 	case <-time.After(2 * time.Second):

@@ -51,6 +51,7 @@ import {
 } from "@humagen/renderweb";
 import {
   Children,
+  type ComponentType,
   type CSSProperties,
   createContext,
   Fragment,
@@ -739,6 +740,7 @@ export function AgentMessage({
   disclaimer = true,
   activity: sayActivity = true,
   coordinator = false,
+  DelegateMark = AgentInitials,
   embedded = false,
   task,
   decisionAllowed,
@@ -796,6 +798,8 @@ export function AgentMessage({
   embedded?: boolean;
   /** The console’s default coordinator speaks directly in the conversation. */
   coordinator?: boolean;
+  /** Use the host's per-agent colors in the delegation summary. */
+  DelegateMark?: ComponentType<{ name: string; size: number }>;
   /**
    * What the agent was asked, in a few words, beside its name: an agent
    * another agent called says what it was called for.
@@ -955,7 +959,7 @@ export function AgentMessage({
           <details key={b.key} className="group/delegates text-aui-muted text-aui-sm">
             <summary className="flex w-fit min-h-9 max-w-full cursor-pointer list-none items-center gap-1.5 rounded-aui hover:text-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
               {agents.slice(0, 3).map((name) => (
-                <AgentInitials key={name} name={name} size={16} />
+                <DelegateMark key={name} name={name} size={16} />
               ))}
               {copy.conversation.delegatedWork(agents.length, live)}
               <span aria-hidden className="group-open/delegates:rotate-90">

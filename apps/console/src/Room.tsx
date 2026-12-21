@@ -922,6 +922,7 @@ function AnswerView({
                 <FailureHostContext.Provider value={card.host}>
                   <AgentMessage
                     coordinator={run.agent === workspaceCoordinator()}
+                    DelegateMark={AgentMark}
                     actions={actions}
                     stop={stop}
                     itemStops={itemStops}

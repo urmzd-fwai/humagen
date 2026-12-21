@@ -46,7 +46,7 @@ import { SessionDetailsProvider } from "./SessionDetails.tsx";
 import { SessionDetailsPanel, sessionFiles, sessionProgress } from "./SessionPanel.tsx";
 import { OriginButton, referenceOfPlace, SessionPlace, usePlace } from "./SessionPlace.tsx";
 import { useItemStops } from "./stops.tsx";
-import { AgentTint, answeredAt, Checkpoint, cause, Mentioned, Presence } from "./ui.tsx";
+import { AgentMark, AgentTint, answeredAt, Checkpoint, cause, Mentioned, Presence } from "./ui.tsx";
 import { Workspace } from "./Workspace.tsx";
 
 /*
@@ -150,6 +150,7 @@ function TurnView({
                 <FailureHostContext.Provider value={card.host}>
                   <AgentMessage
                     coordinator={run.agent === workspaceCoordinator()}
+                    DelegateMark={AgentMark}
                     actions={actions}
                     stop={stop}
                     itemStops={itemStops}
