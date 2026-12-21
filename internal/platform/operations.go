@@ -140,6 +140,11 @@ func (p *Platform) resolveOperations(req runtime.Request) (runtime.Request, erro
 	}
 	req = withAgentTool(req)
 	spec := &req.Definition.Spec
+	if slices.ContainsFunc(spec.Tools, native.IsToolGroup) {
+		spec.Tools = slices.DeleteFunc(slices.Clone(spec.Tools), func(name string) bool {
+			return p.sharedBrowserDenied(context.Background(), req, name)
+		})
+	}
 	if (len(spec.Access.Spawn) > 0 || req.Origin == call.Origin) && !slices.Contains(spec.Tools, coordinationTool) {
 		spec.Tools = append(slices.Clone(spec.Tools), coordinationTool)
 	}
@@ -265,6 +270,9 @@ func (c *operationsCatalog) ToolGroup(name string) (native.ToolGroup, error) {
 				return group, err
 			}
 			return c.p.wrapOperationGroup(c.req, name, group.Tools)
+		}
+		if c.p.sharedBrowserDenied(ctx, c.req, name) {
+			return native.ToolGroup{}, operations.ErrDenied
 		}
 		ts, ok, err := c.groups.Expand(ctx, c.req.Tenant, name)
 		if err != nil {

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -139,9 +140,27 @@ func TestASideThreadsAnswerReachesTheSessionOnlyWhenPostedBack(t *testing.T) {
 	member := outsiderToken(t, f, "a non-member")
 	ana := f.person(t, "acme", "00u-ana", "Ana", "humagen-admins")
 	before := want(t, f, member, "GET", "/api/sessions/"+parent, "", http.StatusOK)
+	route := "/api/v1/sessions/" + h.thread + "/bring-back"
+	want(t, f, ana, "POST", route, `{"run":"`+h.run+`"}`, http.StatusForbidden)
+	want(t, f, member, "POST", route, `{"run":"`+h.run+`","text":"Forward"}`, http.StatusNotFound)
 	posted := want(t, f, ana, "POST", "/api/threads/"+h.thread+"/bring-back", `{"run":"`+h.run+`","text":"The price holds."}`, http.StatusCreated)
 	if posted["thread"] != parent {
 		t.Fatalf("posted back to %v", posted["thread"])
+	}
+	log := want(t, f, ana, "GET", "/api/audit?resource=conversation", "", http.StatusOK)
+	found := false
+	for _, row := range log["records"].([]any) {
+		if row.(map[string]any)["action"] != "conversation.bring_back" {
+			continue
+		}
+		found = true
+		raw, err := json.Marshal(row)
+		if err != nil || h.holds(string(raw)) || strings.Contains(string(raw), "The price holds.") {
+			t.Fatal("release audit exposed private provenance or message content")
+		}
+	}
+	if !found {
+		t.Fatal("missing release audit")
 	}
 	after := want(t, f, member, "GET", "/api/sessions/"+parent, "", http.StatusOK)
 	msgs := after["messages"].([]any)

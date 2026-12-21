@@ -72,6 +72,14 @@ test("canonical session selections survive copied links", () => {
     { page: "conversation", id: "t-1", panel: "deliverables", artifact: "art-1" },
     { page: "conversation", id: "t-1", panel: "details" },
     { page: "conversation", id: "t-1", panel: "details", bench: "browser" },
+    {
+      page: "conversation",
+      id: "s_1",
+      panel: "details",
+      bench: "computers",
+      benchRef: "c_1.terminal2",
+      expanded: true,
+    },
     { page: "conversation", id: "t-1", panel: "details", bench: "terminal", expanded: true },
     { page: "conversation", id: "t-1", panel: "details", bench: "changes", benchRef: "src/a b.ts" },
     {

@@ -190,6 +190,10 @@ func (p *Platform) SessionBrowserAvailability(ctx context.Context, who auth.Prin
 		none.Reason = "Only an agent's session has a browser."
 		return none, nil
 	}
+	if threads.Side(th) {
+		none.Reason = "The workspace browser is unavailable in private side threads."
+		return none, nil
+	}
 	none.Reason = "This session has no agent with a browser."
 	if th.Answering() == "" {
 		return none, nil

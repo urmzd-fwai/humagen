@@ -190,7 +190,7 @@ function Entry({ command, current }: { command: Command; current: boolean }) {
  * and how it ended, as their answers' own streams report it, live while one
  * works. Where the deployment's sandbox is contained and the reader may
  * post, a command line runs a command of their own in the session's files;
- * each is recorded and goes with their next message. The terminal is dark in
+ * each is available for review above the composer. The terminal is dark in
  * both schemes, as the console's terminal tokens are.
  */
 export function WorkbenchTerminal({
@@ -346,7 +346,7 @@ export function WorkbenchTerminal({
     try {
       const done = fromResult(id, started, await api.run(thread, command));
       personCommands.put(thread, done);
-      // It goes with their next message; nothing is sent now.
+      // The user can select it for a message after review.
       record(activityOf(done, words));
       const lines = done.output ? done.output.replace(/\n$/, "").split("\n").length : 0;
       setSaid(words.ended(stateWords(done), lines));

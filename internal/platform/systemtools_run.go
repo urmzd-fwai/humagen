@@ -133,7 +133,7 @@ func (p *Platform) registerRunTools() error {
 		// A review, submitted once and posted by the host
 		// (submit_review.go).
 		{Name: ToolSubmitReview, Category: other, Run: of(p.submitReviewTool)},
-		{Name: ToolShell, Category: write, Destructive: true, Run: acting(p.shellTool)},
+		{Name: ToolShell, Category: write, Destructive: true, Approval: ToolApproval{PerCall: p.computerApproval}, Run: acting(p.shellTool)},
 		// A library skill run as a subagent (use_skill.go): an agent call
 		// the host makes, to skill-runner.
 		{Name: ToolUseSkill, Category: operations.CallAgents, Parallel: true, Run: acting(p.useSkillTool)},

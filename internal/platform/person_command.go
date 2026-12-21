@@ -24,8 +24,9 @@ import (
 // deployment's sandbox starts for this one command, with the conversation's
 // files in its work directory, no network, no memory and no tool servers.
 // What the command changed is written back under the rules a run's copyback
-// follows, and the instance is destroyed. Nothing of it reaches an agent:
-// the console records it and sends it with the person's next message.
+// follows, and the instance is destroyed. The console stages the
+// command and output for review. The "!" composer shortcut explicitly
+// posts both to the conversation (session_command.go).
 //
 // A deployment runs it only when its sandbox is contained
 // (Config.SandboxContained). The zero value refuses, as do an unisolated

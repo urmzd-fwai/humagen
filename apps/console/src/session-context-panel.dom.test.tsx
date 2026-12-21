@@ -714,7 +714,7 @@ test("the header opens Details, Terminal, Changes, Browser and Files, each press
 
 test("folded, Details stands for the whole workbench: pressed on any of its tabs, and pressing it closes the pane", () => {
   setWidth(390);
-  for (const tab of ["details", "changes", "terminal", "browser"] as const) {
+  for (const tab of ["details", "computers", "changes", "terminal", "browser"] as const) {
     const { opened, closed } = views(tab);
     const group = screen.getByRole("group", { name: words.views });
     assert.equal(group.getAttribute("data-session-switcher"), "folded");
@@ -930,14 +930,14 @@ test("the shell tells the pane's width how the sidebar is drawn: its rail while 
   }
 });
 
-test("More Views holds Artifacts and Background Tasks; steps, search and side chats are not views of their own", async () => {
+test("More Views holds Computers, Artifacts and Background Tasks; steps, search and side chats are not views of their own", async () => {
   const { opened } = views();
   fireEvent.click(screen.getByRole("button", { name: words.more }));
   const menu = await screen.findByRole("menu", { name: words.more });
   const items = within(menu)
     .getAllByRole("menuitem")
     .map((i) => i.getAttribute("data-session-view"));
-  assert.deepEqual(items, ["artifacts", "background"]);
+  assert.deepEqual(items, ["computers", "artifacts", "background"]);
   // What a turn did is in the turn itself: there is no Progress, Search or Side Chat to open.
   for (const gone of [/Progress/, /Search/, /Side Chat/])
     assert.equal(within(menu).queryByRole("menuitem", { name: gone }), null);

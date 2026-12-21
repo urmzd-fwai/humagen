@@ -20,7 +20,7 @@ import { useAnswered, withAnswered } from "./answered.ts";
 import type { ProjectView, ThreadAsk, ThreadPage, ThreadSummary } from "./api.ts";
 import { notAskable, siblingsOf } from "./askable.ts";
 import { askedOf, copyFor } from "./asks.ts";
-import { agentShown } from "./branding.ts";
+import { agentShown, workspaceCoordinator } from "./branding.ts";
 import type { ComposerSeed } from "./Composer.tsx";
 import { type ConversationForkActions, ConversationForkPanels } from "./ConversationForkPanels.tsx";
 import { ConversationInfo, ConversationPage } from "./ConversationShell.tsx";
@@ -46,7 +46,7 @@ import { SessionDetailsProvider } from "./SessionDetails.tsx";
 import { SessionDetailsPanel, sessionFiles, sessionProgress } from "./SessionPanel.tsx";
 import { OriginButton, referenceOfPlace, SessionPlace, usePlace } from "./SessionPlace.tsx";
 import { useItemStops } from "./stops.tsx";
-import { AgentTint, answeredAt, Checkpoint, cause, Mentioned, Presence } from "./ui.tsx";
+import { AgentMark, AgentTint, answeredAt, Checkpoint, cause, Mentioned, Presence } from "./ui.tsx";
 import { Workspace } from "./Workspace.tsx";
 
 /*
@@ -149,6 +149,8 @@ function TurnView({
               >
                 <FailureHostContext.Provider value={card.host}>
                   <AgentMessage
+                    coordinator={run.agent === workspaceCoordinator()}
+                    DelegateMark={AgentMark}
                     actions={actions}
                     stop={stop}
                     itemStops={itemStops}

@@ -209,3 +209,44 @@ func TestLegacyImageWarmSettingDoesNotStartWorkers(t *testing.T) {
 	}
 	waitForImagePool(t, l, isolate.PoolStats{})
 }
+
+// The local driver only records what the SDK was told to enforce. The
+// deployment's Docker driver enforces those limits.
+func TestComputerClassUsesApprovedLimitsForOneLease(t *testing.T) {
+	l := testImageLeaser(t, isolate.PoolConfig{Max: 1})
+	c := platform.ComputerClass{Name: "dev", CPUMillis: 2000, MemoryMiB: 2048, DiskMiB: 1024, PIDs: 512}
+	l.classes = []platform.ComputerClass{c}
+	tampered := c
+	tampered.CPUMillis++
+	ctx := t.Context()
+	req := isolation.Request{Image: "custom"}
+	if _, err := l.LeaseComputer(ctx, req, tampered); !errors.Is(err, isolate.ErrInvalidSpec) {
+		t.Fatalf("unapproved class: %v", err)
+	}
+	inst, err := l.LeaseComputer(ctx, req, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver, _ := drivers.Load(l)
+	got := driver.(*countingDriver).lastSpec.Load()
+	if got.Image != req.Image || got.Resources.CPUMillis != 2000 || got.Resources.MemoryBytes != 2048<<20 || got.Resources.DiskBytes != 1024<<20 || got.Resources.PIDs != 512 || got.Connectors != nil {
+		t.Errorf("computer spec: %+v", got)
+	}
+	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	if _, err := l.Lease(short, isolation.Request{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("class bypassed shared limit: %v", err)
+	}
+	if err := inst.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ordinary, err := l.Lease(ctx, isolation.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ordinary.Close(context.Background()) }()
+	got = driver.(*countingDriver).lastSpec.Load()
+	if got.Image != "local" || got.Resources.WithDefaults() != (isolate.Resources{}).WithDefaults() {
+		t.Errorf("class leaked into next lease: %+v", got)
+	}
+}

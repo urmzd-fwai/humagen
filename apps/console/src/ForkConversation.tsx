@@ -394,8 +394,9 @@ export function BringBackResult({
   onClose: () => void;
   onPosted: () => void;
 }) {
-  const [text, setText] = useState(initial);
   const side = !!thread.session?.side;
+  // Publication starts blank. The owner decides what leaves the private thread.
+  const [text, setText] = useState(side ? "" : initial);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   return (

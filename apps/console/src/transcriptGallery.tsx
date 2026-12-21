@@ -20,10 +20,10 @@ import "./styles.css";
 import { defaultCopy } from "@humagen/components";
 import { ActiveRuns } from "./ActiveRuns.tsx";
 import type { Run } from "./adapter.ts";
-import { setEntryAgent } from "./branding.ts";
+import { setEntryAgent, workspaceCoordinator } from "./branding.ts";
 import { callThreadsOf, inlineCallsOf } from "./MessageRefs.tsx";
 import { galleryResponse, type TranscriptScene, transcriptScenes } from "./transcript.fixtures.ts";
-import { AgentTint, setAgentHues } from "./ui.tsx";
+import { AgentMark, AgentTint, setAgentHues } from "./ui.tsx";
 
 /**
  * A conversation transcript, one scene at a time, drawn from fixtures alone:
@@ -170,7 +170,13 @@ function Transcript() {
                   <InlineCallContext.Provider
                     value={recordedState ? inlineCallsOf(recordedState) : null}
                   >
-                    <AgentMessage turn={turn} disclaimer={false} activity={false} />
+                    <AgentMessage
+                      turn={turn}
+                      coordinator={turn.agent.name === workspaceCoordinator()}
+                      DelegateMark={AgentMark}
+                      disclaimer={false}
+                      activity={false}
+                    />
                   </InlineCallContext.Provider>
                 </CallThreadContext.Provider>
               </RetryCallContext.Provider>
@@ -226,7 +232,13 @@ function RetryDock() {
           }
         >
           <article data-turn-id={run.id}>
-            <AgentMessage turn={turn} disclaimer={false} activity={false} />
+            <AgentMessage
+              turn={turn}
+              coordinator={turn.agent.name === workspaceCoordinator()}
+              DelegateMark={AgentMark}
+              disclaimer={false}
+              activity={false}
+            />
           </article>
         </Thread>
       </WebSurface>

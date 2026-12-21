@@ -51,6 +51,7 @@ import {
 } from "@humagen/renderweb";
 import {
   Children,
+  type ComponentType,
   type CSSProperties,
   createContext,
   Fragment,
@@ -738,6 +739,8 @@ export function AgentMessage({
   itemStops,
   disclaimer = true,
   activity: sayActivity = true,
+  coordinator = false,
+  DelegateMark = AgentInitials,
   embedded = false,
   task,
   decisionAllowed,
@@ -793,6 +796,10 @@ export function AgentMessage({
    * the keys that step through messages pass it by).
    */
   embedded?: boolean;
+  /** The console’s default coordinator speaks directly in the conversation. */
+  coordinator?: boolean;
+  /** Use the host's per-agent colors in the delegation summary. */
+  DelegateMark?: ComponentType<{ name: string; size: number }>;
   /**
    * What the agent was asked, in a few words, beside its name: an agent
    * another agent called says what it was called for.
@@ -925,10 +932,45 @@ export function AgentMessage({
     for (let i = 0; i < list.length; i++) {
       const b = list[i] as Block;
       const inline = b.kind === "call" ? inlineCall?.(b.task) : null;
-      if (after) nodes.push(<Speaker key={`speaker-${b.key}`} agent={turn.agent} />);
+      if (after && !coordinator)
+        nodes.push(<Speaker key={`speaker-${b.key}`} agent={turn.agent} />);
       after = false;
-      if (inline != null) {
-        nodes.push(<Fragment key={b.key}>{inline}</Fragment>);
+      if (inline != null && b.kind === "call") {
+        // Only group adjacent, ordinary calls. A question, error or handoff
+        // stays visible in its original position in the conversation.
+        const calls = [{ task: b.task, view: inline }];
+        while (coordinator) {
+          const next = list[i + 1];
+          if (next?.kind !== "call") break;
+          const view = inlineCall?.(next.task);
+          if (view == null) break;
+          calls.push({ task: next.task, view });
+          i++;
+        }
+        if (calls.length === 1) {
+          nodes.push(<Fragment key={b.key}>{inline}</Fragment>);
+          continue;
+        }
+        const agents = [...new Set(calls.map(({ task }) => task.subagent?.name ?? task.title))];
+        const live =
+          !ended &&
+          calls.some(({ task }) => task.status === "in_progress" || task.status === "pending");
+        nodes.push(
+          <details key={b.key} className="group/delegates text-aui-muted text-aui-sm">
+            <summary className="flex w-fit min-h-9 max-w-full cursor-pointer list-none items-center gap-1.5 rounded-aui hover:text-aui-fg focus-visible:outline-2 focus-visible:outline-aui-accent pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+              {agents.slice(0, 3).map((name) => (
+                <DelegateMark key={name} name={name} size={16} />
+              ))}
+              {copy.conversation.delegatedWork(agents.length, live)}
+              <span aria-hidden className="group-open/delegates:rotate-90">
+                <ChevronRightIcon size={14} />
+              </span>
+            </summary>
+            {calls.map(({ task, view }) => (
+              <Fragment key={task.id}>{view}</Fragment>
+            ))}
+          </details>,
+        );
         continue;
       }
       const thread = threadOf(b);
@@ -973,7 +1015,19 @@ export function AgentMessage({
           })}
     >
       <div className="flex min-w-0 flex-col gap-2">
-        {!embedded && (
+        {!embedded && coordinator && (
+          <>
+            <output className="sr-only">
+              {hasDecision && turn.status === "waiting" ? "" : copy.status[turn.status]}
+            </output>
+            {stop && (working(orb) || stop.pending) && (
+              <StoppableMark agent={turn.agent.name} state={orb} stop={stop} copy={copy}>
+                <span aria-hidden className="size-2.5 rounded-[2px] bg-aui-muted" />
+              </StoppableMark>
+            )}
+          </>
+        )}
+        {!embedded && !coordinator && (
           <header className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-aui-sm">
             <StoppableMark agent={turn.agent.name} state={orb} stop={stop} copy={copy}>
               <AgentAvatar agent={turn.agent} state={orb} />
@@ -1044,7 +1098,9 @@ export function AgentMessage({
                       <HeldTry place={held?.place} ended={ended} copy={copy}>
                         {/* What happened, in the order it happened, before the last words. */}
                         {before.nodes}
-                        {before.handed && lastWords && <Speaker agent={turn.agent} />}
+                        {!coordinator && before.handed && lastWords && (
+                          <Speaker agent={turn.agent} />
+                        )}
                         <TurnView
                           turn={{
                             ...inlineTurn,
@@ -1141,7 +1197,27 @@ export function AgentMessage({
                 copy={copy}
                 rate={final && capabilities?.feedback !== false}
                 regenerate={final && capabilities?.regenerate !== false}
-                actions={actions}
+                actions={
+                  coordinator ? (
+                    <>
+                      {actions}
+                      {onAskAgent && (
+                        <button
+                          type="button"
+                          className={actionBtn}
+                          onClick={onAskAgent}
+                          aria-label={copy.conversation.askAgent(who)}
+                          title={copy.conversation.askAgent(who)}
+                        >
+                          @
+                        </button>
+                      )}
+                      {timestamp && <span className="text-aui-xs text-aui-muted">{timestamp}</span>}
+                    </>
+                  ) : (
+                    actions
+                  )
+                }
                 onRedirect={final ? onRedirect : undefined}
               />
             </FeedbackPromptContext.Provider>

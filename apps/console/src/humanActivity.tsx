@@ -60,7 +60,7 @@ const none = () => () => {};
 /**
  * A conversation's record of what its person did by hand since their last
  * message. A workbench tab calls `record`; the composer shows `records` and
- * folds them into the next message.
+ * lets the person review and choose which to attach to a message.
  */
 export function useHumanActivity(
   conversation: string | undefined,
@@ -97,7 +97,7 @@ const detailBox =
   "ml-7 whitespace-pre-wrap break-words rounded-aui bg-aui-hover px-2.5 py-2 font-aui-mono text-aui-base text-aui-fg";
 
 /**
- * One thing that goes with the next message. A line with a detail opens in
+ * One thing a person can select for a message. A line with a detail opens in
  * place to show it whole, since the detail is sent under the person's name
  * and they did not write it. `bare` says the message has no room for the
  * detail, and `later` that it has none for the line.
@@ -106,6 +106,8 @@ function Row({
   record: r,
   bare,
   later,
+  checked,
+  onCheck,
   onRemove,
   onResize,
 }: {
@@ -113,10 +115,23 @@ function Row({
   bare: boolean;
   /** The next message has no room for the line at all. */
   later: boolean;
+  checked: boolean;
+  onCheck?: (value: boolean) => void;
   onRemove: () => void;
   /** The line opened or closed, so the list is a different height. */
   onResize: () => void;
 }) {
+  const choice = onCheck && (
+    <label className="flex min-h-9 cursor-pointer items-center gap-2 text-aui-base text-aui-fg pointer-coarse:min-h-11">
+      <input
+        type="checkbox"
+        checked={checked}
+        aria-label={words.select(r.summary)}
+        onChange={(event) => onCheck(event.target.checked)}
+      />
+      {words.include}
+    </label>
+  );
   const line = (
     <>
       <span className="flex h-6 w-5 shrink-0 items-center justify-center text-aui-muted">
@@ -125,6 +140,7 @@ function Row({
       <span className="sr-only">{words.source[r.source]}: </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="break-words">{r.summary}</span>
+        {checked && r.detail && !later && <span className="text-aui-muted">{words.selected}</span>}
         {bare && <span className="text-aui-muted">{words.rowBare}</span>}
         {later && <span className="text-aui-muted">{words.rowLater}</span>}
       </span>
@@ -155,10 +171,12 @@ function Row({
           <pre data-testid="human-activity-detail" className={`${detailBox} mb-1.5`}>
             {r.detail}
           </pre>
+          {choice}
         </details>
       ) : (
         <div className="flex min-h-9 min-w-0 flex-1 items-start gap-2 py-1.5 pointer-coarse:min-h-11 pointer-coarse:py-2.5">
           {line}
+          {choice}
         </div>
       )}
       <button
@@ -175,7 +193,7 @@ function Row({
 }
 
 /**
- * What goes with the person's next message, above the composer: one line for
+ * What a person can choose to include in their next message. One line for
  * each thing they did, each with a way to take it out, and each detail a
  * press away, so all of what is sent can be read first. The newest few show;
  * a button above them shows the rest. Under the list it says what the message
@@ -188,8 +206,12 @@ export function HumanActivityList({
   conversation,
   draft = "",
   store = humanActivity,
+  reviewed = [],
+  onReview,
 }: {
   conversation: string;
+  reviewed?: readonly string[];
+  onReview?: (ids: readonly string[]) => void;
   draft?: string;
   store?: HumanActivityStore;
 }) {
@@ -208,7 +230,12 @@ export function HumanActivityList({
   }, []);
   useLayoutEffect(measure);
   if (!records.length) return null;
-  const { omitted, bare, included } = foldHumanActivity(draft, records);
+  const chosen = records.filter((r) => reviewed.includes(r.id));
+  const { omitted, bare, included } = foldHumanActivity(draft, chosen);
+  const check = (id: string, value: boolean) => {
+    const rest = chosen.map((r) => r.id).filter((current) => current !== id);
+    onReview?.(value ? [...rest, id] : rest);
+  };
   // Read with the records: it changes only when they do.
   const dropped = store.dropped(conversation);
   const hidden = records.length > SHOWN ? records.length - SHOWN : 0;
@@ -229,6 +256,7 @@ export function HumanActivityList({
           {words.clear}
         </button>
       </div>
+      {onReview && <p className="text-aui-base text-aui-muted">{words.review(included.length)}</p>}
       {hidden > 0 && (
         <button
           type="button"
@@ -251,7 +279,9 @@ export function HumanActivityList({
             key={r.id}
             record={r}
             bare={bare.includes(r.id)}
-            later={!included.includes(r.id)}
+            checked={reviewed.includes(r.id)}
+            onCheck={onReview ? (value) => check(r.id, value) : undefined}
+            later={reviewed.includes(r.id) && !included.includes(r.id)}
             onRemove={() => remove(r.id)}
             onResize={measure}
           />

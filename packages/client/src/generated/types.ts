@@ -174,6 +174,42 @@ export interface SandboxMount {
   read_only?: boolean;
 }
 
+export interface ComputerClass {
+  name: string;
+  cpuMillis: number;
+  memoryMiB: number;
+  diskMiB: number;
+  pids: number;
+}
+
+export interface ComputerInput {
+  name?: string;
+  /** A workspace image ID. Use default for the deployment image or omit to use the session selection. */
+  image?: string;
+  /** Name of a resource class offered by this deployment. */
+  class?: string;
+  /** Let the private side thread's agent use this computer. */
+  agent?: boolean;
+}
+
+export interface Computer {
+  id: string;
+  name: string;
+  image: string;
+  digest: string;
+  createdAt: string;
+  expiresAt: string;
+  /** The computer's public SSH host key in OpenSSH format. */
+  sshHostKey: string;
+  agent: boolean;
+  resources?: ComputerClass;
+}
+
+export interface SessionComputers {
+  classes: ComputerClass[];
+  computers: Computer[];
+}
+
 export interface SessionSandbox {
   /** Runs lease an instance of their own; false means tools work in the session directory on the host. */
   isolated: boolean;

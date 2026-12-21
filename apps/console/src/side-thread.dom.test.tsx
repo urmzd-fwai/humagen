@@ -127,7 +127,7 @@ test("a side thread says it is the reader's own and leads back, and posts back i
     <BringBackResult
       thread={side}
       run="r1"
-      text="The price holds."
+      text="PRIVATE-COMPUTER-OUTPUT"
       onClose={() => {}}
       onPosted={() => {
         done = true;
@@ -135,6 +135,10 @@ test("a side thread says it is the reader's own and leads back, and posts back i
     />,
   );
   assert.ok(screen.getByText(words.postHint));
+  const field = screen.getByRole("textbox") as HTMLTextAreaElement;
+  assert.equal(field.value, "");
+  assert.ok((screen.getByRole("button", { name: words.postBack }) as HTMLButtonElement).disabled);
+  fireEvent.change(field, { target: { value: "The price holds." } });
   fireEvent.click(screen.getByRole("button", { name: words.postBack }));
   await waitFor(() => assert.ok(done));
   assert.deepEqual(posted, { run: "r1", text: "The price holds." });

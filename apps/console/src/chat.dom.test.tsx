@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { defaultCopy } from "@humagen/components";
-import { sha256Hex } from "@humagen/core";
+import { emptyTurn, sha256Hex } from "@humagen/core";
 import {
   legacyReviewStreamingTurn,
   legacyReviewTurn,
@@ -10,7 +10,7 @@ import {
   reviewToolTurn,
 } from "@humagen/core/fixtures";
 import { SourceContext, WebSurface } from "@humagen/renderweb";
-import { AgentMessage } from "@humagen/web";
+import { AgentMessage, InlineCallContext } from "@humagen/web";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { forgetApprover } from "./ApprovalToggle.tsx";
 import type { Run } from "./adapter.ts";
@@ -1847,4 +1847,56 @@ test("a submitted review copies as the Markdown its card shows", async () => {
     if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
     else delete (navigator as { clipboard?: unknown }).clipboard;
   }
+});
+
+test("the coordinator speaks flat, groups adjacent delegations and keeps a direct agent named", () => {
+  const turn = emptyTurn("flat", { name: "humagen" });
+  turn.text = "I compared both results.";
+  turn.status = "done";
+  turn.tasks = ["research", "review"].map((name) => ({
+    id: name,
+    title: name,
+    subagent: { name },
+    status: "complete",
+    at: 0,
+  }));
+  const draw = (flat: boolean) => (
+    <WebSurface onAction={() => {}}>
+      <InlineCallContext.Provider value={(task) => <div>{task.title} details</div>}>
+        <AgentMessage turn={turn} coordinator={flat} disclaimer={false} onAskAgent={() => {}} />
+      </InlineCallContext.Provider>
+    </WebSurface>
+  );
+  const page = render(draw(true));
+  assert.equal(page.container.querySelector("header"), null);
+  assert.ok(screen.getByText("I compared both results."));
+  const group = screen.getByText("2 agents worked").closest("details");
+  assert.ok(group);
+  assert.equal(group.open, false);
+  fireEvent.click(group.querySelector("summary")!);
+  assert.equal(group.open, true);
+  assert.ok(within(group).getByText("review details"));
+  page.rerender(draw(false));
+  assert.ok(page.container.querySelector("header"));
+});
+
+test("a flat coordinator still exposes a keyboard-accessible stop button", () => {
+  const turn = emptyTurn("working", { name: "humagen" });
+  turn.status = "working";
+  let stopped = false;
+  render(
+    <WebSurface onAction={() => {}}>
+      <AgentMessage
+        turn={turn}
+        coordinator
+        stop={{
+          onStop: () => {
+            stopped = true;
+          },
+        }}
+      />
+    </WebSurface>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Stop humagen" }));
+  assert.ok(stopped);
 });

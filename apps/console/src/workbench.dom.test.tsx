@@ -317,7 +317,13 @@ test("the list says when the next message has no room for all of it", () => {
     store.add(thread, { source: "terminal", summary: `Ran step ${i}`, detail: "x".repeat(600) });
   const { omitted } = foldHumanActivity("", store.list(thread));
   assert.ok(omitted > 0);
-  render(<HumanActivityList conversation={thread} store={store} />);
+  render(
+    <HumanActivityList
+      conversation={thread}
+      store={store}
+      reviewed={store.list(thread).map((r) => r.id)}
+    />,
+  );
   const told = within(screen.getByRole("status"));
   assert.equal(
     told.getByTestId("human-activity-overflow").textContent,
@@ -374,7 +380,13 @@ test("the list says which lines go without their detail, and how many", () => {
   const { bare, omitted } = foldHumanActivity("", store.list(thread));
   assert.ok(bare.length > 0 && bare.length < 10);
   assert.equal(omitted, 0);
-  render(<HumanActivityList conversation={thread} store={store} />);
+  render(
+    <HumanActivityList
+      conversation={thread}
+      store={store}
+      reviewed={store.list(thread).map((r) => r.id)}
+    />,
+  );
   assert.equal(
     within(screen.getByRole("status")).getByTestId("human-activity-bare").textContent,
     words.byHand.bare(bare.length),

@@ -81,6 +81,8 @@ func TestTheReferenceExamplesLoad(t *testing.T) {
 	}
 	if sb, err := Block[DockerSandbox](cfg.System.Spec.Sandbox); err != nil || cfg.System.Spec.Sandbox.Kind != "docker" || sb.Runtime != RuntimeGVisor || sb.Image != DefaultSandboxImage || sb.Max != 64 {
 		t.Fatalf("the example's sandbox = %+v %+v %v", cfg.System.Spec.Sandbox, sb, err)
+	} else if len(sb.ComputerClasses) != 1 || sb.ComputerClasses[0] != (ComputerClass{Name: "development", CPUMillis: 2000, MemoryMiB: 4096, DiskMiB: 1024, PIDs: 512}) {
+		t.Fatalf("the example's computer classes = %+v", sb.ComputerClasses)
 	}
 	if cfg.System.Spec.Execution.IsolatedWorkingFiles {
 		t.Fatal("the example should keep the default isolated working file transport")
@@ -147,6 +149,27 @@ func TestTheReferenceExamplesLoad(t *testing.T) {
 	if f := w.Projects[1]; len(w.Skills) != 1 || len(f.Skills) != 1 || f.Skills[0].Name != "review" || f.Skills[0].ArgumentHint != "[account]" ||
 		len(w.MentionKinds) != 1 || w.MentionKinds[0].Resolves != "role" {
 		t.Fatalf("the example's skills and mention kinds = %+v %+v %+v", w.Skills, f.Skills, w.MentionKinds)
+	}
+}
+
+func TestComputerClassLimits(t *testing.T) {
+	valid := ComputerClass{Name: "dev", CPUMillis: 2000, MemoryMiB: 2048, DiskMiB: 256, PIDs: 512}
+	if err := checkComputerClasses(nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range [][]ComputerClass{
+		{valid, valid},
+		{{Name: "default", CPUMillis: 2000, MemoryMiB: 2048, DiskMiB: 256, PIDs: 512}},
+		{{Name: "not valid", CPUMillis: 2000, MemoryMiB: 2048, DiskMiB: 256, PIDs: 512}},
+		{{Name: "dev", CPUMillis: 64001, MemoryMiB: 2048, DiskMiB: 256, PIDs: 512}},
+		{{Name: "dev", CPUMillis: 2000, MemoryMiB: -1, DiskMiB: 256, PIDs: 512}},
+		{{Name: "dev", CPUMillis: 2000, MemoryMiB: 2048, DiskMiB: 65537, PIDs: 512}},
+		{{Name: "dev", CPUMillis: 2000, MemoryMiB: 2048, DiskMiB: 256}},
+		make([]ComputerClass, 17),
+	} {
+		if err := checkComputerClasses(invalid); err == nil {
+			t.Errorf("accepted %+v", invalid)
+		}
 	}
 }
 

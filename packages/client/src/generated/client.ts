@@ -69,6 +69,8 @@ import type {
   ClientCapabilityPolicy,
   ClientInput,
   ClientView,
+  Computer,
+  ComputerInput,
   ConnectionAuthorization,
   ConnectionAuthorizationInput,
   ConnectionCallback,
@@ -295,6 +297,7 @@ import type {
   ScratchpadList,
   SearchKnowledgeResponse,
   SearchMemoryResponse,
+  SessionComputers,
   SessionInput,
   SessionNoteList,
   SessionOptions,
@@ -1449,8 +1452,95 @@ A workspace keeps at most 20.
     });
   }
 
-  /** True when the session's agent holds a write grant on at least one
-browser provider. Otherwise `reason` says why.
+  /** Only the signed-in person's own live computers are returned, even in a shared session. */
+  async listSessionComputers(id: string, options?: RequestOptions): Promise<SessionComputers> {
+    let path = "/api/v1/sessions/{id}/computers";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    return this.request<SessionComputers>("GET", path, {
+      ...options,
+    });
+  }
+
+  async listSessionComputersRaw(id: string, options?: RequestOptions): Promise<ApiResponse<SessionComputers>> {
+    let path = "/api/v1/sessions/{id}/computers";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    return this.rawRequest<SessionComputers>("GET", path, {
+      ...options,
+    });
+  }
+
+  /** The computer has a private work directory. No files or credentials are copied from or to the session. */
+  async startSessionComputer(id: string, body: ComputerInput, options?: RequestOptions): Promise<Computer> {
+    let path = "/api/v1/sessions/{id}/computers";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    return this.request<Computer>("POST", path, {
+      body,
+      contentType: "application/json",
+      ...options,
+    });
+  }
+
+  async startSessionComputerRaw(id: string, body: ComputerInput, options?: RequestOptions): Promise<ApiResponse<Computer>> {
+    let path = "/api/v1/sessions/{id}/computers";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    return this.rawRequest<Computer>("POST", path, {
+      body,
+      contentType: "application/json",
+      ...options,
+    });
+  }
+
+  /** Disconnect and destroy my computer and its private working files */
+  async stopSessionComputer(id: string, computer: string, options?: RequestOptions): Promise<void> {
+    let path = "/api/v1/sessions/{id}/computers/{computer}";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    path = path.replace("{computer}", encodeURIComponent(String(computer)));
+    await this.request<void>("DELETE", path, {
+      ...options,
+    });
+  }
+
+  async stopSessionComputerRaw(id: string, computer: string, options?: RequestOptions): Promise<ApiResponse<void>> {
+    let path = "/api/v1/sessions/{id}/computers/{computer}";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    path = path.replace("{computer}", encodeURIComponent(String(computer)));
+    return this.rawRequest<void>("DELETE", path, {
+      ...options,
+    });
+  }
+
+  /** Browser connections must originate from this console. A terminal receives binary output and accepts JSON input, size and close messages. SSH uses binary frames for the SSH stream. Desktop and browser connections send input to the private display. A request without an upgrade checks access without opening a connection. Active connections close on expiry, revocation or termination. */
+  async connectSessionComputer(id: string, computer: string, kind: "terminal" | "browser" | "desktop" | "ssh", tab: string, options?: RequestOptions): Promise<void> {
+    let path = "/api/v1/sessions/{id}/computers/{computer}/connect";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    path = path.replace("{computer}", encodeURIComponent(String(computer)));
+    const _q = new URLSearchParams();
+    if (kind !== undefined && kind !== null) _q.set("kind", String(kind));
+    if (tab !== undefined && tab !== null) _q.set("tab", String(tab));
+    const _qs = _q.toString();
+    if (_qs) path += `?${_qs}`;
+    await this.request<void>("GET", path, {
+      ...options,
+    });
+  }
+
+  async connectSessionComputerRaw(id: string, computer: string, kind: "terminal" | "browser" | "desktop" | "ssh", tab: string, options?: RequestOptions): Promise<ApiResponse<void>> {
+    let path = "/api/v1/sessions/{id}/computers/{computer}/connect";
+    path = path.replace("{id}", encodeURIComponent(String(id)));
+    path = path.replace("{computer}", encodeURIComponent(String(computer)));
+    const _q = new URLSearchParams();
+    if (kind !== undefined && kind !== null) _q.set("kind", String(kind));
+    if (tab !== undefined && tab !== null) _q.set("tab", String(tab));
+    const _qs = _q.toString();
+    if (_qs) path += `?${_qs}`;
+    return this.rawRequest<void>("GET", path, {
+      ...options,
+    });
+  }
+
+  /** Outside private side threads this checks the session agent's write
+grant on a shared browser provider. Side threads have no access to
+that browser. Use a private computer for a personal browser.
  */
   async getSessionBrowser(id: string, options?: RequestOptions): Promise<BrowserAvailability> {
     let path = "/api/v1/sessions/{id}/browser";
@@ -1468,7 +1558,8 @@ browser provider. Otherwise `reason` says why.
     });
   }
 
-  /** The browser is the one the session's agent works in: an MCP tool
+  /** This action is unavailable in private side threads.
+The browser is the one the session's agent works in: an MCP tool
 provider the agent holds a write grant on (`mcp:<name>:write`),
 shared and reached over HTTP, whose accepted tools include a
 screenshot. The caller must be a person allowed to post in the
@@ -5736,7 +5827,7 @@ with `POST /api/v1/agents` and styled with `PUT /api/v1/agents/{name}/look`.
     });
   }
 
-  /** The caller explicitly posts a completed result as their own passive message. Requires posting access to the parent and read access to both conversations. Tags are plain text, not routing or notification instructions. From a side thread the message reads "From a side thread with <agent>:" and names neither the side thread nor its run. */
+  /** Requires posting access to the parent and read access to both conversations. Only the creator of a side thread may post back from it and must supply explicit text. Private results require a summary written by the caller. The server never copies a private answer implicitly. The posted message treats tags as plain text. A side thread message identifies the agent but omits the source thread and run IDs. */
   async bringBackThreadResult(id: string, body: BringBackThreadResultBody, options?: RequestOptions): Promise<ThreadMessage> {
     let path = "/api/v1/sessions/{id}/bring-back";
     path = path.replace("{id}", encodeURIComponent(String(id)));

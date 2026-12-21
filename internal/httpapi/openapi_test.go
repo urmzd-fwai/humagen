@@ -718,11 +718,15 @@ func TestSpecSchemasHaveTheFieldsTheGoTypesMarshal(t *testing.T) {
 		written bool
 	}
 	shapes := map[string]shape{
-		"VaultCiphertext": {typ: platform.VaultCiphertext{}},
-		"ModelEfforts":    {typ: platform.ModelEfforts{}},
-		"VaultWrite":      {typ: platform.VaultWrite{}, written: true},
-		"VaultSelector":   {typ: platform.VaultSelector{}, written: true},
-		"EvalTrace":       {typ: evals.Trace{}}, "EvalToolOutcome": {typ: evals.ToolResult{}},
+		"Computer":         {typ: platform.Computer{}},
+		"ComputerClass":    {typ: platform.ComputerClass{}},
+		"ComputerInput":    {typ: platform.ComputerInput{}, written: true},
+		"SessionComputers": {typ: sessionComputers{}},
+		"VaultCiphertext":  {typ: platform.VaultCiphertext{}},
+		"ModelEfforts":     {typ: platform.ModelEfforts{}},
+		"VaultWrite":       {typ: platform.VaultWrite{}, written: true},
+		"VaultSelector":    {typ: platform.VaultSelector{}, written: true},
+		"EvalTrace":        {typ: evals.Trace{}}, "EvalToolOutcome": {typ: evals.ToolResult{}},
 		"EvalRetrieval": {typ: evals.Retrieval{}}, "EvalContextBlock": {typ: evals.ContextBlock{}}, "EvalProvenance": {typ: evals.Provenance{}},
 		"Upload":          {typ: platform.Upload{}, written: true},
 		"SessionIdentity": {typ: threads.SessionIdentity{}}, "SessionInput": {typ: platform.SessionInput{}, written: true}, "SessionPostInput": {typ: platform.SessionPostInput{}, written: true},
@@ -3213,6 +3217,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 	exerciseWorkspaceFileHistory(t, c.spec, c.seen, false)
 	exerciseWorkspaceRefusedCopy(t, c.spec, c.seen)
 	exerciseSandboxCommandContract(t, c)
+	exerciseComputerContract(t, c)
 	exerciseBangCommandContract(t, c)
 	padID := exerciseScratchpadContract(t, c, auditAdmin, globex, workspaceID)
 	exerciseSaveContract(t, c, auditAdmin, globex, workspaceID, padID)
@@ -3264,6 +3269,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 		"/api/sessions/{id}/voice/speech":                           {"id": sessionContract["id"]},
 		"/api/sessions/{id}/messages/{mid}":                         {"id": sessionContract["id"], "mid": "m-1"},
 		"/api/sessions/{id}/stop":                                   {"id": sessionContract["id"]},
+		"/api/v1/sessions/{id}/computers":                           {"id": sessionContract["id"]},
 		"/api/sessions/{id}/browser":                                {"id": sessionContract["id"]},
 		"/api/sessions/{id}/people":                                 {"id": sessionContract["id"]},
 		"/api/sessions/{id}/handoff":                                {"id": sessionContract["id"]},
@@ -3442,7 +3448,7 @@ func TestResponsesMatchTheSpec(t *testing.T) {
 		}
 		if refusesUnknownFields(op) {
 			caller := acme
-			if strings.HasPrefix(op.path, "/api/sessions/") || strings.HasPrefix(op.path, "/api/messages/") || op.path == "/api/alerts/{id}" || op.path == "/api/alerts/{id}/triage" {
+			if op.path == computersRoute || strings.HasPrefix(op.path, "/api/sessions/") || strings.HasPrefix(op.path, "/api/messages/") || op.path == "/api/alerts/{id}" || op.path == "/api/alerts/{id}/triage" {
 				caller = sessionContract["token"]
 			}
 			if strings.HasPrefix(op.path, "/api/me/memory") || strings.HasPrefix(op.path, "/api/agent-setups/") || strings.HasSuffix(op.path, "/skill-draft") || strings.HasSuffix(op.path, "/decision-memory") {
@@ -3613,13 +3619,16 @@ var unexercised = map[string]string{
 	"POST /api/v1/runs/{id}/speech 422":                   "an answer with no words, covered by TestAFinishedAnswerIsOneClip",
 	"POST /api/v1/runs/{id}/speech 503":                   "a provider that fails, covered by TestAFinishedAnswerIsOneClip",
 
-	// Live voice, a WebSocket the contract's plain requests cannot open; voice_live_test.go covers each.
-	"GET /api/v1/sessions/{id}/voice/live 101": "the upgrade, covered by TestLiveVoiceHearsPostsAndSpeaksTheAnswer",
-	"GET /api/v1/sessions/{id}/voice/live 204": "asked without an upgrade when it would open, covered by TestLiveVoiceHearsPostsAndSpeaksTheAnswer",
-	"GET /api/v1/sessions/{id}/voice/live 409": "no realtime provider, covered by TestLiveVoiceIsRefusedWhereItMayNotOpen",
-	"GET /api/v1/sessions/{id}/voice/live 429": "the workspace's live conversations at their bound, covered by TestLiveVoiceIsRefusedWhereItMayNotOpen",
-	"GET /api/v1/sessions/{id}/voice/live 402": "a spend limit reached, the same speechAllowed check TestVoiceModeStopsAtTheSpendLimit covers",
-	"GET /api/v1/sessions/{id}/voice/live 503": "a provider that refuses the connection, covered by TestLiveVoiceSaysAProviderDidNotAnswer",
+	// Live voice and computer WebSockets are exercised with their own clients.
+	"GET /api/v1/sessions/{id}/computers/{computer}/connect 101": "the authenticated upgrade checked in TestComputerSocketStopsWithLease",
+	"GET /api/v1/sessions/{id}/computers/{computer}/connect 409": "an image or isolation policy revoked while the lease still exists",
+	"GET /api/v1/sessions/{id}/computers/{computer}/connect 429": "the concurrent WebSocket bound covered by TestComputerStreamLimit",
+	"GET /api/v1/sessions/{id}/voice/live 101":                   "the upgrade, covered by TestLiveVoiceHearsPostsAndSpeaksTheAnswer",
+	"GET /api/v1/sessions/{id}/voice/live 204":                   "asked without an upgrade when it would open, covered by TestLiveVoiceHearsPostsAndSpeaksTheAnswer",
+	"GET /api/v1/sessions/{id}/voice/live 409":                   "no realtime provider, covered by TestLiveVoiceIsRefusedWhereItMayNotOpen",
+	"GET /api/v1/sessions/{id}/voice/live 429":                   "the workspace's live conversations at their bound, covered by TestLiveVoiceIsRefusedWhereItMayNotOpen",
+	"GET /api/v1/sessions/{id}/voice/live 402":                   "a spend limit reached, the same speechAllowed check TestVoiceModeStopsAtTheSpendLimit covers",
+	"GET /api/v1/sessions/{id}/voice/live 503":                   "a provider that refuses the connection, covered by TestLiveVoiceSaysAProviderDidNotAnswer",
 
 	"POST /api/v1/voice/transcriptions 404":            "a deployment with speech left out, covered by TestWithoutSpeechTheConsoleHasNoVoiceNotes",
 	"POST /api/v1/catalog/connectors/{name}/crawl 409": "a crawl asked for while another of the same connector runs; the guard is in platform.crawl",

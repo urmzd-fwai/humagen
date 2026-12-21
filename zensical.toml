@@ -30,6 +30,7 @@ nav = [
       { "Attachments" = "guides/attachments.md" },
     ] },
     { "Give agents tools" = [
+      { "Private computers" = "guides/computers.md" },
       { "Browser" = "guides/browser.md" },
       { "Mac desktop" = "guides/desktop.md" },
       { "Mail and calendar" = "guides/mail-calendar.md" },

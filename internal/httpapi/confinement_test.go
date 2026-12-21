@@ -671,7 +671,7 @@ func (h hidden) unplaced(path, param string) bool {
 		return h.fileShare == ""
 	}
 	if h.private {
-		if strings.HasPrefix(path, "/api/sessions/") || strings.HasPrefix(path, "/api/messages/") {
+		if strings.HasPrefix(path, "/api/sessions/") || strings.HasPrefix(path, "/api/v1/sessions/") || strings.HasPrefix(path, "/api/messages/") {
 			return false
 		}
 		if param == "part" || param == "question" {
@@ -733,6 +733,8 @@ func (h hidden) value(path, param string) (string, bool) {
 			// The hidden workspace's own font, which the fixture brands it with.
 			return "0.woff2", true
 		}
+	case "computer":
+		return "pc-" + strings.Repeat("a", 32), true
 	case "version":
 		if prefix("/api/library/skills/") {
 			return "1", true
@@ -741,7 +743,7 @@ func (h hidden) value(path, param string) (string, bool) {
 		switch {
 		case prefix("/api/files/shares/"):
 			return h.fileShare, h.fileShare != ""
-		case prefix("/api/sessions/"), prefix("/api/messages/"):
+		case prefix("/api/sessions/"), prefix("/api/v1/sessions/"), prefix("/api/messages/"):
 			return h.session, h.session != ""
 		case prefix("/api/library/skills/"):
 			return h.librarySkill, true
@@ -978,6 +980,7 @@ func sweepGetsOf(t *testing.T, f *fixture, outsider string, h hidden) {
 	s := loadSpec(t)
 	ops := legacyOps(s)
 	defaults := map[string]string{"run": "missing", "channel": "C01PUBLIC", "project": "~", "permission": "runs:read", "q": "hello", "kind": "streams", "agent": h.agent, "names": "missing", "scope": "project", "file": "notes/missing.md", "path": h.workspaceFile, "revision": h.workspaceRevision, "repo": "acme/missing", "number": "1", "roots": "true", "model": "missing", "job": "naming"}
+	defaults["tab"] = "terminal1"
 	defaults["conflict"] = strings.Repeat("0", 64) + ".0"
 
 	var keys []string
@@ -1005,6 +1008,9 @@ func sweepGetsOf(t *testing.T, f *fixture, outsider string, h hidden) {
 		query := url.Values{}
 		for _, name := range required {
 			v, ok := defaults[name]
+			if op.path == connectRoute && name == "kind" {
+				v = "terminal"
+			}
 			if !ok {
 				t.Errorf("%s requires %s, and the sweep has no value for it", key, name)
 				continue

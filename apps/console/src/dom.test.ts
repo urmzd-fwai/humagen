@@ -44,6 +44,7 @@ await loadTests([
   "/src/github-repositories.dom.test.tsx",
   "/src/session-attached.dom.test.tsx",
   "/src/workbench.dom.test.tsx",
+  "/src/workbench-computers.dom.test.tsx",
   "/src/workbench-browser.dom.test.tsx",
   "/src/workbench-terminal.dom.test.tsx",
   "/src/workbench-changes.dom.test.tsx",

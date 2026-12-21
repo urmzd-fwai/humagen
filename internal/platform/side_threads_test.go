@@ -191,6 +191,16 @@ func TestASideThreadIsItsStartersAlone(t *testing.T) {
 		t.Fatal("a refused change let opal in")
 	}
 
+	// A release always needs an owner-written summary.
+	for _, raw := range []string{"", "  "} {
+		if _, err := p.BringBackResult(t.Context(), admin, side.ID, platform.BringBackInput{Run: sideRuns[0].ID, Text: raw}); !errors.Is(err, platform.ErrForbidden) {
+			t.Fatalf("released a private answer: %v", err)
+		}
+	}
+	if _, err := p.BringBackResult(t.Context(), operator, side.ID, platform.BringBackInput{Run: sideRuns[0].ID, Text: "Another person's summary"}); !errors.Is(err, threads.ErrNotFound) {
+		t.Fatalf("another person released private work: %v", err)
+	}
+
 	// What ada posts back is all the session shows of it, and it names
 	// nothing opal cannot open.
 	back, err := p.BringBackResult(t.Context(), admin, side.ID, platform.BringBackInput{Run: sideRuns[0].ID, Text: "The price holds."})
@@ -222,7 +232,7 @@ func TestASideThreadFollowsItsStartersAccessToTheSession(t *testing.T) {
 	if side.Thread.Session.Agent != "lead" {
 		t.Fatalf("a side thread naming no agent is with %q, not the session's", side.Thread.Session.Agent)
 	}
-	sessionAnswers(t, p, operator, side.ID)
+	results := sessionAnswers(t, p, operator, side.ID)
 	if p.Seer(admin).Ordinary().Place(platform.Place{Project: "Vault", Thread: side.ID}) || p.SeesSession(otto, side.ID) {
 		t.Fatal("someone else reads opal's side thread by their own roles")
 	}
@@ -243,6 +253,9 @@ func TestASideThreadFollowsItsStartersAccessToTheSession(t *testing.T) {
 	}
 	if p.SeesSession(operator, side.ID) {
 		t.Fatal("opal still reads her side thread after losing the session it came from")
+	}
+	if _, err := p.BringBackResult(t.Context(), operator, side.ID, platform.BringBackInput{Run: results[0].ID, Text: "Still here?"}); !errors.Is(err, threads.ErrNotFound) {
+		t.Fatalf("opal releasing after losing the session = %v", err)
 	}
 	if _, err := p.PostMessage(t.Context(), operator, side.ID, platform.MessageInput{Text: "still here?"}); !errors.Is(err, threads.ErrNotFound) && !errors.Is(err, projects.ErrNotFound) {
 		t.Fatalf("opal posting after losing the session = %v", err)

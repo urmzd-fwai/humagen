@@ -2,6 +2,8 @@ import { answerOfAction, batchOfAction, answers as isAnswer } from "@humagen/ada
 import { defaultCopy } from "@humagen/components";
 import {
   ActionId,
+  foldHumanActivity,
+  humanActivity,
   postWithHumanActivity,
   type QueuedMessage,
   splitHumanActivity,
@@ -73,7 +75,7 @@ import {
   commandHold,
   commandsHere,
 } from "./BangCommand.tsx";
-import { agentShown, brandShown } from "./branding.ts";
+import { agentShown, brandShown, workspaceCoordinator } from "./branding.ts";
 import { Composer, type ComposerSeed } from "./Composer.tsx";
 import { ComposerFooter } from "./ComposerFooter.tsx";
 import { type ConversationForkActions, ConversationForkPanels } from "./ConversationForkPanels.tsx";
@@ -100,6 +102,7 @@ import { PersonMark } from "./PersonMark.tsx";
 import { mentionPicks, PlusMenu } from "./Plus.tsx";
 import { LiveVoiceView } from "./pages.ts";
 import { activeKey, openPane, parseTab } from "./pane.ts";
+import { PrivateWork } from "./privateWork.tsx";
 import { ConversationActivity, ResponseActivityPanel } from "./ResponseActivity.tsx";
 import { RunFeedbackHost } from "./RunFeedback.tsx";
 import { RunSteps } from "./RunSteps.tsx";
@@ -379,7 +382,18 @@ function RoomComposer({
     onBackgroundChanged,
   });
   const stopAll = session.stopAll;
+  const [reviewed, setReviewed] = useState<readonly string[]>([]);
   const queue = useQueue({
+    takeActivity: (text) => {
+      if (!thread || !reviewed.length || (commands !== undefined && bangCommand(text) !== null))
+        return;
+      setReviewed([]);
+      const { included, bare } = foldHumanActivity(
+        text,
+        humanActivity.list(thread).filter((r) => reviewed.includes(r.id)),
+      );
+      return { included, bare };
+    },
     onStart: (m) => {
       setProblem(null);
 
@@ -391,8 +405,7 @@ function RoomComposer({
         queue.reject();
         return;
       }
-      // What the person did by hand in the workbench since their last message
-      // goes with this one, and is cleared once it is posted.
+      // A relay carries only the text the person wrote.
       const mirror =
         relay && m.text.trim() && !command
           ? { destination: relay.destination, text: m.text, key: m.id }
@@ -401,7 +414,7 @@ function RoomComposer({
       (command
         ? onPost(m.text, undefined, undefined, true)
         : thread
-          ? postWithHumanActivity(thread, m.text, post)
+          ? postWithHumanActivity(thread, m.text, post, humanActivity, m.activity)
           : post(m.text)
       )
         .then((p) => {
@@ -453,7 +466,14 @@ function RoomComposer({
   return (
     <div className="flex flex-col gap-2">
       <Problem message={problem ?? session.problem} />
-      {thread && <HumanActivityList conversation={thread} draft={draft} />}
+      {thread && (
+        <HumanActivityList
+          conversation={thread}
+          draft={draft}
+          reviewed={reviewed}
+          onReview={setReviewed}
+        />
+      )}
       {relay &&
         failures
           .filter((f) => f.room === thread)
@@ -901,6 +921,8 @@ function AnswerView({
               <CallThreads run={run} calls={rated.tasks.some((t) => t.subagent)}>
                 <FailureHostContext.Provider value={card.host}>
                   <AgentMessage
+                    coordinator={run.agent === workspaceCoordinator()}
+                    DelegateMark={AgentMark}
                     actions={actions}
                     stop={stop}
                     itemStops={itemStops}
@@ -1524,6 +1546,9 @@ export function ThreadRoom({
   // them: not from the turns read, which may not reach back to the handoff.
   const coordinating = page.coordinator?.agent ?? page.answers.agent;
   const handedFrom = page.coordinator?.previous;
+  const hiddenViews: SessionView[] = [];
+  if (!background.items.length) hiddenViews.push("background");
+  if (!posts || !th.session) hiddenViews.push("computers");
   const sessionActions = {
     thread: th,
     canManage:
@@ -1572,7 +1597,7 @@ export function ThreadRoom({
                   onOpen={openView}
                   onClose={() => openPanel()}
                   disabled={unavailable}
-                  hidden={background.items.length ? [] : ["background"]}
+                  hidden={hiddenViews}
                   phoneMenu={
                     phone
                       ? (views) => (
@@ -2138,56 +2163,66 @@ export function ThreadRoom({
             </Presence>
             <Presence when={shownView.panel === "details"}>
               {(leaving) => (
-                <SessionWorkbench
-                  runs={turns.flatMap((t) => (t.run ? [t.run] : []))}
-                  thread={th.id}
-                  uploads={turns.flatMap((t) =>
-                    (t.message?.attachments ?? []).map((a) => a.name || a.alt || a.media_type),
-                  )}
-                  origin={referenceOfPlace(place)}
-                  canPost={posts}
-                  terminalAvailable={
-                    Object.hasOwn(unavailable, "terminal") && !unavailable.terminal
-                  }
-                  browserAvailable={Object.hasOwn(unavailable, "browser") && !unavailable.browser}
-                  view={shownView}
-                  onView={(next) => openPanel("details", next)}
-                  files={sessionFiles}
-                  leaving={leaving}
-                  onClose={() => openPanel()}
-                  onOpenFile={(id) =>
-                    openPanel("workspace", openPane(shownView, { kind: "artifact", ref: id }))
-                  }
-                  onOpenWorkspace={(tab) => openPanel("workspace", openPane(shownView, tab))}
-                  chosen={th.session}
-                  specialists={page.specialists}
-                  coordinator={page.coordinator}
-                  handoff={
-                    hasSessionControls && posts && (started || owner) && !childSession ? (
-                      <SessionHandoff
-                        thread={th.id}
-                        coordinator={coordinating}
-                        answering={page.answers.agent}
-                        agents={tags.agents}
-                        previous={handedFrom}
-                        specialists={page.specialists?.map((s) => s.agent)}
-                        defaultAgent={tags.defaultAgent}
-                        defaultFrom={tags.defaultFrom}
-                        failed={agentsFailed || tags.agentsFailed}
-                        onRetry={() => {
-                          if (agentsFailed) onRetryAgents?.();
-                          if (tags.agentsFailed) tags.retryAgents();
-                        }}
-                        onHandedOff={(next) => {
-                          setPage(next);
-                          setTurns((current) => mergeTurns(current, next.turns));
-                        }}
-                        kept={handoffKept}
-                      />
-                    ) : undefined
-                  }
-                  onAsk={posts ? (text) => setSeed({ text, mode: "prepend" }) : undefined}
-                />
+                <PrivateWork.Provider
+                  value={{
+                    side: !!th.session?.side,
+                    open:
+                      posts && th.session && !th.session.side && turns.length
+                        ? forkActions?.onSide
+                        : undefined,
+                  }}
+                >
+                  <SessionWorkbench
+                    runs={turns.flatMap((t) => (t.run ? [t.run] : []))}
+                    thread={th.id}
+                    uploads={turns.flatMap((t) =>
+                      (t.message?.attachments ?? []).map((a) => a.name || a.alt || a.media_type),
+                    )}
+                    origin={referenceOfPlace(place)}
+                    canPost={posts}
+                    terminalAvailable={
+                      Object.hasOwn(unavailable, "terminal") && !unavailable.terminal
+                    }
+                    browserAvailable={Object.hasOwn(unavailable, "browser") && !unavailable.browser}
+                    view={shownView}
+                    onView={(next) => openPanel("details", next)}
+                    files={sessionFiles}
+                    leaving={leaving}
+                    onClose={() => openPanel()}
+                    onOpenFile={(id) =>
+                      openPanel("workspace", openPane(shownView, { kind: "artifact", ref: id }))
+                    }
+                    onOpenWorkspace={(tab) => openPanel("workspace", openPane(shownView, tab))}
+                    chosen={th.session}
+                    specialists={page.specialists}
+                    coordinator={page.coordinator}
+                    handoff={
+                      hasSessionControls && posts && (started || owner) && !childSession ? (
+                        <SessionHandoff
+                          thread={th.id}
+                          coordinator={coordinating}
+                          answering={page.answers.agent}
+                          agents={tags.agents}
+                          previous={handedFrom}
+                          specialists={page.specialists?.map((s) => s.agent)}
+                          defaultAgent={tags.defaultAgent}
+                          defaultFrom={tags.defaultFrom}
+                          failed={agentsFailed || tags.agentsFailed}
+                          onRetry={() => {
+                            if (agentsFailed) onRetryAgents?.();
+                            if (tags.agentsFailed) tags.retryAgents();
+                          }}
+                          onHandedOff={(next) => {
+                            setPage(next);
+                            setTurns((current) => mergeTurns(current, next.turns));
+                          }}
+                          kept={handoffKept}
+                        />
+                      ) : undefined
+                    }
+                    onAsk={posts ? (text) => setSeed({ text, mode: "prepend" }) : undefined}
+                  />
+                </PrivateWork.Provider>
               )}
             </Presence>
             <Presence when={shownView.panel === "response" && !!shownView.run}>

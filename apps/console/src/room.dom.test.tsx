@@ -144,7 +144,7 @@ const page: ThreadPage = {
 
 // Hooks at the top level run after every DOM file's tests, so this one
 // restores only a fetch it stubbed.
-test("what the person did by hand goes with their next message, shows closed on it, and is cleared once posted", async () => {
+test("workbench activity is private by default and only reviewed items go with a message", async () => {
   const id = "th-0123456789abcdef";
   humanActivity.clear(id);
   humanActivity.add(id, {
@@ -183,12 +183,16 @@ test("what the person did by hand goes with their next message, shows closed on 
   assert.equal(screen.getByTestId("human-activity").getAttribute("aria-label"), by.pending(2));
   assert.equal(net?.seen.filter((s) => s.method === "POST").length, 0);
 
-  // A post that fails keeps the list, so the retry carries it.
+  // An ordinary message never attaches an item without review.
   fireEvent.change(box, { target: { value: "Why did it fail?" } });
   fireEvent.keyDown(box, { key: "Enter" });
   await waitFor(() => assert.equal(net?.seen.filter((s) => s.method === "POST").length, 1));
   await waitFor(() => assert.equal(humanActivity.list(id).length, 2));
   assert.ok(screen.getByTestId("human-activity"));
+  assert.equal(
+    (net?.seen.find((s) => s.method === "POST")?.body as { text: string }).text,
+    "Why did it fail?",
+  );
 
   refuse = false;
   humanActivity.remove(id, humanActivity.list(id)[1]?.id as string);
@@ -214,6 +218,12 @@ test("what the person did by hand goes with their next message, shows closed on 
     }),
   });
   const again = (await screen.findByPlaceholderText(words.message)) as HTMLTextAreaElement;
+  const list = screen.getByTestId("human-activity");
+  const disclosure = list.querySelector("details") as HTMLDetailsElement;
+  disclosure.open = true;
+  const check = screen.getByRole("checkbox", { name: by.select("Ran pnpm test, exit 1") });
+  fireEvent.click(check);
+  assert.ok((check as HTMLInputElement).checked);
   fireEvent.change(again, { target: { value: "Why did it fail?" } });
   fireEvent.keyDown(again, { key: "Enter" });
   await waitFor(() => assert.ok(net?.seen.some((s) => s.method === "POST")));

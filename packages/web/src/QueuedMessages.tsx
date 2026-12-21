@@ -58,6 +58,7 @@ function Queued({
       )}
       <span className="flex items-center gap-1 text-aui-xs text-aui-muted">
         <span className="px-1.5">{next ? "Sending next" : "Queued"}</span>
+        {item.activity && <span>{item.activity.included.length} selected for sharing</span>}
         {!next && (
           <button
             type="button"

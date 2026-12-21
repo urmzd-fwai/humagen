@@ -35,12 +35,13 @@ function SheetOverlay() {
  * in the body, `SheetFooter`. It does not scroll itself; its body does.
  */
 function SheetPanel({
+  portalContainer,
   className,
   children,
   ...props
-}: React.ComponentProps<typeof SheetPrimitive.Content>) {
+}: React.ComponentProps<typeof SheetPrimitive.Content> & { portalContainer?: HTMLElement | null }) {
   return (
-    <SheetPrimitive.Portal>
+    <SheetPrimitive.Portal container={portalContainer}>
       <SheetOverlay />
       <SheetPrimitive.Content
         data-slot="sheet-panel"

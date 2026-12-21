@@ -308,6 +308,12 @@ func TestEachToolsOwnApprovalIsWhatItAsked(t *testing.T) {
 			}
 			continue
 		}
+		if tl.Name == ToolShell {
+			if tl.Approval.PerCall == nil {
+				t.Error("computer commands need the computer owner's approval")
+			}
+			continue
+		}
 		if tl.Name == ToolMessageSession {
 			// A send to another project, or out of a private tree, is asked
 			// of the person the run acts for; any other is the policy's.

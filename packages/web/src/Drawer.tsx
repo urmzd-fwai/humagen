@@ -37,6 +37,7 @@ export function Drawer({
   wide = false,
   fullWidth = false,
   returnFocus,
+  portalContainer,
   onClose,
   children,
 }: {
@@ -54,6 +55,8 @@ export function Drawer({
    * Without it, or when it is gone, focus goes back to what had it.
    */
   returnFocus?: RefObject<HTMLElement | null> | (() => HTMLElement | null | undefined);
+  /** Stay in a native modal inspector when the rest of the page is inert. */
+  portalContainer?: HTMLElement | null;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -73,6 +76,7 @@ export function Drawer({
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
       <SheetPanel
+        portalContainer={portalContainer}
         {...(description ? {} : { "aria-describedby": undefined })}
         className={fullWidth ? "sm:max-w-none" : wide ? "sm:max-w-xl" : undefined}
         onOpenAutoFocus={(event) => {
