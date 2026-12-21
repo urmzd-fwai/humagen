@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.314.0 -->
+## 0.314.0 (2026-12-21)
+
+### Features
+
+- **sessions**: give each participant isolated computers and a flat coordinator transcript (#976) ([22dbc9a](https://github.com/urmzd/humagen/commit/22dbc9a9ac0eb275f9d88e1019ffe294a9e72621))
+
+[Full Changelog](https://github.com/urmzd/humagen/compare/v0.313.1...v0.314.0)
+
+
 <!-- sr:release 0.313.1 -->
 ## 0.313.1 (2026-12-20)
 
