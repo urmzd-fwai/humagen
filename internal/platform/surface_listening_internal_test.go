@@ -329,3 +329,62 @@ func TestAFailedMentionAnsweredOnRetryStartsListening(t *testing.T) {
 		t.Fatalf("after the retry the thread listens to %+v, %v; want ada's mention", th.Listener, err)
 	}
 }
+
+// Answering a message from another session (message_session) carries an
+// internal deduplication key rather than a Slack timestamp, so it never
+// overwrites the addressed thread's listener or blocks newer Slack mentions.
+func TestAnsweringAnInterSessionMessageDoesNotMoveTheListener(t *testing.T) {
+	p, _, _ := slackPlatform(t)
+	machine := slackReporting(t, p, "app", "svc-slack")
+	ctx := t.Context()
+
+	root, err := p.StartThread(ctx, machine, ThreadInput{
+		Text:    "what broke the build?",
+		ActAs:   &ActAs{Client: "app", User: "U0ADA"},
+		Surface: &SurfaceRef{Client: "app", Channel: "C0TEAM", TS: "1700000000.000100", AppUser: "UAPP"},
+	})
+	if err != nil || len(root.Runs) != 1 {
+		t.Fatalf("initial mention: %d runs, %v", len(root.Runs), err)
+	}
+	awaitEnd(t, p, root.Runs[0].ID)
+	awaitListening(t, p, root.Thread.ID)
+
+	// Simulate an inter-session message_session post whose messageKey is an
+	// internal htu_ tool key, which sorts lexically after Slack timestamps.
+	sent, err := p.PostMessage(ctx, p.byPolicy("acme", "ada"), root.Thread.ID, MessageInput{
+		Text:       "@lead status from another session",
+		messageKey: "htu_" + root.Runs[0].ID + "_1",
+		from:       &threads.FromSession{Session: "s_0123456789abcdef0123456789abcdef", Agent: "lead", Run: root.Runs[0].ID, Hops: 1},
+	})
+	if err != nil || len(sent.Runs) != 1 {
+		t.Fatalf("inter-session post: %d runs, %v", len(sent.Runs), err)
+	}
+	awaitEnd(t, p, sent.Runs[0].ID)
+
+	th, err := p.Threads.Get("acme", root.Thread.ID)
+	if err != nil || th.Listener == nil || th.Listener.Person != "ada" || th.Listener.Message != "1700000000.000100" {
+		t.Fatalf("after inter-session answer, listener is %+v (%v); want ada at 1700000000.000100", th.Listener, err)
+	}
+
+	// A newer real Slack mention still updates the listener.
+	next, err := p.StartThread(ctx, machine, ThreadInput{
+		Text:    "follow up question",
+		ActAs:   &ActAs{Client: "app", User: "U0ADA"},
+		Surface: &SurfaceRef{Client: "app", Channel: "C0TEAM", TS: "1700000000.000100", Message: "1700000000.000200", AppUser: "UAPP"},
+	})
+	if err != nil || len(next.Runs) != 1 {
+		t.Fatalf("follow-up mention: %d runs, %v", len(next.Runs), err)
+	}
+	awaitEnd(t, p, next.Runs[0].ID)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		th, err = p.Threads.Get("acme", root.Thread.ID)
+		if err == nil && th.Listener != nil && th.Listener.Message == "1700000000.000200" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after follow-up mention, listener is %+v (%v); want 1700000000.000200", th.Listener, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

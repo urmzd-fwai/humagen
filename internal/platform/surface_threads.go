@@ -425,10 +425,12 @@ func (p *Platform) listenOnAnswer(run runs.Run) error {
 // mention moves whom an addressed thread listens to: it listens to the
 // poster of the newest mention answered there, by the mention's surface id.
 // A heard reply that tags no agent asked nothing, so the listener's own
-// unmentioned follow-ups neither move nor refresh it.
+// unmentioned follow-ups neither move nor refresh it. A message from another
+// session (message_session) carries an internal key, not a surface
+// timestamp, so it never moves the listener.
 func (p *Platform) answered(tenant, thread, mid string) error {
 	m, err := p.Threads.Message(tenant, thread, mid)
-	if err == nil && m.Heard && !tagsAgent(m) {
+	if err == nil && (m.FromSession != nil || (m.Heard && !tagsAgent(m))) {
 		return nil
 	}
 	if err == nil {

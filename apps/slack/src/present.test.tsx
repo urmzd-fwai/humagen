@@ -622,3 +622,31 @@ test("a session that refuses the agent's name shows the app's, and the messages 
   assert.equal(slack.of("chat.startStream")[0]?.username, "Barbara");
   assert.ok(logged.some((l) => l.includes("showing the session as the app")));
 });
+
+test("retracted streamed text during update stops appending and replaces the message on finish", async () => {
+  const slack = new FakeSlack();
+  const logged: string[] = [];
+  const { p } = presenter(slack, { log: (l) => logged.push(l) });
+  await p.update(saying("Wrong draft from failed attempt"));
+  const appendsAfterFirst = slack.of("chat.appendStream").length;
+  await p.update(saying("Fresh answer after retry"));
+  await p.update(saying("Fresh answer after retry, finished"));
+  assert.equal(
+    slack.of("chat.appendStream").length,
+    appendsAfterFirst,
+    "nothing is appended onto a retracted stream",
+  );
+  await p.finish({ ...doneTurn, text: "Fresh answer after retry, finished" });
+  assert.ok(logged.some((l) => l.includes("the answer was rewritten after it streamed")));
+  const stop = stopsOf(slack).at(-1);
+  assert.ok(stop, "the open stream was closed with the rewritten turn");
+  const rendered = JSON.stringify(stop.blocks ?? []);
+  assert.ok(
+    rendered.includes("Fresh answer after retry, finished"),
+    "the final blocks carry the whole rewritten answer",
+  );
+  assert.ok(
+    !rendered.includes("Wrong draft from failed attempt"),
+    "the retracted draft is not kept in the final blocks",
+  );
+});

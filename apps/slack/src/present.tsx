@@ -121,6 +121,8 @@ export class Presenter {
   private closed = false;
   /** A write failed mid-turn. Nothing more is written until the turn ends. */
   private degraded = false;
+  /** Words already in the open stream were retracted; finish replaces the message. */
+  private rewritten = false;
   /** The end of the turn is in Slack: the streamed message was closed with it, or it was posted. */
   private landed = false;
   /**
@@ -372,6 +374,7 @@ export class Presenter {
       started = await this.authored<{ ts: string }>("chat.startStream", args);
     }
     this.ts = started.ts;
+    this.rewritten = false;
     this.messages.push(this.ts);
     this.openedAt = this.now();
     // Slack sets the session processing when a stream opens in it.
@@ -403,6 +406,7 @@ export class Presenter {
   private lapse() {
     if (this.now() - this.openedAt < SLACK_STREAM_MS) this.halted = true;
     this.ts = "";
+    this.rewritten = false;
     this.page += 1;
     this.budget = emptyBudget();
     this.session = null;
@@ -440,6 +444,7 @@ export class Presenter {
       return;
     }
     this.ts = "";
+    this.rewritten = false;
     this.page += 1;
     this.budget = emptyBudget();
   }
@@ -579,9 +584,13 @@ export class Presenter {
           this.closedForStop();
           // After Stop, nothing more is streamed: the end is a message of its own.
           if (this.halted && !this.ts) return;
-          const { chunks } = streamUpdate(this.sent, turn, this.copy, this.budget);
+          const { chunks, rewritten } = streamUpdate(this.sent, turn, this.copy, this.budget);
+          if (rewritten && this.ts) this.rewritten = true;
+          // Words already in this open stream were retracted: keep settling
+          // cards, but do not append new text onto the old draft.
+          const out = this.rewritten ? chunks.filter((c) => c.type !== "markdown_text") : chunks;
           // A message opens with its first content, so none is ever empty.
-          if (chunks.length > 0) await this.append(turn, chunks);
+          if (out.length > 0) await this.append(turn, out);
           this.sent = turn;
           return;
         } catch (e) {
@@ -666,6 +675,7 @@ export class Presenter {
       this.paused = { ts: shown, turn, linked, after: this.messages.length };
       // What follows the answer opens a message of its own.
       this.ts = "";
+      this.rewritten = false;
       this.page += 1;
       this.budget = emptyBudget();
     } catch (e) {
@@ -779,7 +789,8 @@ export class Presenter {
         // Flush what was not yet appended, then stop with the final layout.
         const { chunks, rewritten } = streamUpdate(this.sent, turn, this.copy, this.budget);
         // Words Slack already has were changed: a stream cannot take that back.
-        if (rewritten) throw new Error("the answer was rewritten after it streamed");
+        if (rewritten || this.rewritten)
+          throw new Error("the answer was rewritten after it streamed");
         const sent = chunks.length === 0 || (await this.append(turn, chunks));
         // Stop left words unsent. A run that finished anyway shows its whole answer
         // again; a stopped one keeps what was streamed, as the person asked.
