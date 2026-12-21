@@ -143,9 +143,13 @@ func openSandbox(ctx context.Context, o Options, l loaded, f sandboxFlags, log *
 			name += " on " + host
 		}
 		var cfg poolleaser.Config
+		var classes []platform.ComputerClass
 		if l.cfg.System.Spec.Sandbox.Kind == "docker" {
 			b, _ := spec.Block[spec.DockerSandbox](l.cfg.System.Spec.Sandbox)
 			cfg.Pool = isolate.PoolConfig{Max: b.Max}
+			for _, class := range b.ComputerClasses {
+				classes = append(classes, platform.ComputerClass(class))
+			}
 		}
 		cfg.Image = *f.image
 		if cfg.Image == "" {
@@ -191,6 +195,7 @@ func openSandbox(ctx context.Context, o Options, l loaded, f sandboxFlags, log *
 			stop()
 			return isolation.Sandbox{}, none, fmt.Errorf("sandbox: docker: %w", err)
 		}
+		leaser.classes = classes
 		leaser.check = dockerDaemon(host, dcfg.TLSDir)
 		decisions.from(leaser)
 		return isolation.Sandbox{Leaser: leaser, Name: name, Egress: gated}, both(closer(leaser), stop), nil

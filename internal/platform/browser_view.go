@@ -12,10 +12,13 @@ import (
 	"time"
 
 	sdktypes "github.com/urmzd/humagen-sdk/agent/types"
+	"github.com/urmzd/humagen-sdk/orchestration/runtime"
 	"github.com/urmzd/humagen/internal/wire"
 	"github.com/urmzd/humagen/pkg/audit"
 	"github.com/urmzd/humagen/pkg/auth"
 	"github.com/urmzd/humagen/pkg/operations"
+	"github.com/urmzd/humagen/pkg/runs"
+	"github.com/urmzd/humagen/pkg/threads"
 	"github.com/urmzd/humagen/pkg/toolprovider"
 )
 
@@ -207,6 +210,53 @@ func (p *Platform) browserProviders(ctx context.Context, tenant string, tools []
 	return out
 }
 
+// A side thread is where a person can give an agent access to a
+// private computer. A shared HTTP browser can carry a workspace's cookies,
+// so exclude its whole provider, including read tools. Use the accepted
+// inventory, not a particular provider name. Recheck on grant expansion.
+func (p *Platform) sharedBrowserDenied(ctx context.Context, req runtime.Request, name string) bool {
+	grant, ok, err := wire.ParseMCPGrant(name)
+	if !ok || err != nil || name == personToolsGrant {
+		return false
+	}
+	// A called agent may have another working thread. Its root still owns
+	// the private conversation and its browser restrictions.
+	root := req.RunID
+	if req.Lineage.ParentRun != "" {
+		root = req.Lineage.Root
+	}
+	at, recorded := p.placeOfRunID(req.Tenant, root)
+	if !recorded && req.Lineage.ParentRun == "" {
+		at.Thread = req.Meta[runs.MetaThread]
+	}
+	if at.Thread == "" && (recorded || req.Lineage.ParentRun == "") {
+		return false
+	}
+	// Follow session ancestors too. Unresolved ancestry cannot prove
+	// that the workspace browser is safe to offer.
+	for id, depth := at.Thread, 0; id != "" && depth <= 64; depth++ {
+		th, err := p.Threads.Get(req.Tenant, id)
+		if err != nil || threads.Side(th) {
+			break
+		}
+		if th.Session == nil || !threads.SessionParent(th.Session.Parent) {
+			return false
+		}
+		id = th.Session.Parent
+	}
+	provider, err := p.ToolProviders.GetProvider(ctx, req.Tenant, grant.Provider)
+	if err != nil {
+		return true
+	}
+	if provider.Scope() != toolprovider.ScopeShared || provider.Transport != toolprovider.TransportHTTP {
+		return false
+	}
+	accepted, err := p.ToolProviders.Snapshot(ctx, req.Tenant, grant.Provider, 0)
+	return err != nil || slices.ContainsFunc(accepted.Tools, func(tool toolprovider.Tool) bool {
+		return strings.HasPrefix(tool.Name, "browser_")
+	})
+}
+
 // SessionBrowser does what a person asked of the session's browser and
 // answers with the page as it is afterwards: its address, its title, a
 // screenshot, and the elements a person can act on next.
@@ -215,7 +265,7 @@ func (p *Platform) SessionBrowser(ctx context.Context, who auth.Principal, id st
 	if err != nil {
 		return BrowserView{}, err
 	}
-	if th.Session == nil || th.Answering() == "" {
+	if th.Session == nil || threads.Side(th) || th.Answering() == "" {
 		return BrowserView{}, ErrNoBrowser
 	}
 	if who.Kind != auth.User {
@@ -287,19 +337,13 @@ func (p *Platform) SessionBrowser(ctx context.Context, who auth.Principal, id st
 
 // browserAudit is what the audit keeps of an action. What was typed is not
 // kept: only how much.
+// Even an address, a visible element label or a key can contain secrets.
+// Keep an action's provider and counts, never values taken from the page.
 func browserAudit(provider string, in BrowserAction) map[string]string {
 	out := map[string]string{"provider": provider}
-	switch in.Action {
-	case BrowserNavigate:
-		out["url"] = in.URL
-	case BrowserClick:
-		out["target"], out["element"] = in.Target, in.Element
-	case BrowserType:
-		out["target"], out["element"] = in.Target, in.Element
+	if in.Action == BrowserType {
 		out["characters"] = strconv.Itoa(len([]rune(in.Text)))
 		out["submit"] = strconv.FormatBool(in.Submit)
-	case BrowserPress:
-		out["key"] = in.Key
 	}
 	return out
 }

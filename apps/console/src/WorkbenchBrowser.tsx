@@ -18,6 +18,7 @@ import {
 } from "./browserShots.ts";
 import { type BrowserStep, browserNow, browserSteps, callsOfResponses } from "./browserSteps.ts";
 import { ago } from "./format.ts";
+import { usePrivateWork } from "./privateWork.tsx";
 import { button, field, primary, SkeletonRows } from "./ui.tsx";
 import type { WorkbenchTabProps } from "./workbench.ts";
 
@@ -37,8 +38,7 @@ const pageName = (page: { title?: string; url?: string }) =>
  * The Browser tab: what the session's agent did in its browser, step by
  * step, and the page as it is now. A person allowed to post may act on that
  * same browser by hand: go to an address, click or type on the page. Each
- * thing they do is recorded and goes with their next message; nothing is
- * sent to the agent before they send one.
+ * record stays in the console unless the person reviews and selects it.
  *
  * Tool calls show where each step left the browser. The console takes a
  * screenshot when the person opens the tab, refreshes, or acts,
@@ -88,7 +88,8 @@ export function WorkbenchBrowser({
     setAddress("");
   }, [thread]);
 
-  const controls = canPost && reachable;
+  const { side } = usePrivateWork();
+  const controls = canPost && reachable && !side;
   const shot = taken.find((s) => s.id === shownShot) ?? taken[taken.length - 1];
   const isLatest = !!shot && shot === taken[taken.length - 1];
 
@@ -177,12 +178,25 @@ export function WorkbenchBrowser({
     );
   };
 
+  if (side)
+    return (
+      <div className="flex flex-col items-start gap-3 p-5">
+        <p className={heading}>{words.side}</p>
+        {canPost && (
+          <button type="button" className={primary} onClick={() => openTab("computers")}>
+            {defaultCopy.workbench.tab.computers}
+          </button>
+        )}
+      </div>
+    );
+
   if (!responses && !shot) return <SkeletonRows count={4} className="p-5" />;
 
   if (!steps.length && !taken.length)
     return (
       <div className="flex flex-col items-start gap-3 p-5" data-testid="browser-empty">
         <p className="humagen-display font-medium text-aui-fg text-aui-lg">{words.none}</p>
+        {controls && <p className="text-aui-base text-aui-muted">{words.sharedWarning}</p>}
         {controls ? (
           <button type="button" className={primary} disabled={busy} onClick={look}>
             {words.look}
@@ -208,6 +222,7 @@ export function WorkbenchBrowser({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="browser-tab">
+      {controls && <p className="px-5 pt-3 text-aui-base text-aui-muted">{words.sharedWarning}</p>}
       {controls && (
         <form
           onSubmit={submitAddress}

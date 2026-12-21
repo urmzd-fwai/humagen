@@ -303,7 +303,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = push ]; then
             echo "image=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -qE '^(deploy/browser/|examples/browser/|internal/mcptools/|pkg/toolprovider/|pkg/secret/|internal/platform/browser_view\.go$|go\.(mod|sum)$|\.github/workflows/ci\.yml$)'; then
+          elif git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -qE '^(deploy/(browser|computer)/|internal/computer/|examples/browser/|internal/mcptools/|pkg/toolprovider/|pkg/secret/|internal/platform/browser_view\.go$|go\.(mod|sum)$|\.github/workflows/ci\.yml$)'; then
             echo "image=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.browser.outputs.image == 'true' && steps.changed.outputs.image != 'true'
@@ -314,6 +314,15 @@ jobs:
           buildkitd-config-inline: |
             [registry."docker.io"]
               mirrors = ["mirror.gcr.io"]
+      - name: Check the private computer guest
+        if: steps.browser.outputs.image == 'true'
+        run: |
+          docker build -t humagen-computer:ci deploy/computer
+          docker run --rm -i --init --network=none --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=256m \
+            --tmpfs /work:rw,uid=65532,gid=65532,size=100m \
+            --cap-drop ALL --security-opt=no-new-privileges \
+            humagen-computer:ci timeout 90 python3 - < deploy/computer/smoke.py
       - name: Build the browser image
         if: steps.browser.outputs.image == 'true'
         uses: docker/build-push-action@v6

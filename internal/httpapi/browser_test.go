@@ -218,6 +218,11 @@ func TestAPersonActsOnTheSessionsBrowserByHand(t *testing.T) {
 			t.Errorf("%s was not audited", action)
 		}
 	}
+	for _, private := range []string{"https://example.com/", "Approve", "Search", "Enter", "hunter2"} {
+		if strings.Contains(string(all), private) {
+			t.Fatalf("audit included private browser input %q", private)
+		}
+	}
 	if strings.Contains(string(all), "session.browser.look") {
 		t.Error("a look was audited as a change")
 	}
@@ -282,5 +287,23 @@ func TestABrowserActionIsRefusedBeforeItReachesTheBrowser(t *testing.T) {
 
 	if seen := browser.seen(); len(seen) != 0 {
 		t.Fatalf("a refused action reached the browser: %q", seen)
+	}
+}
+
+func TestASideThreadCannotReachTheWorkspaceBrowser(t *testing.T) {
+	f, browser, token := browserFixture(t)
+	path := sessionWith(t, f, token, "surfer")
+	if view := want(t, f, token, "GET", path, "", http.StatusOK); view["available"] != true {
+		t.Fatal("browser should be available from root")
+	}
+	side := want(t, f, token, "POST", strings.TrimSuffix(path, "/browser")+"/side", `{"text":"Work privately"}`, http.StatusCreated)
+	path = "/api/v1/sessions/" + side["id"].(string) + "/browser"
+	browser.seen()
+	if view := want(t, f, token, "GET", path, "", http.StatusOK); view["available"] != false {
+		t.Fatalf("workspace browser in private session: %v", view)
+	}
+	want(t, f, token, "POST", path, `{"action":"look","provider":"browser"}`, http.StatusNotFound)
+	if calls := browser.seen(); len(calls) > 0 {
+		t.Fatalf("private session sent browser calls: %v", calls)
 	}
 }

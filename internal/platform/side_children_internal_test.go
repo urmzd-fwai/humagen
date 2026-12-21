@@ -12,6 +12,7 @@ import (
 	"github.com/urmzd/humagen/pkg/call"
 	"github.com/urmzd/humagen/pkg/runs"
 	"github.com/urmzd/humagen/pkg/threads"
+	"github.com/urmzd/humagen/pkg/toolprovider"
 )
 
 // A side thread opens no sessions of its own: an agent answering there
@@ -19,6 +20,14 @@ import (
 // thread. And a run under a side thread, however deep, proposes nothing to
 // shared memory.
 func TestASideThreadsAgentOpensNoChildSession(t *testing.T) {
+	browser, err := toolprovider.NewTool("browser_snapshot", "Read a page", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup, err := toolprovider.NewTool("lookup", "Read a note", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	p, err := New(Config{Workspace: t.TempDir(), Limits: call.Limits{MaxDepth: 3, MaxFanOut: 4}})
 	if err != nil {
 		t.Fatal(err)
@@ -27,6 +36,14 @@ func TestASideThreadsAgentOpensNoChildSession(t *testing.T) {
 	ctx := t.Context()
 	who := auth.Principal{Tenant: "side-children", Subject: "owner", Kind: auth.User, Roles: []auth.Role{auth.Admin}}
 	p.SeePerson(who)
+	for name, tools := range map[string][]toolprovider.Tool{"web": {browser, lookup}, "notes": {lookup}} {
+		if _, err := p.ToolProviders.PutProvider(ctx, toolprovider.Provider{Tenant: who.Tenant, Name: name, Transport: toolprovider.TransportHTTP, Endpoint: "https://example.invalid/" + name}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.ToolProviders.Accept(ctx, who.Tenant, name, 0, tools, who.Subject); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, spec := range []wire.AgentSpec{
 		{Name: "lead", Provider: "offline", Model: "offline", SystemPrompt: "Coordinate", Access: wire.Access{Spawn: []string{"helper"}}},
 		{Name: "helper", Provider: "offline", Model: "offline", SystemPrompt: "Help"},
@@ -52,6 +69,20 @@ func TestASideThreadsAgentOpensNoChildSession(t *testing.T) {
 	parent, err := p.Runs.Get(who.Tenant, runID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The mixed browser grant is withheld even from a called agent.
+	// A normal tool grant and the shared session's browser still work.
+	req := runtime.Request{Tenant: who.Tenant, RunID: runID}
+	if !p.sharedBrowserDenied(ctx, req, "mcp:web") || !p.sharedBrowserDenied(ctx, req, "mcp:web:write") || p.sharedBrowserDenied(ctx, req, "mcp:notes") {
+		t.Fatal("side thread did not isolate the workspace browser")
+	}
+	req.Lineage.ParentRun, req.Lineage.Root, req.RunID = runID, runID, "child"
+	if !p.sharedBrowserDenied(ctx, req, "mcp:web") {
+		t.Fatal("a called agent reached the workspace browser")
+	}
+	req = runtime.Request{Tenant: who.Tenant, Meta: map[string]string{runs.MetaThread: root.ID}}
+	if p.sharedBrowserDenied(ctx, req, "mcp:web") {
+		t.Fatal("workspace browser withheld from the parent")
 	}
 	record, err := p.Sessions.Get(ctx, who.Tenant, side.ID)
 	if err != nil {

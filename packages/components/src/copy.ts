@@ -2031,7 +2031,7 @@ export const defaultCopy = {
     cut: (n: number) => `Its oldest ${n === 1 ? "turn was" : `${n} turns were`} left out to fit.`,
     postBack: "Post to Conversation",
     postHint:
-      "Post this as your own message in the conversation the side thread came from. Nothing else of the side thread shows there.",
+      "Write a summary for everyone in the original conversation. Omit private details and credentials. Only this text will be posted.",
   },
   forking: {
     fromHere: "Fork",
@@ -2332,6 +2332,8 @@ export const defaultCopy = {
     redirectPrompt: (agent: string, link: string) =>
       `@${agent} redirecting [this outcome](${link}). Please change direction: `,
     stopAgent: (agent: string) => `Stop ${agent}`,
+    delegatedWork: (count: number, working: boolean) =>
+      `${count} ${count === 1 ? "agent" : "agents"} ${working ? "working" : "worked"}`,
     stoppingAgent: (agent: string) => `Stopping ${agent}`,
     openCall: (agent: string) => `Open ${agent}'s conversation`,
     callAsked: (caller: string) => `${caller} asked`,
@@ -6675,6 +6677,7 @@ export const defaultCopy = {
     },
     view: {
       details: "Details",
+      computers: "Computers",
       terminal: "Terminal",
       changes: "Changes",
       browser: "Browser",
@@ -6873,9 +6876,61 @@ export const defaultCopy = {
     pinned: (digest: string) => `Pinned ${digest}`,
   },
 
+  computers: {
+    mine: "My computers",
+    add: "New Computer",
+    empty: "Start a private computer",
+    private: "Only you can connect. Computer activity stays out of the conversation.",
+    shared:
+      "Tabs on this computer share files, browser sign-ins and one display. Start another computer to keep them separate.",
+    agent: "Allow this side thread’s agent to run commands",
+    agentRisk:
+      "Commands can access files and signed-in browsers on this computer. Only grant access for trusted tasks. Stop the computer to revoke access.",
+    agentOn: "Agent access",
+    agentUse: "Give this ID to a shell-enabled agent. You approve each command before it runs.",
+    privateWork: "For help from an agent, start a side thread and create a computer there.",
+    name: "Computer name",
+    environment: "Environment",
+    selected: "Session environment",
+    size: "Machine size",
+    standard: "Deployment default",
+    resources: (name: string, cpu: number, memory: number, disk: number, pids: number) =>
+      `${name} · ${cpu} CPU · ${memory} MiB RAM · ${disk} MiB scratch · ${pids} processes`,
+    isolation:
+      "Each computer starts with its own files and processes. They are deleted when you stop the computer or after one hour.",
+    expiry: (date: string) => `Expires ${date}`,
+    limit: "Stop a computer before starting another.",
+    start: "Start Computer",
+    starting: "Starting…",
+    stop: "Stop Computer",
+    stopping: "Stopping…",
+    confirm: (name: string) => `Stop ${name} and delete its files, windows and processes?`,
+    cancel: "Cancel",
+    unknown: "This computer is no longer available.",
+    manage: "My Computers",
+    retry: "Try Again",
+    failed: "Could not reach the computer.",
+    restricted: "Only people who can post in this session can start a computer.",
+    settings: "Overview",
+    newTab: "Open a Tab",
+    close: (label: string) => `Close ${label}`,
+    refresh: "Refresh Computers",
+    tab: { desktop: "Desktop", browser: "Browser", terminal: "Terminal", ssh: "SSH Connection" },
+    connected: "Connected",
+    connecting: "Connecting…",
+    disconnected: "Disconnected. Check that your environment supports this connection.",
+    reconnect: "Reconnect",
+    release: "Shift + Escape releases the keyboard.",
+    sshHelp:
+      "Install humagen-ssh. Set HUMAGEN_URL to this server and supply your credentials securely through HUMAGEN_TOKEN or HUMAGEN_COOKIE_FILE.",
+    sshMissing: "SSH is unavailable on this computer.",
+    copy: "Copy",
+    copied: "Copied",
+    copyError: "Could not copy. Select the text to copy it.",
+  },
   /**
    * The session's workbench: the tabs of the pane Details opens, and what a
-   * person did by hand in them, which goes with their next message
+   * person did by hand in them, which they can choose to share
    * (docs/architecture/workbench.md).
    */
   workbench: {
@@ -6896,6 +6951,7 @@ export const defaultCopy = {
     },
     tab: {
       details: "Details",
+      computers: "Computers",
       browser: "Browser",
       terminal: "Terminal",
       changes: "Changes",
@@ -6904,10 +6960,14 @@ export const defaultCopy = {
     collapse: "Show Conversation",
     byHand: {
       /** The list above the composer. */
-      pending: (n: number) =>
-        n === 1
-          ? "1 thing you did goes with your next message"
-          : `${n} things you did go with your next message`,
+      pending: (n: number) => (n === 1 ? "1 activity to review" : `${n} activities to review`),
+      select: (summary: string) => `Include in message: ${summary}`,
+      include: "Include in Message",
+      selected: "Selected",
+      review: (n: number) =>
+        n === 0
+          ? "Open an item to review it. Only selected items go to this conversation."
+          : `${n} selected for everyone in this conversation. Check for private details before sending.`,
       source: {
         terminal: "Terminal",
         browser: "Browser",
@@ -6923,7 +6983,7 @@ export const defaultCopy = {
       /** On a line whose detail the next message has no room for. */
       rowBare: "Goes without its detail, which does not fit",
       /** On a line the next message has no room for at all. */
-      rowLater: "Does not fit, and goes with the message after",
+      rowLater: "Does not fit in this message",
       /** Under the list when some lines go without their detail. */
       bare: (n: number) =>
         n === 1
@@ -6937,8 +6997,8 @@ export const defaultCopy = {
       /** Under the list when the next message cannot carry all of it. */
       overflow: (n: number) =>
         n === 1
-          ? "1 does not fit in your next message and will go with the one after."
-          : `${n} do not fit in your next message and will go with the one after.`,
+          ? "1 does not fit in this message. Select it again to send later."
+          : `${n} do not fit in this message. Select them again to send later.`,
       /** In a thread, the collapsed line on a message that carried some. */
       did: (n: number, mine: boolean) =>
         `${mine ? "You did" : "Did"} ${n} ${n === 1 ? "thing" : "things"} by hand`,
@@ -6949,6 +7009,9 @@ export const defaultCopy = {
   // tabs never change the same lines. Only the tab's own change edits its block.
   /** The Browser tab (WorkbenchBrowser.tsx). */
   workbenchBrowser: {
+    side: "The workspace browser is unavailable in a private side thread.",
+    sharedWarning:
+      "This workspace browser is shared across sessions. Use a private computer to sign in.",
     /** The card under an answer that used the browser. It opens the tab. */
     card: {
       title: "Browser",
@@ -7080,9 +7143,9 @@ export const defaultCopy = {
     /** Under the command line. A command leaves nothing behind but its files. */
     fresh: "Each command starts a new sh process in session files. No network. Up to 15 seconds.",
     staging:
-      "Humagen adds the command and a result summary to your next message. You can remove them before sending.",
-    staged: "For your next message",
-    removeStaged: "Remove from next message",
+      "Review the command and output above the composer. Select it to include it in your message.",
+    staged: "For review",
+    removeStaged: "Remove from review",
     checkFailed: "Could not check terminal access.",
     busy: "You can run a command when the agents are not working.",
     /** Said aloud when the reader's command ends. */
@@ -7097,9 +7160,9 @@ export const defaultCopy = {
   /** A composer message that starts with "!": a command run in the session's sandbox (BangCommand.tsx). */
   bangCommand: {
     /** The hint while the draft starts with "!". */
-    hint: "Runs in this session's sandbox. The agent sees the output with your next message.",
+    hint: "Runs in the session sandbox. Everyone in this session can read the command and output.",
     hintHome:
-      "Starts a session and runs this in its sandbox. The agent sees the output with your next message.",
+      "Starts a session and posts the command and output there. Everyone in the session can read them.",
     empty: "Type a command after !",
     /** A command runs alone: a file attached to it would be run as part of it. */
     withFiles: "A command runs alone. Remove the attached files to run it.",

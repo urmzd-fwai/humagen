@@ -18,6 +18,8 @@
     "@humagen/primitives": "workspace:*",
     "@humagen/renderweb": "workspace:*",
     "@humagen/web": "workspace:*",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
     "fflate": "0.8.3",
     "metal-fx": "2.0.11",
     "react": "^19.3.0",

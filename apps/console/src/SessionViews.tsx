@@ -7,6 +7,7 @@ import {
   LayersIcon,
   ListChecksIcon,
   MonitorIcon,
+  ServerIcon,
   TerminalIcon,
   ZapIcon,
 } from "@humagen/renderweb";
@@ -54,6 +55,7 @@ export type SessionView =
   | "changes"
   | "browser"
   | "files"
+  | "computers"
   | "artifacts"
   | "background";
 
@@ -65,6 +67,7 @@ const icon: Record<SessionView, Icon> = {
   changes: DiffIcon,
   browser: MonitorIcon,
   files: FolderIcon,
+  computers: ServerIcon,
   artifacts: LayersIcon,
   background: ZapIcon,
 };
@@ -72,9 +75,15 @@ const icon: Record<SessionView, Icon> = {
 /** The views with a button of their own in the header, after Details, on a wide header. */
 export const PRIMARY_VIEWS = ["files", "changes", "terminal", "browser"] as const;
 /** The views in the More Views menu. On a phone the primary ones join them there. */
-export const SECONDARY_VIEWS = ["artifacts", "background"] as const;
+export const SECONDARY_VIEWS = ["computers", "artifacts", "background"] as const;
 /** The views that are tabs of the workbench, which a folded header's Details stands for. */
-const WORKBENCH_VIEWS: readonly SessionView[] = ["details", "changes", "terminal", "browser"];
+const WORKBENCH_VIEWS: readonly SessionView[] = [
+  "details",
+  "computers",
+  "changes",
+  "terminal",
+  "browser",
+];
 
 /**
  * The header's width, inside its padding, under which it folds to Details and

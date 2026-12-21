@@ -22,6 +22,7 @@ import {
   callsOfTasks,
   pageOf,
 } from "./browserSteps.ts";
+import { PrivateWork } from "./privateWork.tsx";
 import { WorkbenchBrowser } from "./WorkbenchBrowser.tsx";
 import { BrowserCard } from "./WorkbenchBrowserCard.tsx";
 import { WORKBENCH_TABS, WorkbenchOpen, type WorkbenchSession } from "./workbench.ts";
@@ -91,6 +92,7 @@ function tab(
   opts: {
     responses?: ResponseState[];
     browserReady?: boolean;
+    side?: boolean;
     canPost?: boolean;
     selection?: string;
     answer?: (action: BrowserAction) => BrowserView | Error;
@@ -114,26 +116,28 @@ function tab(
     browserAvailable: opts.browserReady,
   };
   const out = render(
-    <WorkbenchBrowser
-      {...session}
-      selection={opts.selection}
-      onSelection={(ref) => selections.push(ref)}
-      openTab={(id) => opened.push(id)}
-      record={(input) => {
-        records.push(input);
-        return store.add(thread, input);
-      }}
-      ask={canPost && opts.ask !== false ? (text) => seeds.push(text) : undefined}
-      expanded={false}
-      shots={shots}
-      act={async (session, action) => {
-        assert.equal(session, thread);
-        asked.push(action);
-        const answer = (opts.answer ?? (() => view({ action: action.action })))(action);
-        if (answer instanceof Error) throw answer;
-        return answer;
-      }}
-    />,
+    <PrivateWork.Provider value={{ side: opts.side ?? false }}>
+      <WorkbenchBrowser
+        {...session}
+        selection={opts.selection}
+        onSelection={(ref) => selections.push(ref)}
+        openTab={(id) => opened.push(id)}
+        record={(input) => {
+          records.push(input);
+          return store.add(thread, input);
+        }}
+        ask={canPost && opts.ask !== false ? (text) => seeds.push(text) : undefined}
+        expanded={false}
+        shots={shots}
+        act={async (session, action) => {
+          assert.equal(session, thread);
+          asked.push(action);
+          const answer = (opts.answer ?? (() => view({ action: action.action })))(action);
+          if (answer instanceof Error) throw answer;
+          return answer;
+        }}
+      />
+    </PrivateWork.Provider>,
   );
   return { asked, records, selections, opened, seeds, shots, ...out };
 }
@@ -162,6 +166,14 @@ test("the tab is built: it is in the registry, fills the pane, and shows for a s
     }),
     false,
   );
+});
+
+test("a private side thread link never captures a workspace browser", () => {
+  const open = tab({ side: true, browserReady: true });
+  assert.deepEqual(open.asked, []);
+  assert.ok(screen.getByText(tabWords.side));
+  fireEvent.click(screen.getByRole("button", { name: defaultCopy.workbench.tab.computers }));
+  assert.deepEqual(open.opened, ["computers"]);
 });
 
 test("opening a connected browser loads its current image without posting an action", async () => {

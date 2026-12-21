@@ -66,7 +66,7 @@ list_message_reactions | runs | read_context | idempotent,parallel,read-only | p
 react_to_message | runs | other | idempotent | policy
 start_review | runs | other |  | policy
 submit_review | runs | other |  | policy
-shell | runs | write_files | destructive | policy
+shell | runs | write_files | destructive | policy, and per call
 use_skill | runs | call_agents | parallel | policy
 run_workflow | runs | call_agents |  | policy
 web_search | runs | read_context | idempotent,parallel,read-only | policy

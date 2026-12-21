@@ -98,7 +98,8 @@ type Server struct {
 	A2APublicURL string
 
 	// legacy counts and logs calls to the deprecated /api routes.
-	legacy legacyUse
+	legacy  legacyUse
+	streams computerStreams
 }
 
 // Handler returns the server's routes.
@@ -222,6 +223,7 @@ func (s *Server) Handlers() (public, machine http.Handler) {
 	mux.HandleFunc("GET /api/v1/agents/{name}/changes", s.authed(auth.AgentsRead, s.seenAgent(s.agentChanges)))
 	mux.HandleFunc("GET /api/v1/agents", s.authed(auth.AgentsRead, s.listAgents))
 	s.sessionRoutes(mux)
+	s.computerRoutes(mux)
 	s.messageRoutes(mux)
 	mux.HandleFunc("GET /api/v1/catalog/connectors/bigquery/setup", s.authed(auth.KnowledgeWrite, s.getBigQuerySetup))
 	mux.HandleFunc("POST /api/v1/catalog/connectors/bigquery", s.authed(auth.KnowledgeWrite, s.createBigQueryConnector))

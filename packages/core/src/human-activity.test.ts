@@ -319,6 +319,7 @@ test("a posted message carries what was done and clears it; a failed post keeps 
   const s = store();
   s.add("a", { source: "terminal", summary: "Ran make check, exit 0" });
   s.add("b", { source: "browser", summary: "Elsewhere" });
+  const reviewed = foldHumanActivity("Share", s.list("a"));
   let sent = "";
   const failed = postWithHumanActivity(
     "a",
@@ -328,6 +329,7 @@ test("a posted message carries what was done and clears it; a failed post keeps 
       return Promise.reject(new Error("offline"));
     },
     s,
+    reviewed,
   );
   await failed.then(
     () => assert.fail("posted"),
@@ -345,6 +347,7 @@ test("a posted message carries what was done and clears it; a failed post keeps 
       return text;
     },
     s,
+    reviewed,
   );
   assert.equal(splitHumanActivity(posted).text, "Done?");
   assert.deepEqual(
@@ -359,4 +362,40 @@ test("a posted message carries what was done and clears it; a failed post keeps 
   // With nothing recorded the message is posted as typed.
   s.clear("a");
   assert.equal(await postWithHumanActivity("a", "Plain", async (text) => text, s), "Plain");
+});
+
+test("a queued message carries only the explicitly reviewed activity still present", async () => {
+  const s = store();
+  const run = s.add("a", { source: "terminal", summary: "Tested project", detail: "OK" });
+  const click = s.add("a", { source: "browser", summary: "Reviewed", key: "target" });
+  const removed = s.add("a", { source: "files", summary: "Opened" });
+  const reviewed = foldHumanActivity("Share", s.list("a"));
+  assert.ok(removed);
+  s.remove("a", removed.id);
+  const next = s.add("a", { source: "browser", summary: "Private url", key: "target" });
+  assert.notEqual(next?.id, click?.id);
+  s.add("a", { source: "terminal", summary: "Private output" });
+  assert.equal(await postWithHumanActivity("a", "Plain", async (text) => text, s), "Plain");
+  const posted = await postWithHumanActivity("a", "Share", async (text) => text, s, reviewed);
+  assert.deepEqual(
+    splitHumanActivity(posted).activity?.entries.map((e) => e.summary),
+    [run?.summary],
+  );
+  assert.deepEqual(
+    s.list("a").map((r) => r.summary),
+    ["Private url", "Private output"],
+  );
+});
+
+test("a shorter queued edit cannot restore details or records that did not fit at review", async () => {
+  const s = store();
+  s.add("a", { source: "browser", summary: "Public", detail: "PRIVATE".repeat(80) });
+  s.add("a", { source: "terminal", summary: "Other".repeat(36) });
+  const reviewed = foldHumanActivity("Draft", s.list("a"), 270);
+  assert.equal(reviewed.bare.length, 1);
+  assert.equal(reviewed.omitted, 1);
+  const posted = await postWithHumanActivity("a", "Edit", async (text) => text, s, reviewed);
+  assert.ok(posted.includes("Public") && posted.includes(HUMAN_DETAIL_LEFT_OUT));
+  assert.ok(!/PRIVATE|Other/.test(posted));
+  assert.equal(s.list("a").length, 1);
 });

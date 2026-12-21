@@ -664,6 +664,8 @@ type Platform struct {
 	workspaces *locks.Memory
 	// personCommands counts the commands people are running by hand.
 	personCommands personCommands
+	// computers owns the isolated leases kept across interactive connections.
+	computers computerRegistry
 
 	broker  bus.Bus
 	sinks   *connector.Registry
@@ -1971,6 +1973,7 @@ func (p *Platform) Run(ctx context.Context) error {
 	defer p.stopWakers()
 	// An image check started while the platform ran ends with it.
 	defer p.imageChecks.stop()
+	defer p.computers.shutdown()
 	indexContext := func(ctx context.Context) context.Context {
 		if p.cfg.RequirePrimaryPerson {
 			return egressscope.WithIndexOwnerCheck(ctx, p.People.RequireActive)

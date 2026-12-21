@@ -535,6 +535,16 @@ type GCS struct {
 	Endpoint string `json:"endpoint,omitempty"`
 }
 
+// ComputerClass is one operator-approved workload size. It applies only to
+// interactive computers. DiskMiB sizes the /tmp mount.
+type ComputerClass struct {
+	Name      string `json:"name"`
+	CPUMillis int64  `json:"cpu_millis"`
+	MemoryMiB int64  `json:"memory_mib"`
+	DiskMiB   int64  `json:"disk_mib"`
+	PIDs      int64  `json:"pids"`
+}
+
 // DockerSandbox is the docker sandbox kind's block. Each run's tools
 // execute in containers of their own: no network, a read-only root, no
 // capabilities, a non-root user, and CPU, memory, process and disk limits.
@@ -558,6 +568,9 @@ type DockerSandbox struct {
 	// digest and checked before a session may run it. Empty allows none:
 	// every session runs Image.
 	ImageRegistries []string `json:"image_registries,omitempty"`
+	// ComputerClasses offers additional named sizes. Omission keeps only
+	// the SDK default. A person may select a name, never supply limits.
+	ComputerClasses []ComputerClass `json:"computer_classes,omitempty"`
 	// WorkRoot is the host directory the runs' work directories are made
 	// in, which the Docker daemon must be able to mount. Empty is
 	// humagen/sandbox in the user cache directory.
@@ -1453,6 +1466,9 @@ func checkBlock(where string, blk any) error {
 		if b.Max < 0 {
 			return fmt.Errorf("%s: max must be a non-negative count", where)
 		}
+		if err := checkComputerClasses(b.ComputerClasses); err != nil {
+			return fmt.Errorf("%s: computer_classes: %w", where, err)
+		}
 		if err := checkSandboxHost(b.Host, b.TLSDir); err != nil {
 			return fmt.Errorf("%s: %w", where, err)
 		}
@@ -1520,6 +1536,31 @@ func checkBlock(where string, blk any) error {
 		if b.AccessKey.Set() != b.SecretKey.Set() {
 			return fmt.Errorf("%s: access_key and secret_key go together", where)
 		}
+	}
+	return nil
+}
+
+var computerClassName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+func checkComputerClasses(classes []ComputerClass) error {
+	if len(classes) > 16 {
+		return errors.New("at most 16 classes")
+	}
+	seen := make(map[string]bool)
+	for _, c := range classes {
+		switch {
+		case !computerClassName.MatchString(c.Name) || c.Name == "default" || seen[c.Name]:
+			return fmt.Errorf("%q must be a distinct name other than default, starting with a lowercase letter and using up to 32 lowercase letters, digits or hyphens", c.Name)
+		case c.CPUMillis < 100 || c.CPUMillis > 64000:
+			return fmt.Errorf("%s: cpu_millis is 100 to 64000", c.Name)
+		case c.MemoryMiB < 64 || c.MemoryMiB > 131072:
+			return fmt.Errorf("%s: memory_mib is 64 to 131072", c.Name)
+		case c.DiskMiB < 16 || c.DiskMiB > 65536:
+			return fmt.Errorf("%s: disk_mib is 16 to 65536", c.Name)
+		case c.PIDs < 32 || c.PIDs > 8192:
+			return fmt.Errorf("%s: pids is 32 to 8192", c.Name)
+		}
+		seen[c.Name] = true
 	}
 	return nil
 }

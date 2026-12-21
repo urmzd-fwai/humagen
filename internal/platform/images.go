@@ -824,8 +824,14 @@ func (p *Platform) imageOf(tenant, thread string) (images.Image, error) {
 
 // leaserFor fetches a verified custom image only when a tool claims a sandbox.
 func (p *Platform) leaserFor(tenant string, img images.Image, imageErr error) isolation.Leaser {
+	return p.leaserWithImage(p.cfg.Sandbox.Leaser, tenant, img, imageErr)
+}
+
+// leaserWithImage preserves the selected workload limits while applying
+// exactly the registry and digest checks used for ordinary turns.
+func (p *Platform) leaserWithImage(base isolation.Leaser, tenant string, img images.Image, imageErr error) isolation.Leaser {
 	if imageErr == nil && img.Digest == "" {
-		return p.cfg.Sandbox.Leaser
+		return base
 	}
 	return isolation.LeaserFunc(func(ctx context.Context, req isolation.Request) (isolation.Instance, error) {
 		if imageErr != nil {
@@ -836,6 +842,6 @@ func (p *Platform) leaserFor(tenant string, img images.Image, imageErr error) is
 			return nil, fmt.Errorf("sandbox: could not fetch %s", img.Name)
 		}
 		req.Image = img.Digest
-		return p.cfg.Sandbox.Leaser.Lease(ctx, req)
+		return base.Lease(ctx, req)
 	})
 }

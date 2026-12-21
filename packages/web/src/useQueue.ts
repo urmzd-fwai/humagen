@@ -56,21 +56,28 @@ export interface QueueControls {
  */
 export function useQueue({
   mode = "auto",
+  takeActivity,
   onStart,
   onInterrupt,
 }: {
   mode?: QueueMode;
+  takeActivity?: (text: string) => QueuedMessage["activity"];
   onStart: (message: QueuedMessage) => void;
   onInterrupt: () => void;
 }): QueueControls {
   const [state, setState] = useState(() => emptyQueue(mode));
   const current = useRef(state);
-  const handlers = useRef({ onStart, onInterrupt });
-  handlers.current = { onStart, onInterrupt };
+  const handlers = useRef({ onStart, onInterrupt, takeActivity });
+  handlers.current = { onStart, onInterrupt, takeActivity };
 
   // Transitions run against the ref, not React's queued state, so an effect
   // that synchronously ends a turn still sees the state it produced.
   const dispatch = useCallback((action: QueueAction) => {
+    if (action.type === "send" || action.type === "sendNow") {
+      const activity = handlers.current.takeActivity?.(action.message.text);
+      if (activity?.included.length)
+        action = { ...action, message: { ...action.message, activity } };
+    }
     const [next, effect] = queueReduce(current.current, action);
     current.current = next;
     setState(next);

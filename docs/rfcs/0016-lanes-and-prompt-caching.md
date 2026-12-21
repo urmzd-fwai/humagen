@@ -1,6 +1,10 @@
 # Lanes in shared sessions, and prompt caching
 
-Status: proposed. Nothing described here is implemented by this RFC.
+Status: partially implemented. The [computer decision](../guides/computers.md)
+uses on-demand private side threads with explicit release, existing transcript
+confinement and a shared coordinator. This supersedes any assumption that
+session participants share a runtime. Automatic lanes for everyone, removal
+of existing privacy guards and prompt caching remain proposals.
 
 ## Goal
 
@@ -29,7 +33,7 @@ order that lanes use, so that N lanes do not cost N times as much.
 
 ## What exists
 
-- **Side threads** (#617, open): `OpenSideThread` opens a private child
+- **Side threads** (#617, merged): `OpenSideThread` opens a private child
   session for one person and one agent, seeded from the parent with
   `forkHistory`. Nothing shows in the parent until the person posts an
   edited answer back ("From a side thread with <agent>:"). `memoryConfined`
@@ -48,7 +52,7 @@ order that lanes use, so that N lanes do not cost N times as much.
     refused (`private_tree.go:19-28`). `aloneWith`
     (`person_tools.go:280-305`) offers a person's plugins only in a
     conversation that they alone read and post in.
-  - #634 (open): `withheld` replaces another person's private answer in the
+  - #634 (merged): `withheld` replaces another person's private answer in the
     room with a note, the thread record keeps `PrivateFor` and
     `TranscriptPrivateFor`, and `admitForeign` refuses every outbound call
     from a session turn whose transcript holds another person's private

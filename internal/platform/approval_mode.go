@@ -87,6 +87,8 @@ func autoApprovable(q event.Question, alwaysAsk []string, forced bool, level ope
 		return false, "sending to an A2A peer needs the person who asked for the run"
 	case q.Tool.Name == ToolGitHubMerge:
 		return false, "merging a pull request needs the person who asked for the run"
+	case q.Tool.Name == ToolShell && strings.HasPrefix(q.Prompt, computerAsk):
+		return false, "only the owner may allow a private computer command"
 	case q.Tool.Name == ToolGitHubDraft:
 		return false, "opening a draft pull request needs the person who asked for the run"
 	case q.Tool.Name == ToolMessageSession && strings.Contains(q.Prompt, messageSessionAsk):

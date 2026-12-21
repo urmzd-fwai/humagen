@@ -114,6 +114,7 @@ export function SessionWorkbench({
     guidance,
     summary,
     canPost,
+    isSession: !!chosen,
     terminalAvailable,
     browserAvailable,
   };

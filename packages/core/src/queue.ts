@@ -22,6 +22,8 @@ export interface QueuedUpload {
 }
 
 export interface QueuedMessage {
+  /** Only these reviewed records may accompany this message, even if it waits. */
+  activity?: { included: readonly string[]; bare: readonly string[] };
   uploads?: QueuedUpload[];
   id: string;
   text: string;

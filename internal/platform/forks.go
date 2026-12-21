@@ -164,7 +164,21 @@ func (p *Platform) BringBackResult(ctx context.Context, who auth.Principal, id s
 	if err != nil || !p.SeesThread(who, parent.ID) {
 		return threads.Message{}, threads.ErrNotFound
 	}
-	if p.RunRequiresReviewedSummary(ctx, run, parent.Project) {
+	if threads.Side(fork) {
+		// Recheck ordinary access after acquiring the parent lock. A
+		// governed read does not confer the authority to release a result.
+		view := p.Seer(who).Ordinary()
+		if !view.Session(id) || !view.Session(parent.ID) {
+			return threads.Message{}, threads.ErrNotFound
+		}
+		// Only the owner can author a release. An omitted summary must
+		// never turn into the raw answer, which can contain machine output.
+		if who.Kind != auth.User || who.Subject != fork.CreatedBy || strings.TrimSpace(in.Text) == "" {
+			return threads.Message{}, fmt.Errorf("%w: only the side thread owner can post a summary", ErrForbidden)
+		}
+	}
+	if p.RunRequiresReviewedSummary(ctx, run, parent.Project) &&
+		(!threads.Side(fork) || strings.TrimSpace(in.Text) == strings.TrimSpace(run.Answer)) {
 		return threads.Message{}, fmt.Errorf("%w: private-context results require a reviewed summary", ErrForbidden)
 	}
 	if _, _, _, _, err := p.author(who, nil); err != nil {
@@ -201,7 +215,11 @@ func (p *Platform) BringBackResult(ctx context.Context, who auth.Principal, id s
 	if err != nil {
 		return threads.Message{}, err
 	}
-	attempt, err := p.BeginAudit(who, audit.Change{Action: "conversation.bring_back", Resource: "conversation", ID: parent.ID, Project: parent.Project, Thread: parent.ID, After: map[string]string{"fork": id, "run": run.ID}})
+	after := map[string]string{"fork": id, "run": run.ID}
+	if threads.Side(fork) {
+		after = map[string]string{"source": "side_thread"}
+	}
+	attempt, err := p.BeginAudit(who, audit.Change{Action: "conversation.bring_back", Resource: "conversation", ID: parent.ID, Project: parent.Project, Thread: parent.ID, After: after})
 	if err != nil {
 		return threads.Message{}, err
 	}

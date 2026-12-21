@@ -360,7 +360,7 @@ test("a command the reader runs is shown, recorded for their next message, and s
   assert.equal(input.value, "pnpm test");
   fireEvent.keyDown(input, { key: "ArrowDown" });
   assert.equal(input.value, "unfinished");
-  fireEvent.click(screen.getByRole("button", { name: /Remove from next message/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Remove from review/ }));
   assert.equal(humanActivity.list(thread).length, 0);
   assert.ok(within(log).getByTestId("terminal-output"));
 });

@@ -2,8 +2,8 @@
  * What a person did by hand in a session's workbench since their last
  * message: a command they ran, something they did in the browser, a file
  * they edited, a change they kept or discarded. Each is recorded here, shown
- * above the composer where it can be removed, and folded into the next
- * message they send, so the agent reads one message that covers all of it.
+ * above the composer where it can be removed, and included in a message
+ * only when the person chooses that record for that message.
  * Nothing here is sent anywhere until the person submits.
  *
  * The API has no field for it (SessionPostInput is text and uploads), so it
@@ -270,7 +270,7 @@ export interface FoldedHumanActivity {
  * not fit with its detail is written without it, with a line in its place
  * that says a detail was left out; one that does not fit at
  * all is left out with every record after it, and a last line says how many
- * were. Those stay recorded, so they go with the message after. A message
+ * were. Those stay recorded for later review. A message
  * already at the limit is sent as typed, with nothing folded in and
  * `omitted` saying so.
  */
@@ -379,19 +379,25 @@ export function splitHumanActivity(text: string): SplitHumanActivity {
 }
 
 /**
- * Posts a message with what its conversation's person did by hand folded in,
- * and clears what the message carried once it is posted. A post that fails
- * clears nothing, so a retry carries it again. What is folded in is what is
- * recorded when the message is posted, which for a message queued behind a
- * reply is when its turn comes.
+ * Only attach entries selected when this message was submitted. Resolve
+ * them again at dispatch, so a removal also applies to queued messages.
+ * Replacement, retry and newly recorded activity never widen this grant.
+ * Edits can make room in the message. Never add back omitted details.
  */
 export async function postWithHumanActivity<T>(
   conversation: string,
   text: string,
   post: (text: string) => Promise<T>,
   store: HumanActivityStore = humanActivity,
+  reviewed?: { included: readonly string[]; bare: readonly string[] },
 ): Promise<T> {
-  const folded = foldHumanActivity(text, store.list(conversation));
+  const folded = foldHumanActivity(
+    text,
+    store
+      .list(conversation)
+      .filter((r) => reviewed?.included.includes(r.id))
+      .map((r) => (reviewed?.bare.includes(r.id) ? { ...r, detail: HUMAN_DETAIL_LEFT_OUT } : r)),
+  );
   const posted = await post(folded.text);
   if (folded.included.length) store.clear(conversation, folded.included);
   return posted;

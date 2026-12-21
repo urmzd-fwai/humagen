@@ -1,7 +1,11 @@
 # Reusable environments and private session credentials
 
-Status: proposed. No credential prompt, masked browser operation or reusable
-environment described here is implemented by this RFC.
+Status: partially implemented. [Private computers](../guides/computers.md)
+records the accepted isolation decision and the validation still required.
+Image selection, machine sizes, SSH, a desktop and local browser control
+are implemented. A reusable definition grants no access to a live computer.
+The private credential prompt, masked operations and connectivity controls
+below remain proposals.
 
 ## Goal
 
@@ -35,9 +39,8 @@ and credential storage. No choice in an environment widens those ceilings.
   browser, terminal, screenshot or arbitrary transformed-output secrecy boundary.
 - [PR #475](https://github.com/urmzd/humagen/pull/475), merged, added session
   setup, an environment choice and a session panel.
-  [PR #486](https://github.com/urmzd/humagen/pull/486), still open, proposes
-  workspace images pinned by digest and an image picker. It is active work, not
-  a prerequisite that has landed. #486's browser is an HTTP tool server outside
+  [PR #486](https://github.com/urmzd/humagen/pull/486), merged, added
+  workspace images pinned by digest and an image picker. #486's browser is an HTTP tool server outside
   the image. Neither PR supplies this contract.
 - `internal/platform/questions.go` and the runtime answer path persist ordinary
   questions and answers. They must never receive a secret as answer text.
@@ -214,7 +217,7 @@ Use the Humagen SDK's isolation interfaces for enforcement and lease management.
 ## Interface and lifecycle
 
 Use the session setup and panel patterns #475 put on main, and #486's image
-picker once it settles.
+picker.
 The environment selector lists the native default and authorized named
 environments, not images as if they were environments. A management view creates,
 edits and shares a definition and shows its revision, runtime and required

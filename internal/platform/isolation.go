@@ -421,6 +421,7 @@ func (p *Platform) shellTool(req runtime.Request, action func(event.Action) erro
 				p.repoCheckoutNote(req.Tenant, req.RunID, req.Definition.Spec.Tools) +
 				p.workdirNote(req.Tenant, req.RunID),
 			Parameters: schema([]string{"command"}, map[string]string{
+				"computer":        "Optional private computer ID provided by its owner in this side thread. Use with command alone. Each command needs owner approval and runs on the live computer, independent of conversation files. On the desktop image use browser tabs, browser snapshot or browser open URL to work with its browser.",
 				"command":         "The command, run with sh -c. In preview mode, validate the app at $PREVIEW_URL. The server stops when this command finishes.",
 				"preview_command": "Optional foreground server command run with sh -c. Bind to $HOST and $PORT, e.g. python3 -m http.server \"$PORT\" --bind \"$HOST\".",
 				"preview_path":    "Optional HTTP GET path for readiness, default /. Must return 2xx within 20 seconds.",
@@ -434,6 +435,9 @@ func (p *Platform) shellTool(req runtime.Request, action func(event.Action) erro
 			claim, ok := isolation.RunFrom(ctx)
 			if !ok || !claim.Isolated() {
 				return "", fmt.Errorf("%w: the shell runs only in an isolated sandbox, and this deployment runs tools on its own host", ErrUnisolated)
+			}
+			if _, requested := args["computer"]; requested {
+				return p.runComputerCommand(ctx, req, args, action)
 			}
 			// A session with a workdir runs its commands there: the sandbox
 			// runs tools on this host (workdir.go), so the directory is

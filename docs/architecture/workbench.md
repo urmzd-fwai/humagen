@@ -1,10 +1,9 @@
 # The session workbench
 
-A session's page keeps the thread on the left. The pane Details opens on the
-right is a workbench: tabs that show what the agent is working with (a
-browser or computer view, a terminal, its changes) and tools of the reader's
-own (a search). This file is the contract for whoever builds a
-tab. Read it before adding one.
+The workbench sits beside the session conversation. People can share
+conversation context while operating separate computers. The older Browser
+and Terminal tabs still use the agent's workspace provider and session
+sandbox respectively. They have different access rules from Computers.
 
 ## What exists
 
@@ -16,7 +15,7 @@ tab. Read it before adding one.
 | Tab addresses | `apps/console/src/route.ts` | `WORKBENCH_TAB_IDS`, `WorkbenchTabId`, `MAX_BENCH_REF`, `ConversationView.bench`, `ConversationView.benchRef` |
 | What was done by hand, no React | `packages/core/src/human-activity.ts` | `humanActivity`, `createHumanActivityStore`, `HumanActivityStore`, `HumanActivityRecord`, `HumanActivityInput`, `HumanActivitySource`, `foldHumanActivity`, `splitHumanActivity`, `postWithHumanActivity`, `HUMAN_DETAIL_LEFT_OUT`, the `MAX_*` limits |
 | The same, on the page | `apps/console/src/humanActivity.tsx` | `useHumanActivity`, `HumanActivityList`, `HumanActivityNote` |
-| Words | `packages/components/src/copy.ts` | `workbench`, and one block per tab: `workbenchBrowser`, `workbenchTerminal`, `workbenchChanges`, `workbenchSearch` |
+| Words | `packages/components/src/copy.ts` | `workbench`, and one block per tab: `workbenchBrowser`, `workbenchTerminal`, `workbenchChanges`, `computers` |
 
 `SessionWorkbench` is mounted by `ThreadRoom` in `apps/console/src/Room.tsx`
 where `SessionDetailsPanel` was. With only Details to show there is no tab
@@ -26,14 +25,15 @@ pane draws its tabs after a reload.
 
 ## Tabs and their addresses
 
-The five ids are fixed in `WORKBENCH_TAB_IDS`: `details`, `browser`,
-`terminal`, `changes`, `search`. The strip shows them in that
-order. All five are addresses already, so a tab adds no route.
+`WORKBENCH_TAB_IDS` lists the tabs in display order. They are `details`,
+`computers`, `changes`, `terminal` and `browser`.
 
 | Address | Opens |
 | --- | --- |
 | `/messages/{id}?panel=details` | Details |
-| `/messages/{id}?panel=details&bench=terminal` | the Terminal tab |
+| `/messages/{id}?panel=details&bench=computers` | the reader's own computers in this session |
+| `...&bench=computers&benchRef={computerId}.terminal1` | a terminal on an authorized machine |
+| `/messages/{id}?panel=details&bench=terminal` | the session sandbox Terminal tab |
 | `...&bench=terminal&benchRef=box-2` | that tab with its own selection |
 | `...&full=1` | the pane filling the page |
 
@@ -56,7 +56,7 @@ A tab's change is one new file and one entry.
 
 1. Write `apps/console/src/Workbench<Name>.tsx` exporting a component that takes
    `WorkbenchTabProps`: `WorkbenchBrowser`, `WorkbenchTerminal`,
-   `WorkbenchChanges`, `WorkbenchSearch`.
+   `WorkbenchChanges`, `WorkbenchComputers`.
 2. In `workbench.ts`, replace your slot's one line in `entries`. Keep the
    comment line above it. Import `lazyView` from `./lazy.tsx` if no tab has
    yet.
@@ -130,10 +130,30 @@ function BrowserCard({ step }: { step: string }) {
 (`packages/web`, `packages/components`) cannot import it: pass an `onOpen`
 prop down from a console file instead.
 
-### Side Chat
+### Private work and sharing a result
 
-Removed on 2026-11-21 (DES-089). A second conversation is a new session that
-refers to this one.
+A computer belongs to a person in one session. Each computer has its own
+environment. Desktop, browser, terminal and SSH on that computer can see
+the same machine state. Sharing a conversation or a tab address grants
+nobody else access to it. Use separate machines for separate trust domains.
+
+From Computers in a session with a turn, a poster can start a private side
+thread. `Room.tsx` exposes the existing side thread action through
+`privateWork.tsx`. The thread receives permitted conversation history.
+It has its own computer list and inherits no machine or connection. To
+work with an agent, create a computer there and opt into agent access.
+The agent also needs the appropriate tool grant and the owner's approval.
+Treat a browser signed in on that machine as accessible to the tools
+you authorize. The workspace browser provider is unavailable there.
+
+Only the side thread owner can bring a result back. Write a summary in
+the empty field and check it for sensitive details before sending. The
+server checks access to the source and permission to post in the parent.
+It requires explicit text and rejects an unedited private-context answer.
+The parent gets a human post naming the agent with the supplied text.
+It receives no machine reference, run link, attachment or automatic tool
+output. The summary is visible to the parent audience and may inform
+subsequent turns. The server does not scan summaries for secrets.
 
 ## Coordination
 
@@ -150,17 +170,17 @@ specialist's prior context available to the next turn.
 
 ## What a person did by hand
 
-Anything the reader does by hand in a tab before their next message is
-recorded, listed above the composer where each line can be removed, and
-folded into that message, so the agent reads one message that covers it.
-Nothing is sent before they submit.
+The older Terminal and Browser tabs can record a command, its output or a
+page address in the console's in-memory list. Each entry starts unchecked.
+Open the entry, read its contents and check it to include it in the next
+message. Unchecked entries stay local to the console. Remove or clear a
+record to discard it. The list shows the newest four entries and can
+expand to show earlier ones.
 
-A detail is text the person did not write (a command's output, a page's
-title, an agent's answer) and it goes out under their name, so the list shows
-all of it before sending: a line with a detail opens in place, by a press or
-from the keyboard, and a long summary wraps. The list shows the newest four
-lines and a button that counts and shows the earlier ones. When it is taller
-than its box, a rule marks the edge that lines are out of view past.
+This review controls what goes into the message. The underlying sandbox
+or workspace browser action has already happened. The `!` shortcut runs
+in the session sandbox and posts the command and output directly in chat.
+Private computer connections do not record anything in this list.
 
 ```tsx
 export function WorkbenchTerminal({ record }: WorkbenchTabProps) {
@@ -230,11 +250,15 @@ export) show the text as it is.
 | Records per conversation | 50 | The oldest is dropped. It goes with no message, and the list says how many were dropped (`store.dropped`) until it is cleared or a message is posted. |
 | Summary | 200 characters | Cut, with an ellipsis. |
 | Detail | 600 characters | Cut, with an ellipsis. |
-| The section | 4000 characters, or what the person's words leave of the API's 8000 | Records are written oldest first. One that does not fit with its detail is written with the line `(detail left out: no room in this message)` in its place, so the agent knows there was more; the list marks each such line and counts them before sending (`bare` of `foldHumanActivity`). One that does not fit at all is left out with every one after it; the section's last line says how many, the list marks each and says so before sending, and they stay recorded for the message after. |
+| The section | 4000 characters, or what the person's words leave of the API's 8000 | Write selected records oldest first. Replace a detail that cannot fit with `(detail left out: no room in this message)`. Stop when the next record cannot fit. The list shows counts for omitted records and details before sending. Omitted records stay available for later review. |
 
-A post that fails clears nothing. A message queued behind a reply carries
-what is recorded when its turn comes, not when it was typed. The record is
-kept in memory: it survives moving between pages and is lost on reload.
+The queue captures the selected IDs that fit on submission and which
+details are omitted. Dispatch and retry can include only those records
+still present. A shorter edit cannot restore an omitted detail. Later
+actions and replacements require new review. A failed post keeps the
+records available.
+A successful post removes the entries sent. The list survives navigation
+within the page and is lost on reload.
 
 ## Rules for a tab's change
 

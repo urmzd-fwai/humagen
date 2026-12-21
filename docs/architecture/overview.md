@@ -677,6 +677,15 @@ Admission and spend are counted in the shared store on Postgres (see [Storage](#
 
 ## Status
 
+- [Private computers](../guides/computers.md) attach to one person and one
+  session. The workbench opens SSH, PTYs, a desktop and browser windows on
+  that lease. Only an opted-in side thread can ask to execute an approved
+  command there. The default coordinator speaks directly in the transcript.
+  Specialists remain individually identified. See `internal/platform/computers.go`,
+  `computer_shell.go`, `internal/httpapi/computers.go` and `AgentMessage.tsx`.
+  The live SDK handle requires process affinity. Deployment requires a
+  contained driver and a compatible image.
+
 - The console applies the inbox receipt for a single approval to the
   conversation and active runs as soon as the server returns it. A stream
   opened or reset on a parked run starts with its pending questions so a

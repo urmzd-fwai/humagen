@@ -1,6 +1,12 @@
 import { defaultCopy } from "@humagen/components";
 import type { HumanActivityInput, HumanActivityRecord, ResponseState } from "@humagen/core";
-import { DiffIcon, ListChecksIcon, MonitorIcon, TerminalIcon } from "@humagen/renderweb";
+import {
+  DiffIcon,
+  ListChecksIcon,
+  MonitorIcon,
+  ServerIcon,
+  TerminalIcon,
+} from "@humagen/renderweb";
 import { type ComponentType, createContext, type ReactNode, useContext } from "react";
 import type { Run } from "./adapter.ts";
 import { lazyView } from "./lazy.tsx";
@@ -39,6 +45,7 @@ export interface WorkbenchSession {
   summary: SessionSummary | undefined;
   /** Whether the reader may post in the conversation. A tab that acts for them needs it. */
   canPost: boolean;
+  isSession?: boolean;
   /** The session header has checked for Terminal access. */
   terminalAvailable?: boolean;
   /** The session has an available browser provider. */
@@ -66,8 +73,8 @@ export interface WorkbenchTabProps extends WorkbenchSession {
   /** Who coordinates the session: the agent that answers it, and where that is set (RFC 0019). */
   coordinator?: { agent: string; from: string };
   /**
-   * Records something the reader did by hand in the tab. It shows above the
-   * composer and goes with their next message; nothing is sent before that.
+   * Stages an activity above the composer for review. Only selected items
+   * go with the next message. Private computers never stage activities.
    */
   record: (input: HumanActivityInput) => HumanActivityRecord | undefined;
   /** Puts words in the composer for the reader to send. Absent when they may not post. */
@@ -104,6 +111,7 @@ export interface WorkbenchTab extends WorkbenchTabEntry {
 // so a tab's own change touches neither this table nor copy's `workbench.tab`.
 const icons: Record<WorkbenchTabId, ComponentType<{ size?: number }>> = {
   details: ListChecksIcon,
+  computers: ServerIcon,
   browser: MonitorIcon,
   terminal: TerminalIcon,
   changes: DiffIcon,
@@ -125,6 +133,14 @@ const icons: Record<WorkbenchTabId, ComponentType<{ size?: number }>> = {
 const entries: Record<WorkbenchTabId, WorkbenchTabEntry | undefined> = {
   // Details: progress, agents, outputs, environment and what was used (SessionPanel.tsx).
   details: { view: DetailsTab },
+  computers: {
+    view: lazyView(
+      () => import("./WorkbenchComputers.tsx"),
+      (m) => m.WorkbenchComputers,
+    ),
+    available: ({ canPost, isSession }) => canPost && !!isSession,
+    fill: true,
+  },
   // Browser slot: the agent's browser or computer view (WorkbenchBrowser.tsx).
   browser: {
     view: lazyView(
